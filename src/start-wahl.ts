@@ -3,6 +3,8 @@
 // session starts like `claude` in that folder (server/eigenes-setup.ts#EIGENES_SETUP_MINIMUM). The field names are the doors'
 // (server.ts#startVonAdresse for the preview, the open and branch doors for the start).
 import { agentWort } from "./k15-agent";
+import { RECHT_WAS } from "../server/tuer-rechte";
+import type { RechtId } from "../session-rechte";
 export type Stufe = "lesen" | "bauen" | "landen" | "deployen";
 export interface Wahl {
   // the harness it starts on (GET /api/harnesses), by the server's id; null = the default adapter (Claude Code), which the door keeps as "no
@@ -27,7 +29,8 @@ export interface Wahl {
   // the first message, typed into the pane once Claude Code is ready; null = none, "" = switched on and still empty
   aufgabe: string | null;
   // bibliothek: all of Fleet's library (an agent saved before its packs came one by one); rechte: the level of its rights
-  bibliothek: boolean; rechte: Stufe | null;
+  // `recht`: the single rights the person gave on the agent's page, beside the level; they stay through a change of the model or the level, and go with the switch of the stone
+  bibliothek: boolean; rechte: Stufe | null; recht: string[];
   // THE CONTEXT PACKS IT GETS, one by one (owner 25.10.: „[Zitat entfernt]“): null = as this place gives them
   // (Fleet's repo: its library; elsewhere none), a list = exactly these, from Fleet's library and the packs sessions wrote
   // (server/eigene-packs.ts); the door takes the list as `bibliothek` (server/sitz-wissen.ts#bibliothekDerTuer)
@@ -39,7 +42,7 @@ export interface Wahl {
   schwelle: number | null;
 }
 export const NORMAL: Readonly<Wahl> = Object.freeze({ harness: null, model: null, effort: null, permissionMode: null, planFirst: false, eigeneRegeln: true, gedaechtnis: true,
-  hooks: true, pluginsAus: [], agentenAus: [], mcpAus: [], tools: null, aufgabe: null, bibliothek: false, rechte: null, packs: null, branch: null, notizbuch: false,
+  hooks: true, pluginsAus: [], agentenAus: [], mcpAus: [], tools: null, aufgabe: null, bibliothek: false, rechte: null, recht: [], packs: null, branch: null, notizbuch: false,
   schwelle: null });
 export const normal = (): Wahl => ({ ...NORMAL, pluginsAus: [], agentenAus: [], mcpAus: [] });
 
@@ -87,7 +90,7 @@ function felder(w: Wahl, mitBranch: boolean): Record<string, unknown> {
   const modus = w.planFirst ? "plan" : w.permissionMode;
   return { ...(modus ? { permissionMode: modus } : {}), ...(wg ? { weglassen: wg } : {}),
     ...(w.tools ? { tools: [...w.tools] } : {}), ...(!w.gedaechtnis ? { notizbuch: "aus" } : mitBranch && w.notizbuch ? { notizbuch: "branch" } : {}),
-    ...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [] } } : {}), ...(liste !== null ? { bibliothek: liste } : w.bibliothek ? { bibliothek: true } : {}),
+    ...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [], ...(w.recht.length ? { recht: [...w.recht] } : {}) } } : {}), ...(liste !== null ? { bibliothek: liste } : w.bibliothek ? { bibliothek: true } : {}),
     ...(w.schwelle !== null ? { schwelle: w.schwelle } : {}) };
 }
 // THE PREVIEW: the query fields of GET /api/founding-plan (server.ts#startVonAdresse) for this choice; a branch's notebook has no
@@ -164,7 +167,7 @@ export function abweichungen(w: Wahl, modellWort: (id: string) => string = (x) =
     for (const id of w.packs) if (!ort.standard.includes(id)) D.push({ id: `pack:${id}`, zeichen: "+", wort: `Context pack: ${ort.wort(id)}` });
     for (const id of ort.standard) if (!w.packs.includes(id)) D.push({ id: `pack:${id}`, zeichen: "−", wort: `Context pack: ${ort.wort(id)}` });
   }
-  if (w.rechte) D.push({ id: "rights", zeichen: "+", wort: `Rights: ${STUFEN.find((s) => s.id === w.rechte)?.wort ?? w.rechte}` });
+  if (w.rechte) D.push({ id: "rights", zeichen: "+", wort: ["Rights: " + (STUFEN.find((s) => s.id === w.rechte)?.wort ?? w.rechte), ...erbetenWorte({ recht: w.recht })].join(" · ") });
   if (w.branch !== null) D.push({ id: "branch", zeichen: "+", wort: "Branch & land" });
   if (w.branch !== null && w.notizbuch) D.push({ id: "notebook", zeichen: "+", wort: "Own notebook" });
   if (w.schwelle !== null) D.push({ id: "succession", zeichen: "~", wort: `Succession at ${w.schwelle} %` });
@@ -208,7 +211,10 @@ export function wahlAus(wahlen: Record<string, unknown>): { wahl: Wahl; fremd: s
     else if (k === "notizbuch" && v === "aus") w.gedaechtnis = false;
     else if (k === "notizbuch" && v === "branch") w.notizbuch = true;
     else if (k === "rechte" && v && typeof v === "object" && STUFE_IDS.includes(String((v as Record<string, unknown>).stufe))
-      && !texte((v as Record<string, unknown>).an)?.length && !texte((v as Record<string, unknown>).aus)?.length) w.rechte = (v as { stufe: Stufe }).stufe;
+      && !texte((v as Record<string, unknown>).an)?.length && !texte((v as Record<string, unknown>).aus)?.length) {
+      w.rechte = (v as { stufe: Stufe }).stufe;
+      w.recht = texte((v as Record<string, unknown>).recht) ?? [];
+    }
     else if (k === "weglassen" && v && typeof v === "object") {
       const o = v as Record<string, unknown>, rest = Object.keys(o).filter((x) => !["claudeMd", "rules", "hooks", "plugins", "agents", "mcp"].includes(x));
       if (rest.length || (o.claudeMd === true) !== (o.rules === true)) { fremd.push(k); continue; }
@@ -237,24 +243,12 @@ export function zweckHaelt(zweck: ZweckText | null, alsGespeicherterAgent: boole
 }
 
 // ---------- a file asks, it gives nothing (Stück 5, Punkte 3, 5 and 6) ----------
-const RECHT_WORTE: Readonly<Record<string, string>> = {
-  "overview.fleet": "see every seat that runs in Fleet",
-  "setup.save": "save an agent as its own setup",
-  "setup.export": "export a setup as one file",
-  "setup.import": "import a setup file",
-  "seat.open": "open a seat",
-  "role.form": "form a role of its own",
-  "branch.passt": "say „passt“ on a seat's work it opened",
-  "land.branch": "land its own branch",
-  "text.pack": "write a context pack",
-  "edge.grant": "grant or close an edge",
-};
 /** The rights a file asks for, in words for the person: the level, then each right. `erbeten` is the rights object as the file wrote it. */
 export function erbetenWorte(erbeten: Record<string, unknown> | null | undefined): string[] {
   if (!erbeten) return [];
   const stufe = STUFEN.find((x) => x.id === erbeten.stufe);
   const recht = Array.isArray(erbeten.recht) ? erbeten.recht.filter((x): x is string => typeof x === "string") : [];
-  return [...(stufe && recht.length === 0 ? [stufe.wort.toLowerCase()] : []), ...recht.map((r) => RECHT_WORTE[r] ?? r)];
+  return [...(stufe && recht.length === 0 ? [stufe.wort.toLowerCase()] : []), ...recht.map((r) => RECHT_WAS[r as RechtId] ?? r)];
 }
 /** An agent from a foreign file asks first: where the file says auto or nothing, the window shows what the start does (manual). True when it changed the choice. */
 const WEITER_ALS_MANUAL: readonly string[] = ["dontAsk", "acceptEdits", "auto", "bypassPermissions"];

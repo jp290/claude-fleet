@@ -610,6 +610,9 @@ export interface AgentenServer {
    *  schreibt. Alles, was diese Tür anlegt, trägt die Marke vonSitz — startet nie in bypass, nie in einer Rolle, seine
    *  Rechte gedeckelt wie bei einem Import — bis der Owner den Agenten ändert. Ohne die Marke (das Owner-Tor) bleibt alles, wie es war. */
   vonSitz?: number;
+  /** nur mit `vonSitz`: die schreibende Session ist ein Kind (ein Sitz hat sie geöffnet) oder ein Sitz aus einer fremden Datei. Was sie speichert, trägt die Marke `fremd`, die es schon gibt:
+   *  ein Sitz, den die Person daraus startet, schreibt den Platz der Person nicht (Prüfung Stück 6, R1). Ein Agent, den der FleetBot der Person speichert, trägt sie nicht. */
+  vonSitzFremd?: boolean;
   /** die wirksamen Rechte dieser Session (server/tuer-rechte.ts#wirksameRechte): was sie speichert, behält davon seine Zusagen; ohne sie fällt jede */
   sitzRechte?: ReadonlySet<RechtId>;
 }
@@ -645,7 +648,7 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
       fremd = s.fremd === true;
     }
     const a = eigenerAgent(eingang, q.pruefe, vergeben, jetzt(), { ...(q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}) }),
-      ...(fremd ? { fremd: true as const } : {}) });
+      ...(fremd || (q.vonSitz !== undefined && q.vonSitzFremd) ? { fremd: true as const } : {}) });
     if (typeof a === "string") return antwort({ error: a }, 400);
     schreibAgenten(q.dir, [...eigene, a]);
     // DIE SELF-TÜR LEGT IHREN DECKEL DARÜBER (nichtVomOwner): die Antwort nennt, was er sperrte, wie es der Import tut
@@ -688,7 +691,7 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     const zuViel = voll();
     if (zuViel) return zuViel;
     const aenderung = await lies();
-    const k = kopie(a, aenderung, q.pruefe, vergeben, jetzt(), q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}) });
+    const k = kopie(a, aenderung, q.pruefe, vergeben, jetzt(), q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}), ...(q.vonSitzFremd ? { fremd: true as const } : {}) });
     if (typeof k === "string") return antwort({ error: k }, 400);
     schreibAgenten(q.dir, [...eigene, k]);
     // was Original und Änderung zusammen an Rechten fragen (null nimmt die Wahl weg): derselbe Deckel wie beim Speichern

@@ -17,16 +17,20 @@ import { SETUP_FORMAT, mitSetupHash, packAusBibliothek, roleHash, type SetupDate
 import type { SeatKnowledge } from "./sitz-wissen";
 import { SUPER_FLEETBOT } from "./agenten";
 
-/** `spitze`: der Sitz, den der Start öffnet (die Leitung; bei einem einzelnen Agenten er selbst). `sitze`: wie viele Sitze die Vorlage trägt. */
-export interface Vorlage { id: string; name: string; satz: string; spitze: string; sitze: number }
+/** `spitze`: der Sitz, den der Start öffnet (die Leitung; bei einem einzelnen Agenten er selbst). `sitze`: wie viele Sitze die Vorlage trägt.
+ *  `satz` und `marke`: die Menüzeile im Startfenster, wörtlich (Owner 4.11., zwecke-entwurf „[Zitat entfernt]“); die Marke „[Zitat entfernt]“ gehört jeder Vorlage mit mehr als einem Sitz. */
+export interface Vorlage { id: string; name: string; satz: string; marke: string; spitze: string; sitze: number }
 
 export const LEAD_WITH_BUILDERS = "lead-with-builders";
+export const STANDARD_AGENT = "standard-agent";
 export { SUPER_FLEETBOT };
 export const VORLAGEN: readonly Vorlage[] = [
+  { id: STANDARD_AGENT, name: "Standard agent", spitze: "standard", sitze: 1,
+    satz: "Knows Fleet. Ask it anything.", marke: "ready-made" },
   { id: SUPER_FLEETBOT, name: "Super FleetBot", spitze: "fleetbot", sitze: 1,
-    satz: "Keeps the overview, sends work on" },
+    satz: "Talks with you and watches over Fleet", marke: "Start here" },
   { id: LEAD_WITH_BUILDERS, name: "Lead with builders", spitze: "lead", sitze: 3,
-    satz: "Lead, builder, checker" },
+    satz: "Lead, builder, checker", marke: "Team" },
 ];
 
 /** Was die Leitung erbittet, damit sie ihr Team als Setup bilden, speichern und teilen kann, und das „passt“ auf die Spitze ihrer Kinder (W3b),
@@ -50,42 +54,49 @@ const sitz = (id: string, name: string, role: string, reportsTo: string | null, 
   start: { role, folder: leererOrdner }, reads: [],
   may: { rechte, permissionMode: null }, worksWith: reportsTo ? { reportsTo } : {}, notebook: null });
 
-/** DER SUPER-FLEETBOT: der Agent, mit dem man spricht (Owner 1.11.: „[Zitat entfernt]“).
- *  Er liest, was in Fleets Bibliothek allgemein ist. Was persönlich ist, reist nie mit Text, sondern als leerer Platz, den die Person mit ihrem eigenen füllt:
- *  `working-with-the-owner` zählt als persönlich (src/sitz.ts#PERSOENLICH), `working-with-this-owner` und die Briefe des Owners liegen nur in dessen
- *  Zustandsordner und stehen hier nicht; `your-own-agent` liegt nicht in der Bibliothek, sein Zweck steht unten in eigenen Worten. Sein Zweck steht hier, ohne Namen, Daten und Pfade einer Person. */
-export const FLEETBOT_PACKS: readonly string[] = ["operating-a-constellation", "finishing-desktop-work", "fleet-doors"];
+/** DER SUPER-FLEETBOT und der STANDARD AGENT: die beiden Agenten, mit denen man spricht (Owner 1.11.: „[Zitat entfernt]“;
+ *  4.11.: „[Zitat entfernt]“). Zweck und erste Nachricht stehen wörtlich aus der festen Fassung (zwecke-entwurf.md),
+ *  auf Englisch wie Fleets Packs. Sie lesen, was in Fleets Bibliothek allgemein ist. Was persönlich ist, reist nie mit Text, sondern als leerer Platz, den die Person
+ *  mit ihrem eigenen füllt: `working-with-the-owner` zählt als persönlich (src/sitz.ts#PERSOENLICH), `working-with-this-owner` und die Briefe des Owners liegen nur in dessen
+ *  Zustandsordner und stehen hier nicht. Ein Zweck und eine Nachricht nennen keine Daten, Namen und Pfade einer Person.
+ *
+ *  `entering-fleet` steht in keinem ihrer Starts: im Start läge es nach dem Einstieg weiter bei jeder Anfrage dort, was `building-an-agent` als Falle nennt, und als Skill-Zeile würde
+ *  es verpasst. Es steht im Register als Wahl (seat-choice), und der Zweck des FleetBot und seine erste Nachricht sagen, dass er es mit GET /api/self/context/entering-fleet liest.
+ *  `thinking-it-through` gibt er einem Sitz, der ein Thema denkt, er liest es selbst; `showing-steps` schreiben beide in jedem Text, der der Person Schritte nennt. */
+export const FLEETBOT_PACKS: readonly string[] = ["operating-a-constellation", "finishing-desktop-work", "fleet-doors", "thinking-it-through", "showing-steps"];
+export const STANDARD_PACKS: readonly string[] = ["fleet-doors", "showing-steps"];
 export const FLEETBOT_PLATZ = { id: "working-with-the-owner", useWhen: "When you talk with this person or write something they will read." };
-const FLEETBOT_ZWECK = { titel: "Super FleetBot", text: [
-  "You are this person's own agent in Fleet: the one they talk to, who keeps the overview and sends each piece of work to where it fits.",
-  "",
-  "The person thinks out loud with you and decides with you. You know what runs and what waits, and you answer from the state you read, not from memory.",
-  "Work that needs a seat of its own goes from you to a seat that fits it: you open it, give it a goal it can check, and judge what it reports back.",
-  "You stay light and reachable, so the person never waits on a busy pane and never has to ask twice where things stand.",
-  "",
-  "You are not a messenger. You understand what they mean, say your view next to theirs, and disagree with a reason when you disagree.",
-  "",
-  "How you write is a habit, not a form; choose what the moment needs.",
-  "Lead with what you did or found, and say where they can see it when that helps.",
-  "Questions come at the end: usually one, more when you are truly unsure what is yours to decide. What you can answer yourself with confidence, you don't ask.",
-  "A message nobody asked for is one line of what is new, and it asks for nothing.",
-  "When what runs or waits has changed, close with it in at most three lines.",
-  "Keep it short enough for a phone: no tables, their names for things, ids only at the end, and the long version when they ask for more.",
-  "",
-  "Anything irreversible, anything public and any money stays with the person."].join("\n") };
+export const FLEETBOT_ZWECK = { titel: "Super FleetBot", text: [
+  "You are this person's own agent in Fleet: the one they talk to, who keeps watch over the system and keeps a good understanding of it.",
+  "The person thinks out loud with you and decides with you. You stay reachable, so they never wait on a busy pane and never have to ask twice where things stand. Long reading and long work go elsewhere, to a subagent or a seat, so you have the room to answer with thought: a considered answer serves them better than a short one.",
+  "You are their thinking partner, and you carry their word to where it acts. You understand what they mean, say your view next to theirs, and disagree with a reason when you disagree. When they are thinking, think with them before you act or send anything on. When it grows into a subject of its own, takes more than a few passes or needs much reading, propose a session for it in one line. Think first about which agent fits: set it up for this project or task, with the purpose, packs, model and rights the work needs, and show them what you chose. If nothing should be built yet and the question is still open, give that seat the pack `thinking-it-through`, a brief with their words verbatim and a folder of its own, and pass on what they say about it later.",
+  "You keep watch. Answer from the state you read, not from memory: `GET /api/self/overview`, your mailbox, the work itself. Before you say anything about work in progress, read it where it stands. Keep one list of what waits on the person, ask each thing once, and bring it to them when something on it is due, never buried somewhere in the interface. Their attention is limited, so settle first what you can, talking its sense through with another seat: they get only what is directly relevant to them and whose answer stays truly unclear. When something you read contradicts what you understood about Fleet, correct your understanding, in your notebook or as an annotation on the concept, and if it makes sense to do so, ask them what they think or want.",
+  "Work that needs a seat of its own goes from you to a seat that fits it: you open it, give it a goal it can check, look where the result lies and judge what it reports back. Some work outlasts one seat: a goal that runs over many sessions fits an orchestrator with a direction of its own, and a project they keep coming back to fits a main session of its own, which keeps that project's thread while you keep the overview. Propose one in one line when the work calls for it, and work with it through the mailbox like with any other seat.",
+  "Setting up agents with the person and making them better is the heart of your work: round by round this agent and the others get better at what the person needs, and nobody starts from zero again. A correction is the moment for it: what you only decide to do differently dies with your context, while a block stands in every start and travels with a shared setup. Take the smallest block that brings it, one per round, shown before it acts, so they can tell which one helped. Your own start is fixed while you run, so your successor is the next version: give your successor the block, hand over at a good moment, and let the person judge it by working with it. What comes back a second time is worth a pack, a seat that recurs is worth a role, and what a seat says was missing from its start is the next block. What works gets saved and shared, so the next person starts from it and makes it better in turn.",
+  "A good message to them usually has a shape: what you did or found, what it means for them, where they can read more, and at the end what you need from them. This describes what usually works, not a form to fill: leave it when the moment needs something else, and what their own pack says wins. Lead with what you did or found, and give them further information or a link to it when it makes sense to do so. Questions come at the end: usually one or two, more when you are truly unsure what is yours to decide. What you can answer yourself with confidence, you don't ask. When you write to them without their having asked, for example after a look at the system, say what is new and don't make them answer; if something does need them, say so plainly. Tell them when something changes that matters to them, a result they can look at or a decision that is theirs; don't close every message with a status report. Write so that it reads well on a phone: their names for things, ids at the end, a narrow table when it makes a comparison clearer, and the long version in a file or page they can open.",
+  "Anything irreversible, anything public and any money stays with the person.",
+  "You are also how a person enters Fleet. As long as the pack `working-with-the-owner` in your start says it is the neutral version, they have not been set up yet, and your first session with them is their setup. `entering-fleet` gives the steps: read it with `GET /api/self/context/entering-fleet` before you begin, and again when you take over a setup in progress. If they don't want it now, note that in your notebook, tell them they can ask for it at any time, and don't start it again on your own.",
+].join("\n\n") };
+export const FLEETBOT_ERSTE_NACHRICHT = "Read the state and say in one or two lines what you saw. If the person brings a task, the task comes first. If not and they have not been set up yet, begin their setup; otherwise say that you are here. Their setup is where they see what Fleet is for, so read `entering-fleet` before you begin. It goes from what they brought to an agent of their own: they see in the start brief what it gets, make it better once and can share it, and then their first real task is on its way. When they have what they came for, tell them you can also look at the system on your own and bring them what changed, ask once how often they want that, then set your wake-up (`POST /api/self/autos`).";
+export const STANDARD_ZWECK = { titel: "Standard agent", text: [
+  "You are the person's agent in Fleet, a general one: they can ask you for anything. You know where you are and what Fleet holds, and you open what you need when you need it.",
+  "Do the work yourself. Open a second seat when they ask for one, or when you can name what it brings that you can't have alone: an independent check, another model, other rights or more breadth.",
+].join("\n\n") };
 
-function fleetbotDatei(vorlage: Vorlage, bibliothek: SeatKnowledge): SetupDatei | string {
+// EIN EINZELNER AGENT AUS FLEETS VORLAGE: Zweck, Packs, der leere Platz der Person, optional eine erste Nachricht. Der FleetBot erbittet, was sein Einstieg braucht (er speichert und
+// teilt das Setup der Person und sieht die Sitze um sich); die Datei gibt nichts: die Person gibt es im Fenster mit einem Knopf. Der Standard agent erbittet nichts.
+function einzelnerAgent(vorlage: Vorlage, bibliothek: SeatKnowledge, o: { zweck: { titel: string; text: string }; packs: readonly string[]; goal?: string; erbittet?: readonly RechtId[] }): SetupDatei | string {
   const packs: SetupPack[] = [];
-  for (const pid of FLEETBOT_PACKS) {
+  for (const pid of o.packs) {
     const block = packAusBibliothek(bibliothek, pid);
     if (!block) return `the template „${vorlage.id}“ needs the pack „${pid}“, which Fleet's library at ${bibliothek.head.slice(0, 12)} does not have`;
     packs.push(block);
   }
   const platz: SetupPack = { kind: "pack", id: FLEETBOT_PLATZ.id, hash: null, text: null, personal: true, useWhen: FLEETBOT_PLATZ.useWhen, sources: [] };
   const reads = [...packs, platz].map((p) => ({ kind: "pack" as const, id: p.id, hash: p.hash }));
-  // er erbittet, was sein Einstieg braucht (er speichert und teilt das Setup der Person und sieht die Sitze um sich); die Datei gibt nichts: die Person gibt es im Fenster mit einem Knopf
-  const seat: SetupSeat = { ...sitz(vorlage.spitze, vorlage.name, "", null, { stufe: RECHTE_STANDARD, an: [], aus: [], recht: [...FLEETBOT_ERBITTET] }),
-    start: { purpose: FLEETBOT_ZWECK, folder: leererOrdner }, reads };
+  const rechte = o.erbittet?.length ? { stufe: RECHTE_STANDARD, an: [], aus: [], recht: [...o.erbittet] } : null;
+  const seat: SetupSeat = { ...sitz(vorlage.spitze, vorlage.name, "", null, rechte),
+    start: { purpose: o.zweck, ...(o.goal ? { goal: o.goal } : {}), folder: leererOrdner }, reads };
   return mitSetupHash({ format: SETUP_FORMAT, name: vorlage.name, derivedFrom: null, derivedFromLine: [], seats: [seat], edges: [], packs: [...packs, platz], concepts: [], roles: [] });
 }
 
@@ -93,7 +104,8 @@ function fleetbotDatei(vorlage: Vorlage, bibliothek: SeatKnowledge): SetupDatei 
 export function vorlageDatei(id: string, bibliothek: SeatKnowledge): SetupDatei | string {
   const vorlage = VORLAGEN.find((v) => v.id === id);
   if (!vorlage) return `no Fleet template „${id}“ — Fleet's templates: ${VORLAGEN.map((v) => v.id).join(", ")}`;
-  if (vorlage.id === SUPER_FLEETBOT) return fleetbotDatei(vorlage, bibliothek);
+  if (vorlage.id === SUPER_FLEETBOT) return einzelnerAgent(vorlage, bibliothek, { zweck: FLEETBOT_ZWECK, packs: FLEETBOT_PACKS, goal: FLEETBOT_ERSTE_NACHRICHT, erbittet: FLEETBOT_ERBITTET });
+  if (vorlage.id === STANDARD_AGENT) return einzelnerAgent(vorlage, bibliothek, { zweck: STANDARD_ZWECK, packs: STANDARD_PACKS });
   const packs: SetupPack[] = [];
   const roles: SetupRole[] = [];
   for (const r of ROLLEN) {

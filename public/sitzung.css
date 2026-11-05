@@ -329,7 +329,10 @@
   /* a way is open (Design, Import): on a phone it takes the place of the ready list, so it is not pushed below the fold */
   .k15sitz .sfweg .sfbereit, .k15sitz .sfweg .sfmehr { display: none; }
   .k15sitz .sfbereit { padding: 10px 12px; gap: 10px; }
-  .k15sitz .sfbereit .sfav, .k15sitz .sfbereit .sfagher { display: none; }
+  .k15sitz .sfbereit .sfav { display: none; }
+  /* the mark (ready-made · Start here · Team · your team) stays: on a phone it takes its own line under the name and the sentence, so the person still sees which row is which (Prüfung Stück 6, D3) */
+  .k15sitz .sfbereit { flex-wrap: wrap; }
+  .k15sitz .sfbereit .sfagher { order: 1; flex: 1 0 100%; margin-left: 0; text-align: left; }
   .k15sitz .sf.s2 .sfrepos { display: none; }
   .k15sitz .sf.s1 .sfhood { display: none; }
   .k15sitz .sfhero { grid-template-columns: 1fr; }

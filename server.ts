@@ -19,7 +19,7 @@ import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
 import { agentMdBlock, agentMdDerTuer, agentMdGeladen, type AgentMd } from "./server/agentmd";
 import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein } from "./server/korrektur-stein";
 import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SlotSelbst } from "./server/selbst-einrichten";
-import { eigenerPackDerTuer, liesEigenePacks, schreibEigenenPack } from "./server/eigene-packs";
+import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { fernpostAbgelehnt, istAnthropic, persoenlichAbgelehnt, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
@@ -9463,7 +9463,8 @@ const sitzBild = (x: Slot): SitzBild => ({ slot: x.id, openedAt: x.openedAt, cwd
 async function selfKonstellationTuer(s: Slot, req: Request): Promise<Response> {
   const kinder = geoeffneteKinder(slots.map(sitzTatsache), { slot: s.id, cwd: s.cwd!, linie: s.linie }).map((k) => slots[k.slot - 1]!);
   const r = await konstellationDerTuer(await readJson(req), { oeffnerin: sitzBild(s), kinder: kinder.map(sitzBild), root: seatRoot(), dir: STATE_DIR,
-    behalten: weitergebbareRechte(s.rechte, rechteRollen(s)),
+    // dieselbe Hand wie an der Agenten-Tür (selfAgentenTuer: vonSitzFremd): ein Kind und ein Sitz aus einer fremden Datei speichern mit der Marke
+    fremd: !!s.openedBy || await sitzIstFremd(s), behalten: weitergebbareRechte(s.rechte, rechteRollen(s)),
     wissen: async () => (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge, historie: () => liesHistorie(STATE_DIR, 5000) });
   return json(r.body, r.status);
 }
@@ -9786,7 +9787,8 @@ function slotWahlenVon(s: Slot): SlotWahlen {
     packMcp: s.packMcp.map((m) => m.name), worktree: !!s.worktree, gebildeteRolle: s.rolleStein?.id ?? null };
 }
 // DIE HERKUNFT EINES SITZES AUS EINER FREMDEN DATEI (server/pack-herkunft.ts): der Agent, aus dem er startete, kam aus einer Datei, die nicht Fleets Vorlage ist
-// (server/agenten.ts#agentIstFremd), oder seine Position stammt aus einer importierten Konstellation (sie trägt den Setup-Hash der Datei). Sie bleibt
+// (server/agenten.ts#agentIstFremd), oder seine Position stammt aus einer importierten Konstellation (sie trägt den Setup-Hash der Datei) oder aus einer, die ein Kind
+// oder ein Sitz aus einer fremden Datei gespeichert hat (sie trägt die Marke `fremd`). Sie bleibt
 // über Kopie, Änderung des Owners und Speichern eines Sitzes daraus erhalten.
 async function sitzIstFremd(s: Slot): Promise<boolean> {
   if (s.agent) {
@@ -9797,7 +9799,8 @@ async function sitzIstFremd(s: Slot): Promise<boolean> {
     const gespeichert = await k15Gespeichert();
     const liste = gespeichert && typeof gespeichert === "object" && "konstellationen" in gespeichert && Array.isArray(gespeichert.konstellationen) ? gespeichert.konstellationen : [];
     const form = liste.find((k: unknown) => !!k && typeof k === "object" && (k as Record<string, unknown>).id === s.sitz!.konst);
-    if (form && typeof (form as Record<string, unknown>).setupHash === "string") return true;
+    // eine Datei von außen trägt den Setup-Hash; ein Team, das ein Kind oder ein Sitz aus einer fremden Datei speicherte, trägt die Marke `fremd` (schreibeMehrSitz)
+    if (form && (typeof (form as Record<string, unknown>).setupHash === "string" || (form as Record<string, unknown>).fremd === true)) return true;
   }
   return false;
 }
@@ -44863,6 +44866,12 @@ async function seatKnowledgeFor(cwd: string, harness: string | null, borrow = fa
   const packs: SeatKnowledge["packs"][number][] = [...registerPacks];
   // ...and the packs a session wrote (server/eigene-packs.ts): in the catalog, wörtlich im Start, but only for a seat that chose one
   // (bibliothekGewaehlt); one that shares an id with the register stays out — the register's comes first
+  // ...except the person's own place (PLATZ_DER_PERSON_ID, Stück 6): their pack of that id takes the register's neutral text in its place, for every seat of this Fleet, and stays personal
+  for (const eigen of liesEigenePacks(STATE_DIR)) if (eigen.id === PLATZ_DER_PERSON_ID) {
+    const i = packs.findIndex((pack) => pack.id === eigen.id);
+    if (i >= 0) packs[i] = { ...packs[i]!, text: eigen.text, sources: [{ path: tildePfad(eigen.pfad), anchor: `# ${eigen.titel}` }], personal: true as const,
+      ...(eigen.geaendertVon ? { geaendertVon: `Slot ${eigen.geaendertVon.slot} · ${new Date(eigen.geaendertVon.am).toISOString().slice(0, 16).replace("T", " ")}` } : {}) };
+  }
   for (const eigen of liesEigenePacks(STATE_DIR)) if (!packs.some((pack) => pack.id === eigen.id))
     packs.push({ id: eigen.id, useWhen: eigen.useWhen, sources: [{ path: tildePfad(eigen.pfad), anchor: `# ${eigen.titel}` }], text: eigen.text,
       weg: "start", privat: true, ...(eigen.personal === true ? { personal: true as const } : {}),
@@ -54631,11 +54640,12 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       const noRight = verlangeRecht(s, "text.pack", "POST /api/self/packs", "write a context pack another seat can read");
       if (noRight) return noRight;
-      const pk = eigenerPackDerTuer(await readJson(req), registerIds(), positionRole(s) === "orchestrator");
-      if (!pk.ok) return json({ error: pk.error }, 400);
       // WER ES ÜBERSCHREIBEN DARF (server/pack-herkunft.ts): die eigene Linie und der eigene gespeicherte Agent; ein Sitz der Person auch die Packs ihrer anderen Sitze (quer: der
-      // alte Text bleibt, die Leser sehen „changed by“); ein Kindsitz und ein Sitz aus einer fremden Datei nur ihre eigenen
-      const lage = { slot: s.id, linie: s.linie, agent: s.agent?.id ?? null, fremd: !!s.openedBy || await sitzIstFremd(s) };
+      // alte Text bleibt, die Leser sehen „changed by“); ein Kindsitz und ein Sitz aus einer fremden Datei nur ihre eigenen; den Platz der Person (working-with-the-owner) schreiben sie nie
+      const fremdArt = s.openedBy ? "kind" as const : await sitzIstFremd(s) ? "datei" as const : false as const;
+      const lage = { slot: s.id, linie: s.linie, agent: s.agent?.id ?? null, fremd: fremdArt !== false };
+      const pk = eigenerPackDerTuer(await readJson(req), registerIds(), positionRole(s) === "orchestrator", fremdArt);
+      if (!pk.ok) return json({ error: pk.error }, pk.status ?? 400);
       const alt = liesEigenePacks(STATE_DIR).find((x) => x.id === pk.pack.id) ?? null;
       const darf = darfUeberschreiben(alt, lage, (linie) => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null);
       if (!darf.ok) return json({ error: darf.error, ...(darf.anSlot !== null ? { an: { kind: "session", slot: darf.anSlot } } : {}) }, 409);
@@ -54667,7 +54677,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // DIE MARKE VON SITZ (server/agenten.ts#vonSitz): nur diese Tür schreibt mit der Marke des Sitzes, der speichert — das
       // Owner-Tor darunter ruft denselben agentenServer ohne sie, und alles bleibt dort, wie es war.
       if (url.pathname === "/api/self/konstellationen") return await selfKonstellationTuer(s, req);
-      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s)) }, s.id));
+      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, vonSitzFremd: !!s.openedBy || await sitzIstFremd(s), sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s)) }, s.id));
     }
     // WHAT A SEAT GIVES ITS SUCCESSOR ON TOP (Slot.selbst, server/selbst-einrichten.ts; owner 24.10. über Slot 6: without his click, as long
     // as it shows afterwards): packs and a purpose, only text. Set for its own slot, in force with its succession; a restart keeps the

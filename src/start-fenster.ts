@@ -6,7 +6,7 @@
 // start read the same fields, so the Fassung hash the brief shows is the one the door checks.
 import { el, api, baseName, flotte, starte, zeigeSlot, meldung } from "./k15-haupt";
 import { icon, type IconName } from "./icons";
-import { S, antwort, hole, info, lies, oeffneOrdner, planUrl, render, repoZeilen, tilde, type St } from "./k15-zustand";
+import { S, antwort, hole, info, lies, oeffneOrdner, planUrl, render, repoZeilen, tilde, toast, type St } from "./k15-zustand";
 import type { PlanRolle } from "./k15-entwurf-modell";
 import { ordnerFokus, repoMenue } from "./k15-repo";
 import { agentVon, agentWort, effortVon, harnessOptionen, modelleVon, standardAgent } from "./k15-agent";
@@ -19,6 +19,8 @@ import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
 import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
+import { PACK_GIBT } from "./pack-saetze";
+import { absageKeinAgent } from "./import-absage";
 
 // an agent as GET /api/agenten lists it (server/agenten.ts#AgentAnsicht), with `zuletzt` for this repo
 export interface AgentZeile {
@@ -56,7 +58,7 @@ export interface FensterStand {
   // „Share…“ shows what travels before the file is made; a dropped file shows what it starts and asks before it is written
   teilen: TeilenStand | null; einfuhr: EinfuhrStand | null;
 }
-export interface VorlageZeile { id: string; name: string; satz: string; spitze: string; sitze: number }
+export interface VorlageZeile { id: string; name: string; satz: string; marke: string; spitze: string; sitze: number }
 export const fensterStand0 = (): FensterStand => ({ schritt: 1, wechsel: false, liste: "agenten", agenten: new Map(), vorlagen: null, alle: false, startet: null, ordnerOffen: false, agent: null, name: "",
   wahl: normal(), basis: normal(), fremd: [], offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false,
   speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null, teilen: null, einfuhr: null });
@@ -418,7 +420,7 @@ function bereit(s: St, l: AgentZeile[]): Bereit[] {
     const da = v.sitze === 1 ? l.find((a) => a.vorlage === v.id) : undefined;
     if (da) genommen.add(da.id);
     const spitze = v.sitze > 1 ? l.find((a) => a.id.startsWith("sitz:") && a.id.endsWith(`/${v.spitze}`) && a.name.startsWith(`${v.name} · `)) : undefined;
-    out.push({ key: `vorlage:${v.id}`, name: da?.name ?? v.name, satz: v.satz, her: "ready-made", vorlage: v, ...(da ? { agent: da } : {}), ...(spitze ? { sitz: spitze.id.slice(5) } : {}) });
+    out.push({ key: `vorlage:${v.id}`, name: da?.name ?? v.name, satz: v.satz, her: v.marke, vorlage: v, ...(da ? { agent: da } : {}), ...(spitze ? { sitz: spitze.id.slice(5) } : {}) });
   }
   // A TEAM FROM A FILE gets its start line too (Stück 5, Punkt 7): one row per saved team that is not one of Fleet's templates, starting at its top seat
   const teams = new Map<string, AgentZeile[]>();
@@ -544,6 +546,9 @@ async function startDirekt(s: St, b: Bereit): Promise<void> {
     if (!k) return;
     if ("agent" in k) agent = k.agent; else sitz = `${k.konst}/${b.vorlage.spitze}`;
   }
+  // AN AGENT THAT ASKS FOR RIGHTS IS NOT STARTED PAST THEM (Prüfung Stück 6, D6; Orchestratorin: „Auch der FleetBot bittet, und sie gibt sie mit dem Knopf“): the one-click start
+  // opens its page first, where „Give these rights“ stands; an agent that asks for nothing starts at once, as before
+  if (agent?.erbeten && erbetenWorte(agent.erbeten).length) { z.busy = false; z.startet = null; oeffne(s, agent); return; }
   const n = planUrl(repo, "nur-ordner", {}, {}, sitz ? { sitz } : {});
   const p = await lies(agent ? `${n}&agent=${encodeURIComponent(agent.id)}` : n);
   if (S !== s) return;
@@ -594,7 +599,7 @@ const post = (url: string, body: unknown, method = "POST"): Promise<Response | n
 // IMPORT: first what the file starts, asks and leaves empty (Stück 5, Punkt 5), then the writing. Dropping a file writes nothing.
 async function importiere(s: St, f: File): Promise<void> {
   let datei: unknown;
-  try { datei = JSON.parse(await f.text()); } catch { s.sitz.fehler = `${f.name} is not an agent file (no JSON).`; render(); return; }
+  try { datei = JSON.parse(await f.text()); } catch { s.sitz.fehler = absageKeinAgent(f.name); render(); return; }
   const roh = datei && typeof datei === "object" && "datei" in datei ? (datei as { datei: unknown }).datei : datei;
   // ONE DOOR FOR EVERY SETUP FILE (server/setup-datei.ts#importiereSetup): fleet-setup/1, and the older agent and constellation files; without schreiben it only reads
   const r = await post("/api/setups/import", { datei: roh });
@@ -625,14 +630,14 @@ async function schreibeImport(s: St, geben: boolean): Promise<void> {
       if (S !== s) return;
       if (k?.agent) agent = k.agent;
     }
-    meldung(`Imported „${agent.name}“.${weg}`);
     oeffne(s, agent);
+    toast(`Imported „${agent.name}“.${weg}`);
     return;
   }
   // a file of several seats: each seat shows under the agents of every repo
   Object.assign(z, { liste: "agenten", fehler: null });
-  meldung(`Imported „${j.konstellation!.name}“ with ${mehrzahl(j.konstellation!.seats, "seat")}.${weg}`);
   render();
+  toast(`Imported „${j.konstellation!.name}“ with ${mehrzahl(j.konstellation!.seats, "seat")}.${weg}`);
 }
 function platzWort(p: string): string {
   const [art, ...rest] = p.split(":"), id = rest.join(":");
@@ -856,18 +861,6 @@ const GIBT: Readonly<Record<string, string>> = {
   branch: "Works on its own branch; brings its work back when done.",
   succession: "Hands its work to a fresh session before it runs out of room.",
 };
-// ...and each of Fleet's packs; one the window doesn't know says when it is read, in the library's words
-const PACK_GIBT: Readonly<Record<string, string>> = {
-  "working-with-the-owner": "Answers you short and leaves your decisions to you.",
-  "who-it-is-for": "Checks its work from the user's side, not only with tests.",
-  "building-an-agent": "Helps you improve how this agent works, round by round.",
-  "advanced-features": "Knows Fleet's extras: second computer, helpers, test instances.",
-  "no-longer-humans-gentle": "When it hands work to other agents, it asks them for proof.",
-  "your-seat-in-fleet": "Checks its work and brings it back the way Fleet expects.",
-  "sharpening-an-order": "Sharpens its orders before it sends them to other sessions.",
-  "system-concept": "Knows what Fleet is and where it is going.",
-  "sharpen3": "Turns your rough order into a sharp one, on request.",
-};
 // a pack with variants is one stone with a choice (Soll 6); its name without the variant, and one line of what differs
 const STEIN_NAME: Readonly<Record<string, string>> = { "no-longer-humans-gentle": "No longer working with humans" };
 const VARIANTE_SATZ: Readonly<Record<string, string>> = { "no-longer-humans-gentle": "gentle: where a wrong result costs most · hard: every time" };
@@ -985,7 +978,7 @@ const DAZU: Readonly<Record<string, (w: Wahl, s: St) => void>> = {
   succession: (w, s) => { w.schwelle = s.env?.migratePct ?? 40; },
 };
 const WEG: Readonly<Record<string, (w: Wahl) => void>> = {
-  task: (w) => { w.aufgabe = null; }, rights: (w) => { w.rechte = null; },
+  task: (w) => { w.aufgabe = null; }, rights: (w) => { w.rechte = null; w.recht = []; },
   branch: (w) => { w.branch = null; w.notizbuch = false; }, notebook: (w) => { w.notizbuch = false; },
   succession: (w) => { w.schwelle = null; },
 };
@@ -995,7 +988,7 @@ const WEG: Readonly<Record<string, (w: Wahl) => void>> = {
 // rule set for a program that cannot read it; Fleet's own choices (packs, branch, first task) stay
 function nurClaudeAus(w: Wahl): void {
   w.eigeneRegeln = true; w.gedaechtnis = true; w.hooks = true; w.pluginsAus = []; w.agentenAus = []; w.mcpAus = []; w.tools = null;
-  w.permissionMode = null; w.planFirst = false; w.rechte = null; w.notizbuch = false; w.schwelle = null;
+  w.permissionMode = null; w.planFirst = false; w.rechte = null; w.recht = []; w.notizbuch = false; w.schwelle = null;
 }
 
 function kacheln(s: St, fj: Fassung, fn: Fassung | null): Map<string, Kachel> {
@@ -1555,8 +1548,8 @@ async function speichere(s: St, name: string): Promise<void> {
   // what the preview said of it before this save is over: the tile says what the agent does now, and a start takes the hash of now (the owner's rule at server/agenten.ts takes the mark with the change)
   s.plaene.clear();
   Object.assign(z, { agent: a, name: a.name, basis: structuredClone(z.wahl), speichern: false, nameEntwurf: null, fehler: null, letzte: null });
-  meldung(`Saved as „${a.name}“. It shows under the agents of every repo.`);
   render();
+  toast(`Saved as „${a.name}“. It shows under the agents of every repo.`);
 }
 // SHARE: first what travels, then the file (Stück 5, Punkt 4). The file is made at the door when the list is read and again after each switch, so what is downloaded is what was shown.
 async function teile(s: St): Promise<void> {
@@ -1639,8 +1632,11 @@ async function gibRechte(s: St, a: AgentZeile): Promise<void> {
   s.plaene.clear();
   const z = s.sitz;
   Object.assign(z, { agent: k, name: k.name });
-  meldung(`„${k.name}“ now has the rights it asked for.`);
+  // the page shows the level the agent now carries, so its rights chip stands at once (an unsaved change of the page stays)
+  const g = wahlAus(k.wahlen).wahl;
+  for (const w of [z.wahl, z.basis]) { w.rechte = g.rechte; w.recht = [...g.recht]; }
   render();
+  toast(`„${k.name}“ now has the rights it asked for.`);
 }
 async function loesche(s: St): Promise<void> {
   const z = s.sitz, a = z.agent;
@@ -1654,8 +1650,8 @@ async function loesche(s: St): Promise<void> {
     return;
   }
   if (s.repo) z.agenten.delete(s.repo);
-  meldung(`„${a.name}“ is deleted.`);
   zurueck(s);
+  toast(`„${a.name}“ is deleted.`);
 }
 async function los(s: St): Promise<void> {
   const z = s.sitz, p = plaene(s), a = p.a, w = z.wahl;

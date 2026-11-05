@@ -24,6 +24,27 @@ describe("die Tür", () => {
   });
 });
 
+describe("der Platz der Person (working-with-the-owner)", () => {
+  const platz = { ...gut, id: "working-with-the-owner", text: "# Working with the owner\n\nIhr Text." };
+  const mitRegister = new Set(["made-with-love", "working-with-the-owner"]);
+  test("ein Sitz der Person schreibt ihn, und er ist persönlich", () => {
+    expect(eigenerPackDerTuer(platz, mitRegister)).toEqual({ ok: true, pack: { ...platz, personal: true } });
+  });
+  test("ein Kind und ein Sitz aus einer fremden Datei bekommen ihn nie, mit 409, und schreiben mit einer eigenen Kennung wie sonst", () => {
+    const abgelehnt = eigenerPackDerTuer(platz, mitRegister, false, "kind");
+    expect(abgelehnt).toMatchObject({ ok: false, status: 409 });
+    expect(abgelehnt.ok === false && abgelehnt.error).toContain("only a seat of the person");
+    expect(eigenerPackDerTuer({ ...platz, personal: false }, mitRegister, false, "datei").ok).toBe(false);
+    expect(eigenerPackDerTuer({ ...platz, id: "mein-agent" }, mitRegister, false, "kind")).toMatchObject({ ok: true });
+  });
+  test("die Absage zeigt nie auf niemanden: das Kind an seinen Öffner, ein Sitz aus einer Datei, den die Person selbst öffnete, an die Person", () => {
+    const text = (fremd: "kind" | "datei"): string => { const a = eigenerPackDerTuer(platz, mitRegister, false, fremd); return a.ok ? "" : a.error; };
+    expect(text("kind")).toContain("the seat that opened you");
+    expect(text("datei")).not.toContain("the seat that opened you");
+    expect(text("datei")).toContain("Tell the person");
+  });
+});
+
 describe("die Datei", () => {
   test("geschrieben und gelesen ist derselbe Pack; ein zweites Schreiben ersetzt; eine kaputte Datei wird übersprungen", () => {
     const erst = schreibEigenenPack(dir, gut, "Slot 8", 123);

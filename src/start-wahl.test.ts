@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { RECHT_IDS } from "../session-rechte";
 import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN } from "./start-wahl";
 
 describe("the choices of the start window, read by the doors", () => {
@@ -201,5 +202,53 @@ describe("eine Datei bittet, sie gibt nichts", () => {
     expect(dateiHash({ setupHash: h, name: "x" })).toBe(h);
     expect(dateiHash({ name: "x" })).toBeNull();
     expect(dateiHash(null)).toBeNull();
+  });
+});
+
+// Stück 6, Rechte im Start-Brief: was die Person auf der Seite gegeben hat, steht im Chip der Rechte, in Worten und ohne Kennung, und geht mit jedem Speichern und Start mit
+describe("the rights an agent was given", () => {
+  const gegeben = { rechte: { stufe: "bauen", an: [], aus: [], recht: ["setup.save", "overview.fleet"] } };
+  test("the rights entry names the level and then each right in words, never an id", () => {
+    const { wahl } = wahlAus(gegeben);
+    const wort = abweichungen(wahl).find((d) => d.id === "rights")?.wort;
+    expect(wort).toBe("Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet");
+    expect(wort).not.toContain("setup.save");
+  });
+  test("an agent given a level only reads as before: the level alone", () => {
+    const nur = wahlAus({ rechte: { stufe: "bauen", an: [], aus: [] } }).wahl;
+    expect(nur.recht).toEqual([]);
+    expect(abweichungen(nur).map((d) => d.wort)).toEqual(["Rights: Builds"]);
+    expect(abweichungen(normal())).toEqual([]);
+  });
+  // D-A: a change of the model must not take the rights the person gave
+  test("a save after a change of the model keeps the rights: the body carries the level and the single rights", () => {
+    const { wahl } = wahlAus(gegeben);
+    wahl.model = "claude-sonnet-5-5";
+    const body = speicherBody("Der Bot", wahl, null) as { wahlen: Record<string, any> };
+    expect(body.wahlen.model).toBe("claude-sonnet-5-5");
+    expect(body.wahlen.rechte).toEqual({ stufe: "bauen", an: [], aus: [], recht: ["setup.save", "overview.fleet"] });
+  });
+  test("a start with an unsaved change sends the same rights to the preview and to the door, and the line says what starts", () => {
+    const { wahl } = wahlAus(gegeben);
+    wahl.effort = "high";
+    expect(tuer(wahl).rechte).toEqual({ stufe: "bauen", an: [], aus: [], recht: ["setup.save", "overview.fleet"] });
+    expect(JSON.parse(vorschau(wahl).rechte!)).toEqual({ stufe: "bauen", an: [], aus: [], recht: ["setup.save", "overview.fleet"] });
+    expect(abweichungen(wahl).find((d) => d.id === "rights")?.wort).toContain("save an agent as its own setup");
+  });
+  test("a change of the level keeps the single rights; the agent as saved is what a change is compared with", () => {
+    const { wahl } = wahlAus(gegeben);
+    const basis = structuredClone(wahl);
+    wahl.rechte = "lesen";
+    expect(tuer(wahl).rechte).toEqual({ stufe: "lesen", an: [], aus: [], recht: ["setup.save", "overview.fleet"] });
+    expect(gleich(wahl, basis)).toBe(false);
+    expect(gleich(basis, wahlAus(gegeben).wahl)).toBe(true);
+    expect(gleich(basis, wahlAus({ rechte: { stufe: "bauen" } }).wahl)).toBe(false);
+  });
+  // D-B: one source for the words of the rights
+  test("every right has its words, so no line or request shows a raw id", () => {
+    for (const id of RECHT_IDS) {
+      const w = erbetenWorte({ recht: [id] });
+      expect([id, w.length, w[0] !== id && /\s/.test(w[0] ?? "")]).toEqual([id, 1, true]);
+    }
   });
 });

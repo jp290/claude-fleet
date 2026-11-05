@@ -133,8 +133,8 @@ export function setupAusSitzen(e: SitzEingang): { datei: SetupDatei; hinweise: s
 }
 
 /** DAS SPEICHERN: derselbe Schreibweg wie ein Import, mit der Marke des Sitzes im Autor („the session in slot N“). */
-export async function speichereKonstellation(datei: SetupDatei, dir: string, jetzt: number, vonSlot: number): Promise<{ id: string; name: string; seats: number }> {
-  const r = await schreibeMehrSitz(datei, {}, dir, jetzt, { autor: `the session in slot ${vonSlot}`, satz: "saved from the seats of a session" });
+export async function speichereKonstellation(datei: SetupDatei, dir: string, jetzt: number, vonSlot: number, fremd = false): Promise<{ id: string; name: string; seats: number }> {
+  const r = await schreibeMehrSitz(datei, {}, dir, jetzt, { autor: `the session in slot ${vonSlot}`, satz: "saved from the seats of a session", ...(fremd ? { fremd: true as const } : {}) });
   return r.konstellation as { id: string; name: string; seats: number };
 }
 
@@ -142,6 +142,8 @@ export async function speichereKonstellation(datei: SetupDatei, dir: string, jet
  *  und ihre lebenden Kinder. Die Antwort nennt die Kennung und den Weg zur Datei. */
 export interface TuerQuellen {
   oeffnerin: SitzBild; kinder: readonly SitzBild[]; root: string; dir: string; behalten?: ReadonlySet<string>;
+  /** die Hand ist nicht die der Person: ein Kind, oder ein Sitz aus einer fremden Datei (server.ts#sitzIstFremd). Die Konstellation trägt dann die Marke `fremd`, wie ein Import */
+  fremd?: boolean;
   wissen: () => Promise<SeatKnowledge | null>; historie: () => Promise<readonly StartEintrag[]>; jetzt?: () => number;
 }
 export async function konstellationDerTuer(body: Record<string, unknown> | null, q: TuerQuellen): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -154,6 +156,6 @@ export async function konstellationDerTuer(body: Record<string, unknown> | null,
   const jetzt = q.jetzt?.() ?? Date.now();
   const d = setupAusSitzen({ name, oeffnerin: q.oeffnerin, kinder: q.kinder, root: q.root, dir: q.dir, behalten: q.behalten, wissen: await q.wissen(), historie: await q.historie() });
   if (typeof d === "string") return { status: 409, body: { error: d } };
-  const k = await speichereKonstellation(d.datei, q.dir, jetzt, q.oeffnerin.slot);
+  const k = await speichereKonstellation(d.datei, q.dir, jetzt, q.oeffnerin.slot, q.fremd === true);
   return { status: 201, body: { ok: true, konstellation: k, hinweise: d.hinweise, datei: `GET /api/self/setups/${k.id}/datei` } };
 }

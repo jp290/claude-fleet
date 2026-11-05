@@ -201,7 +201,7 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
     expect(await startOf(1)).toContain(`--- ${ID} `);
     const sPi = await startOf(2);
     expect(sPi).toContain("--- fleet-doors (");
-    expect(sPi).not.toContain(ID);
+    expect(sPi).not.toContain(`--- ${ID} `); // the pack's block; fleet-doors may name the id
   }, LIFE_DEADLINE_MS * 2);
 
   test("das Kind erbt den persönlichen Pack einer Öffnerin nie, auch nicht das Kind einer Claude-Öffnerin; der Rest ihrer Wahl kommt an (Owner 5.11.: „[Zitat entfernt]“)", async () => {

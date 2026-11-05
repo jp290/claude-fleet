@@ -8,12 +8,12 @@ import { agentAnDerTuer, eigeneAnsicht, kopie, liesAgenten, SUPER_FLEETBOT } fro
 import { importiereSetup, mitSetupHash, setupAusKonstellation, type SetupDatei } from "./setup-datei";
 import { sitzDerTuer } from "./sitz-reise";
 import type { SeatKnowledge } from "./sitz-wissen";
-import { vorlageDatei } from "./vorlagen";
+import { FLEETBOT_PACKS, vorlageDatei } from "./vorlagen";
 
 const ordner: string[] = [];
 afterAll(() => { for (const o of ordner) rmSync(o, { recursive: true, force: true }); });
 const frisch = (): string => { const o = mkdtempSync(join(tmpdir(), "fremde-fragen-")); ordner.push(o); return o; };
-const PACKS = ["operating-a-constellation", "finishing-desktop-work", "fleet-doors"].map((id) => ({ id, useWhen: "Read when it fits.",
+const PACKS = [...FLEETBOT_PACKS].map((id) => ({ id, useWhen: "Read when it fits.",
   sources: [{ path: `docs/packs/${id}.md`, anchor: `# ${id}` }], text: `# ${id}\n\nText of ${id}.`, weg: "start" as const }));
 const BIB: SeatKnowledge = { tree: "fleet", repoRoot: "/r", head: "c0ffee", packs: PACKS };
 const FELDER = ["harness", "model", "effort", "permissionMode", "rechte", "tools", "weglassen", "bibliothek", "konzepte", "notizbuch", "remote", "autoModeEnvironment", "schwelle"] as const;

@@ -21,7 +21,7 @@ export const RECHT_WAS: Readonly<Record<RechtId, string>> = {
   "setup.import": "import a setup file",
   "role.form": "form a role of its own",
   "branch.passt": "give „passt“ on the tip of a seat it opened, so that seat may land it",
-  "overview.fleet": "see every seat in the overview, as the Orchestratorin does",
+  "overview.fleet": "see every seat that runs in Fleet",
   "owner.bot": "be the owner's own bot: his Info offers a page that holds only the chat with this seat",
 };
 

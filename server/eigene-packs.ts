@@ -109,29 +109,37 @@ export function liesEigenePacks(stateDir: string): EigenerPack[] {
 /** DER PACK AN DER TÜR (POST /api/self/packs): genau id, useWhen, text. `register` sind die Ids aus Fleets Register: ein eigener Pack
  *  schattet keinen von dort. Den privaten Pack des Owners schreibt nur die Orchestratorin (`orchestratorin`): er steht in ihrem Start,
  *  und sie läuft ohne Classifier, also wäre er sonst eine Tür jeder Session in ihren Start (Slot 1, 26.10.). Rein. */
-export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>, orchestratorin = false):
-  { ok: true; pack: { id: string; useWhen: string; text: string; personal?: true } } | { ok: false; error: string } {
+export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>, orchestratorin = false, fremd: false | "kind" | "datei" = false):
+  { ok: true; pack: { id: string; useWhen: string; text: string; personal?: true } } | { ok: false; error: string; status?: number } {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
   if (!b) return { ok: false, error: 'expected { "id", "useWhen", "text" }' };
-  const fremd = Object.keys(b).filter((k) => !["id", "useWhen", "text", "personal"].includes(k));
-  if (fremd.length) return { ok: false, error: `a pack is only text — the door reads id, useWhen, text, personal, not ${fremd.join(", ")}` };
+  const unbekannt = Object.keys(b).filter((k) => !["id", "useWhen", "text", "personal"].includes(k));
+  if (unbekannt.length) return { ok: false, error: `a pack is only text — the door reads id, useWhen, text, personal, not ${unbekannt.join(", ")}` };
   if (b.personal !== undefined && typeof b.personal !== "boolean") return { ok: false, error: "personal must be true or false" };
   if (b.personal === true && b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin writes it` };
   if (typeof b.id !== "string" || !PACK_ID.test(b.id)) return { ok: false, error: "id must be lowercase letters, digits and hyphens (at most 80)" };
-  if (register.has(b.id)) return { ok: false, error: `„${b.id}“ is a pack of Fleet's register — give yours its own id` };
+  // DER PLATZ GEHÖRT DEN SITZEN DER PERSON (Prüfung Stück 6, D1): wer ihn zuerst schreibt, ersetzt den neutralen Text im Start aller ihrer Sitze und sperrt ihre eigenen Sitze aus
+  // (pack-herkunft.ts: die Marke „fremd“ des ersten Schreibers). Ein Kind (`fremd: "kind"`, es hat einen Öffner) und ein Sitz aus einer fremden Datei (`"datei"`, ihn öffnete die Person selbst) bekommen ihn darum nie; das Kind schlägt ihn seinem Öffner vor, der andere der Person (R2: die Absage zeigt nie auf niemanden).
+  if (b.id === PLATZ_DER_PERSON_ID && fremd) return { ok: false, status: 409, error: `„${b.id}“ is the person's own place in every start — only a seat of the person writes it. ${fremd === "kind" ? "Propose your text to the seat that opened you, or" : "Tell the person: they write it from a seat of their own, or"} write yours under another id.` };
+  if (register.has(b.id) && b.id !== PLATZ_DER_PERSON_ID) return { ok: false, error: `„${b.id}“ is a pack of Fleet's register — give yours its own id` };
   if (b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin writes it` };
   if (typeof b.useWhen !== "string" || !b.useWhen.trim() || b.useWhen.length > USE_WHEN_MAX || /[\r\n]/.test(b.useWhen))
     return { ok: false, error: `useWhen must be one line of at most ${USE_WHEN_MAX} characters: the moment to read it` };
   if (typeof b.text !== "string" || !titelVon(b.text)) return { ok: false, error: "text must begin with its title line `# …`" };
   const text = b.text.trim();
   if (Buffer.byteLength(text) > EIGENER_PACK_MAX_BYTES) return { ok: false, error: `text is larger than ${EIGENER_PACK_MAX_BYTES / 1000} KB` };
-  return { ok: true, pack: { id: b.id, useWhen: b.useWhen.trim(), text, ...(b.personal === true ? { personal: true as const } : {}) } };
+  return { ok: true, pack: { id: b.id, useWhen: b.useWhen.trim(), text, ...(b.personal === true || b.id === PLATZ_DER_PERSON_ID ? { personal: true as const } : {}) } };
 }
 
 /** THE OWNER'S PRIVATE PACK (owner 26.10.: the personal part of working-with-the-owner must not be published). The pack itself lives
  *  in Fleet's state dir and is written by the Orchestratorin through POST /api/self/packs; no sentence of it stands in this tree. Here
  *  only its id, so the Orchestratorin's start can find it when it exists. */
 export const PRIVATER_OWNER_PACK_ID = "working-with-this-owner";
+
+/** DER PLATZ DER PERSON (Stück 6, Punkt 5; Owner 4.11.: „[Zitat entfernt]“):
+ *  ein eigener Pack mit dieser Kennung darf geschrieben werden, obwohl die Kennung im Register steht, und er ersetzt dort den neutralen Text für jeden Sitz dieser Fleet
+ *  (server.ts#seatKnowledgeFor). Er ist immer persönlich: sein Text steht in keiner geteilten Datei, ein `personal: false` im Body gibt ihn nicht frei. */
+export const PLATZ_DER_PERSON_ID = "working-with-the-owner";
 
 /** Der Hash dessen, was die Person freigibt: useWhen und Text. */
 export const packFreigabeHash = (useWhen: string, text: string): string => new Bun.CryptoHasher("sha256").update(`${useWhen}\n${text.trim()}`).digest("hex").slice(0, 16);

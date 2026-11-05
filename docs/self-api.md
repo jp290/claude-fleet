@@ -9,7 +9,7 @@ Owner-Credentials behalten ihre Berechtigung unabhängig vom Audit-Actor: ein Co
 `{kind:"owner"}` erfasst (`?token=` in der Adresse gilt nur für den Login auf `/`, keine API-Route nimmt es); ein Owner-Bearer mit gültigem `x-fleet-self-token` derselben
 Anfrage als `{kind:"session",slot,openedAt,role,label,via:"owner-bearer"}`. `label` ist der Klartext
 zum Zeitpunkt der Anfrage, `role` bleibt `lane|main|generic`. Ohne gültigen Self-Token steht der
-Owner-Bearer als `{kind:„[Zitat entfernt]“}` im Ledger und bleibt voll berechtigt. Die Self-Türen prüfen
+Owner-Bearer als `{kind: unknown}` im Ledger und bleibt voll berechtigt. Die Self-Türen prüfen
 weiter ihren eigenen Self-Token, auch wenn daneben eine Owner-Credential mitgeschickt wird.
 
 ## Credential-Auflösung
@@ -257,7 +257,7 @@ composer occupied (<N> chars); typed once it is empty"`, und sobald der Composer
 Fleet ihn genau einmal und bucht `lastResult: "sent"` (Audit `auto_fire` mit `parked`). Fleet leert
 dabei nie einen Entwurf und schickt kein Enter dahinter. Ein wiederkehrendes Auto wird nicht
 geparkt: es behält seinen nächsten Lauf. Wie lange so etwas wartet und wann der Owner davon hört,
-steht unter §watch („[Zitat entfernt]“).
+steht unter §watch (Abschnitt `Geparkt hinter einem Entwurf`).
 
 
 ## watch — `POST /api/self/watch`
@@ -498,8 +498,8 @@ wird dabei nicht vergeben (seit 2026-10-19, bau/ohne-owner-token Schnitt 0):
 
 In beide Rollen setzt der Owner per `POST /api/slots/:id/rename`.
 
-**Die Linie bleibt auf ihrem Slot (seit 2026-09-22, `server.ts#respawnInPlace`; Owner 2026-09-21: „[Zitat entfernt]“
-).** Jede Schiene — generisch,
+**Die Linie bleibt auf ihrem Slot (seit 2026-09-22, `server.ts#respawnInPlace`; Owner 2026-09-21: Mit dem Band soll
+die Session einfach auf ihrem Slot bleiben).** Jede Schiene — generisch,
 Program-MAIN, wie seit 2026-09-12 die Lane — beendet die Vorgängerin (`handoff`) und öffnet die
 Nachfolgerin AUF DEMSELBEN Slot, im selben cwd, mit Modell/Harness der Vorgängerin: gleicher Slot, neues
 `openedAt`, neues Token. Es gibt keine Grace-Frist mehr, in der beide leben, und „kein freier Slot" ist kein
@@ -642,8 +642,8 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   `complete` folgte; die Regelbuch-Reihenfolge (commit, handoff-Report, succeed) bleibt intakt.
   Ist der neueste Report `complete`, nennt der 409 seit 2026-09-21 den eigenen Grund („the work is
   reported done … go idle and let the MAIN decide") — fertige Arbeit braucht keinen Staffelstab.
-  (b) der Deckel `FLEET_LANE_SUCCEED_MAX` — **seit 2026-09-21 Default 0 = aus** (Owner: „[Zitat entfernt]“
-  ; Anlass: Lane f29538f8 nach 5
+  (b) der Deckel `FLEET_LANE_SUCCEED_MAX` — **seit 2026-09-21 Default 0 = aus** (Owner: die
+  Nachfolgen selbst nicht begrenzen, höchstens ein weiches Signal; Anlass: Lane f29538f8 nach 5
   Nachfolgen bei 36 % Kontext mitten in der Arbeit gestoppt). Gesetzt bleibt er eine Notbremse:
   so viele Successionen JE Zeile (originId), dann 409 mit Hinweis auf `needs-main` und GENAU EINE
   Owner-Attention (`blocked`, auf die offene Zeile dedupliziert; eine Program-lose Lane bekommt
@@ -663,7 +663,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   sonst der Verweis auf den handoff-Report, der zwischen MAIN-Auftrag und Lane-Entscheid
   unterscheidet) und die letzte Entscheidung der MAIN zu dieser Zeile (neuestes `decision` auf
   einem Fleet-Report der Zeile: Disposition + Grund wörtlich; ohne Entscheidung deren benannte
-  Absenz statt der alten Festsätze „[Zitat entfernt]“ und „[Zitat entfernt]“) — und denselben
+  Absenz statt der alten Festsätze `Kontext voll` und `Auftrag unverändert`) — und denselben
   Footer wie die Gründung (`server.ts#laneExitFooter`), dessen Übergabe-Satz an der Harness hängt:
   eine Codex-Lane kompaktiert sich selbst und bekommt keinen succeed-Hinweis.
 - **`carry` ist auf dieser Schiene 409**, nicht ignoriert: der `handoff`-Report IST der eine Übergabekanal
@@ -714,8 +714,8 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   nimmt `atThreshold`: `null` (der Fleet-Wert, wird nicht gespeichert), `hint`, `compact` oder `succeed`; eine
   Lane nimmt nur `hint` oder `compact` (`succeed` = 409 `lane-succeed`, sie gibt mit ihrem handoff-Report
   weiter), anderes = 400 `bad-at-threshold`. **Der Fleet-Wert ist seit 18.10. `hint` für jede Art**
-  (`server/succession.ts#fleetChoiceOf`; Owner 07.08.: „[Zitat entfernt]“,
-  18.10. Z132: „[Zitat entfernt]“ auf „[Zitat entfernt]“).
+  (`server/succession.ts#fleetChoiceOf`; Owner 07.08.: Die Übergabe soll ganz am Ende die Session selbst machen;
+  18.10. Z132: Ja auf die Frage, ob Fleet bis zum Umbau nur noch anstoßen und keine Session mehr selbst ersetzen soll).
   Fleet ersetzt eine Session nur, wenn sie oder der Owner `succeed` (oder `compact`) ausdrücklich wählt; vorher war
   der Fleet-Wert seit K9 S3b-2 `succeed` außer für die Lane. **Claude Codes eigene Kompaktierung** ist beim Start nur
   dann aus, wenn Fleet an der Obergrenze selbst handelt (Schwelle > 0 und Wahl `succeed`/`compact`,
@@ -730,7 +730,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   nichts in Claudes Warteschlange) und erst nach dem Hinweis, der die Handlung nennt (außer `nudge: false`):
   `compact` tippt `/compact` ohne Zustell-Kopf (Pfad `threshold-compact`), `succeed` geht durch die Owner-Tür
   ohne Turn an die Vorgängerin (`handleOwnerSucceed` mit `stillWanted`; Audit `main_succession`
-  „threshold-triggered“; ihr Brief sagt „VON FLEET AUSGELÖST“, der des Owner-Knopfs „[Zitat entfernt]“). Der
+  „threshold-triggered“; ihr Brief sagt `VON FLEET AUSGELÖST`, der des Owner-Knopfs `VOM OWNER AUSGELÖST`). Der
   Hinweis bei `succeed` bittet die Session, selbst weiterzugeben (stehende Übergabe, dann am Ende ihres Schritts
   `POST /api/self/succeed`); Fleets neue Session ist der Rückfall (Owner 18.10.). Je Gespräch eine Handlung je 15 min, Audit `threshold_act`. Die succession facts
   tragen `atThreshold` (die wirksame Wahl), `fleetChoice` (der Fleet-Wert dieser Session), `choices` und
@@ -757,7 +757,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   ein Nicht-claude-Harness 409 `harness` (das Band gilt nur für claude), ein unbekannter Slot 404.
   Gemessen in `e2e/self-token.ts`.
 - **keepCache — den Prompt-Cache warm halten, bevor er abläuft** (seit 2026-10-08; ein Schalter seit
-  K9 S2, 2026-10-13, Owner 13.10.: „[Zitat entfernt]“):
+  K9 S2, 2026-10-13, Owner 13.10.: Das Cache-Warmhalten soll sich einstellen lassen):
   dieselbe `PATCH`-Route nimmt `keepCache` (`true` · `false` · `null` = der Fleet-Wert für die Art Session)
   und `keepCacheIdleMin` (Vielfaches von 5 zwischen 5 und 55, Default 50 — unter der gemessenen
   Lebensdauer von 60 min, `docs/messungen/2026-10-07-cache-lebensdauer-nachfolge.md`); `GET`/`PATCH`
@@ -804,8 +804,8 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   Program-MAIN die Lineage-Einträge ihres Programs vor dem gerade gebundenen (`server.ts#programMainLineOf`
   — die Linie einer Program-MAIN ist die Program-ID, sie trägt keinen Linien-Record; `dropped` zählt mit),
   bei jeder anderen MAIN ihre Linien-Records, per Slot + `openedAt` einem Report zugeordnet. Da jede
-  Nachfolge in place läuft (§succeed), steht das Band dort, wo der Owner die Linie zuletzt sah. `null` heißt „[Zitat entfernt]“
-   (Retention, succeed ohne Report), nie „[Zitat entfernt]“. Bewusst NICHT im 2-s-Poll:
+  Nachfolge in place läuft (§succeed), steht das Band dort, wo der Owner die Linie zuletzt sah. `null` heißt nicht
+  aufgezeichnet (Retention, succeed ohne Report), nie nicht passiert. Bewusst NICHT im 2-s-Poll:
   die Leiste fragt einmal je (Slot, Occupant, Session). Gemessen in `e2e/lanes-lifecycle.ts` an der
   echten Staffelstab-Fixture.
 - **Eine vergangene Session lesen** (Owner-Route, seit 2026-09-21, das Band zeigt sie in der Pane):
@@ -881,10 +881,9 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
 
 ## handover — die stehende Übergabe und die Owner-Nachfolge (seit 2026-10-07)
 
-Owner 2026-10-06: „[Zitat entfernt]“
-
-
-feststeht." `POST /api/self/succeed` kostet die Vorgängerin einen letzten Turn, der ihren ganzen Kontext
+Owner 2026-10-06: Rechts soll ein Button eine neue Session beginnen, ohne der alten noch eine neue
+Anfrage zu schicken; dafür muss die Session wissen, dass die Übergabe ab einem bestimmten Punkt
+feststeht. `POST /api/self/succeed` kostet die Vorgängerin einen letzten Turn, der ihren ganzen Kontext
 neu bezahlt; ↻ restart setzt dieselbe Unterhaltung fort. Zwei Türen schließen die Lücke:
 
 - **`POST /api/self/handover`** (self-token) — `{"intent": "…"}` ODER `{"pointer": "pfad.md#anker"}`,
@@ -932,7 +931,7 @@ neu bezahlt; ↻ restart setzt dieselbe Unterhaltung fort. Zwei Türen schließe
   im Moment des Kills, Bindungsschnitt auf die neue Belegung, Begleit-Programs mit. Kein `carry`. Die
   stehende Übergabe geht NICHT in den Record (der bleibt Byte für Byte, was die Self-Tür erfasst),
   sondern als Abschnitt hinter den Founding-Brief: `intent` wörtlich bzw. der `pointer`, mit Schreibzeit,
-  Alter und dem Satz „[Zitat entfernt]“ — der Record ist im Moment der
+  Alter und dem Satz `wo beide sich widersprechen, gilt der Record` — der Record ist im Moment der
   Übergabe gemessen, die stehende Übergabe davor. Seit 2026-10-11 trägt auch `POST /api/self/succeed`
   der Standard-Program-MAIN die stehende Übergabe ihrer Belegung so im Brief (`server.ts#selfStandingHandoverLines`,
   hinter dem Record, mit demselben Vorrangsatz); vorher kam sie nur über diese Owner-Tür an. Danach der Transkript-Rest wie oben. Antwort wie
@@ -945,11 +944,12 @@ neu bezahlt; ↻ restart setzt dieselbe Unterhaltung fort. Zwei Türen schließe
   wenn keine steht) neben dem vorhandenen `lastOutput` und `now`.
 
 **Eine stehende Übergabe hält den Schwellen-Hinweis nicht auf** (W3 Auftrag 16, Owner 01.11.: früh und zwischen zwei Aufträgen
-übergeben, „[Zitat entfernt]“). Bis dahin schwieg `tickMigrate` unter der Obergrenze, solange eine „frische“ stehende
+übergeben, zwei kleine Sessions statt einer großen). Bis dahin schwieg `tickMigrate` unter der Obergrenze, solange eine `frische` stehende
 Übergabe stand; frisch zählte nur getippten Text, und ein Bauer blieb so nach jeder Übergabe frisch, bis zur Obergrenze. Jetzt kommt
 der eine Hinweis je Gespräch an der Basis, mit oder ohne stehende Übergabe, nur nicht in einen kalten Cache und nicht in eine Pane,
 deren Nachfolge schon unterwegs ist. Der Hinweis der Standard-Program-MAIN nennt die stehende Übergabe als Alternative.
-**An der Obergrenze handelt Fleet** (K9 S3b; Bauleitung 14.10. für den Owner nach Mangel 65: „[Zitat entfernt]“): Einen zweiten Hinweis gibt es nicht
+**An der Obergrenze handelt Fleet** (K9 S3b; Bauleitung 14.10. für den Owner nach Mangel 65: Die Obergrenze gilt für jede
+Session ohne Ausnahme, auch wenn eine fertige Übergabe bereitliegt): Einen zweiten Hinweis gibt es nicht
 (`server/succession.ts#MAX_NUDGES`, ein Hinweis je Gespräch seit K16 Runde C); an der Obergrenze kommt die gewählte Handlung, die neue
 Session über dieselbe Owner-Tür, die die stehende Übergabe liest.
 
@@ -959,8 +959,8 @@ stehende Übergabe 17 Einträge / 3899 Zeichen. Obergrenze: Ritual (~0,7 KB) + 2
 
 ## branches land — eine Session landet ihren eigenen Branch (seit 2026-10-18)
 
-Owner Z132, 18.10.: „[Zitat entfernt]“
- Der Owner drückt „[Zitat entfernt]“ im Menü des Branches (`POST /api/branches/seen` mit der Spitze, die das Board
+Owner Z132, 18.10.: Eine Session landet ihren Branch nach dem `passt` selbst, und `passt` ist ein Knopf im Menü der
+git-Struktur. Der Owner drückt `Looks good` im Menü des Branches (`POST /api/branches/seen` mit der Spitze, die das Board
 zeigt); danach landet die Session die Charge selbst:
 
 ```sh
@@ -972,8 +972,8 @@ curl -X POST http://<fleet-host>:<port>/api/self/branches/land -H "x-fleet-self-
   eine Gegenprobe — ein fremder Branch gibt 403; eine Session ohne eigenen Branch (Haupt-Checkout, Lane, losgelöst) 404.
 - Gelandet wird nur, wenn das „passt“ auf genau der Spitze von jetzt steht (sonst 409 mit der Spitze, auf die es zielt)
   und ein brauchbarer Merge-Check vorliegt (`bun ci/merge-check.ts <branch> --base <chargeBase>`; sonst 409 mit dem Grund).
-  `squash` wie an der Owner-Tür; „[Zitat entfernt]“ gibt es hier nicht.
-- **Statt des „passt“ auf jeder Spitze steht die ZUSAGE des Repos** (28.10.): `POST /api/branches/zusage {"repo": "<pfad>", "zusage": true}` an der Owner-Tür setzt EIN stehendes Wort
+  `squash` wie an der Owner-Tür; `ohne Merge-Check` gibt es hier nicht.
+- **Statt des `passt` auf jeder Spitze steht die ZUSAGE des Repos** (28.10.): `POST /api/branches/zusage {"repo": "<pfad>", "zusage": true}` an der Owner-Tür setzt EIN stehendes Wort
   für das Repo, `{"zusage": false}` nimmt es zurück. Sie ist standardmäßig aus, liegt in `fleet.json` unter
   `landZusagen` (überlebt den Neustart) und ersetzt nur das „passt“ auf der Spitze — nie den grünen Merge-Check, nie
   den Audit nach dem Land, und die Owner-Tür prüft sie nicht. `GET /api/self/branch` und `GET /api/branches` zeigen
@@ -1070,13 +1070,14 @@ curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H "x-fleet-self-token: $F
 
 ## setups — `POST /api/self/agenten`, `POST /api/self/agenten/:id/kopie`, `GET /api/self/setups/:id/datei`, `POST /api/self/setups/import` (seit 2026-10-30, Richtung Schritt 4)
 
-Das Setup als solches in der Hand des Sitzes (Owner 29.10.: „[Zitat entfernt]“). Drei Rechte, die kein Rollenbundel trägt — der Owner vergibt sie je Sitz (`POST /api/slots/<id>/rechte`);
+Das Setup als solches in der Hand des Sitzes (Owner 29.10.: Ein Sitz richtet einen anderen Agenten
+ganz ein und ändert auch dessen Setup). Drei Rechte, die kein Rollenbundel trägt — der Owner vergibt sie je Sitz (`POST /api/slots/<id>/rechte`);
 ohne Recht antwortet die Tür 409 mit `missingRight`:
 
 - **`setup.save`** — `POST /api/self/agenten` nimmt denselben Body wie `POST /api/agenten` (`name`, `wahlen`, `agentMd?`,
   auch `vonSlot`; an dieser Tür nennt `vonSlot` nur den eigenen Platz — das Setup eines fremden Sitzes speichert der
-  Owner), und `POST /api/self/agenten/<id>/kopie` kopiert einen bestehenden Agenten zu einem eigenen, der „[Zitat entfernt]“ und
-  „derived from“ trägt. Dieselbe Route wie am Owner-Tor (`server/agenten.ts#agentenRoute`).
+  Owner), und `POST /api/self/agenten/<id>/kopie` kopiert einen bestehenden Agenten zu einem eigenen, der `copy of` und
+  `derived from` trägt. Dieselbe Route wie am Owner-Tor (`server/agenten.ts#agentenRoute`).
 - **`setup.export`** — `GET /api/self/setups/<id>/datei` exportiert die Setup-Datei eines eigenen Agenten oder einer
   gespeicherten Konstellation; dieselbe Route wie am Owner-Tor (`server/setup-datei.ts#setupRoute`). Persönliches Wissen
   reist nur als leerer Platz — eine Datei mit persönlichem Text verweigert die Tür.
@@ -1174,8 +1175,8 @@ Owner (`PUT /api/agenten/<id>` hinter seinem Tor) nimmt die Marke — dann öffn
 
 ## constellation — `GET /api/self/constellation` (seit 2026-10-30, F6)
 
-Ein Sitz sieht die Konstellation, in der er steht — nicht sich selbst (Owner 29.10.: Agenten sollen „[Zitat entfernt]“; die Tür auf den
-eigenen Aufbau nannte er „[Zitat entfernt]“, darum zeigt diese nie die eigenen Steine). Self-Token, kein Recht, nur lesen. Antwort `{ me, seats }`:
+Ein Sitz sieht die Konstellation, in der er steht — nicht sich selbst (Owner 29.10.: Agenten dürfen die anderen Agenten ansehen und nachvollziehen; eine Tür auf den
+eigenen Aufbau wollte er nicht, darum zeigt diese nie die eigenen Steine). Self-Token, kein Recht, nur lesen. Antwort `{ me, seats }`:
 
 - **`me`**: `slot`, `role` (`{id,name}` einer gebildeten Rolle oder `null`), `reportsTo` (die Öffnerin, sonst die Position über seiner; `{slot, name, state}`) und
   `position` (`{konst,pos,name}`, wenn er aus einer gespeicherten Konstellation startete).
@@ -1193,7 +1194,8 @@ curl -s "$FLEET_SELF_URL/api/self/constellation" -H "x-fleet-self-token: $FLEET_
 
 ## seats und roles — `POST /api/self/seats/open`, `POST /api/self/roles`, `GET /api/self/roles`, `GET /api/self/roles/:id/datei` (seit 2026-10-30, Richtung Schritt 5)
 
-Agenten richten Agenten und Rollen ein (Owner 29./30.10.: „[Zitat entfernt]“). Zwei Türen, die bisher nur der Owner hatte:
+Agenten richten Agenten und Rollen ein (Owner 29./30.10.: Jeder Agent, jede Rolle und jede Konstellation
+lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
 
 - **`seat.open`** (Bundel generic, MAIN, Orchestratorin) — `POST /api/self/seats/open` öffnet einen Sitz in einem ORDNER, nicht nur
   einen Branch des eigenen Repos. Body wie die Owner-Tür `POST /api/slots/<n>/open`: `cwd` (Pflicht), `harness`, `model`, `effort`,
@@ -1205,14 +1207,14 @@ Agenten richten Agenten und Rollen ein (Owner 29./30.10.: „[Zitat entfernt]“
   - **Ordner:** unter `FLEET_SELF_SEAT_ROOT` (aufgelöst, Symlinks eingeschlossen); ohne die Variable das Home des Nutzers, keine
     Verweigerung — eine ungezäunte Session kann ohnehin jeden Befehl als dieser Nutzer laufen lassen, der Zaun hält über `kindNieWeiter`.
     Ein Ordner außerhalb: 409 mit der Wurzel im Satz.
-  - **Deckel:** `FLEET_SELF_SEAT_CAP` (Standard 3) lebende Sitze, die diese Session über ihren Platz geöffnet hat
+  - **Deckel:** `FLEET_SELF_SEAT_CAP` (Standard 5) lebende Sitze, die diese Session über ihren Platz geöffnet hat
     (`server/selbst-sitze.ts#geoeffneteKinder`); der Satz nennt die Zahl. Die Zahl aller Sitze begrenzt weiter `FLEET_MAX_SESSIONS`.
   - **Postfach:** die Öffnerin und das Kind sind einander Gegenüber, zwei Kinder derselben Öffnerin auch (`server.ts#folderPeers`).
   - **`bibliothek`:** wie an der Owner-Tür, mit einer Grenze (F3, 2026-10-30): eine Liste Pack-Ids aus Fleets Bibliothek gibt dem Kind genau diese
     (`["setting-up-agents"]`, wörtlich im Start; eine unbekannte oder private Id ist 400), `false` keine, `true` oder nichts die Voreinstellung des
     Ordners — `true` schaltet an dieser Tür nie die ganze Bibliothek an. Vorher warf die Tür eine Liste weg (`bibliothekDerTuer`, Abnahme 22.10.);
     sie gibt nur Text, den jeder Sitz mit Self-Token ohnehin über `GET /api/self/context/<id>` ausleiht. Dasselbe gilt an `POST /api/self/branches/open`.
-    **Ein Kind erbt an dieser Tür nichts von seiner Öffnerin** (Owner 5.11.: „[Zitat entfernt]“): weder ihre Bibliothekswahl noch die Packs, die sie
+    **Ein Kind erbt an dieser Tür nichts von seiner Öffnerin** (Owner 5.11.: ein persönlicher Pack geht nur mit, wenn ihn jemand ausdrücklich nennt): weder ihre Bibliothekswahl noch die Packs, die sie
     sich selbst gab (`Slot.selbst`); ohne `bibliothek` im Body startet es wie jeder Sitz an dieser Tür. Nur `POST /api/self/branches/open` erbt beides, und auch dort
     nie einen persönlichen Pack (einen eigenen, einen mitgereisten, einen mit der Marke `personal`), weder in der Wahl noch in den Packs
     (`server/selbst-einrichten.ts#erbeDerTuer`). Ein geerbter Pack steht in Start und Fassung des Kindes als `+` Zeile mit der Öffnerin und ihrem Slot als Autor
@@ -1243,7 +1245,7 @@ Agenten richten Agenten und Rollen ein (Owner 29./30.10.: „[Zitat entfernt]“
     sie schon hat; sonst fiele die Rolle still aus `liesShelf`, Mangel 165). Öffnet der Owner einen Sitz aus einer Position der importierten
     Konstellation (`sitz: "<konst>/<pos>"`, Owner-Tür und Branch-Tür, auch die Vorschau `GET /api/founding-plan?…&sitz=`) und hat er die Rechte
     der Rolle bestätigt, trägt der Sitz die Rolle (`Slot.rolleStein`): ihr Starttext steht in der Fassung, ihre Adresse geht an ihn. Die
-    Owner-Tür `POST /api/slots/<n>/open` nimmt auch `role: „[Zitat entfernt]“` (gebildet oder bestätigt, Bundel als Zusagen, ohne Deckel einer Öffnerin).
+    Owner-Tür `POST /api/slots/<n>/open` nimmt auch `role` mit einer Rollen-Id (gebildet oder bestätigt, Bundel als Zusagen, ohne Deckel einer Öffnerin).
     Bei der Nachfolge bleibt die Rolle auf jedem Harness; einer ohne Fleets Systemprompt (Codex, pi) liest ihren Starttext im Brief
     („YOUR ROLE (<id>) stays with the succession“).
 - **Ein Kind beenden:** `POST /api/self/seats/<slot>/end` (Recht `seat.open`, kein neues; Body leer oder `{"openedAt"}` aus der Antwort der Öffnung,
@@ -1267,7 +1269,7 @@ curl -X POST "$FLEET_SELF_URL/api/self/messages" -H "x-fleet-self-token: $FLEET_
 
 ## Bindung — eine MAIN, n Programs (seit 2026-10-06)
 
-Owner 2026-10-06 abends: „[Zitat entfernt]“ — je Projekt (Repo) genau eine dauerhafte MAIN mit
+Owner 2026-10-06 abends: je Projekt (Repo) genau eine dauerhafte MAIN mit
 Nachfolge; Programs sind endliche Vorhaben darin. Eine MAIN führt also n aktive Programs ihres
 Projekts zugleich. Bis dahin hieß ein zweites aktives Program auf derselben Belegung
 `ambiguous Program-MAIN binding` und nahm der Session jedes Recht.
@@ -1455,7 +1457,7 @@ Rund 12 KB davon sind fester Text (Rail, Rollenkarte, Anker, Korrekturen-Zeiger,
   Zerlegung, welcher Worker je Akt, gewöhnliche Reparatur und Integration, das Lesen eines
   zurückgegebenen Diffs und die kleinen reversiblen Änderungen im bestätigten Scope, die der
   Rollenabsatz ohnehin in der Pane lässt. Ein knapper Fall bleibt deiner: entscheiden, handeln und
-  im Report sagen, wie und warum. Dem Owner gehören **genau** die Grenzen aus „[Zitat entfernt]“ und
+  im Report sagen, wie und warum. Dem Owner gehören **genau** die Grenzen aus dem Abschnitt `Wo es endet` und
   nichts darüber hinaus. In der eigenen Hälfte wird nicht um Erlaubnis gefragt, in seiner nicht
   entschieden.
 - **Wo es endet:** weiter bis PLAYABLE-Evidenz — ein Artefakt, das ein Mensch ausführen kann und das
@@ -1495,12 +1497,12 @@ Rollenkarten in `docs/rollenkarten.md` sagen es für beide Seiten). Mechanik (`s
 - **Stau-Frist** (`server.ts#tickStallSensor`): Bleibt die Stau-Zeile offen und auf
   `stage:"orchestrator"`, hebt der Sensor sie nach `FLEET_STALL_ORCH_ACK_MS` ab `raisedAt`
   (Default 600000 ms = 10 min) genau einmal per `server.ts#escalateAttention` auf `owner`.
-  „[Zitat entfernt]“ heißt hier: Die Orchestratorin hat **beantwortet**, die Zeile ist nicht mehr `open`.
+  `Quittiert` heißt hier: Die Orchestratorin hat **beantwortet**, die Zeile ist nicht mehr `open`.
   Eine eigene Lese-Quittung gibt es dafür nicht; jede nicht mehr offene Zeile wird nicht eskaliert.
 - **Zählung auf dem 2-s-Poll:** `attentionOpen` zählt nur, was auf den Owner wartet;
   `attentionAtOrchestrator` zählt, was bei der Orchestratorin liegt, beide entfallen bei null. Gibt es
   keine eindeutige lebende Orchestratorin mehr, zählt eine dort geparkte Zeile zur Lesezeit wieder
-  beim Owner. Gespeichert bleibt `stage:„[Zitat entfernt]“`: eine Orchestratorin, die zurückkommt,
+  beim Owner. Gespeichert bleibt `stage` = `orchestrator`: eine Orchestratorin, die zurückkommt,
   findet die Zeile dort, wo sie lag. `GET /api/attention` sortiert Owner-offen, dann
   Orchestratorin-offen, dann geschlossen.
 - **`POST /api/attention/:id/escalate`** mit `{"reason":"…"}` (Pflicht, bis 4000 Zeichen; leer =
@@ -1515,7 +1517,7 @@ Rollenkarten in `docs/rollenkarten.md` sagen es für beide Seiten). Mechanik (`s
   `stage:"owner"`-Zeile ist 403. Diese Ablehnungen ändern weder Zeile noch Program-Inbox.
   Die Authentisierung erfolgt vor dem Lesen des Bodys; ein unautorisierter Aufruf erhält 401,
   ohne dass der JSON-Body gelesen wird.
-  Der Owner-Bearer antwortet weiterhin in beiden Stufen mit `answer.by:„[Zitat entfernt]“`. Jede Antwort
+  Der Owner-Bearer antwortet weiterhin in beiden Stufen mit `answer.by` = `owner`. Jede Antwort
   schreibt genau einen `attention-answer`-Zeiger in die Program-Inbox; identische Wiederholungen
   erhalten die gespeicherte Provenienz. Escalate bleibt hinter dem Owner-Bearer.
 - **Altbestand:** eine persistierte Zeile ohne `stage` lädt als `"owner"`.
@@ -1941,7 +1943,7 @@ der Pfad steht nur bei einer gelesenen Datei, der Receipt-Eintrag traegt Urteil 
 Zwei Grenzen: (1) **nur `claude` und `codex`** — jede Pi-Gruendung (`pi`, `pi-zai`, `pi-ox`, `pi-unfenced`)
 und `container` lassen ihn als `harness-unsupported` aus, eine gewaehlte Pack-Liste ist dort **409** vor dem
 Spawn (Owner-Disposition 804bc34a); (2) **nur Seed-ids** — ein Konzept, das kein Fleet-Seed nennt, wird
-nie gelesen (`missing`, „[Zitat entfernt]“), und ein privater Pack im
+nie gelesen (`missing`, `no Fleet seed declares this private source`), und ein privater Pack im
 Repo-Manifest ist `manifest-invalid`. Ohne Wurzel, ohne veroeffentlichte Version oder ohne Datei ist das
 Urteil `missing` mit Grund und ohne Pfad. Beweis bis zur Dateilesung in der gespawnten Pane:
 `e2e/konzepte.ts#privatePackHandover`; die Lese-Regel des Empfaengers `e2e/context-plan.ts#readDelivered`.
@@ -2037,7 +2039,7 @@ curl -s http://<fleet-host>:<port>/api/self/konzepte/k-owner-korrekturen/leseans
 **Antwort (200):** `{konzept, version, sha256, geltendeEintraege, ausloeser, volllesen, status, bindung}` aus
 der LETZTEN Fassung (`konzept-ledger.ts#konzeptLeseansicht`, gefaltet von `server.ts#korrekturFaltung`). Die
 `gilt`-Eintraege, deren `geltung` die Bindung trifft, stehen in genau EINER der beiden Listen, nach `modi`
-gefaltet (seit 2026-10-10, Owner 2026-10-09 „[Zitat entfernt]“): keine Bindung
+gefaltet (seit 2026-10-10, Owner 2026-10-09: filtern): keine Bindung
 nennt einen Arbeitsmodus, darum faellt nach `modi` nichts weg. `geltendeEintraege` traegt die Eintraege mit
 `modi: "*"` VOLL, je `{id, aussage, geltung, ersetzt}` — sie gelten in jeder Arbeit. `ausloeser` traegt jeden
 Eintrag mit eigenem Modus als Einzeiler `{id, modi, wann}`; `wann` ist ein Satz aus den Modi und dem
@@ -2413,8 +2415,8 @@ und löscht nichts; Neu-Registrieren bleibt der eigene Akt der Nachfolgerin übe
 
 ### Der Stand einer Lane (`GET /api/self/program-execution` → `lanes.rows`)
 
-Owner 2026-10-07: „[Zitat entfernt]“
-. Die Lane schreibt ihren Stand mit
+Owner 2026-10-07: Die MAIN soll ohne Umweg sehen, was auf dieser Lane
+fehlt, in einfacher Form. Die Lane schreibt ihren Stand mit
 `POST /api/self/handover {"intent": "…"}` (§handover oben); der neue ersetzt den alten, er überlebt
 einen Server-Neustart für dieselbe Belegung und erzeugt keinen fleet-report, keinen Inbox-Eintrag und
 keine Entscheidung. Die MAIN liest ihn neben den Git-Fakten in jeder Zeile von `lanes.rows`:
@@ -2996,8 +2998,8 @@ diese Herkunft bleibt nach Restart auch im Archiv erhalten. Owner-Dispositionen 
 
 **Den Brief einer EIGENEN Program-Zeile schärfen, und den Schreiber am Datensatz nennen (ACP-25,
 2026-09-11).** Bis dahin hatte eine Session, die eine Queue-Zeile präzisieren wollte, genau eine
-Tür: die Owner-Tür `POST /api/tasks/:id/brief`. Die schreibt hart `model:„[Zitat entfernt]“, edited:true`, und
-beide Renderstellen machen daraus die Worte *„[Zitat entfernt]“* / *„[Zitat entfernt]“*. Wer den Bearer
+Tür: die Owner-Tür `POST /api/tasks/:id/brief`. Die schreibt hart `model` = `owner` und `edited` = `true`, und
+beide Renderstellen machen daraus die Worte `edited by the owner` und `· yours`. Wer den Bearer
 hält, aber nicht der Owner ist, erzeugte damit **zwangsläufig eine Falschaussage über eine Person** —
 und eine, die ein Leser nicht als Verdacht liest, anders als `suspect: owner-token-outside-board`
 auf einer Land-Notiz. Der bisherige Ausweg (die Herkunft als erste Zeile IN den Brieftext) trägt,
@@ -3036,7 +3038,7 @@ verworfen — ein still ignoriertes Feld ist ein Feld, das der Aufrufer für ber
 genau diese drei sind die, deren ganzer Sinn ist, dass ein Aufrufer sie nicht benennen kann. Der
 Autor wird aus dem Slot des Tokens gestempelt.
 
-**Und sie überschreibt den Owner nicht.** Ein gepinnter Brief mit `by:„[Zitat entfernt]“` wird abgelehnt; ein
+**Und sie überschreibt den Owner nicht.** Ein gepinnter Brief mit `by` = `owner` wird abgelehnt; ein
 gepinnter Brief **ohne** Autor ebenso, mit eigenem Satz — der entstand, bevor Autoren aufgezeichnet
 wurden, ist also von dem des Owners nicht zu unterscheiden, und Abwesenheit ist nie Harmlosigkeit.
 Überschreibbar sind ein maschinell kompilierter Brief (`edited:false`) und die eigene frühere
@@ -3211,7 +3213,7 @@ als „die Notiz ist weg" und schickte dich eine Löschung suchen, die nie statt
 `taskIds`, `judgeableUnder` und ihre `verdicts` (die Task-Urteile, die auf ihr stehen). **`receipts` trennt zwei Abwesenheiten, die
 beide als leere Liste erscheinen:** `notes: []` mit `receipts: 0` heißt „kein Dispatch dieser Lane
 steht im Ledger" (ein vom Owner geöffneter Worktree, ein Receipt von vor N1), `notes: []` mit
-`receipts: n` heißt „[Zitat entfernt]“. `gone` nennt Ids, die der
+`receipts: n` heißt, der Join hat auf deiner Fläche nichts gefunden. `gone` nennt Ids, die der
 Receipt trägt und die Queue nicht mehr hält.
 
 `POST` nimmt `verdict` (`erledigt` | `widerlegt` | `offen`; alles andere **400**) und `text`
@@ -3273,8 +3275,8 @@ dessen Zeile gar nicht mehr auf der Queue steht und den darum kein Land je wirks
 Nicht-Naben-Datei seines Diffs enthält**: `touched: [{sha, branch, at}]`, neueste zuerst, Deckel 5.
 Naben (`server.ts`, `e2e/pins.ts`, `AGENTS.md`, `CLAUDE.md`) sind ausgeschnitten, sonst stempelte
 jedes Land jede offene Notiz. Ein Land ohne bekannte Integrations-Shas (beide Owner-⏏-Pfade landen
-bereits integrierte Arbeit) misst nichts und schreibt nichts — **Abwesenheit heißt „[Zitat entfernt]“
-, nie „unberührt".**
+bereits integrierte Arbeit) misst nichts und schreibt nichts — **Abwesenheit heißt: nichts
+aufgezeichnet, nie: unberührt.**
 
 
 
@@ -3509,7 +3511,7 @@ curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
   bleibt im Übrigen, was er war: er entlässt zusätzlich ein `awaiting: "owner"` am Slot der Task.
 - **Die öffnende Hälfte: `POST /api/self/criterion`** (Lane-Route, `server.ts#openCriterionAttention`).
   Ein erfolgreiches Ablegen (neu oder ersetzend) hält im selben State-Cut GENAU EINE offene
-  Owner-Attention je Task: `kind: „[Zitat entfernt]“`, `provenance.taskId` = die Gründungs-Task, Requester =
+  Owner-Attention je Task: `kind` = `decision`, `provenance.taskId` = die Gründungs-Task, Requester =
   der Lane-Slot, Text nennt `POST /api/tasks/<id>/criterion-confirm` und die erste Zeile des
   Kriteriums. Ein erneutes Ablegen schreibt den Text DIESER Zeile neu (gefunden über Slot + taskId,
   der Requester wird auf den aktuellen Occupant gezogen) statt eine zweite anzulegen; die Antwort
@@ -3560,8 +3562,8 @@ curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
   - **Lane** (409): `a lane has no program inbox — a lane files its result, its MAIN reads the inbox`.
   - **nicht gebunden** (409): `not the current bound MAIN of an active program — attention is raised
     by a program's own main session`, bzw. ohne `?program=` bei mehreren Programs der Wahl-Satz —
-    wörtlich die Sätze von `boundProgramForMain`, damit „[Zitat entfernt]“ und „[Zitat entfernt]“
-     zwei verschiedene Dinge bleiben.
+    wörtlich die Sätze von `boundProgramForMain`, damit `nicht gebunden` und `wähle eines deiner
+    Programs` zwei verschiedene Dinge bleiben.
   - **unbekannter Eintrag** (404): `unknown inbox entry`.
   - **fremdes Program** (409): `inbox entry belongs to another Program — this MAIN reads program <id>`
     (bei mehreren: `programs <ids>`).
@@ -3605,7 +3607,7 @@ nicht lebendig gebunden, erreicht die Rückfrage die einzige lebende Orchestrato
 `basis:"orchestrator"`; deren exakter Occupant kann antworten. Ohne sie bleibt die Rückfrage 409.
 Fleet-Reports behalten ihre eigene B4-Regel und eskalieren hier nicht.
 Sie ist die Gegenrichtung
-zu `attention` (MAIN → Owner) und folgt derselben Regel „[Zitat entfernt]“: eine Lane fragt nie
+zu `attention` (MAIN → Owner) und folgt derselben Regel `eine Kante je Rolle`: eine Lane fragt nie
 den Owner, eine MAIN fragt nie eine fremde Lane. Transport ist der bestehende `FleetEvent`-Rail,
 kein eigener Kanal.
 
@@ -3660,8 +3662,8 @@ Eintrag ausdrücklich empfängerlos).
 
 - `{kind:"program",id}` und `{kind:"role",role}` bleiben über einen Halterwechsel lesbar.
 - `{kind:"session",slot,openedAt}` und `{kind:"lane",slot,openedAt}` gehören dieser Occupation
-  und ihren Nachfolgerinnen auf demselben Slot (Mangel 79, 15.10.: „[Zitat entfernt]“
-  ). Die Nachfolgerin erbt Eingang und Ausgang:
+  und ihren Nachfolgerinnen auf demselben Slot (Mangel 79, 15.10.: Was eine Session oder der Owner
+  an eine Session schickt, liest auch ihre Nachfolgerin). Die Nachfolgerin erbt Eingang und Ausgang:
   - eine Session über die Nachfolge (`POST /api/self/succeed`), also jede Vorgängerin, die ein
     Linien-Record mit ihrer eigenen `lineageId` nennt. Der Record hält je Linie die letzten fünf
     Übergaben; was an eine ältere Besetzung ging, erreicht die Nachfolgerin nicht mehr;
@@ -3717,7 +3719,7 @@ curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
   Orchestratorin sitzt, bleibt eine Session-Adresse, wo eine Regel sie durchlässt (sie hat den Sitz geöffnet, eine Kante, ein Paar).
   Wo das Postfach sie ablehnen würde, wird sie ihre Rollenadresse `{kind:"role",role:"orchestrator"}`. So erreicht
   `ctl.sh send --seat <slot>` sie von jedem Sitz, und die Zeile „slot N: the Orchestrator“ unter „Arbeitet mit“ stimmt.
-- **Anthropic-Sitze (`server.ts#anthropicSitzPaar`, Owner 30.10.: „[Zitat entfernt]“):** Zwei Sitze ohne stehende Rolle (keine Lane, keine MAIN, nicht die Orchestratorin, nicht
+- **Anthropic-Sitze (`server.ts#anthropicSitzPaar`, Owner 30.10.: ohne Zaun):** Zwei Sitze ohne stehende Rolle (keine Lane, keine MAIN, nicht die Orchestratorin, nicht
   der Steward), die beide Anthropic sind (`server/datengrenze.ts#istAnthropic`), schreiben sich über
   `{kind:"session",slot}` ohne Kante und ohne Ablauf; die Orchestratorin schreibt jedem solchen Sitz
   ohne `replyTo`. Steht ein pi- oder Codex-Sitz an einem Ende, gelten die alten Regeln (Gegenüber,
@@ -3822,7 +3824,8 @@ in die Pane. Derselbe Tick liefert auch den Hinweis für Session- und Lane-Adres
 busy- und draft-Gates sowie die Occupant-Prüfung vor dem Einfügen bleiben wirksam.
 
 **Die nicht zugestellte Nachricht sagt warum (`server.ts#sendMessageFor`, `server/postfach-befund.ts`).**
-Owner 28.10.: „[Zitat entfernt]“ Am 28.10. nach dem
+Owner 28.10.: Eine Nachricht an einen Sitz, der sie nicht annehmen kann, ging bis dahin STILL
+verloren, und der Absender hielt sie für zugestellt; dieser Fehler soll sichtbar werden. Am 28.10. nach dem
 Neustart geschahen genau das: drei Antworten `{ok:true}`, keine Zeile in einer Pane, niemand erfuhr
 davon. Darum stellt die Sendetür jetzt dieselbe Frage wie der Takt — `canDeliver` mit den Toren und
 der Schwelle von `zustellePostfachDirekt` (kill-switch, alive, blocked-screen, idle; harness und
@@ -3962,8 +3965,8 @@ umdatieren, die längst weg waren.
 ### Kanten — `GET /api/self/kanten`, `POST /api/self/kanten`, `DELETE /api/self/kanten/:id`
 
 Eine **Kante** lässt zwei Sessions sich direkt schreiben, in beide Richtungen, bis zu einer Zeit
-(`server/kanten.ts`, Tür `server.ts#kantenTuer`, Prüfung in `sendMessageFor`). Owner 25.10.: „[Zitat entfernt]“
- Geprüft wird beim Senden, also
+(`server/kanten.ts`, Tür `server.ts#kantenTuer`, Prüfung in `sendMessageFor`). Owner 25.10.: Eine Stunde lang
+ist es erlaubt, danach nicht mehr. Geprüft wird beim Senden, also
 gilt sie sofort und erlischt von selbst. Ihre Enden sind Sitze (Slot und Ordner): eine Nachfolge
 behält die Kante, ein Slot in einem anderen Ordner fällt heraus.
 
@@ -4905,7 +4908,7 @@ das Program aus der LEBENDEN Belegung, solange es sie gibt, und aus der beim Ang
 mitgeschriebenen `programId` des Jobs, wenn nicht mehr (die Slot-Zeile nullt das Feld beim
 Abbau; die Kopie im Job ist die, die die Lane überlebt). Ist das Program aktiv und seine MAIN
 lebendig, geht das Rot als Pane-Zeile DORT hin (Budget wie immer, `slotDeliveryBudget`) — nie
-doch auch zum Owner. Fällt die Auflösung dagegen auf „[Zitat entfernt]“ zurück, entscheidet die
+doch auch zum Owner. Fällt die Auflösung dagegen auf `niemand` zurück, entscheidet die
 Lane-Lage: lebt die Lane noch, gilt die Owner-Zeile wie oben; **ist auch sie weg (keine lebende
 Belegung, kein Worktree), wird die Zeile GESCHLOSSEN gemintet** — `subject-gone`, nie
 zugestellbar, nie ackbar, verprunbar wie jede fertige Zeile, mit dem benannten Grund „lane gone“
@@ -5052,7 +5055,7 @@ erzeugt kein FleetEvent. `clarificationReceiverFor` bleibt für Fragen unveränd
 Frage einen lebenden Antwortenden braucht.
 
 Ist das genannte Program `complete`, geht der Report einer noch laufenden Lane direkt in die
-Owner-Operations-Inbox: `basis:„[Zitat entfernt]“`, `receiver:null`; `provenance.programId` bleibt die
+Owner-Operations-Inbox: `basis` = `owner-inbox`, `receiver` = `null`; `provenance.programId` bleibt die
 ursprüngliche Program-ID. Das gilt auch bei einem noch armierten Lane-Watch der früheren MAIN.
 Eine Program-lose Lane nutzt weiterhin Watch-Evidenz beziehungsweise den Owner-Inbox-Rückfall.
 Dort bleiben die Ablehnungen exakt wie sie waren:
@@ -5086,7 +5089,7 @@ Fehlt beides, geht der Report daher in die **bestehende Owner-Operations-Inbox (
   einzeln an den Empfänger gebunden** — `delivery` (wie die Zeile reist), `payload.basis` (was
   Board liest) und `FleetReport.basis` (die Zeile selbst). Ein
   ungebundenes davon scheitert nicht laut: es hydriert und LÜGT dann die Sicht an, die es liest.
-  Dazu die vierte Klausel: der Owner-Prinzipal existiert nur für `kind: „[Zitat entfernt]“` — ein
+  Dazu die vierte Klausel: der Owner-Prinzipal existiert nur für `kind` = `fleet-report` — ein
   Null-Tripel auf einer Watch-Completion nennt niemanden, wäre nie zustellbar und würde trotzdem
   einen Platz an der Inbox-Decke besetzen.
 - **`status: "inbox"`, `delivery: "inbox"`.** `inbox` ist kein pending-Zustand, und FACT 2 wählt
@@ -5139,7 +5142,7 @@ Fehlt beides, geht der Report daher in die **bestehende Owner-Operations-Inbox (
   unberührt — terminal wird sie nur durch `POST /api/events/:id/ack` des Owners. Ein
   Self-Ack bleibt 409 (`inbox event — acknowledgement belongs to the owner`), und diese Prüfung
   steht jetzt VOR dem Occupant-Vergleich: eine Owner-Zeile hat keinen Occupant, und
-  „[Zitat entfernt]“ wäre der falsche Grund.
+  `belongs to another slot` wäre der falsche Grund.
 
 **Was der Rückfall NICHT weitet** — jede Grenze ist ein eigener Check in `e2e/watch.ts` §B4:
 
@@ -5291,7 +5294,7 @@ curl -s -X POST http://<fleet-host>:<port>/api/self/fleet-report/<report-id>/acc
 |---|---|
 | Lane als Aufrufer | 409 `a lane may not judge a fleet report — a lane files its own result, it does not accept the results its own MAIN is owed` (Route-Ebene, wie bei `release`/`attention`/`tasks`) |
 | unbekannte id | 404 `unknown fleet report` |
-| Owner-Inbox-Zeile (`receiver: null`) | 409 `owner-inbox report — accepting or rejecting it belongs to the owner, who has no session to bind a decision to` — **vor** dem Occupant-Vergleich, aus demselben Grund wie beim Self-ACK: eine Owner-Zeile HAT keinen Occupant, und „[Zitat entfernt]“ wäre der falsche Grund |
+| Owner-Inbox-Zeile (`receiver: null`) | 409 `owner-inbox report — accepting or rejecting it belongs to the owner, who has no session to bind a decision to` — **vor** dem Occupant-Vergleich, aus demselben Grund wie beim Self-ACK: eine Owner-Zeile HAT keinen Occupant, und `belongs to another session` wäre der falsche Grund |
 | Program-Zeile, Aufrufer an anderes Program gebunden | 409 `fleet report belongs to another Program — only the bound MAIN of program <id> may judge it` |
 | fremde oder ersetzte MAIN | 409 `fleet report belongs to another or replaced MAIN session` (dieselbe Form wie `replyClarification`) |
 | Body mit anderem Schlüssel | 400 `body must contain only reason` — dieselbe Disziplin wie `body must contain only status and text` |
@@ -5367,9 +5370,9 @@ curl -s -X POST http://<fleet-host>:<port>/api/fleet-report/<report-id>/accept \
   `boundProgramForMain` eine lebende MAIN des Programs ergibt, bleibt das Urteil dort; bei staler
   oder fehlender Bindung öffnet die Owner-Tür wie für einen gegangenen alten Empfänger.
 - **Eine Owner-Inbox-Zeile (`receiver: null`) gehört hierher**, und zwar von Geburt an: die
-  Self-Tür sagt ihr wörtlich „[Zitat entfernt]“ — bis
+  Self-Tür sagt ihr wörtlich `belongs to the owner, who has no session to bind a decision to` — bis
   zu diesem Schnitt gab es diese Tür nicht, und der Satz zeigte ins Leere.
-- **Das Urteil wird als OWNER-Urteil gestempelt** (`decision.by: „[Zitat entfernt]“`), nie als das der toten
+- **Das Urteil wird als OWNER-Urteil gestempelt** (`decision.by` = `owner`), nie als das der toten
   MAIN. Zusätzlich schreibt sie — anders als ihre Self-Zwillingstür — eine Trail-Zeile
   (`fleet_report_owner_decision`): das Urteil einer MAIN ist über deren eigenes
   `GET /api/self/fleet-report` und die Program-Sicht rücklesbar, ein Owner-Urteil hat keine Session,
@@ -5449,7 +5452,7 @@ nicht ihr Wissen und gehört nicht in ihren Brief.
 
 ### Regelentscheide — wer entscheidet was (seit 2026-09-13, keine Route)
 
-Owner-Entscheid 2026-09-13 („[Zitat entfernt]“), Spezifikation
+Owner-Entscheid 2026-09-13 (er bat darum, dass entschieden wird), Spezifikation
 `docs/messungen/2026-09-13-task-aggregation-a-e-fable.md` §D. Gemessen dort: 37 von 38
 unentschiedenen Reports gehörten zu gelandeten Lanes, 9 von 9 Attention-Refusals waren
 Succession-Artefakte, 2 von 6 unbeurteilten Rot-Audits trugen schon ein Owner-`flake` derselben
@@ -5469,7 +5472,7 @@ Signatur. Drei Klassen entscheidet seither eine Regel, jede mit benannter Ablehn
 | Attention `decision` mit Deploy/Wire-Autorität/Regelwiderspruch | **Owner** | wie heute |
 | Attention `decision` sonst (Kriterium, Folge, Landen) | MAIN | wie heute |
 | Attention bei Succession des Fragestellers | niemand | **umhängen auf die Nachfolgerin statt `refused`** (§inbox oben) |
-| Rot-Audit, einzige Check-Signatur in ≤ 14 d schon Owner-`flake` | niemand | Adjudikation `flake` mit `by:{rule:„[Zitat entfernt]“, from:{auditAt, at}}` |
+| Rot-Audit, einzige Check-Signatur in ≤ 14 d schon Owner-`flake` | niemand | Adjudikation `flake` mit `by` mit `rule` = `carried-flake` und `from:{auditAt, at}` |
 | Rot-Audit, neue Signatur | MAIN (Program des Lands) / Owner | wie heute |
 
 **`landed`** schließt nur einen unbeurteilten Program-`handoff`, nachdem seine Lane-Occupation
@@ -5825,7 +5828,8 @@ sie einmal je Frage per Postfach (`server.ts#tickWarteHinweis`):
 
 - ein Sitz **mit** Öffnerin (`openedBy`) meldet ihr, unter ihrer Session-Adresse, wie bisher;
 - ein Sitz **ohne** Öffnerin (jeder über die Owner-Tür geöffnete) meldet seit 2026-10-30 der **Orchestratorin** seines Fleets,
-  unter ihrer Rollen-Adresse (`{kind:"role", role:"orchestrator"}`). Owner-Wort: „[Zitat entfernt]“ Sie löst sie über diese Tür oder gibt sie an den Owner weiter;
+  unter ihrer Rollen-Adresse (`{kind:"role", role:"orchestrator"}`). Der Owner will, dass eine Session, die im Classifier hängt oder
+  eine Permission gebraucht hat, automatisch erkannt und vom Orchestrator gelöst oder an ihn weitergegeben wird. Sie löst sie über diese Tür oder gibt sie an den Owner weiter;
 - ein Sitz meldet nie sich selbst als Empfänger, und es gibt keine automatische Antwort;
 - lebt **keine** Orchestratorin (null oder zwei Halterinnen der Rolle), geht der Hinweis eines Sitzes ohne Öffnerin an den
   **Owner**, über den Weg, den es schon gibt: die Nachricht an die Rollen-Adresse `orchestrator` ohne Halterin eskaliert
@@ -5917,7 +5921,7 @@ curl -s -X POST "$FLEET_SELF_URL/api/self/harness-block" \
 - **Ablehnungen:** 401 ohne/mit unbekanntem Token · 409 `not a lane` für eine Nicht-Lane · 400 für
   einen fremden Body · 409 ohne Zustellbudget.
 
-**Außerhalb dieses Schnitts:** ein Push an den Owner (eigener Punkt „[Zitat entfernt]“), codex/pi
+**Außerhalb dieses Schnitts:** ein Push an den Owner (eigener Punkt `Decision-Push`), codex/pi
 (dort bleibt der Bildschirm-Muster-Weg), merge-/review-Worker (sie laufen mit
 `--setting-sources ""` und laden die Datei nicht).
 
@@ -6227,9 +6231,9 @@ jetzt von einer Maschine abgelehnt werden, die nicht diese ist — zwei getrennt
 
 ### Der Schalter `squash`: ein Commit je Land (a9629daa, Default seit 2026-10-11)
 
-Owner (08.10.): „[Zitat entfernt]“, und 10.10. ~21:0x: „[Zitat entfernt]“
-
-. Die Ebene ist der LAND, nicht der Lane-Commit:
+Owner (08.10.): Am Ende soll die ganze Session ein Commit sein; und 10.10. ~21:0x: ab da
+wesentlich weniger Commits landen, und die Commits in der Form, in der sie landen, sorgfältig
+beschreiben und benennen. Die Ebene ist der LAND, nicht der Lane-Commit:
 **jeder gated Land landet als ein Commit S** über `mainBefore`, auch eine Lane mit nur einem Commit
 (`server.ts#planSquashLand`, `#moveSquashLand`, Entwurf `docs/design/live-bau-profil-2026-10.md` §3).
 Lane-Commits sind frei und bleiben unter `lane-history`. **Die Ausnahme ist `{"squash":false}`:**
@@ -6250,7 +6254,7 @@ Zahnrad im Board füllt (Owner 09.10.). Die Antwort beider Türen nennt `squash:
   (`server.ts#SQUASH_MINOR_TYPES`); trägt die Serie nur solche, aus dem jüngsten dieser Form, sonst
   `feat`. Eine Lane, die mit ihrem Docs-Commit schließt, heißt also nach ihrer Arbeit. Ohne Karte nimmt er den ersten Satz der ersten
   Zeile des Zeilentexts. **Body:** der jüngste `complete`-Report dieser Belegung, den die MAIN, der
-  Owner oder sein Delegierter **angenommen** hat (`decision.disposition: „[Zitat entfernt]“`, kein Regel-Urteil
+  Owner oder sein Delegierter **angenommen** hat (`decision.disposition` = `accepted`, kein Regel-Urteil
   wie `superseded`) und den noch kein Land verbraucht hat (`server.ts#squashReportFor`). Ein neuerer
   unentschiedener Report zählt nicht. Fehlt ein angenommener Report, steht dort
   `kein angenommener Report`. Darunter `Lane-Commits (N, erster..letzter):` mit Kurz-Sha und Betreff je Zeile, dann jede
@@ -6419,10 +6423,10 @@ Treffer ist.
 
 ### Die `guarded`-Sprosse: eine aufgelöste Konfliktlösung bestätigen
 
-Owner-Policy 2026-08-23, wörtlich: „[Zitat entfernt]“
-
-
-fresh and green. `conflicted:true` alone never blocks promotion."
+Owner-Policy 2026-08-23: Ein Konflikt ist Arbeit der MAIN. Sie prüft beide Seiten, wählt eine
+Auflösung oder gibt sie in Auftrag, hält `conflicted`, `resolvedBy`, `repairRounds` und `candidateSha` fest,
+läuft die maßgebliche Prüfung frisch auf dem aufgelösten Kandidaten, liest den Diff und landet, wenn er
+frisch und grün ist. `conflicted:true` allein hält nie eine Beförderung auf.
 
 Heute endet eine Auflösung als `status:"resolved", landed:false`, und nur das Owner-Confirm des
 Boards landet sie. Unter `guarded` darf die GEBUNDENE MAIN denselben Schritt für die eigene Zeile
@@ -6766,7 +6770,8 @@ curl -X POST http://<fleet-host>:<port>/api/slots/<id>/model \
 ## lane-harness — `POST /api/slots/:id/lane-harness` (OWNER-Route, nicht `/api/self/*`)
 
 Stellt eine LEBENDE Lane auf eine andere Harness/ein anderes Modell um und behält ihren Worktree
-(Owner 2026-09-25, als zwei pi-zai-Lanes an 429/1308 hingen: „[Zitat entfernt]“). Die Pane der Lane
+(Owner 2026-09-25, als zwei pi-zai-Lanes an 429/1308 hingen: Genauso müssen sich die Lanes
+umstellen lassen, den Worktree behalten und die Arbeit mit einem anderen Modell wieder aufnehmen). Die Pane der Lane
 endet, eine neue Session des Ziel-Harness startet im SELBEN Worktree auf demselben Branch.
 
 ```
@@ -6971,7 +6976,7 @@ Lineage-Eintrag wird als `retire` geschlossen, und `bootstrap-main` gründet das
 Bootstrap: nach Target-Open, nach Brief-Send vor dem Receipt und nach dem Receipt unmittelbar vor dem
 Bindungsschnitt wird die vollständige Live-Identität erneut geprüft. Unmittelbar VOR dem Brief-Send
 bindet der Bootstrap den Kandidaten nur im Speicher (`program.main`), damit der erste Abruf der
-Owner-Korrekturen, zu dem der Brief „[Zitat entfernt]“ auffordert (bei einer Claude-MAIN steht die Sicht
+Owner-Korrekturen, zu dem der Brief `vor deinem ersten Akt` auffordert (bei einer Claude-MAIN steht die Sicht
 seit Charge 4 schon gefaltet im Brief, die Leseansicht als Live-Quelle), schon die Program-MAIN-Position
 liest (50055013). Diese Bindung erreicht nie die Platte, solange der Bootstrap-Marker steht
 (`server.ts#stateSnapshot`), bekommt keinen Lineage-Eintrag und wird von jedem Fehlerweg zurückgenommen
@@ -7108,7 +7113,7 @@ wird still verworfen: ein ignoriertes Feld ist ein Feld, das der Owner für ber�
 | Wert | Was eine gebundene Program-MAIN darf |
 | --- | --- |
 | *(kein Record)* | nichts — Owner-only, die Legacy-Form jedes Programs |
-| `"off"` | nichts, aber der Owner hat es AUSGESPROCHEN (unterscheidbar von „[Zitat entfernt]“) |
+| `"off"` | nichts, aber der Owner hat es AUSGESPROCHEN (unterscheidbar von: nie gesagt) |
 | `"green-only"` | ein sauberes, grünes Land der eigenen Zeile über §land |
 | `"guarded"` | zusätzlich: einen agent-AUFGELÖSTEN Konflikt bestätigen, mit frischem Verify |
 
@@ -7254,7 +7259,7 @@ eine Verweigerung, ein Wechsel nach dem Paste bleibt uncertain.
 Anlass (2026-09-19, Orchestratorin Slot 4): ein `/send` an Slot 3 kam mit
 `409 composer occupied (2 chars) — nothing typed` zurück, weil „Ok" ungesendet im Eingabefeld stand;
 der Absender fuhr einen eigenen Retry-Loop (alle 15 s), bis der Owner das Feld leerte. Der Parkplatz
-ersetzt diesen Loop (`server.ts`, Kommentar „[Zitat entfernt]“).
+ersetzt diesen Loop (`server.ts`, Kommentar `THE PARKED SEND`).
 
 - **Opt-in:** `{"slot":3,"text":"…","whenFree":true}` (optional `"whenFreeTtlSec": 1..1800`, Default
   1800). Ist das Feld belegt, antwortet die Route **202** mit
@@ -7346,7 +7351,7 @@ einen davon braucht, hebt ihn nach demselben Muster oder besetzt den Sitz.
 
 Eine claude-Session, deren letzte Runde an der API starb („API Error: 529 Overloaded", „Server error
 mid-response", „Connection lost mid-response") und die seitdem idle steht. Anlass (Owner 2026-09-22:
-*„[Zitat entfernt]“*): drei
+Lanes, die an API-Fehlern hängen, sollen sich automatisch erkennen und beheben lassen): drei
 Lanes standen in derselben Nacht hinter solchen Fehlern, eine ~55 min, bis ein Mensch „resume"
 schickte.
 

@@ -1,8 +1,8 @@
 # How a client writes
 
 2026-10-06. Counterpart to `docs/haltung-worker.md`: how MAIN and the orchestrator write a card so that it brings
-out the best version of the agent who carries it out. The owner, the same day: „[Zitat entfernt]“
- The context pack `haltung-auftraggeber`
+out the best version of the agent who carries it out. The owner, the same day: equip them with what they need and
+what makes sense, but don't overbuild, because the agents are smart enough by now. The context pack `haltung-auftraggeber`
 points at the section below.
 
 ## How we write cards, and why

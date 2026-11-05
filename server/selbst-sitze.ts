@@ -10,7 +10,7 @@
 // DIE ORDNER-REGEL: ein Ordner unter FLEET_SELF_SEAT_ROOT, ohne Env das Home des Nutzers. Eine ungezäunte Session kann
 // ohnehin jeden Shell-Befehl als dieser Nutzer laufen lassen, darum wäre eine Verweigerung von Hause aus nur ein Stau
 // („[Zitat entfernt]“); der Zaun selbst hält weiter über kindNieWeiter — eine gezäunte Öffnerin öffnet nie ein
-// ungezäuntes Kind. Der Deckel FLEET_SELF_SEAT_CAP (Standard 3) zählt, wie viele lebende Sitze eine Öffnerin geöffnet hat.
+// ungezäuntes Kind. Der Deckel FLEET_SELF_SEAT_CAP (Standard 5) zählt, wie viele lebende Sitze eine Öffnerin geöffnet hat.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -28,8 +28,8 @@ export function seatRoot(env: Record<string, string | undefined> = process.env):
   try { return realpathSync(roh); } catch { return roh; }
 }
 
-/** Wie viele lebende Sitze eine Session geöffnet haben darf (FLEET_SELF_SEAT_CAP, Standard 3): der Deckel gegen einen Wuchs ohne Ende. */
-export const SEAT_CAP_STANDARD = 3;
+/** Wie viele lebende Sitze eine Session geöffnet haben darf (FLEET_SELF_SEAT_CAP, Standard 5): der Deckel gegen einen Wuchs ohne Ende. */
+export const SEAT_CAP_STANDARD = 5;
 export function seatCap(env: Record<string, string | undefined> = process.env): number {
   const n = Number(env.FLEET_SELF_SEAT_CAP);
   return env.FLEET_SELF_SEAT_CAP !== undefined && env.FLEET_SELF_SEAT_CAP.trim() !== "" && Number.isInteger(n) && n >= 0 ? n : SEAT_CAP_STANDARD;

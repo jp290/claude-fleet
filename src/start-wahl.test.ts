@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN } from "./start-wahl";
+import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN } from "./start-wahl";
 
 describe("the choices of the start window, read by the doors", () => {
   test("normal sends nothing: the session starts like claude by hand", () => {
@@ -194,5 +194,12 @@ describe("eine Datei bittet, sie gibt nichts", () => {
     expect(packWort({ reist: true, marke: "shared", quelle: "own" })).toBe("travels with its text");
     // K4, 5.11.: a pack that came with an imported file isn't from Fleet's library
     expect(packWort({ reist: true, marke: "shared", quelle: "carried" })).toBe("came with a file you imported, travels with its text");
+  });
+  test("die Hash-Zeile beim Teilen sagt wie die Import-Vorschau, wofür der Hash gut ist; ohne Hash in der Datei keine Zeile", () => {
+    const h = "0123456789abcdef".repeat(4);
+    expect(hashWort(h)).toBe("setup hash 0123456789ab — the same hash in another Fleet means the same setup");
+    expect(dateiHash({ setupHash: h, name: "x" })).toBe(h);
+    expect(dateiHash({ name: "x" })).toBeNull();
+    expect(dateiHash(null)).toBeNull();
   });
 });

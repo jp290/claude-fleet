@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eigenerAgent, eigeneAnsicht } from "./agenten";
 import { liesEigenePacks, schreibEigenenPack } from "./eigene-packs";
-import { setupRoute, type SetupDatei, type SetupExport, type SetupServer } from "./setup-datei";
+import { importiereSetup, setupRoute, type SetupDatei, type SetupExport, type SetupServer } from "./setup-datei";
 import type { SeatKnowledge } from "./sitz-wissen";
+import { dateiHash } from "../src/start-wahl";
 
 const ordner: string[] = [];
 afterAll(() => { for (const o of ordner) rmSync(o, { recursive: true, force: true }); });
@@ -65,6 +66,21 @@ describe("die Vorschau beim Teilen", () => {
     expect(nachher).toContain("Shared by design.");
     expect(nachher).toContain('von: "Slot 3"');
     expect((await hole()).packs!.find((p) => p.id === "neu")).toMatchObject({ reist: false, marke: "personal" });
+  });
+  test("der Hash, den die Vorschau beim Teilen nennt, ist der, den die Import-Vorschau der Empfängerin zeigt", async () => {
+    const { hole, schalte } = aufbau();
+    const vorher = await hole();
+    const dir = frisch();
+    const gezeigt = async (d: unknown): Promise<string> => {
+      const r = await importiereSetup(d, { dir, bibliothek: () => BIB }, { schreiben: false });
+      return (r.body as { vorschau: { setupHash: string } }).vorschau.setupHash;
+    };
+    expect(dateiHash(vorher.datei)).toBe(await gezeigt(vorher.datei));
+    // frees a pack: the file changes, and the hash the sender reads changes with it
+    await schalte("alt", { personal: false });
+    const nachher = await hole();
+    expect(dateiHash(nachher.datei)).not.toBe(dateiHash(vorher.datei));
+    expect(dateiHash(nachher.datei)).toBe(await gezeigt(nachher.datei));
   });
   test("die Tür gehört dem Owner, kennt nur Packs dieses Agenten, nur eigene, und nie den privaten des Owners", async () => {
     const { schalte } = aufbau();

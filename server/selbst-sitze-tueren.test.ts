@@ -80,6 +80,27 @@ describe("das Recht seat.open an der Ordner-Tür", () => {
     for (const a of antworten.filter((x) => x.status === 409)) expect(String(a.body.error)).toContain("FLEET_SELF_SEAT_CAP (1)");
   }, LIFE_DEADLINE_MS * 4);
 
+  test("eine frische Fleet ohne Einstellung lässt fünf lebende Sitze zu, der sechste bekommt die 409", async () => {
+    const f = fixture();
+    const server = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel(f) });
+    expect((await server.call("/api/slots/1/open", { body: { cwd: f.repo } })).status).toBe(200);
+    let self: string | undefined;
+    for (let i = 0; i < 50 && !self; i++) {
+      self = (persisted(f).slots as Record<string, { selfToken?: string }> | undefined)?.["1"]?.selfToken;
+      if (!self) await Bun.sleep(100);
+    }
+    if (!self) throw new Error("no self token for slot 1");
+    const stati: number[] = [];
+    let sechster: { status: number; body: Record<string, unknown> } | undefined;
+    for (const name of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+      const a = await server.call(OPEN, { self, body: { cwd: ordner(f, name), goal: `Sitz ${name}.` } });
+      stati.push(a.status);
+      sechster = a;
+    }
+    expect(stati).toEqual([200, 200, 200, 200, 200, 409]);
+    expect(String(sechster?.body.error)).toContain("FLEET_SELF_SEAT_CAP (5)");
+  }, LIFE_DEADLINE_MS * 8);
+
   test("ein Kind ist nie weiter: weder Modus noch Harness noch Rechte noch Label noch Ordner noch Zahl", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: wurzel(f), FLEET_SELF_SEAT_CAP: "2" };

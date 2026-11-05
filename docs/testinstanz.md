@@ -4,7 +4,8 @@ Eine Fleet-Instanz, die zu GENAU EINEM Worktree gehört: jeder Checkout leitet P
 und Verzeichnis aus seinem eigenen Pfad ab, zwei Lanes laufen deshalb nebeneinander statt sich
 8862/fleetti733b zu teilen (gemessen 2026-09-24: alle Kopien antworteten mit dem Stand einer
 fremden Lane). Sie läuft von selbst ab (TTL). Der Modus `snapshot` zeigt dem Owner auf Tailscale
-eine bereinigte Kopie echter Daten: „[Zitat entfernt]“.
+eine bereinigte Kopie echter Daten: Eine Testinstanz braucht Daten zum Anzeigen,
+sonst kann der Owner sie nicht zum Urteilen benutzen.
 
     ./testinstanz.sh up [mixed|full|snapshot] [--ttl <min>]   aufstellen, bauen, starten, Daten pflanzen
     ./testinstanz.sh up mixed --real-seats           dasselbe, und jeder danach geöffnete Sitz ist ein echter claude in auto (unten, „Echte Sitze“)
@@ -25,7 +26,8 @@ Für mehrere Branches gibt es eine Instanz je Runde (unten, „Eine Instanz je R
 
 Owner rule of 2026-10-08: visible work (a card whose FLAECHE line, the files it may touch, names `src/` or `public/`) lands only once it has been
 clicked through in the lane's running test instance and the report carries the token-free link and a picture of the
-finished flow. A "done" without a seen effect goes back. The occasion, in the owner's words: tasks in apps were „[Zitat entfernt]“.
+finished flow. A "done" without a seen effect goes back. The occasion: tasks in apps had
+stopped short of a finished flow.
 
 **Lane.**
 1. `./testinstanz.sh up` in your own worktree, once at the start of the visible work.
@@ -40,7 +42,7 @@ finished flow. A "done" without a seen effect goes back. The occasion, in the ow
    `status`, which prints the token).
 6. Your own instance ends with your report: `./testinstanz.sh down`, once link and picture are in it. The owner sees
    your branch in the instance of their round (section "Eine Instanz je Runde", below). If your own instance ran for the owner because you build
-   live, it stays until the owner says „[Zitat entfernt]“.
+   live, it stays until the owner says it is fine.
 
 **MAIN.** Before the land, open the link and click through the flow yourself. If the link or the picture is missing,
 or you don't see the effect, the report goes back with the reason. From the board, "Open" on the worktree's row in
@@ -79,7 +81,8 @@ acceptance. The report of visible work carries the lines of "The check that ends
 ## Eine Instanz je Runde
 
 Owner 22.10.: um 12:5x trieben sieben Instanzen, je Branch eine, den Mac auf Last 80, und er sah eine
-Runde über mehrere Links. Sein Wort: eine Instanz je Runde, „[Zitat entfernt]“. Und: eine Instanz endet mit
+Runde über mehrere Links. Entschieden: eine Instanz je Runde; selten sind zwei Testinstanzen
+nötig, meist reicht eine. Und: eine Instanz endet mit
 ihrem Branch, nicht mit ihrer TTL.
 
 **Was eine Runde ist.** Ein Wegwerf-Worktree ohne Branch, `<repo>.worktrees/runde-<name>`: das main
@@ -93,7 +96,7 @@ Worktrees. Das Band oben nennt Runde, main, die Branches darin und jeden, der dr
 Repos: `bun tools/runde.ts up abend branch/a branch/b`. Dasselbe `up` mit einer anderen Liste setzt die
 Branches neu. Gedruckt wird der Link ohne Token.
 
-**Wie der Owner hinkommt.** Der Instanz-Chip des Boards führt sie unter „[Zitat entfernt]“ als `runde-<name>`
+**Wie der Owner hinkommt.** Der Instanz-Chip des Boards führt sie unter `Umschalter` als `runde-<name>`
 (`server.ts#instanceChipLinks`). Der erste Besuch je Gerät braucht den Link mit Token, den baut, wer mit
 ihm spricht, aus `.testinstanz.token` im Verzeichnis der Instanz. Eine Zeile mit „Öffnen“ in Info →
 Arbeitsorte hat eine Runde noch nicht: die Git-Ansicht zeigt nur Worktrees mit Branch
@@ -180,15 +183,16 @@ Wer eine Aufgabe aus einer Datei auf einer Instanz nachfährt, gibt ihren Sitzen
 
 Das ergibt einen Commit ohne Vorfahren auf einem eigenen Branch `sitz/…`. Die Datei steht darin ohne `laeufe`, und es fehlt jede
 Datei, die ein Lauf nennt und die dort liegt, wo die Datei ihre Beweise hinlegt (`beweise/<n>.sh`). `$DIR/sitz-repo` ist ein Worktree
-des blinden Haupt-Repos `~/fleet-testinstanz-repo`. Der Owner hat diesen Pfad am 22.10. einmal vertraut („[Zitat entfernt]“
-); ein echter claude fragt in seinen Worktrees deshalb nicht nach Vertrauen. Das Haupt-Repo kennt nur Sitz-Branches, also zeigt
+des blinden Haupt-Repos `~/fleet-testinstanz-repo`. Der Owner hat diesen Pfad am 22.10. einmal vertraut (nur Fleets eigener
+Code); ein echter claude fragt in seinen Worktrees deshalb nicht nach Vertrauen. Das Haupt-Repo kennt nur Sitz-Branches, also zeigt
 `git log --all` einem Sitz keine Geschichte von claude-fleet. Die Sitze eines Laufs committen dorthin; die nächste Instanz lehnt das
 Werkzeug ab, bis deren Arbeit geerntet ist und `--alte-zweige-weg` sie wegnimmt. `down` räumt den Worktree ab. Im Fenster wählt man
 ihn über „Repo hinzufügen“. Ohne `--in` entsteht ein frisches Repo, in dem ein echter claude nach Vertrauen fragt.
 
 ## Echte Sitze — `up --real-seats`
 
-Owner 22.10.: „[Zitat entfernt]“ Ohne den Schalter startet eine Testinstanz nie ein Modell: `FLEET_CMD=true`, und
+Owner 22.10.: Echte Claude-Sitze in einer Testinstanz nur auf ausdrückliche Bitte, immer im Auto
+Mode, nie mehr als zwei. Ohne den Schalter startet eine Testinstanz nie ein Modell: `FLEET_CMD=true`, und
 unter ihrem eigenen HOME ist `claude` nirgends angemeldet. Mit dem Schalter:
 
     FLEET_TI_MODEL=claude-haiku-5-5 ./testinstanz.sh up mixed --real-seats [--ttl <min>]
@@ -233,7 +237,7 @@ unter ihrem eigenen HOME ist `claude` nirgends angemeldet. Mit dem Schalter:
 - **Was es kostet.** Das Standardmodell der Instanz ist `claude-sonnet-5-5` (`FLEET_TI_MODEL` wählt
   ein anderes, ein Sitz kann sein eigenes setzen), nicht das 1M-Opus des Live-Fleet. Ein Sitz kostet
   nur, wenn er arbeitet: Der Start allein schickt keine Anfrage. Er läuft über das Claude-Max-Abo des
-  Owners (die Pane zeigt „[Zitat entfernt]“), zählt also gegen dessen Kontingent und nicht gegen ein
+  Owners (die Pane zeigt `Claude Max`), zählt also gegen dessen Kontingent und nicht gegen ein
   API-Konto. Gemessen am 22.10. mit Haiku 5.5, effort low, aus den Transkripten:
   - Sitz ohne Rolle, zwei Ein-Zeilen-Aufgaben (eine davon mit einem curl): 3 Aufrufe, 141 k Eingabe
     (davon 112 k aus dem Cache), 677 Ausgabe-Tokens.
@@ -253,7 +257,7 @@ unter ihrem eigenen HOME ist `claude` nirgends angemeldet. Mit dem Schalter:
   Messung `docs/messungen/2026-10-31-claude-json-vertrauen.md`). Ein Sitz in einem frischen Repo, auch über die Branch-Tür im Worktree,
   startet also ohne Rückfrage; der Startbrief nennt es als + Zeile („Folder trust“). Die Einträge für die Ordner der Instanz nimmt
   `down` (und `reap`) wieder aus der Datei des Owners (`tools/vertrauen-vergessen.ts`). Bleibt die Datei gesperrt oder fehlt sie, gilt der
-  alte Weg: Claudes Frage mit „[Zitat entfernt]“ vorgewählt, und Fleet beantwortet sie nie (`server.ts#CLAUDE_TRUST_DIALOG`, Hinweiszeile).
+  alte Weg: Claudes Frage mit `No, exit` vorgewählt, und Fleet beantwortet sie nie (`server.ts#CLAUDE_TRUST_DIALOG`, Hinweiszeile).
 
 ## Die Ableitung — eine Instanz je Worktree
 
@@ -356,9 +360,9 @@ als Text wieder, es führt nichts aus. Die State-Datei trägt den Token nicht �
 bleibt in `.testinstanz.token`, und `list` druckt die URL OHNE Token.
 
 Von einem anderen Gerät kommt der Owner an den Link über das Board: in Info → Arbeitsorte steht
-unter dem Worktree jeder laufenden Instanz die Zeile „[Zitat entfernt]“ mit „Öffnen"
-(`src/board.ts#tiLine`, seit 2026-10-08 statt der eigenen Testinstanz-Karte, Owner: „[Zitat entfernt]“
-). „Öffnen" ist `POST …/testinstanz {action:"open"}` und bekommt die URL samt
+unter dem Worktree jeder laufenden Instanz die Zeile `Testinstanz läuft bis …` mit `Öffnen`
+(`src/board.ts#tiLine`, seit 2026-10-08 statt der eigenen Testinstanz-Karte, auf Wunsch des Owners
+in der Ansicht des Repos). `Öffnen` ist `POST …/testinstanz {action:"open"}` und bekommt die URL samt
 Token aus `testinstanz.sh status` (`server.ts#testinstanzFact`). `GET /api/testinstanzen` mit
 `openUrl` bleibt: der Server liest es nur auf dem Owner-Pfad (unter dem `tokenGate`) aus der
 `.testinstanz.token` der Instanz (`server.ts#testinstanzList`) — Steward-, Self-, Share-Credential

@@ -424,7 +424,7 @@ const HABITS_PROMPT_PATH = `${import.meta.dir}/fleet-gepflogenheiten.md`;
 // THE SESSION LIST CUT (card 3eddb803). Owner 09.10.: „[Zitat entfernt]“,
 // bound by: a session that needs a cut entry must be able to load it. Every claude session Fleet
 // spawns saw the whole skill listing (~22 KB) and agent listing (~6.8 KB) of this machine, Office,
-// video and job-application entries included (docs/messungen/2026-10-09-rollen-kontext-inventar.md
+// video and reviewer entries included (docs/messungen/2026-10-09-rollen-kontext-inventar.md
 // §5 Z9). THIS LIST is the one choice: an entry is cut for every role not in `keep`. It is applied
 // PER LAUNCH on the claude line only — `--settings` skillOverrides, `--disallowedTools Agent(...)` —
 // and never by writing under ~/.claude or into a plugin; a session Fleet does not spawn is untouched.

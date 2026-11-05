@@ -60,11 +60,11 @@ describe("die Ordner-Regel", () => {
     expect(ordnerDerTuer(join(wurzel, "kurz"), wurzel)).toEqual({ ok: true, ordner: echt });
     expect(ordnerDerTuer(echt, wurzel)).toEqual({ ok: true, ordner: echt });
   });
-  test("der Deckel ist 3, FLEET_SELF_SEAT_CAP ändert ihn, Unsinn lässt es bei 3", () => {
-    expect(seatCap({})).toBe(3);
-    expect(seatCap({ FLEET_SELF_SEAT_CAP: "5" })).toBe(5);
+  test("der Deckel ist 5, FLEET_SELF_SEAT_CAP ändert ihn, Unsinn lässt es bei 5", () => {
+    expect(seatCap({})).toBe(5);
+    expect(seatCap({ FLEET_SELF_SEAT_CAP: "3" })).toBe(3);
     expect(seatCap({ FLEET_SELF_SEAT_CAP: "0" })).toBe(0);
-    for (const v of ["-1", "x", "", "2.5"]) expect(seatCap({ FLEET_SELF_SEAT_CAP: v })).toBe(3);
+    for (const v of ["-1", "x", "", "2.5"]) expect(seatCap({ FLEET_SELF_SEAT_CAP: v })).toBe(5);
   });
   test("gezählt werden die lebenden Sitze, die diese Öffnerin an diesem Ort öffnete — ein recycelter Platz und ein fremdes Kind fallen heraus", () => {
     const o = sitz(1);

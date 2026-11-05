@@ -57,9 +57,10 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   `seconds`, so one changed weight can move a dozen units to another shard and run modules in a new order in the
   same instance. Before you commit a weight, diff `shardPlan` old against new and name the modules that now run
   before one that counts the instance's absolute state.
-- **Gate fixtures cut `server.ts` as text.** `fleet-e2e-harness.ts` slices `openSlot`, `respawnInPlace`,
+- **Gate fixtures cut `server.ts` as text.** `fleet-e2e-harness.ts` slices `openSlot`, `ensureSlot`, `respawnInPlace`,
   `respawnLost`, `rebindLaneAnchors` and the succession closure `=> openSlot(...)` out of the source and runs them
-  in a scope of its own. A new slot map or a new `carried*` variable they use belongs in that scope too, and the
+  in a scope of its own. A new slot map, a new `carried*` variable or any new name that `ensureSlot`, `openSlot` or
+  the closure calls belongs in that scope too (a missing one has cost three check runs), and the
   closure must not contain `"),\n"` before its end, because the cut stops there. `./e2e-claude-gate.sh` runs these
   fixtures, and the merge check runs it as its job `gate`; on a red there, read that job's log for the fixture.
   The same cut happens in about twenty more files (`rg -l 'new Function\(' e2e server ci`; `e2e/history.ts`
@@ -217,7 +218,29 @@ reads as his.
   through the board's socket.
 - **Stop a test instance through its door.** `./testinstanz.sh down` refuses while a connection is open, because
   an open connection is somebody looking, most likely the owner's tab. Never kill one by tmux socket or PID. Age and
-  „[Zitat entfernt]“ don't prove nobody looks.
+  the fact that no lane needs it don't prove nobody looks.
+
+## The public copy
+
+- **A tool cleans Fleet's history for the public copy, and you leave it as it is.** `tools/veroeffentlichung.ts` sits in
+  a worktree on the tag `archiv/veroeffentlichung-lauf-5`. It clones `--quelle <repo>`, rewrites the clone with the
+  lists of the local binding (`--bindung`, default `~/.config/claude-fleet`), scans before and after and writes a report;
+  `--ohne-bauen` skips its unit-test step. The lists stay on this machine: nothing from them goes into a commit, a
+  report or a message.
+- **Probe the cleaning on one commit before you ask for a push, about 45 seconds.** `git clone --depth 1` your branch,
+  name the branch `main` in the clone (`git branch -m main`; the tool reads `refs/heads/main`), run the tool on it, then
+  `git -C <target>/mirror.git grep -c "Zitat entf" main -- README.md docs/packs docs/start docs/self-api.md`. It must
+  print nothing. A hit is a passage where the cleaning cut a quotation of the owner, and a stranger or her agent reads
+  a gap there. Rewrite the passage in your own words (a quoted word as reported speech, an API's form in backticks),
+  commit and probe again.
+- **A normal push adds to the public history and never rewrites it.** `vorlauf.py` (in the orchestrator's folder
+  `veroeffentlichung/paket-lauf-10/`, its header names the arguments) puts each cleaned commit since the public head
+  on top of that head, and `scan-neu.py` scans the new range for secrets and for the names of the binding. The push is
+  the owner's.
+- **`tsc` runs in a worktree.** The main checkout has no TypeScript installed. After `bun install --frozen-lockfile`
+  run `./node_modules/.bin/tsc -p . --noEmit`.
+- **A worktree whose `node_modules` is a symlink checks main in the DOM rig.** `e2e/dom.ts` takes its source from the
+  symlink's real path, which is the main checkout. Install in the worktree when a DOM verdict must be about your branch.
 
 ## Reading state without leaking
 

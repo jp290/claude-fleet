@@ -267,6 +267,15 @@ export function fragtErstWahl(w: Wahl, fragtErst: boolean): boolean {
   w.permissionMode = "manual";
   return true;
 }
+/** The hash line of a setup file, in the share preview and in the import preview alike: it says what the hash is for. The hash is the first 12 characters of the file's own. */
+export function hashWort(hash: string): string {
+  return `setup hash ${hash.slice(0, 12)} — the same hash in another Fleet means the same setup`;
+}
+/** The setup hash a file carries, or null when it carries none. */
+export function dateiHash(datei: unknown): string | null {
+  const h = datei && typeof datei === "object" ? (datei as { setupHash?: unknown }).setupHash : null;
+  return typeof h === "string" && h ? h : null;
+}
 /** The line under a pack in the share preview: where it goes and why. */
 export function packWort(p: { reist: boolean; marke: "shared" | "personal" | "unmarked"; quelle: "own" | "library" | "carried" }): string {
   if (p.reist) return p.quelle === "own" ? "travels with its text" : p.quelle === "carried" ? "came with a file you imported, travels with its text" : "from Fleet's library, travels with its text";

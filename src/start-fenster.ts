@@ -17,7 +17,7 @@ import type { DirInfoResp } from "./client";
 import { morph } from "./dom-morph";
 import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
-import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, type Wahl } from "./start-wahl";
+import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
 
 // an agent as GET /api/agenten lists it (server/agenten.ts#AgentAnsicht), with `zuletzt` for this repo
@@ -643,7 +643,7 @@ function einfuhrPanel(s: St): HTMLElement | null {
   if (!e) return null;
   const v = e.vorschau, b = el("div", "sfpanel");
   b.dataset.einfuhr = "1";
-  b.append(el("h3", "", `„${v.name}“`), el("p", "sfhinw", `${mehrzahl(v.seats, "seat")} · setup hash ${v.setupHash.slice(0, 12)} — the same hash in another Fleet means the same setup`));
+  b.append(el("h3", "", `„${v.name}“`), el("p", "sfhinw", `${mehrzahl(v.seats, "seat")} · ${hashWort(v.setupHash)}`));
   const sitze = el("div", "sfpblock");
   sitze.append(el("b", "", "What starts"));
   // EVERYTHING THE FILE TELLS A SEAT, whole (Prüfung Stück 5, D5): its first message, its purpose and its own file as the agent will read them, its mode and its threshold; a long text scrolls inside its box, never cut
@@ -1620,6 +1620,9 @@ function teilenPanel(s: St): HTMLElement | null {
       b.append(row);
     }
     if (t.hinweise.length) b.append(el("p", "sfhinw", t.hinweise.join(" · ")));
+    // THE HASH OF THE FILE THAT WOULD BE MADE: the person can read it out, and the receiver sees the same one in the import preview
+    const h = dateiHash(t.datei);
+    if (h) { const hp = el("p", "sfhinw", hashWort(h)); hp.dataset.setupHash = h; b.append(hp); }
   }
   const unten = el("div", "sfacts");
   const dl = knopf("sfsec hot", ["Download the file"], () => { if (t.datei) { ladeDatei(a.name, t.datei); z.teilen = null; render(); } });

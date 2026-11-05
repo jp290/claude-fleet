@@ -1,9 +1,9 @@
 # Checking practice
 
 Source of the context pack `pruefpraxis` (`.fleet/context-packs.json`). A branch session with a goal gets the
-section below at its start; a lane or MAIN can borrow it. Origin: the owner, 2026-10-13 18:5x: „[Zitat entfernt]“
- and "I also meant
-test instances, not only tests." Finding and cut plan: `docs/neuaufbau/befunde/15-pruefpraxis.md`.
+section below at its start; a lane or MAIN can borrow it. Origin: the owner, 2026-10-13 18:5x: that the agent or
+you look at the tests again yourself should be kept as a context pack too and built on, and that this
+meant test instances as well as tests. Finding and cut plan: `docs/neuaufbau/befunde/15-pruefpraxis.md`.
 
 ## Checking practice — a report is a claim until it is backed
 

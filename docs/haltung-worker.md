@@ -1,6 +1,6 @@
 # How a worker works
 
-From the owner's guard rail of 2026-10-05 („[Zitat entfernt]“) and the
+From the owner's guard rail of 2026-10-05 (nudge a little rather than rule, and only name what we prefer) and the
 reasons in `docs/messungen/2026-10-05-lane-groesse.md` §1, §3, §5, §6. The context pack `haltung-worker` points at
 the section below.
 

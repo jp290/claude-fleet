@@ -78,3 +78,25 @@ ${LEER}`;
 // um, „Do you want to create“ / „2026-10-22-lang.md?“, und kürzt den Pfad; -J fügt das nicht zusammen. Unverändert,
 // samt Leerzeichen am Zeilenende.
 export const SCHMAL_FRAGE: string = " ▐▛███▛█   Claude Code v2.1.308\n▝▜██████▀  Haiku 5.5 · Claude Max\n ▝▝   ▝▝   /…/branch-messung-schmal\n\n\n❯ Use the Write tool to create docs/neu \n  aufbau/befunde/2026-10-22-lang.md     \n  containing the word hallo. Nothing    \n  else.                                 \n                               \n⏺ Write(docs/neuauf…/2026-10-22-lang.md)\n                                      \n────────────────────────────────────────\n Create file                         \n …/neuaufbau/befunde/2026-10-22-lang.md \n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  1 hallo                               \n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to create                  \n 2026-10-22-lang.md?                  \n ❯ 1. Yes                      \n   2. Yes, and switch to accept edits\n      (auto-approve file edits and\n      common file commands) for this\n      session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend\n\n\n\n\n\n\n\n\n\n\n\n\n";
+
+// Claude Code's agent view as measured 5.11. on 2.1.318 at 61 columns; the session names are made up
+export const AGENTENSICHT = `
+ Claude Code v2.1.318
+ New sessions: Opus 5.5 · xhigh effort
+ /tmp/sitz
+ 1 awaiting input · 0 working · 1 completed
+
+ Your conversation moved to the background — enter opens it ·
+ esc returns to it · ctrl+c twice quits
+
+ Needs input
+ ✻ Eine Sitzung                              wartet        0s
+
+ Completed
+ ∙ Noch eine Sitzung                         fertig        4m
+
+────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────
+  enter to return · space to reply · ? for shortcuts
+`;

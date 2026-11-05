@@ -14,6 +14,7 @@ import { open, stat } from "node:fs/promises";
 import { composerBuffer } from "../composer";
 import { isInterruptMark } from "../src/pendingsend";
 import { ASK_TOOL } from "./conversation-read";
+import { dialogFooter, reviewFooter } from "./frage";
 import { readCommandLine, type PendingCommand } from "./model-switch";
 
 export type Turn = "working" | "ready" | "asking" | "interrupted" | "unknown";
@@ -52,7 +53,6 @@ const INTERRUPTED_RE = /Interrupted · What should Claude do instead\?/;
 // the footer of every select / confirm dialog Claude Code paints in place of its input field:
 // AskUserQuestion "Enter to select · ↑/↓ to navigate · Esc to cancel", the trust dialog
 // "Enter to confirm · Esc to cancel", the rewind list "Enter to continue · Esc to cancel"
-const DIALOG_RE = /^\s*Enter to (?:select|confirm|continue)\b.*Esc to cancel\s*$/;
 const CLAUDE_COMPOSER = { kind: "glyph" as const, re: /^❯/ };
 // THE FOOTER under the input field (measured 2026-10-25 on Claude Code 2.1.310) counts what runs beside the turn:
 // „· 1 shell“ / „· 2 shells“ in the mode line, the shells of its subagents included, and one row per running
@@ -79,7 +79,8 @@ export interface FrameRead {
 export function readFrame(frame: string): FrameRead {
   const plain = frame.split("\n").map((l) => l.replace(SGR_RE, ""));
   const lines = plain.filter((l) => l.trim() !== "");
-  if (lines.slice(-6).some((l) => DIALOG_RE.test(l))) return { shape: "dialog", detail: null, composer: null, background: null };
+  // the footer wraps on a narrow pane and varies ("ctrl+g to edit in Vim"), and the review under the last tab has none: frage.ts reads both
+  if (dialogFooter(lines.slice(-6)) || reviewFooter(lines)) return { shape: "dialog", detail: null, composer: null, background: null };
   const rules = lines.flatMap((l, i) => (RULE_RE.test(l) ? [i] : []));
   if (rules.length < 2) return { shape: "unknown", detail: null, composer: null, background: null };
   const top = rules[rules.length - 2]!;

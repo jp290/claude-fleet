@@ -264,11 +264,12 @@ describe("Auftrag 2: die Zeile zwischen zwei Aufträgen, einmal je Besatzer", ()
     const srv = await serve(f, SCHNELL);
     try {
       const absender = await sitzAufFleetsBasis(srv, f, 1, "absender");
-      const orch = await sitzAufFleetsBasis(srv, f, 2, "🎛 Orchestratorin");
-      gespraech(orch.cwd, orch.sessionId, 0.31, 60_000);
-      await nachricht(srv, absender.token, { kind: "role", role: "orchestrator" }, "einmal-1", "erster Auftrag");
+      // ein freier Sitz, nicht mehr die Orchestratorin: sie bekommt die Zeile nicht mehr (Owner 05.11., server/load.test.ts, Fall 9)
+      const sitz = await sitzAufFleetsBasis(srv, f, 2, "empfaenger");
+      gespraech(sitz.cwd, sitz.sessionId, 0.31, 60_000);
+      await nachricht(srv, absender.token, { kind: "session", slot: 2 }, "einmal-1", "erster Auftrag");
       expect((await warte(() => getippt(f, 2).find((t) => t.includes("erster Auftrag")) ?? null, 10_000)) !== null).toBe(true);
-      await nachricht(srv, absender.token, { kind: "role", role: "orchestrator" }, "einmal-2", "zweiter Auftrag");
+      await nachricht(srv, absender.token, { kind: "session", slot: 2 }, "einmal-2", "zweiter Auftrag");
       expect((await warte(() => getippt(f, 2).find((t) => t.includes("zweiter Auftrag")) ?? null, 10_000)) !== null).toBe(true);
       expect(mitZeile(f, 2).map((z) => z.replace(/session=\S+ /, ""))).toEqual(["path=postfach fill=31"]);
     } finally { await srv.stop(); }

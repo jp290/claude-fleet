@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
-import { BASH_FRAGE, SCHMAL_FRAGE, WRITE_FRAGE } from "./warte-hinweis.fixtures";
+import { AGENTENSICHT, BASH_FRAGE, SCHMAL_FRAGE, WRITE_FRAGE } from "./warte-hinweis.fixtures";
 import { sendFailureMessage, sendFailureToastMs } from "../src/pendingsend";
 
 const { TMP, BIN, SOCKETS, fixture, life, cleanup } = branchTestkit();
@@ -107,6 +107,38 @@ describe("eine Pane an der Rechte-Frage bekommt nichts getippt", () => {
       .map((l) => JSON.parse(l) as { event: string; slot?: number; phase?: string })
       .filter((x) => x.slot === S.slot && x.event === "send_parked");
     expect(rows.map((x) => x.phase)).toEqual(["entry"]);
+  }, LIFE_DEADLINE_MS * 3);
+
+  // Was dort getippt wird, startet neue Sitzungen in seiner Liste (Auftrag 7: 40 Irrläufer). Der gemessene Schirm, in einer echten Pane.
+  test("eine Pane in Claude Codes Agentenansicht bekommt nichts getippt; danach kommt die Nachricht an", async () => {
+    const f = fixture();
+    const [, lead] = await life(f, [post("/api/branches", { repo: f.repo, name: "Leitung" }),
+      post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" })]);
+    const L = opened(lead);
+    const [, seat] = await life(f, [post("/api/branches", { repo: f.repo, name: "Sitz" }),
+      { ...post("/api/branches/open", { repo: f.repo, branch: "branch/sitz" }), self: tokenOf(f, L.slot) }]);
+    const S = opened(seat);
+    const getippt = `${S.frame}.getippt`;
+    const r = await life(f, [
+      zeige(S.frame, AGENTENSICHT),                                                                            // 0
+      { ...post("/api/self/messages", { to: { kind: "session", slot: S.slot },
+        payload: { kind: "text", text: "Frage an die Ansicht." }, idempotencyKey: "k-ansicht" }),
+        token: null, self: tokenOf(f, L.slot) },                                                               // 1
+      post("/send", { slot: S.slot, text: "vom Owner, in der Ansicht" }),                                       // 2
+      { ausgabe: S.slot, vorMs: 10_000 },                                                                      // 3
+      { postfach: true }, { until: getippt, ms: 5000 },                                                        // 4–5
+      zeige(S.frame, FERTIG),                                                                                  // 6
+      { postfach: true }, { until: getippt, ms: 10_000 },                                                      // 7–8
+    ], { FLEET_POSTFACH_FENSTER_SEC: "0" });
+    expect(r[1]?.status).toBe(200);
+    expect(r[2]?.status).toBe(409);
+    expect(String(r[2]?.body.error)).toBe("gate=blocked-screen: claude agent view — nothing typed");
+    expect(sendFailureMessage(409, r[2]?.body)).toBe("The session is in Claude Code's agent view — press Esc in the terminal to bring it back; nothing was typed");
+    expect(r[5]?.status).toBe(408);
+    expect(r[8]?.status).toBe(200);
+    const text = readFileSync(getippt, "utf8");
+    expect(text).toContain("Frage an die Ansicht.");
+    expect(text).not.toContain("vom Owner, in der Ansicht");
   }, LIFE_DEADLINE_MS * 3);
 
   // Abnahme f4b37685e: am Handy stellt das Board das Fenster schmal, und Claude Code (Ink) bricht die Frage dann selbst um,

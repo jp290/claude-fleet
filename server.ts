@@ -234,11 +234,11 @@ import { tokenFrom, cookieToken, cookieName, secretEq, resolvePrincipal, resolve
   shareGate, closeShareClients, guard, type Principal } from "./server/auth";
 import { konzeptIndex, konzeptLeseansicht, konzeptOpOf, konzeptRequest, OWNER_KORREKTUREN, type KonzeptOp, type KorrekturLeser } from "./konzept-ledger";
 import { harvestStep, transcriptTailText, type HarvestCursor } from "./server/transcript-read";
-import { createLiveReader, readTranscript } from "./server/live-state";
+import { createLiveReader, readFrame, readTranscript } from "./server/live-state";
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
-import { AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
+import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
@@ -251,6 +251,7 @@ import { beendeteVersuche, postfachVersuchRow, prunePostfachVersuch, rememberPos
 import { dieselbeSperre, loescheSperre, postfachHindernis,
   type PostfachGate, type PostfachHindernis } from "./server/postfach-befund";
 import { RECALL_KINDS, deliveredInField, recall, type RecallKind, type RecallResult } from "./server/recall";
+import { answerStep, checkAnswer, goStep, keyShownIn, pressArgs, PRESSED, readStep, typeArgs, type AskResult, type AskStep, type FragePane } from "./server/frage";
 import { lineTail, switchCommand, watchSwitch, type ModelSwitch, type SwitchField } from "./server/model-switch";
 import { adoptNotes, BRANCH_TEXT_MAX, type BranchBook, type BranchPlace, type BranchRecord, type BranchRef, chargeBase,
   checkVerdictOf, checkAusLedger,
@@ -1088,6 +1089,7 @@ const CLAUDE_PERMISSION_QUESTION: ScreenBlock = { re: RUECKFRAGE_RE, why: "claud
 // EVERY OTHER CHOICE THAT STANDS IN FOR THE PROMPT (server/warte-hinweis.ts#AUSWAHL_RE): "Exit plan mode?" and WebFetch's question carry no key line, and an Enter takes their marked row just the same, so
 // it says the same thing to the person. A start that meets one withholds its brief and names why in the log; unlike at the trust question the brief does not follow the answer. It used to time out after READY_WAIT_MS, unless someone answered inside those 20 s.
 const CLAUDE_CHOICE: ScreenBlock = { re: AUSWAHL_RE, why: CLAUDE_PERMISSION_QUESTION.why };
+const CLAUDE_AGENT_VIEW: ScreenBlock = { re: AGENTENSICHT_RE, why: "claude agent view" };
 
 // THE COMPOSER GLYPH, and it is the only thing on a claude frame that says "input is kept now".
 // MEASURED 2026-09-21 on claude 2.1.278 in throwaway tmux sockets (own socket, --session-id, the
@@ -1169,7 +1171,7 @@ const CLAUDE_HARNESS: Harness = {
   // had not drawn anything yet. The pane ate it, the post-Enter composer read empty, the ledger
   // booked `observed`, and the predecessor was retired onto a successor that had never been told
   // what it was for. The marker below is what makes that wait a wait.
-  readiness: { accept: IS_CLAUDE ? CLAUDE_READY_FRAME : null, blocks: [CLAUDE_TRUST_DIALOG, CLAUDE_PERMISSION_QUESTION, CLAUDE_CHOICE] },
+  readiness: { accept: IS_CLAUDE ? CLAUDE_READY_FRAME : null, blocks: [CLAUDE_TRUST_DIALOG, CLAUDE_PERMISSION_QUESTION, CLAUDE_CHOICE, CLAUDE_AGENT_VIEW] },
   modelFooter: /^ {2}[^\n|]+ {2}\| {2}ctx \[[#-]+\] (?:\d+|--)% {2}\| {2}(.+?)(?: {3,}.*)?$/m,
   // Claude owns its repository metadata; Fleet has not fenced it out of commits.
   hostCommits: false,
@@ -27181,6 +27183,101 @@ async function recallSlot(s: Slot, kind: RecallKind): Promise<RecallResult> {
   audit("slot_recall", s.id, `${kind} ${res.result}${"why" in res ? ` — ${res.why}` : ""}`,
     { kind, result: res.result, ...(res.result === "recalled" ? { chars: res.texts.reduce((n, t) => n + [...t].length, 0) } : {}) });
   return res;
+}
+
+// THE OPEN QUESTION IN THE CHAT (server/frage.ts): Claude Code's AskUserQuestion dialog is in no file until it is answered, so it is read
+// from the pane — ONE SCREEN, NO KEY: a GET and an open chat press nothing (owner 3.11.; check 1 found the old read moving his tab and his
+// half-typed text). The card shows the tab he is on and goes on as he taps; his tap is the only thing that sends keys, and they go inside
+// that tab. The step the chat was shown is kept per occupant: an answer names its `sig`, and one that finds that step no longer on the
+// pane (or not this occupant's) types nothing. Every answer — sent, stopped or refused — writes an audit row with the keys it pressed.
+// `shown`: every text of his the door read out for this step, at whatever width the pane stood. What comes back of those he did not change (server/frage.ts#answerStep).
+const askSteps = new Map<number, { occupant: { openedAt: number; sessionId: string | null }; step: AskStep; shown: Set<string> }>();
+type AskPane = { ok: true; pane: FragePane; keys: { pressed: number; typed: number } } | { ok: false; why: string };
+// THE SEAT'S OWN PANE: the pane of the slot's window whose process tree holds the harness's own program. A window with another pane in it
+// (a split, a plain program drawn on the screen) is never typed into: only the pane with the agent in front gets keys.
+async function askPaneOf(s: Slot): Promise<AskPane> {
+  if (harnessOf(s.harness).id !== "claude") return { ok: false, why: "the chat answers Claude Code's questions only" };
+  const occupant = slotStreamOccupant(s);
+  if (!occupant || slotTeardownInflight.has(s.id) || s.sleeping) return { ok: false, why: "the session is not open" };
+  const listed = await tmux("list-panes", "-t", paneTarget(sess(occupant.slot)), "-F", "#{pane_id}");
+  const ids = listed.code === 0 ? listed.out.split("\n").filter((x) => /^%\d+$/.test(x)) : [];
+  const alive: string[] = [];
+  for (const id of ids) if ((await paneAgentAt(id, commsFor(s))) === "alive") alive.push(id);
+  if (alive.length !== 1) return { ok: false, why: alive.length ? "more than one pane holds the program" : "the session's own program is not in front" };
+  const paneId = alive[0]!;
+  if (!sameSlotStreamOccupant(s, occupant)) return { ok: false, why: "the session's pane is gone" };
+  const live = (): boolean => sameSlotStreamOccupant(s, occupant) && !slotTeardownInflight.has(s.id);
+  const keys = { pressed: 0, typed: 0 };
+  return { ok: true, keys, pane: {
+    screen: async () => { if (!live()) return null; const cap = await tmux("capture-pane", "-p", "-e", "-t", paneId); return cap.code === 0 && live() ? cap.out : null; },
+    press: async (...k) => { if (!live()) return false; const r = await tmux(...pressArgs(paneId, k)); if (r.code !== 0 || !r.out.includes(PRESSED)) return false; keys.pressed += k.length; return true; },
+    type: async (text) => { if (!live()) return false; keys.typed += [...text].length; return (await tmux(...typeArgs(paneId, text))).code === 0; },
+    sleep: (ms) => Bun.sleep(ms),
+    // a fresh capture, read as live-state reads it: is a dialog's footer on the screen? (not the cached live read, which can lag a paint)
+    asking: async () => { if (!live()) return false; const cap = await tmux("capture-pane", "-p", "-e", "-t", paneId); return cap.code === 0 && live() && readFrame(cap.out).shape === "dialog"; },
+  } };
+}
+// THE LAST KEY OF THE BOARD'S TERMINAL per slot, stamped when it has gone to the pane; a door call waits it out, inside the inputChain, so a later key waits behind that call (server/frage.ts#keyShownIn)
+const boardKeyAt = new Map<number, number>();
+async function boardKeyShown(s: Slot): Promise<void> {
+  const ms = keyShownIn(boardKeyAt.get(s.id), Date.now());
+  if (ms > 0) await Bun.sleep(ms);
+}
+async function readQuestionOf(s: Slot): Promise<{ open: false; why: string } | { open: true; step: AskStep }> {
+  await boardKeyShown(s);
+  const p = await askPaneOf(s);
+  if (!p.ok) return { open: false, why: p.why };
+  const live = await liveReader.read(s.id);
+  if (live.turn !== "asking") { askSteps.delete(s.id); return { open: false, why: "no question stands open" }; }
+  const step = await readStep(p.pane);
+  // one frame that does not read ends nothing: the card stands, and what he was shown stands with it (check 7, item 3). Only "no question open" above ends the step
+  if (!step) return { open: false, why: "the question cannot be read" };
+  const was = askSteps.get(s.id);
+  const shown = was && was.step.sig === step.sig && was.occupant.openedAt === s.openedAt && was.occupant.sessionId === s.sessionId ? was.shown : new Set<string>();
+  if (step.answered?.text) shown.add(step.answered.text.normalize("NFC"));
+  askSteps.set(s.id, { occupant: { openedAt: s.openedAt, sessionId: s.sessionId }, step, shown });
+  return { open: true, step };
+}
+async function answerQuestionOf(s: Slot, sig: string, raw: unknown): Promise<AskResult> {
+  await boardKeyShown(s);
+  const kept = askSteps.get(s.id);
+  let keys = { pressed: 0, typed: 0 };
+  const done = (res: AskResult): AskResult => {
+    audit("slot_question", s.id, `${res.result}${"why" in res ? ` — ${res.why}` : ""}`, { result: res.result, ...("reached" in res ? { reached: true } : {}), tab: kept?.step.active ?? -1, kind: kept?.step.kind ?? "none", keys: keys.pressed, typed: keys.typed });
+    return res;
+  };
+  const p = await askPaneOf(s);
+  if (!p.ok) return done({ result: "refused", why: p.why });
+  keys = p.keys;
+  if (!kept || kept.step.sig !== sig || kept.occupant.openedAt !== s.openedAt || kept.occupant.sessionId !== s.sessionId) return done({ result: "refused", why: "this question is gone" });
+  const body = raw as { answer?: unknown; submit?: unknown; go?: unknown; then?: unknown } | null;
+  // BACK TO AN ANSWERED QUESTION: keys move the tab, nothing is answered. Only to an earlier question of this dialog that has an answer.
+  if (body?.go !== undefined) {
+    const to = body.go;
+    if (typeof to !== "number" || !Number.isInteger(to)) return done({ result: "refused", why: "go is a question number" });
+    let moved: AskResult;
+    try { moved = await goStep(p.pane, kept.step, to); } catch (e) { moved = { result: "stopped", why: `the keys could not be read back (${String((e as Error).message).slice(0, 80)})` }; }
+    // the card he had is not the step the pane shows now: the next read makes a new one
+    if (moved.result === "moved") askSteps.delete(s.id);
+    return done(moved);
+  }
+  let answer: Parameters<typeof answerStep>[2];
+  if (kept.step.kind === "review") {
+    if (body?.submit !== true) return done({ result: "refused", why: "this is the review: submit it" });
+    answer = "submit";
+  } else {
+    const checked = checkAnswer(kept.step.question!, body?.answer);
+    // nothing was pressed: the door says what is wrong with it (a "stopped" reads to him as "not sent — answer in the terminal")
+    if (!checked.ok) return done({ result: "stopped", why: checked.why });
+    answer = checked.answer;
+  }
+  // a thrown read or key is an answer too (never a 500): what was pressed is in the audit row
+  let res: AskResult;
+  const then = typeof body?.then === "number" && Number.isInteger(body.then) ? body.then : undefined;
+  try { res = await answerStep(p.pane, kept.step, answer, then, kept.shown); } catch (e) { res = { result: "stopped", why: `the keys could not be read back (${String((e as Error).message).slice(0, 80)})` }; }
+  // only a SENT answer uses the step up: after a stop the dialog may still stand, and the next tap on the same card is answered by what the pane shows
+  if (res.result === "sent") askSteps.delete(s.id);
+  return done(res);
 }
 
 // codex / pi: the whole file is parsed (pi's tree needs every parentId), so an unchanged file is
@@ -55985,7 +56082,25 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const body = (await req.json().catch(() => null)) as { kind?: unknown } | null;
       const kind = RECALL_KINDS.find((k) => k === body?.kind);
       if (!kind) return json({ error: `kind must be one of ${RECALL_KINDS.join(", ")}` }, 400);
-      const task = s.inputChain.then(() => recallSlot(s, kind));
+      const task = s.inputChain.then(async () => { const r = await recallSlot(s, kind); boardKeyAt.set(s.id, Date.now()); return r; });
+      s.inputChain = task.catch(() => {});
+      return json(await task);
+    }
+    // the open question, read from the pane (GET) and answered with the terminal's keys (POST) — server/frage.ts; Claude Code only
+    const questionMatch = /^\/api\/slots\/(\d+)\/question$/.exec(url.pathname);
+    if (questionMatch && (req.method === "GET" || req.method === "POST")) {
+      const s = slotFrom(questionMatch[1]);
+      if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
+      if (req.method === "GET") {
+        const task = s.inputChain.then(() => readQuestionOf(s));
+        s.inputChain = task.catch(() => {});
+        const r = await task;
+        return json(r.open ? { open: true, ...r.step } : { open: false, why: r.why });
+      }
+      const body = (await req.json().catch(() => null)) as { sig?: unknown; answer?: unknown; submit?: unknown } | null;
+      if (!body || typeof body.sig !== "string") return json({ error: "expected { sig, answer } or { sig, submit: true }" }, 400);
+      const sig = body.sig;
+      const task = s.inputChain.then(() => answerQuestionOf(s, sig, body));
       s.inputChain = task.catch(() => {});
       return json(await task);
     }
@@ -59498,6 +59613,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         await waitForWsInputTestLatch(binding);
         if (!sameSlotStreamOccupant(s, binding.occupant) || slotTeardownInflight.has(s.id)) return;
         await tmux("send-keys", "-t", binding.paneId, "-H", ...hex);
+        boardKeyAt.set(s.id, Date.now());
       });
       s.inputChain = task.catch(() => {});
     },

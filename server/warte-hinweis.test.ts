@@ -1,8 +1,8 @@
 // Der Warte-Hinweis ohne Server (server/warte-hinweis.ts): welche Pane an Claude Codes Rechte-Frage steht, was davon in den
 // Hinweis kommt, und wann je Frage genau einmal gemeldet wird.
 import { describe, expect, test } from "bun:test";
-import { AUSWAHL_RE, FRAGE_MAX, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type WarteEpisode } from "./warte-hinweis";
-import { BASH_FRAGE, LEERLAUF, SCHMAL_FRAGE, WRITE_FRAGE, ZITIERT } from "./warte-hinweis.fixtures";
+import { AGENTENSICHT_RE, AUSWAHL_RE, FRAGE_MAX, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type WarteEpisode } from "./warte-hinweis";
+import { AGENTENSICHT, BASH_FRAGE, LEERLAUF, SCHMAL_FRAGE, WRITE_FRAGE, ZITIERT } from "./warte-hinweis.fixtures";
 
 describe("rueckfrageAufSchirm", () => {
   test("die gemessene Bash-Frage: Kopf und Frage, ohne Tipp, Beschreibung und Befehl", () => {
@@ -186,5 +186,23 @@ describe("rueckfrageDialog", () => {
   test("ohne Frage auf dem Schirm kein Dialog", () => {
     expect(rueckfrageDialog(LEERLAUF)).toBeNull();
     expect(rueckfrageDialog(ZITIERT)).toBeNull();
+  });
+});
+
+describe("Claude Codes Agentenansicht", () => {
+  test("die Rechte-Frage eines Sitzes, der aus ihr zurückkam, ist noch die Rechte-Frage: er trägt unter dem Dialog eine Regel mit seinem Titel", () => {
+    for (const regel of ["─────────────── local-command-caveat output ─", "──────────────────────────────"]) expect(RUECKFRAGE_RE.test(`${WRITE_FRAGE.trimEnd()}\n${regel}\n`)).toBe(true);
+    expect(RUECKFRAGE_RE.test(`${WRITE_FRAGE.trimEnd()}\n⏺ Der Dialog steht nicht mehr\n`)).toBe(false);
+  });
+  test("der gemessene Schirm ist sie, auch wenn eine schmale Pane die Fußzeile umbricht", () => {
+    expect(AGENTENSICHT_RE.test(AGENTENSICHT)).toBe(true);
+    expect(AGENTENSICHT_RE.test(AGENTENSICHT.replace("space to reply · ? for shortcuts", "space to reply · ? for\n  shortcuts"))).toBe(true);
+    // die Fußzeile wechselt: nach dem ersten Besuch steht dort der Modus der neuen Sitzungen, bei 49 Spalten ohne „space to reply“ (viewrow.log, Auftrag 10)
+    for (const fuss of ["⏸ plan mode · space to reply · ? for shortcuts", "⏸ plan mode · ? for shortcuts"]) expect(AGENTENSICHT_RE.test(AGENTENSICHT.replace("enter to return · space to reply · ? for shortcuts", fuss))).toBe(true);
+  });
+  test("ein Sitz, der ihre Worte nur zitiert, steht nicht in ihr", () => {
+    const zitat = `❯ was sagt die Ansicht?\n\n⏺ Unten steht:\n  enter to return · space to reply · ? for shortcuts\n  und darüber ❯ describe a task for a new session\n\n────\n❯ \n────\n  ctx [##---] 5%  |  Haiku 5.5\n  ⏸ manual mode on\n`;
+    expect(AGENTENSICHT_RE.test(zitat)).toBe(false);
+    expect(AGENTENSICHT_RE.test(`⏺ Die Ansicht zeigt\n❯ describe a task for a new session\n────\nund so weiter, mit vielen Zeilen\ndarunter\nund noch mehr\nbis zum Ende\n────\n❯ \n────\n  ctx\n`)).toBe(false);
   });
 });

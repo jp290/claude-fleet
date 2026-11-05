@@ -100,6 +100,7 @@ that a `pending` row is never dispatched.
   boundary.
 - `streams/*.raw` grow unbounded; killing a slot deletes its stream.
 - One terminal size per session, last writer wins — two clients on one slot fight over width.
+- Pressing Enter in a session's terminal on a second device while you answer its question in the chat hits whatever stands there at that moment, a permission dialog too.
 - xterm is pinned at 5.5.0; 6.x removed the overflow-scroll viewport the mobile scrollback depends on.
 
 ## License

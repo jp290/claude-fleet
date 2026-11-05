@@ -387,6 +387,7 @@ type AuditEvent =
   // the chat took a prompt back with Esc or ↑, or sent the queue now (server/recall.ts): kind, result,
   // and how many characters left Claude's field — never the text
   | "slot_recall"
+  | "slot_question"
   // the field still held text after the acceptance window, but the session's transcript already had
   // the turn (server.ts#transcriptTookTurn) — a stale frame, booked observed instead of not accepted
   | "send_turn_in_transcript"

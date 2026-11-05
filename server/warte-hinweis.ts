@@ -48,6 +48,11 @@ export const RUECKFRAGE_RE = new RegExp(`^[ \\t]*${FRAGE}${ERSTE_WAHL}[^\\n]*\\n
 // to fetch this content?“ endet ebenfalls ohne Tastenleiste. Darum zählt hier nur die Gestalt: eine eingerückte, markierte Zeile „❯ 1.“, und unter ihr keine Eingabezeile, denn Claude Code zeichnet die immer
 // ab Spalte 0 unter alles, was es nur zitiert. Die Frage von AskUserQuestion trägt ihre Marke ab Spalte 0 und bleibt, was sie war (ihr „❯“ liest die Eingabe-Prüfung als besetzt).
 export const AUSWAHL_RE = /^[ \t]+❯[ \t]*\d+\.[ \t][^\n]*(?:\n(?!❯)[^\n]*)*(?![\s\S])/m;
+// CLAUDE CODE'S AGENT VIEW, entered with Left at an empty prompt: its input row "❯ describe a task for a new session" between two rules, and one footer under them (measured 5.11. on
+// 2.1.318). The footer changes: "enter to return · space to reply · ? for shortcuts" on the first visit, "⏸ plan mode · space to reply · ? for shortcuts" and at 49 columns
+// "⏸ plan mode · ? for shortcuts" after that, so it is the input row that counts, with at most the footer under its rule. What is typed there starts a new session in his list, so
+// no automatic input goes in. A seat that only quotes those words has text under them, and a seat with them in its own input is refused anyway (composer occupied).
+export const AGENTENSICHT_RE = /^❯ describe a task for a new session\s*\n\s*─{3,}\s*\n[^\n]*(?:\n[^\n]*){0,2}\s*(?![\s\S])/m;
 // die Frage allein, um ihre letzte Stelle auf dem Schirm zu finden (ein zitierter Dialog weiter oben zählt nicht)
 const FRAGE_ALLEIN_RE = new RegExp(`^[ \\t]*(${FRAGE})${ERSTE_WAHL}`, "gm");
 // DIE LINIE DES DIALOGS steht ab Spalte 0; sein Inhalt (Kopf, Beschreibung, Befehl, Dateiinhalt) ist in allen gemessenen

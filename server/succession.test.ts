@@ -400,10 +400,10 @@ describe("der Hinweis", () => {
     expect(betweenOrdersLine(an)).not.toMatch(/['"]/);
   });
   // Owner 03.11.: die Marke gilt für jeden Sitz, der Arbeit von einem anderen Sitz bekommt (Punkt 2)
-  test("die Zeile erreicht auch die Orchestratorin und einen Sitz im eigenen Setup, dessen Schwelle aus ist; ein MAIN bleibt draußen", () => {
+  test("die Zeile erreicht auch einen Sitz im eigenen Setup, dessen Schwelle aus ist; die Orchestratorin und ein MAIN bleiben draußen", () => {
     const an = { fillPct: 30, usedTokens: 300_000, choice: "hint" as const, nudge: true };
     // Auftrag 2, Punkt 5 (Entscheid der Orchestratorin 03.11.): ein MAIN ruht in der heutigen Richtung und liest über seine Program-Adresse
-    for (const [kind, zeile] of [["orchestrator", true], ["program-main", false], ["bau", true], ["session", true], ["lane", false]] as const)
+    for (const [kind, zeile] of [["orchestrator", false], ["program-main", false], ["bau", true], ["session", true], ["lane", false]] as const)
       expect({ kind, zeile: betweenOrdersLine({ ...an, threshold: thresholdOf(kind, 35, null), off: null }) !== null }).toEqual({ kind, zeile });
     const eigenes = thresholdOf("session", null, null, true);
     expect(eigenes).toMatchObject({ basePct: 0, from: "setup" });

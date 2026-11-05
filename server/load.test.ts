@@ -1267,7 +1267,7 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
       const buendel = (pfad: string, von = "Orchestrator") => deliveryHeaderFor("bundle", 4, `[fleet-buendel 1/2 · path=fleet-event · x]\nein Ereignis\n\n`
         + `[fleet-buendel 2/2 · path=${pfad} · y]\n[fleet message] abc from ${von}\n\nder Auftrag`) ?? "";
       const faelle = [
-        { fall: "9: die Orchestratorin, Basis 45 (seit 03.11. auch sie)", kopf: kopf(9), zeile: true },
+        { fall: "9: die Orchestratorin, Basis 45 (05.11.: ohne die Marke)", kopf: kopf(9), zeile: false },
         { fall: "10: eigene Schwelle 60 des Owners", kopf: kopf(10), zeile: false },
         { fall: "11: Wahl Compact", kopf: kopf(11), zeile: false },
         { fall: "12: ein Sitz im eigenen Setup, Schwelle aus", kopf: kopf(12), zeile: true },

@@ -680,6 +680,42 @@
   .mlive[data-kind="wait"] .mlivedot { background: var(--q-wait); }
   @keyframes mlivebreath { 0%, 100% { opacity: .35; transform: scale(.75); } 50% { opacity: 1; transform: scale(1); } }
   @media (prefers-reduced-motion: reduce) { .mlive .mlivedot { animation: none; } }
+  /* the open question (src/frage.ts, server/frage.ts): Claude Code's AskUserQuestion as a card in the chat, above the status line.
+     Black ground, the chat's own ink; every option a full-width row with its description under it, 44 px at least to the thumb;
+     a chosen one is told by its border and a ✓, not by colour alone. Text stays selectable. */
+  .mask { display: flex; flex-direction: column; gap: 22px; margin: 4px 0 14px; padding: 0 2px; font-family: var(--chat-sans); font-size: var(--chat-fs); color: var(--chat-ink); }
+  .maskq { display: flex; flex-direction: column; gap: 8px; }
+  /* the heading and the descriptions are text he reads: the chat's Text size (--chat-fs: 14 px by default, 13.3 px here), not the Interface size;
+     their inks read on their ground (the heading on the chat's black, the description on --chat-raised: 6.2:1 and 12.1:1) */
+  .maskh { font-size: calc(var(--chat-fs) * 0.95); color: var(--chat-mute); }
+  .maskt { font-size: 1.03em; line-height: 1.45; color: var(--chat-ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .maskstrip { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: calc(var(--chat-fs) * 0.95); color: var(--chat-mute); }
+  .maskchip[data-done]::before { content: "✓ "; }
+  .maskchip[aria-current="step"] { color: var(--chat-ink); font-weight: 600; }
+  /* the way back: an answered question on the strip is a button that looks like its own text, underlined; the tap area reaches past it without moving anything */
+  .maskchip[data-go] { position: relative; padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .maskchip[data-go]::after { content: ""; position: absolute; inset: -12px -7px; }
+  .maskchip[data-go]:disabled { cursor: default; }
+  .maskchip[data-go]:focus-visible { outline: 2px solid var(--chat-mute); outline-offset: 2px; }
+  .maskreview { display: flex; flex-direction: column; gap: 16px; }
+  .maskopts { display: flex; flex-direction: column; gap: 6px; }
+  .maskopt { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline; text-align: left; width: 100%; min-height: 44px; padding: 10px 14px;
+    font: inherit; color: var(--chat-ink); background: var(--chat-raised); border: 1px solid var(--chat-edge); border-radius: 12px; cursor: pointer; }
+  @media (hover: hover) { .maskopt:hover { border-color: var(--chat-faint); } }
+  .maskopt[aria-pressed="true"] { border-color: var(--chat-ink); background: var(--chat-surface); }
+  .maskopt:disabled { opacity: .55; cursor: default; }
+  .maskl { grid-column: 1; font-weight: 600; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .maskd { grid-column: 1; margin-top: 3px; font-size: calc(var(--chat-fs) * 0.95); line-height: 1.4; color: var(--chat-prose); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .maskok { grid-column: 2; grid-row: 1; visibility: hidden; color: var(--chat-ink); }
+  .maskopt[aria-pressed="true"] .maskok { visibility: visible; }
+  .maskown { width: 100%; min-height: 44px; padding: 10px 14px; font: inherit; color: var(--chat-ink); background: transparent; border: 1px solid var(--chat-edge); border-radius: 12px; box-sizing: border-box; }
+  .maskown::placeholder { color: var(--chat-faint); }
+  .maskown:focus-visible, .maskopt:focus-visible, .masksend:focus-visible { outline: 2px solid var(--chat-mute); outline-offset: 2px; }
+  .masksend { align-self: flex-end; min-height: 44px; padding: 0 26px; font: inherit; font-weight: 600; color: #000; background: var(--chat-ink); border: 0; border-radius: 12px; cursor: pointer; }
+  .masksend:disabled { opacity: .35; cursor: default; }
+  .mask[data-quiet] .maskopt, .mask[data-quiet] .maskown { opacity: .55; cursor: default; }
+  .mask[data-quiet] .masksend { opacity: .35; cursor: default; }
+  .mask[data-quiet] .maskchip[data-go] { opacity: .55; cursor: default; }
   @media (pointer: coarse) { .mmeta { opacity: 1; } }
   .copybtn, .cbbtn { font: inherit; font-size: var(--chat-ui-fs); color: var(--chat-mute); background: transparent;
     border: 1px solid transparent; border-radius: 6px; padding: 1px 8px; cursor: pointer; }

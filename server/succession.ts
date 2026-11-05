@@ -571,17 +571,17 @@ export const ZWISCHEN_AUFTRAEGEN_PCT = 25;
 export const ZWISCHEN_AUFTRAEGEN_MIN_TOKENS = 100_000;
 // FLEETS BASIS EINES BAUERS (W3 Auftrag 17, W16-2; Entscheid der Orchestratorin 01.11.): ein Bauer oder ein freier Sitz, dessen Basis
 // Fleets Wert ist (Env oder Fleet), mit einer Wahl, die übergibt. Das gilt NUR NOCH für die ruhende Zeile unten (Owner 03.11.: ruhende
-// Sitzungen und Warmhalten bleiben, wie sie sind). Die Zeile zwischen zwei Aufträgen nimmt seit 03.11. alle Arten außer der Lane,
+// Sitzungen und Warmhalten bleiben, wie sie sind). Die Zeile zwischen zwei Aufträgen nimmt seit 03.11. alle Arten außer Lane und Orchestratorin (seit 05.11.),
 // siehe zwischenAuftraegenSitz.
 export function aufFleetsBauerBasis(t: Threshold, choice: ThresholdChoice): boolean {
   return (t.kind === "bau" || t.kind === "session") && (t.from === "env" || t.from === "fleet") && t.basePct > 0 && choice !== "compact";
 }
 // DER SITZ DER ZEILE ZWISCHEN ZWEI AUFTRÄGEN (Owner 03.11., siehe oben): jede Art außer der Lane, ohne eigene Schwelle des Owners, nicht
 // Compact, und ohne Abschaltgrund bis auf das eigene Setup (dort ist die Schwelle aus, bis die Tür eine wählt, die Zeile trifft ihn trotzdem).
-// Die Orchestratorin las sie früher nicht (ihre Basis 45 lag 20 Punkte über der Marke); jetzt ist die Marke der Owner-Wille für jeden
-// Sitz, der Arbeit von einem anderen Sitz bekommt. Ein MAIN bleibt draußen (siehe oben).
+// Die Marke ist der Owner-Wille für jeden Sitz, der Arbeit von einem anderen Sitz bekommt. Die Orchestratorin bleibt draußen (Owner 05.11., er
+// nahm sein 25 von 03.11. für sie zurück: bis 40 oder 45 %, bis die Übergabe besser trägt; ihre Basis 45 sagt es ihr), ein MAIN ebenso (siehe oben).
 export function zwischenAuftraegenSitz(t: Threshold, choice: ThresholdChoice, off: ThresholdOff | null): boolean {
-  return t.kind !== "lane" && t.kind !== "program-main" && t.from !== "session" && choice !== "compact" && (off === null || off === "setup");
+  return t.kind !== "lane" && t.kind !== "program-main" && t.kind !== "orchestrator" && t.from !== "session" && choice !== "compact" && (off === null || off === "setup");
 }
 // DIE ZEILE ZÄHLT ALS GEGEBEN, wenn sie im Feld des Sitzes blieb: etwas wurde getippt (`pasted`), und das Zurückrollen nach einem nicht angenommenen Paste
 // hat das Feld nicht geleert. Nach „cleared“ hat der Sitz sie nie gesehen und bekommt sie mit der nächsten Zustellung.

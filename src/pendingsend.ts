@@ -81,6 +81,7 @@ export function isInterruptMark(text: string): boolean {
 // THE PERMISSION-QUESTION REFUSAL stands longer than the other toasts (UI-Abnahme 22.10.: 88 characters, four lines on a
 // phone over the input field, and whoever looks at the terminal while sending missed it at 2.6 s)
 export const RECHTE_FRAGE_SATZ = "The session waits at a permission question — answer it in the terminal (1 or Esc); nothing was typed";
+export const AGENTENSICHT_SATZ = "The session is in Claude Code's agent view — press Esc in the terminal to bring it back; nothing was typed";
 export const RECHTE_FRAGE_TOAST_MS = 6000;
 // what the board says BEFORE a send, while the focused session stands on the question (composer, island, row tooltip)
 export const RUECKFRAGE_SATZ = "Waiting at a permission question — answer in the terminal (1 or Esc)";
@@ -89,7 +90,7 @@ export const RUECKFRAGE_SATZ = "Waiting at a permission question — answer in t
 export const VERTRAUEN_SATZ = "Claude Code asks whether you trust this folder — in the terminal choose “Yes, I trust this folder”, then Enter";
 export const VERTRAUEN_SEND = "Claude Code asks whether you trust this folder — answer it in the terminal; nothing was typed";
 export const sendFailureToastMs = (message: string): number | undefined =>
-  message === RECHTE_FRAGE_SATZ || message === VERTRAUEN_SEND ? RECHTE_FRAGE_TOAST_MS : undefined;
+  message === RECHTE_FRAGE_SATZ || message === VERTRAUEN_SEND || message === AGENTENSICHT_SATZ ? RECHTE_FRAGE_TOAST_MS : undefined;
 
 export function sendFailureMessage(status: number, body: unknown): string {
   const record = (value: unknown): Record<string, unknown> | null =>
@@ -117,6 +118,7 @@ export function sendFailureMessage(status: number, body: unknown): string {
     // CLAUDE_PERMISSION_QUESTION): no automatic text answers it, the terminal's own keys do
     if (/^gate=blocked-screen: claude permission question — nothing typed$/.test(error)) return RECHTE_FRAGE_SATZ;
     if (/^gate=blocked-screen: claude trust dialog — nothing typed$/.test(error)) return VERTRAUEN_SEND;
+    if (/^gate=blocked-screen: claude agent view — nothing typed$/.test(error)) return AGENTENSICHT_SATZ;
     const gate = /^gate=(kill-switch|harness|not-alive|no-agent|no-pane|blocked-screen|quiet-hours|busy)(?=:| — nothing typed$)/.exec(error)?.[1];
     if (gate) return `send refused — delivery gate=${gate}; nothing was typed`;
     return "send refused — nothing was typed; reason unavailable";

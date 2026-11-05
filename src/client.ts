@@ -35,6 +35,8 @@ import { pollPlan } from "./pollplan";
 import { Line, POLL_STALL_MS } from "./line";
 import { boxSendName, dropBoxSendName, newSendName, sendUntilAnswered } from "./send-once";
 import { liveLine, liveWord, paintLiveLine, type LiveState } from "./livestate";
+import { askCard, askNotice, QUIET_HOLD, QUIET_LATE, type AskCard, type AskPayload } from "./frage";
+import type { AskStep } from "../server/frage";
 import { syncWichte } from "./wicht";
 import { recallButton, recallNotice, recalledBodies, recalledText, sendNowButton, type RecallKind, type RecallResult } from "./recall";
 import { keepWarmStep } from "./keep-warm";
@@ -1492,6 +1494,21 @@ class Pane {
   private live: LiveState | null = null;
   private liveTimer: ReturnType<typeof setTimeout> | undefined;
   private liveBusy = false;
+  // THE OPEN QUESTION (src/frage.ts, server/frage.ts): while the live state says "asking", Claude Code's question as a card above the status line
+  private ask: { slot: number; sig: string; card: AskCard } | null = null;
+  private askAt = 0;
+  // when his last tap on the card went out (a card that replaces one takes no tap for a second after it)
+  private askTapAt = 0;
+  // his answering tap went out and the card that replaces it has not come up yet
+  private askReplaces = false;
+  // the way back: he went from the question `then` back to the answered question `tab`. Once he answers that one the dialog moves on to the next
+  // tab, and the door walks it on to `then`: the answers he left stand and he is where he was
+  private askBack: { slot: number; tab: number; then: number } | null = null;
+  // counts his taps on the card: a read that was asked before a tap shows the step he has just answered, and is dropped when it comes back
+  private askEpoch = 0;
+  private askBusy = false;
+  // how many reads in a row found no question under a card that stands: one empty read (a pane mid-repaint) does not take his picks away
+  private askMiss = 0;
   // when the newest transcript read that brought entries was ASKED: a live answer asked before it may
   // still list a prompt that read already showed as arrived, so its queue is not applied
   private entriesAskedAt = 0;
@@ -2000,6 +2017,9 @@ class Pane {
     this.chatGen++;
     this.chatMemo = null;
     this.chatEl.replaceChildren();
+    this.ask = null;
+    this.askBack = null;
+    this.askAt = 0;
     this.chatTotal = 0;
     this.lastTurnAt = 0;
     this.cacheTtl = CACHE_TTL_MS;
@@ -2556,6 +2576,7 @@ class Pane {
     if (focused === this.index) syncWichte(this.liveShown, isMobile());
     let line = this.chatEl.querySelector<HTMLElement>(":scope > .mlive");
     const w = this.live && this.pastN === null && this.view === "chat" ? liveWord(this.live) : null;
+    this.syncAsk(w !== null && this.live?.turn === "asking", line);
     if (!w) { line?.remove(); return; }
     line ??= liveLine();
     paintLiveLine(line, w);
@@ -2652,6 +2673,90 @@ class Pane {
   // running session, the tab hides, or the pane is reset
   private ensureLive(): void {
     if (this.liveTimer === undefined && !this.liveBusy && this.pastN === null && plan().liveMs) void this.pollLive();
+  }
+  // the card stands while the session asks, before the status line; the terminal answering takes it away with the state. It shows the step the
+  // pane shows (one tab, or the review): a read every two seconds follows the terminal — a different step replaces the card, the same one
+  // leaves it (his picks stand), and a read that finds no question twice in a row takes it away. A read presses no key.
+  private syncAsk(asking: boolean, line: HTMLElement | null): void {
+    if (!asking) { this.ask?.card.el.remove(); this.ask = null; this.askBack = null; this.askAt = 0; this.askMiss = 0; this.askReplaces = false; return; }
+    if (this.ask) {
+      if (this.ask.card.el.parentNode !== this.chatEl || (line && this.ask.card.el.nextSibling !== line)) {
+        this.chatEl.insertBefore(this.ask.card.el, line);
+        if (this.chatStuck) this.followEnd(false);
+      }
+    }
+    if (this.askBusy || (this.ask?.card.el.hasAttribute("aria-busy") ?? false) || Date.now() - this.askAt < 2000) return;
+    void this.fetchAsk();
+  }
+  private async fetchAsk(): Promise<void> {
+    const slot = this.slot, gen = this.chatGen;
+    if (!slot) return;
+    this.askBusy = true;
+    const epoch = this.askEpoch;
+    try {
+      const res = await api(`/api/slots/${slot}/question`);
+      const q = res.ok ? ((await res.json()) as { open: boolean } & Partial<AskStep>) : null;
+      this.askAt = Date.now();
+      // a tap went out while this read was on its way: it may show the step he answered. The next read decides.
+      if (epoch !== this.askEpoch) { this.askAt = 0; return; }
+      if (this.slot !== slot || this.chatGen !== gen || this.live?.turn !== "asking") return;
+      if (!q?.open || !q.sig) {
+        if (q && this.ask && ++this.askMiss >= 2) { this.ask.card.el.remove(); this.ask = null; this.askMiss = 0; }
+        return;
+      }
+      this.askMiss = 0;
+      if (this.ask?.sig === q.sig) return;
+      const step = q as AskStep;
+      // a card in the middle of a send is not replaced under his finger: the answer's own result decides what comes next
+      if (this.ask?.card.el.hasAttribute("aria-busy")) return;
+      this.ask?.card.el.remove();
+      // a way back stands for the question it went to, and for no other card
+      if (this.askBack && (this.askBack.slot !== slot || this.askBack.tab !== step.active)) this.askBack = null;
+      const card = askCard(step, (payload) => void this.sendAsk(slot, step, card, payload));
+      // a card that comes up takes no tap for a moment, and none within 1.4 seconds of his last answering tap: a double tap's second tap
+      // must not land on the question that replaced the one he answered
+      // A SLOW DOOR eats that: the card comes up more than a second after his tap, the 1.4 s are used up, and he — who saw nothing happen — taps again
+      // on a question he has not read (check 5, point 4). A card that replaces his answer and comes up late holds its quiet from its arrival.
+      const since = Date.now() - this.askTapAt;
+      const late = this.askReplaces && since > QUIET_LATE;
+      this.askReplaces = false;
+      card.quiet(late ? QUIET_HOLD : Math.max(300, this.askTapAt + QUIET_HOLD - Date.now()));
+      this.ask = { slot, sig: step.sig, card };
+      this.syncAsk(true, this.chatEl.querySelector<HTMLElement>(":scope > .mlive"));
+    } catch {
+      this.askAt = Date.now();
+    } finally {
+      this.askBusy = false;
+    }
+  }
+  private async sendAsk(slot: number, step: AskStep, card: AskCard, payload: AskPayload): Promise<void> {
+    this.askEpoch++;
+    const back = this.askBack && this.askBack.slot === slot && this.askBack.tab === step.active ? this.askBack : null;
+    let body: AskPayload & { then?: number } = payload;
+    if ("go" in payload) {
+      // a walk back from a question already walked back to keeps the first place he came from
+      this.askBack = { slot, tab: payload.go, then: back ? back.then : step.active };
+    } else {
+      // an answer after the way back says where to walk on to; it is a tap that answers, so the next card keeps its quiet
+      this.askTapAt = Date.now();
+      this.askReplaces = true;
+      if (back && "answer" in payload) body = { ...payload, then: back.then };
+    }
+    card.lock(true);
+    let r: { result: string; reached?: boolean } | null = null;
+    try {
+      const res = await post(`/api/slots/${slot}/question`, { sig: step.sig, ...body });
+      r = res.ok ? ((await res.json()) as { result: string; reached?: boolean }) : null;
+    } catch { r = null; }
+    const note = askNotice(r);
+    if (note) toast(note);
+    // no answer at all, or the step did not go through (stopped): the card STAYS with his picks and "waiting for you" with it; he may
+    // send again or answer in the terminal. Sent: the pane has moved on, and the next step (or none) is read at once. Refused: the card
+    // he had is not the dialog any more — what stands now comes back as a new card.
+    // the way back is kept while the question he went back to is still to be answered; a walk that did not happen, or an answer that went, ends it
+    if ("go" in payload ? r?.result !== "moved" : r !== null && r.result !== "stopped") this.askBack = null;
+    if (r === null || r.result === "stopped") { this.askReplaces = false; card.lock(false); return; }
+    if (this.ask?.card === card) { card.el.remove(); this.ask = null; this.askAt = 0; this.askMiss = 0; void this.fetchAsk(); }
   }
   private async pollLive(): Promise<void> {
     this.liveTimer = undefined;

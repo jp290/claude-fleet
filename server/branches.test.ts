@@ -11,7 +11,7 @@ import {
 } from "./branches";
 
 const REPO = "/r/fleet";
-const OTHER = "/r/Fremdprojekt";
+const OTHER = "/r/projekt-p";
 const HEAD = "a".repeat(40);
 const at = 1_760_000_000_000;
 

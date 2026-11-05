@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { lebt } from "./eltern-wache";
 
 export interface Answer { status: number; body: Record<string, unknown> }
 export interface Fixture { repo: string; state: string; token: string; sock: string; suiteLock: string }
@@ -52,9 +53,6 @@ export const persisted = (f: Fixture): Record<string, unknown> =>
 // Deploy scheiterte). Darum trägt der Socket-Ordner die pid des Laufs, und jedes neue Kit räumt die Ordner toter Läufe.
 const SOCKET_ROOT = "/tmp";
 const SOCKET_PREFIX = "fbr-";
-function lebt(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
-}
 export function raeumeToteLaeufe(root = SOCKET_ROOT): string[] {
   const weg: string[] = [];
   for (const name of readdirSync(root)) {
@@ -139,7 +137,7 @@ export function branchTestkit() {
       env: { ...env, FLEET_HOST: "127.0.0.1", FLEET_PORT: String(port), FLEET_SOCK: f.sock, TMUX_TMPDIR: SOCKETS, FLEET_CMD: "claude", HOME: KIT_HOME,
         PATH: PANE_PATH, FLEET_CLAUDE_PROJECTS_DIR: PROJECTS, FLEET_STATE_DIR: f.state, FLEET_TOKEN: f.token, FLEET_DISPATCH_REPO: f.repo,
         FLEET_SUITE_LOCK: f.suiteLock, FLEET_BINDUNG_DIR: join(f.state, "bindung"), FLEET_POSTFACH_FENSTER_SEC: "0",
-        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500",
+        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500", FLEET_NACHBAR_ELTERN: String(process.pid),
         GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...extra } });
     let out = "", err = "";
     const pump = async (stream: ReadableStream<Uint8Array>, into: (t: string) => void) => {

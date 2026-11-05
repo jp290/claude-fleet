@@ -223,7 +223,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2889,
+    "estimatedBytes": 2953,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -351,7 +351,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2275,
+    "estimatedBytes": 2287,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -431,7 +431,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 5391,
+    "estimatedBytes": 5381,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -647,7 +647,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 21319,
+    "estimatedBytes": 20035,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -702,7 +702,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 7097,
+    "estimatedBytes": 7124,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -739,6 +739,68 @@
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
     "estimatedBytes": 32743,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "a-browser-for-an-agent",
+    "useWhen": "Before you give a seat a browser tool, or before a seat opens a page it does not own.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-start-any-repo"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "a-browser-for-an-agent.text",
+        "path": "docs/packs/a-browser-for-an-agent.md",
+        "anchor": "# A browser for an agent",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 3985,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "pages-and-diagrams",
+    "useWhen": "When you make something for a person to look at: a page you send them a link to, a diagram, a picture of what changed.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-start-any-repo", "visible-surface"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "pages-and-diagrams.text", "path": "docs/packs/pages-and-diagrams.md", "anchor": "# Pages and diagrams", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 7664,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

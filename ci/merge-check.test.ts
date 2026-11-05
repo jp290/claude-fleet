@@ -3,7 +3,7 @@
 // den main nach dem Merge hätte (Bauleitung 12.10.: Branch-Arbeit per Rebase/Cherry-Pick auf main,
 // ohne bau/neuaufbau).
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { auditShardsLine, bigUnitsArg, bigUnitsOf, candidateOf, decide, diffPaths, helperEnv, helperOf, helperRun, hiddenLayerOf,
@@ -891,6 +891,35 @@ describe("die Unit-Tests des Checks: fester Satz plus die von package.json „te
   test("ein Kandidat, der scripts.test auf './server' verengt, fährt trotzdem ./ci", () => {
     expect(unitTestCommand(tree("bun test ./server", ALL)).cmd).toBe("bun test ./ci ./server");
   });
+  // ein falsches `bun`, das seine Dateien mitschreibt und bei einer genannten Datei rot wird
+  const bigTree = (): { dir: string; files: string[]; run: (redFile?: string) => { rc: number; out: string; ran: string[] } } => {
+    const files = Array.from({ length: 24 }, (_, i) => `server/t${String(i).padStart(2, "0")}.test.ts`);
+    const dir = tree("bun test ./server", [...files, "ci/z_test.ts", "ci/y.spec.ts"]);
+    const bin = mkdtempSync(join(tmpdir(), "fake-bun-")); dirs.push(bin);
+    writeFileSync(join(bin, "bun"), `#!/bin/sh\nshift\nfor f in "$@"; do echo "$f" >> "$RAN"; if [ "$f" = "$RED" ]; then echo "(fail) $f"; exit 1; fi; done\necho "ok $#"\n`);
+    chmodSync(join(bin, "bun"), 0o755);
+    const run = (redFile = ""): { rc: number; out: string; ran: string[] } => {
+      const ranFile = join(bin, `ran-${redFile.length}-${Math.random()}`);
+      const r = Bun.spawnSync(["sh", "-c", unitTestCommand(dir).cmd], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: bin, RAN: ranFile, RED: redFile } });
+      return { rc: r.exitCode, out: r.stdout.toString(), ran: readFileSync(ranFile, "utf8").trim().split("\n") };
+    };
+    return { dir, files, run };
+  };
+  test("ein großer Baum läuft in zwei Prozessen: jede Datei genau einmal, auch die Muster, die bun sonst noch kennt", () => {
+    const { files, run } = bigTree();
+    const r = run();
+    expect(r.rc).toBe(0);
+    expect([...r.ran].sort()).toEqual([...files.map((f) => `./${f}`), "./ci/y.spec.ts", "./ci/z_test.ts"].sort());
+    expect(r.out.match(/^ok \d+$/gm)).toEqual(["ok 13", "ok 13"]);
+  });
+  test("rot in einem der beiden Teile macht den Job rot, und seine fail-Zeile steht im Log", () => {
+    const { run } = bigTree();
+    for (const red of ["./ci/y.spec.ts", "./ci/z_test.ts"]) {
+      const r = run(red);
+      expect(r.rc).not.toBe(0);
+      expect(r.out).toContain(`(fail) ${red}`);
+    }
+  });
   test("ein Pfad ohne Tests im Baum fällt weg, auch wenn er in package.json steht", () => {
     expect(unitTestCommand(tree("bun test ./server ./nowhere ./src", ["server/b.test.ts", "src/helper.ts"])).cmd).toBe("bun test ./server");
   });
@@ -919,8 +948,13 @@ describe("die Unit-Tests des Checks: fester Satz plus die von package.json „te
     writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: {} }));
     expect(unitTestCommand(dir).error).toContain("kein Skript");
   });
-  test("dieser Baum fährt dieselbe Menge wie `bun run test`", () => {
-    const script = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).scripts.test as string;
-    expect([...unitTestCommand(join(import.meta.dir, "..")).cmd.split(" ").slice(2)].sort()).toEqual([...script.split(" ").slice(2)].sort());
+  test("dieser Baum fährt dieselben Dateien wie `bun run test`", () => {
+    const root = join(import.meta.dir, "..");
+    const script = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.test as string;
+    const expected = script.split(" ").slice(2).flatMap((p) => statSync(join(root, p)).isFile() ? [p]
+      : (readdirSync(join(root, p), { recursive: true }) as string[]).filter((f) => !f.split("/").includes("node_modules") && /(\.test|_test|\.spec|_spec)\.[cm]?[jt]sx?$/.test(f)).map((f) => `${p}/${f}`));
+    const ran = [...unitTestCommand(root).cmd.matchAll(/'(\.\/[^']+)'/g)].map((m) => m[1]!);
+    expect(ran.length).toBeGreaterThan(100);
+    expect(ran.sort()).toEqual(expected.sort());
   });
 });

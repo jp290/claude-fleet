@@ -2596,7 +2596,7 @@ pin("model register: Haiku 5.5 is current at 1M, Haiku 4.5 is superseded by it, 
     const problems: string[] = [];
     for (const key of ["id", "wort", "satz", "schicht", "breaksWithout"] as const)
       if (!block[key].trim()) problems.push(`${key} empty`);
-    if (/[\n\r…]|\.{3}/.test(block.satz)) problems.push("satz abbreviated or multiline");
+    if (/[\n\r…]|\.{3}/.test(block.satz)) problems.push("satz abbreviated or multi-line");
     if (block.funktion.length === 0 || block.funktion.some((value) =>
       !["vertrag", "auftrag", "rueckweg", "beweis", "orientierung", "gedaechtnis-zeiger"].includes(value)))
       problems.push("funktion invalid");
@@ -2631,7 +2631,7 @@ pin("model register: Haiku 5.5 is current at 1M, Haiku 4.5 is superseded by it, 
   pin("S3 session blocks: a required boundary without a reason is rejected",
     problemsFor({ ...contract, grenze: { art: "noetig", grund: "" } }).includes("grenze lacks reason"));
   pin("S3 session blocks: abbreviated subtitles are rejected",
-    problemsFor({ ...contract, satz: "Der Vertrag…" }).includes("satz abbreviated or multiline"));
+    problemsFor({ ...contract, satz: "Der Vertrag…" }).includes("satz abbreviated or multi-line"));
   const state = (block: SessionBlock, role: typeof roles[number]): string => {
     const value = block.rollenDefault[role];
     return typeof value === "object" ? value.zustand : value;

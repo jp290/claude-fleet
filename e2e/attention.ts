@@ -575,7 +575,7 @@ export async function run(): Promise<void> {
   await Bun.sleep(400);
   const nudgeDisabled = successorSlot === null ? "" :
     (await tmuxOut("capture-pane", "-J", "-t", `s${successorSlot}`, "-p")).out;
-  // BREAKS IF: a tick does not retain the unread-set key, emits a multiline payload, or registers when the interval is zero.
+  // BREAKS IF: a tick does not retain the unread-set key, emits a multi-line payload, or registers when the interval is zero.
   check("inbox nudge: one line per unread set reaches the bound MAIN pane, a second tick repeats nothing, and the zero interval emits nothing",
     inboxLineCount(nudgeAfter) === inboxLineCount(nudgeBefore) + 1
       && inboxLineCount(nudgeStable) === inboxLineCount(nudgeAfter)

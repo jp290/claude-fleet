@@ -8,7 +8,7 @@
 //  und
 // „wieder mit Hinweisen arbeiten“: Schwelle je Art, der Hinweis an der Basis, die Handlung an der Obergrenze.
 import { describe, expect, test } from "bun:test";
-import { actDecision, agoText, betweenOrdersLine, DOOR_LINE, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
+import { actDecision, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
   onHandoverBand, orchestratorContextLine, ownSetting, REARM_SPENT, rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf,
   thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput, type ActFacts, type HandoverFacts, type LaneNow, type SucceedPreviewFacts,
   type ThresholdChoice, type WarmFacts } from "./succession";
@@ -531,6 +531,18 @@ describe("der Hinweis", () => {
     const ruh = { fillPct: 27, threshold: thresholdOf("bau", null, null), cooling: true, choice: "succeed" as const };
     expect(restingHandoverLine({ ...ruh, usedTokens: 99_999 })).toBeNull();
     expect(restingHandoverLine({ ...ruh, usedTokens: 100_000 })).not.toBeNull();
+  });
+  test("jede Zeile, die zur Übergabe ruft, fragt nach den Korrekturen (Owner 5.11.); getippt, also ohne Anführungszeichen und Apostroph", () => {
+    expect(CORRECTED_IN_A_PACK).toBe("Before you do: is everything you were corrected on in a pack, not only in your notebook?");
+    expect(CORRECTED_IN_A_PACK).not.toMatch(/["'`]/);
+    const zeilen = [
+      hintText(facts("session", 46, "warm", "succeed")),
+      hintText(facts("session", 46, "warm", "hint")),
+      hintText(facts("lane", 46, "warm", "hint")),
+      betweenOrdersText(30),
+      restingHandoverLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("bau", 35, null), cooling: true, choice: "succeed" }) ?? "",
+    ];
+    for (const z of zeilen) expect(z).toContain(CORRECTED_IN_A_PACK);
   });
   test("die ruhende Übergabe-Zeile (Auftrag 16, Punkt 5): ab der Marke bis unter die Basis, nur bei kühlendem Cache, nie für eine Lane, nie bei Compact, nie ohne Schwelle", () => {
     const an = { fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("bau", 35, null), cooling: true, choice: "succeed" as const };

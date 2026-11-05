@@ -2,6 +2,10 @@
 // über HTTP erreichen (server/branches.drive.ts ruft den Handler nur im Prozess auf). Zustand laden, Token übernehmen, Bun.serve, und
 // der Takt der Postfach-Zustellung und der Git-Tick, die der echte Start als Timer fährt. Meldet sich mit einer JSON-Zeile und lebt, bis der Test ihn beendet.
 import { join } from "node:path";
+import { stirbMitEltern } from "./eltern-wache";
+// der Testlauf, der dieses Kind startete — vom Kit genannt und vor jedem await gelesen: stirbt er während des Anlaufs, hätte
+// process.ppid danach schon den Reaper (systemd) gezeigt, der nie stirbt
+const eltern = Number(process.env.FLEET_NACHBAR_ELTERN) || process.ppid;
 const stateDir = process.env.FLEET_STATE_DIR;
 if (!stateDir || !process.env.FLEET_PORT || !process.env.FLEET_TOKEN) throw new Error("FLEET_STATE_DIR, FLEET_PORT und FLEET_TOKEN fehlen");
 const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, tickPostfachZustellung, slotFrom, meldeNachbarProbleme, abnahmeTick, tickGit, GIT_TICK_MS, tickMigrate, tickParkedSends, pollStreams } = await import("../server");
@@ -9,6 +13,8 @@ await loadStateAndReap(join(stateDir, "fleet.json"));
 await settleBranchBook();
 adoptTokens();
 const server = Bun.serve(serveOptions as Parameters<typeof Bun.serve>[0]);
+// stirbt der Testlauf, ohne zu räumen (Zeitgrenze, SIGKILL), geht der Nachbar mit, statt als Waise weiterzulauschen
+stirbMitEltern(eltern);
 // wie der echte Start: was an der Bindung nicht stimmt, steht im Log
 meldeNachbarProbleme();
 let tick = false;

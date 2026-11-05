@@ -26,8 +26,9 @@ A note that should hold for others doesn't stay in your notebook. It becomes kno
 - **What something is and why it matters** goes to a concept.
 
 Propose it where it belongs. For a concept, that is an annotation: `POST /api/self/konzepte/<id>/anmerkungen`. For
-a pack, it is a change to the pack's source file. The owner decides what becomes binding. Once it is in, delete
-your note.
+your own pack, write it yourself at the moment you learn it: `POST /api/self/packs`. For a pack another seat wrote or
+one of Fleet's register, propose the change to that seat or to whoever keeps Fleet's packs. The owner can overrule any
+of it. Once it is in, delete your note.
 
 ## Why it works this way
 

@@ -156,6 +156,7 @@ job() { run "$@" & }
 # local fährt pins, tsc, build und alle Unit-Tests nacheinander: am Workhorse 784–894 s (30./31.10.), allein die
 # Unit-Tests 1503 s am 3.11. und 1686 s am 5.11., dann rc=124 bei 1800 s ohne einen FAIL. Darum ein eigenes Limit;
 # die Audit-Shards brauchen etwa 900 s und behalten ihres, und ein Hänger in local kostet nur diese 15 Minuten mehr.
+# Seit dem 5.11. laufen die Unit-Tests dabei in zwei Prozessen (ci/unit-tests.ts#twoProcesses), so bleibt ein Check bei den ~19 min seines längsten Audit-Shards.
 job local 9 "bun e2e/pins.ts && $TSC && bun run build && $TESTS" "$LOCAL_JOB_TIMEOUT_S"
 job gate 9 "./e2e-claude-gate.sh"
 job review 9 "./e2e-clean-review.sh && ./e2e-security.sh"

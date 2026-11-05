@@ -6,7 +6,7 @@ import { createClaudeQuotaReader, parseRateLimitEvent } from "./usage";
 const EVENT = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1792060200,
   rateLimitType: "five_hour", overageStatus: "rejected", overageDisabledReason: "out_of_credits", isUsingOverage: false,
   unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1792060200 }, seven_day: { utilization: 0.06, resetsAt: 1792605600 } } },
-  uuid: "e31948c8-118e-4835-a4f3-852476614390", session_id: "55ac21e3-fac5-4d1a-a5ea-3b0f920c1e7a" });
+  uuid: "00000000-0000-4000-8000-0000000000a2", session_id: "00000000-0000-4000-8000-0000000000a1" });
 const STREAM = [JSON.stringify({ type: "system", subtype: "init" }), EVENT, JSON.stringify({ type: "result", usage: {} })].join("\n");
 
 describe("parseRateLimitEvent", () => {

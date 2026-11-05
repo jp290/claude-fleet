@@ -535,18 +535,22 @@ export function hintText(f: HintFacts): string {
   // DIE SESSION GIBT SELBST WEITER (Owner 07.08.: „[Zitat entfernt]“; 18.10.: die
   // Session ruft die Übergabe auf, nicht das System): Fleets neue Session ist nur der Rückfall
   if (f.choice === "succeed")
-    return `${head}Hand over yourself: write ${handover} now and keep it current; ${NATURAL_BREAK}, `
+    return `${head}Hand over yourself. ${CORRECTED_IN_A_PACK} Write ${handover} now and keep it current; ${NATURAL_BREAK}, `
       + `when nothing is running, call POST /api/self/succeed (without a body it takes your standing handover). `
       + `Only if you do not, Fleet opens a new session itself ${f.threshold.capPct > f.fillPct ? `from ${f.threshold.capPct} %` : "now"} `
       + `or shortly before your cache goes cold, as soon as you are idle.`;
   const opening = `${head}Fleet does not hand over itself, you choose the point`;
   if (lane)
-    return `${opening}: finish the current slice and commit, file a fleet-report with status \`handoff\` `
+    return `${opening}. ${CORRECTED_IN_A_PACK} Finish the current slice and commit, file a fleet-report with status \`handoff\` `
       + `and then hand over with POST /api/self/succeed (${token}) to a fresh session on this worktree.`;
-  return `${opening}: hand over ${NATURAL_BREAK}, and do not run on to the cap. Write a standing handover `
+  return `${opening}: hand over ${NATURAL_BREAK}, and do not run on to the cap. ${CORRECTED_IN_A_PACK} Write a standing handover `
     + "(POST /api/self/handover, `intent` OR `pointer`) and keep it current: with it the owner can open a new session at any time "
     + `without sending you a turn. Then call POST /api/self/succeed. Both doors take the ${token}.`;
 }
+// DIE KORREKTUR GEHÖRT IN DEN PACK (Owner 5.11. ~10:45: „[Zitat entfernt]“). Zwischen
+// Korrektur und Pack fällt sie durch (Probe 5.11.: 0 von 3 Sitzen schrieben im selben Zug, mit dem Satz im Start wie ohne); die Übergabe kommt von selbst
+// und braucht keine Erkennung. Getippt: kein Anführungszeichen, kein Apostroph.
+export const CORRECTED_IN_A_PACK = "Before you do: is everything you were corrected on in a pack, not only in your notebook?";
 // DER NATÜRLICHE PUNKT (Owner 01.11.: „[Zitat entfernt]“): früh und an einer Pause, nie durch Weiterlaufen bis zur Obergrenze.
 const NATURAL_BREAK = "at your next natural break (when your current order is reported, or at a finished, committed step inside the work)";
 
@@ -594,7 +598,7 @@ export function betweenOrdersLine(f: { fillPct: number | null; usedTokens: numbe
 // was die Nachricht verlangt, nicht nur ihre Kennung: die Nachfolgerin liest die Nachricht nicht selbst.
 export function betweenOrdersText(fillPct: number): string {
   return `[fleet] Your context is at ${fillPct} %, at or above the between-orders mark of ${ZWISCHEN_AUFTRAEGEN_PCT} %. `
-    + "Before you start on this message, hand over, so a fresh successor takes it. "
+    + `Before you start on this message, hand over, so a fresh successor takes it. ${CORRECTED_IN_A_PACK} `
     + `First POST $FLEET_SELF_URL/api/self/handover with the header x-fleet-self-token: $FLEET_SELF_TOKEN and the body field intent. `
     + "Write into intent what this message asks for, in your own words, together with its id and the sender: not the id alone, "
     + "your successor reads your intent and not this message. "
@@ -620,6 +624,7 @@ export function restingHandoverLine(f: { fillPct: number; usedTokens: number; th
   return `[fleet] Your context is at ${f.fillPct} %, at or above the between-orders mark of ${ZWISCHEN_AUFTRAEGEN_PCT} %, `
     + "you are resting, and your cache goes cold in a few minutes. Rather than let this conversation be compacted while idle, "
     + "write your handover now (POST /api/self/handover) and call POST /api/self/succeed, so a fresh successor takes the next order. "
+    + `${CORRECTED_IN_A_PACK} `
     + "Both doors take the x-fleet-self-token from the environment variable FLEET_SELF_TOKEN.";
 }
 

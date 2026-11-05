@@ -31,6 +31,7 @@ export const VORLAGEN: readonly Vorlage[] = [
 
 /** Was die Leitung erbittet, damit sie ihr Team als Setup bilden, speichern und teilen kann, und das „passt“ auf die Spitze ihrer Kinder (W3b),
  *  damit ihr Team fertig wird, ohne den Owner zu wecken: die Rechte, die kein Rollenbundel trägt — eine Freigabe für alle. */
+export const FLEETBOT_ERBITTET: readonly RechtId[] = ["setup.save", "overview.fleet"];
 export const LEITUNG_ERBITTET: readonly RechtId[] = ["role.form", "setup.save", "setup.export", "setup.import", "branch.passt"];
 
 interface RolleBau { id: string; name: string; text: string; packs: readonly string[] }
@@ -82,7 +83,9 @@ function fleetbotDatei(vorlage: Vorlage, bibliothek: SeatKnowledge): SetupDatei 
   }
   const platz: SetupPack = { kind: "pack", id: FLEETBOT_PLATZ.id, hash: null, text: null, personal: true, useWhen: FLEETBOT_PLATZ.useWhen, sources: [] };
   const reads = [...packs, platz].map((p) => ({ kind: "pack" as const, id: p.id, hash: p.hash }));
-  const seat: SetupSeat = { ...sitz(vorlage.spitze, vorlage.name, "", null), start: { purpose: FLEETBOT_ZWECK, folder: leererOrdner }, reads };
+  // er erbittet, was sein Einstieg braucht (er speichert und teilt das Setup der Person und sieht die Sitze um sich); die Datei gibt nichts: die Person gibt es im Fenster mit einem Knopf
+  const seat: SetupSeat = { ...sitz(vorlage.spitze, vorlage.name, "", null, { stufe: RECHTE_STANDARD, an: [], aus: [], recht: [...FLEETBOT_ERBITTET] }),
+    start: { purpose: FLEETBOT_ZWECK, folder: leererOrdner }, reads };
   return mitSetupHash({ format: SETUP_FORMAT, name: vorlage.name, derivedFrom: null, derivedFromLine: [], seats: [seat], edges: [], packs: [...packs, platz], concepts: [], roles: [] });
 }
 

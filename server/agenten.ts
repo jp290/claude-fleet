@@ -20,6 +20,7 @@ import { rechteGedeckelt } from "../src/sitz";
 import { rechteAus, type RechtId } from "../session-rechte";
 import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
 import { kanon, type Fassung } from "./fassung";
+import { weiterAlsManual } from "./eigenes-setup";
 
 export const AGENTEN_DATEI = "agenten.json";
 export const AGENTEN_ROUTE = "/api/agenten";
@@ -66,11 +67,26 @@ export interface Agent {
   /** von der Session in diesem Slot gespeichert oder kopiert (Self-Tür, server/setup-tueren.ts) und seither nicht vom Owner
    *  geändert: dieselbe Wirkung wie `importiert` — startet nie in bypass, nie in einer Rolle, seine Rechte gedeckelt */
   readonly vonSitz?: number;
+  /** DIE HERKUNFT AUS EINER FREMDEN DATEI ÜBERLEBT DAS SPEICHERN (Stück 5, Punkt 8): ein Agent, der aus einer Datei kam, die nicht Fleets Vorlage ist, und jede Kopie,
+   *  jede Änderung des Owners und jedes Speichern eines Sitzes daraus bleiben „[Zitat entfernt]“. Es nimmt ihm nichts (die Marke `importiert` geht weiter, wenn der Owner ihn ändert), aber
+   *  ein Sitz daraus ersetzt die eigenen Packs der Person nicht (server/pack-herkunft.ts). */
+  readonly fremd?: true;
+  /** EIN AGENT AUS EINER FREMDEN DATEI FRAGT ZUERST NACH (Stück 5, Punkt 6): solange diese Marke steht, startet er im Modus „manual“, wo die Datei „auto“ nennt oder nichts sagt.
+   *  Sie kommt mit dem Import einer Datei, die nicht Fleets Vorlage ist (der Server setzt die Vorlage, nie eine Datei), wandert in jede Kopie und geht weg, wenn die Person den Modus
+   *  ändert. Sie ist nicht im Hash: die Datei trägt sie nie. */
+  readonly fragtErst?: true;
+  /** WAS EINE EINZELNE SITZ-DATEI WIE EIN TEAM TRÄGT (Stück 5, Punkt 3): die erste Nachricht des Sitzes (ohne eigene Aufgabe im Fenster geht sie als `goal` an die Tür), der Ordner-Hinweis
+   *  (ein relativer Pfad als Vorschlag; der Ordner selbst gehört der Person) und die Rechte, die die Datei erbat und nicht bekam (`erbeten`, wie die Datei sie schrieb: die Person gibt sie im Fenster). */
+  readonly ziel?: string;
+  readonly ordner?: { readonly hint: string | null };
+  readonly erbeten?: Readonly<Record<string, unknown>>;
   readonly am: number;
   readonly hash: string;
 }
 /** Was die Liste zeigt: der Agent, woher er kommt, und ob man ihn ändern kann. */
-export interface AgentAnsicht extends Agent { readonly art: AgentArt; readonly aenderbar: boolean; readonly quelle: string }
+export interface AgentAnsicht extends Agent { readonly art: AgentArt; readonly aenderbar: boolean; readonly quelle: string;
+  /** bei einer Position einer gespeicherten Konstellation: wie das Team heißt, wie viele Sitze es hat und ob diese Position oben steht (nichts meldet sie an), damit das Fenster eine Startzeile für das Team zeigt */
+  readonly team?: { readonly konst: string; readonly name: string; readonly sitze: number; readonly spitze: boolean } }
 /** Was ein Slot von seinem Agenten trägt und die Fassung zeigt. */
 export interface AgentBezug { readonly id: string; readonly name: string; readonly hash: string; readonly kopieVon?: KopieVon; readonly abgeleitetVon?: string;
   /** der Setup-Hash des Stands, aus dem dieser Agent kam (Import oder Kopie); Schritt 4: der Start nennt ihn als seinen Setup-Hash */
@@ -92,8 +108,35 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 export function wahlenSauber(w: Wahlen): Wahlen {
   return Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined && v !== null)) as Wahlen;
 }
-export const agentHash = (wahlen: Wahlen, agentMd: AgentMdTeil | null): string =>
-  sha(JSON.stringify(kanon({ wahlen: wahlenSauber(wahlen), agentMd })));
+/** Ein Ordner-Hinweis reist nur als relativer Pfad ohne `..`: ein Pfad dieser Maschine gehört nicht in eine Datei, die hinausgeht. */
+export const relativerHinweis = (h: string): boolean => h.length > 0 && h.length <= 200 && !/^[/\\~]|^[A-Za-z]:|\0/.test(h) && !h.split(/[/\\]/).includes("..");
+/** Was ein Agent über Wahlen und Zweck hinaus trägt; nur was da ist, geht in den Hash ein, so behalten alle Agenten ohne diese Felder ihren Hash. */
+export interface AgentMit { readonly ziel?: string; readonly ordner?: { readonly hint: string | null }; readonly erbeten?: Readonly<Record<string, unknown>> }
+export const agentHash = (wahlen: Wahlen, agentMd: AgentMdTeil | null, mit: AgentMit = {}): string =>
+  sha(JSON.stringify(kanon({ wahlen: wahlenSauber(wahlen), agentMd,
+    ...(mit.ziel !== undefined ? { ziel: mit.ziel } : {}), ...(mit.ordner ? { ordner: mit.ordner } : {}), ...(mit.erbeten ? { erbeten: mit.erbeten } : {}) })));
+/** Die drei Felder aus einem Eingang (Speicher oder Import), geprüft: ein Satz, wenn eines nicht lesbar ist. */
+export function agentMitAus(v: unknown): AgentMit | string {
+  const r = rec(v) ?? {};
+  const out: { ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown> } = {};
+  if (r.ziel !== undefined && r.ziel !== null) {
+    if (typeof r.ziel !== "string" || !r.ziel.trim() || r.ziel.length > 8000) return "ziel is text of 1 to 8000 characters";
+    out.ziel = r.ziel;
+  }
+  const o = rec(r.ordner);
+  if (r.ordner !== undefined && r.ordner !== null) {
+    if (!o || !(o.hint === null || typeof o.hint === "string") || (typeof o.hint === "string" && !relativerHinweis(o.hint))) return "ordner is { hint }: a relative path without .., or null";
+    out.ordner = { hint: o.hint };
+  }
+  const e = rec(r.erbeten);
+  if (r.erbeten !== undefined && r.erbeten !== null) {
+    const norm = e ? rechteAus(e) : null;
+    if (!norm) return "erbeten is the rights as a file asks for them";
+    out.erbeten = { ...norm };
+  }
+  return out;
+}
+const mitVon = (a: AgentMit): AgentMit => ({ ...(a.ziel !== undefined ? { ziel: a.ziel } : {}), ...(a.ordner ? { ordner: a.ordner } : {}), ...(a.erbeten ? { erbeten: a.erbeten } : {}) });
 /** DIE KETTE IST EINE REINE REGEL (Schritt 3, Runde 3): ein Import (und eine Kopie) legt die Herkunft ab; ein Export rechnet
  *  aus ihr und dem aktuellen Körper, was „derived from“ sagt. Kein Speichern schreibt einen Link, kein Export schreibt etwas. */
 export interface Herkunft {
@@ -163,6 +206,9 @@ export type WahlenPruefung = (w: Wahlen) => string | null;
 export const SUPER_FLEETBOT = "super-fleetbot";
 export const nichtVomOwner = (a: { readonly importiert?: true; readonly vonSitz?: number }): boolean =>
   a.importiert === true || typeof a.vonSitz === "number";
+/** AUS EINER FREMDEN DATEI: die Marke `fremd`, und ein Agent von vor ihr, der importiert wurde und nicht Fleets Vorlage ist. */
+export const agentIstFremd = (a: { readonly fremd?: true; readonly importiert?: true; readonly vorlage?: string }): boolean =>
+  a.fremd === true || (a.importiert === true && a.vorlage === undefined);
 /** Der Satz, der die Marke an der Tür nennt: woher der Agent kam, als Fremdes in der Hand des Owners. */
 const herkunftDerMarke = (a: { readonly importiert?: true; readonly vonSitz?: number }): string =>
   a.importiert === true ? "came from a file and" : `was saved by the session in slot ${a.vonSitz} and`;
@@ -195,8 +241,8 @@ function wahlenAus(v: unknown): Wahlen | string {
 
 /** Ein eigener Agent aus einem Eingang { id?, name, wahlen, agentMd? } — die Tür prüft die Wahlen, bevor er gespeichert wird. */
 export function eigenerAgent(eingang: unknown, pruefe: WahlenPruefung, vergeben: readonly string[], am = Date.now(),
-  herkunft: { kopieVon?: KopieVon; abgeleitetVon?: string; setupHash?: string; derivedFromLine?: readonly string[]; importiert?: true; vonSitz?: number; vorlage?: string; sitzRechte?: ReadonlySet<RechtId>;
-    packHashes?: Readonly<Record<string, string>> } = {}): Agent | string {
+  herkunft: { kopieVon?: KopieVon; abgeleitetVon?: string; setupHash?: string; derivedFromLine?: readonly string[]; importiert?: true; vonSitz?: number; vorlage?: string; sitzRechte?: ReadonlySet<RechtId>; fremd?: true; fragtErst?: true;
+    packHashes?: Readonly<Record<string, string>>; mit?: AgentMit } = {}): Agent | string {
   const r = rec(eingang);
   if (!r) return "expected { name, wahlen, agentMd? }";
   const name = typeof r.name === "string" ? r.name.trim() : "";
@@ -227,12 +273,13 @@ export function eigenerAgent(eingang: unknown, pruefe: WahlenPruefung, vergeben:
     const gedeckelt = rechteAus(wahlen.rechte);
     if (gedeckelt) wahlen.rechte = rechteGedeckelt(gedeckelt, herkunft.sitzRechte).rechte;
   }
-  const { sitzRechte: _sitzRechte, packHashes: roh, ...marken } = herkunft; // die Rechte der Speichernden gelten nur hier, sie gehören nicht zum Agenten
+  const { sitzRechte: _sitzRechte, packHashes: roh, mit: mitRoh, ...marken } = herkunft; // die Rechte der Speichernden gelten nur hier, sie gehören nicht zum Agenten
   // ein Hash gilt nur für eine Kennung, die die Liste dieses Agenten wirklich wählt
   const liste = Array.isArray(wahlen.bibliothek) ? wahlen.bibliothek : [];
   const hashes = packHashesAus(roh) ?? {};
   const packHashes = Object.fromEntries(Object.entries(hashes).filter(([k]) => liste.includes(k)));
-  return { id, name, wahlen, agentMd: md, ...marken, ...(Object.keys(packHashes).length ? { packHashes } : {}), am, hash: agentHash(wahlen, md) };
+  const mit = mitVon(mitRoh ?? {});
+  return { id, name, wahlen, agentMd: md, ...marken, ...mit, ...(Object.keys(packHashes).length ? { packHashes } : {}), am, hash: agentHash(wahlen, md, mit) };
 }
 function freieId(name: string, vergeben: readonly string[]): string {
   const basis = name.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "agent";
@@ -244,7 +291,7 @@ function freieId(name: string, vergeben: readonly string[]): string {
 /** EINE KOPIE: derselbe Agent, mit dem, was `aenderung` anders macht (ein Feld auf null nimmt die Wahl weg), und „copy of“ mit dem Hash des
  *  Originals. Ein abgeleiteter Agent wird dabei ausgeschrieben: seine Agent-MD steht danach in der Kopie, nicht mehr im Profil. */
 export function kopie(original: AgentAnsicht, aenderung: unknown, pruefe: WahlenPruefung, vergeben: readonly string[], am = Date.now(),
-  marke: { vonSitz?: number; sitzRechte?: ReadonlySet<RechtId> } = {}): Agent | string {
+  marke: { vonSitz?: number; sitzRechte?: ReadonlySet<RechtId>; fremd?: true } = {}): Agent | string {
   const r = rec(aenderung) ?? {};
   const patch = rec(r.wahlen) ?? {};
   const fremd = Object.keys(patch).filter((k) => !ALLE_FELDER.includes(k));
@@ -257,7 +304,23 @@ export function kopie(original: AgentAnsicht, aenderung: unknown, pruefe: Wahlen
     // ist immer ein Setup-Hash; der Agent-Hash steht in keiner Datei und bleibt in „copy of“ (kopieVon).
     { kopieVon: { id: original.id, name: original.name, hash: original.hash },
       ...(original.setupHash ? { setupHash: original.setupHash } : {}), abgeleitetVon: original.abgeleitetVon,
-      derivedFromLine: herkunftLinie(original), ...(original.packHashes ? { packHashes: original.packHashes } : {}), ...marke });
+      derivedFromLine: herkunftLinie(original), ...(original.packHashes ? { packHashes: original.packHashes } : {}),
+      ...(original.fremd ? { fremd: true as const } : {}),
+      // „fragt zuerst, bis die Person umstellt“: eine Kopie, die ein Sitz anlegt, ist nicht die Person (Prüfung Stück 5, D2), also fällt die Marke dort nie; nur eine Kopie des Owners mit anderem Modus nimmt sie weg
+      ...(original.fragtErst && (marke.vonSitz !== undefined || !modusGeaendert(original.wahlen.permissionMode, patch.permissionMode, "permissionMode" in patch)) ? { fragtErst: true as const } : {}),
+      mit: mitVon(original), ...marke });
+}
+
+/** Hat eine Änderung den Modus anders gesetzt als er stand (`gesetzt`: das Feld stand in der Änderung; null nimmt die Wahl weg)? Ohne das Feld: nein. */
+function modusGeaendert(alt: unknown, neu: unknown, gesetzt: boolean): boolean {
+  return gesetzt && (alt ?? null) !== (neu ?? null);
+}
+/** Hat eine Änderung (`wahlen` der PUT-Tür) die Rechte des Agenten anders gesetzt als sie standen? Ohne `wahlen` oder ohne `rechte` darin: nein. */
+function rechteGeaendert(alt: unknown, wahlen: unknown): boolean {
+  const w = rec(wahlen);
+  if (!w || !("rechte" in w)) return false;
+  const a = alt === undefined || alt === null ? null : rechteAus(alt), n = w.rechte === undefined || w.rechte === null ? null : rechteAus(w.rechte);
+  return JSON.stringify(a) !== JSON.stringify(n);
 }
 
 // DER SPEICHER: eine Datei, atomar geschrieben; eine unlesbare Datei ist eine leere Liste, nie ein Fehler beim Start
@@ -273,16 +336,19 @@ export function liesAgenten(dir: string): Agent[] {
     const md = agentMdAus(a.agentMd, a.id);
     if (typeof wahlen === "string" || typeof md === "string") return [];
     const b = agentBezugGeladen({ ...a, hash: "" });
-    return [{ id: a.id, name: a.name, wahlen, agentMd: md, ...(b?.kopieVon ? { kopieVon: b.kopieVon } : {}),
+    const mitRoh = agentMitAus(a);
+    const mit = typeof mitRoh === "string" ? {} : mitRoh;
+    return [{ id: a.id, name: a.name, wahlen, agentMd: md, ...mit, ...(b?.kopieVon ? { kopieVon: b.kopieVon } : {}),
       ...(typeof a.abgeleitetVon === "string" ? { abgeleitetVon: a.abgeleitetVon } : {}),
       ...(typeof a.setupHash === "string" && /^[0-9a-f]{64}$/.test(a.setupHash) ? { setupHash: a.setupHash } : {}),
       ...(Array.isArray(a.derivedFromLine) && a.derivedFromLine.every((x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x))
         ? { derivedFromLine: a.derivedFromLine as string[] } : {}),
-      ...(a.importiert === true ? { importiert: true as const } : {}),
+      ...(a.importiert === true ? { importiert: true as const } : {}), ...(a.fremd === true ? { fremd: true as const } : {}),
+      ...(a.fragtErst === true ? { fragtErst: true as const } : {}),
       ...(typeof a.vorlage === "string" && ID_RE.test(a.vorlage) ? { vorlage: a.vorlage } : {}),
       ...(packHashesAus(a.packHashes) ? { packHashes: packHashesAus(a.packHashes)! } : {}),
       ...(typeof a.vonSitz === "number" && Number.isInteger(a.vonSitz) && a.vonSitz > 0 ? { vonSitz: a.vonSitz } : {}),
-      am: a.am, hash: agentHash(wahlen, md) }];
+      am: a.am, hash: agentHash(wahlen, md, mit) }];
   });
 }
 export function schreibAgenten(dir: string, agenten: readonly Agent[]): void {
@@ -335,7 +401,8 @@ export function abgeleitete(k15: unknown): AgentAnsicht[] {
       if (!p || typeof p.id !== "string") return [];
       const wahlen: Wahlen = { sitz: `${k.id}/${p.id}` };
       return [{ id: `sitz:${k.id}/${p.id}`, name: `${typeof k.name === "string" ? k.name : k.id} · ${typeof p.name === "string" ? p.name : p.id}`,
-        wahlen, agentMd: null, ...(typeof k.abgeleitetVon === "string" ? { abgeleitetVon: k.abgeleitetVon } : {}), am: 0, hash: agentHash(wahlen, null),
+        wahlen, agentMd: null, ...(typeof k.abgeleitetVon === "string" ? { abgeleitetVon: k.abgeleitetVon } : {}), ...(k.fremd === true ? { importiert: true as const } : {}), am: 0, hash: agentHash(wahlen, null),
+        team: { konst: String(k.id), name: typeof k.name === "string" ? k.name : String(k.id), sitze: (k.positionen as unknown[]).length, spitze: typeof p.meldetAn !== "string" || !p.meldetAn },
         art: "position", aenderbar: false, quelle: `Position „${p.id}“ der gespeicherten Konstellation „${k.id}“` }];
     });
   });
@@ -356,6 +423,8 @@ export function katalog(dir: string, k15: unknown): AgentAnsicht[] {
 export interface AgentAnDerTuer { body: Record<string, unknown>; agent: AgentBezug | null; agentMd: AgentMd | null;
   /** nichtVomOwner: er erbt kein bypass aus den Einstellungen des Nutzers (server.ts#modusDerOeffnung) */
   fremd?: true;
+  /** er kam aus einer fremden Datei und fragt zuerst: nennt er keinen Modus, startet er nie weiter als manual (server.ts#modusDerOeffnung) */
+  fragtErst?: true;
   /** aus Fleets Vorlage des eigenen Bots: die Tür des Owners gibt dem Sitz nach dem Start die Marke (server.ts#eigenerBotNachStart) */
   eigenerBot?: true }
 export function agentAnDerTuer(body: Record<string, unknown>, liste: readonly AgentAnsicht[], tuerLiest: readonly WahlFeld[]):
@@ -381,7 +450,12 @@ export function agentAnDerTuer(body: Record<string, unknown>, liste: readonly Ag
   const agentMd: AgentMd | null = a.agentMd && wahlen.profil === undefined
     ? { profil: a.agentMd.profil, titel: a.agentMd.titel, text: a.agentMd.text, sha256: sha(a.agentMd.text), name: a.name } : null;
   const { agent: _a, ...rest } = body;
-  return { ok: true, tuer: { body: { ...rest, ...wahlen, ...(rolleLabel ? { label: rolleLabel } : {}) }, agent: bezugVon(a), agentMd, ...(nichtVomOwner(a) ? { fremd: true as const } : {}), ...(a.vorlage === SUPER_FLEETBOT ? { eigenerBot: true as const } : {}) } };
+  // die erste Nachricht aus der Datei gilt, wenn der Start keine eigene mitbringt
+  // ein Agent aus einer fremden Datei fragt zuerst, bis die Person den Modus ändert: nennt sie einen Modus, der weiter geht als manual (auto, acceptEdits, dontAsk), startet er in manual;
+  // nennt sie keinen, entscheidet die Tür, was Claude Code sonst nähme (server.ts#modusDerOeffnung): ist es weiter als manual, manual, sonst (plan im Ordner) bleibt es dabei
+  const fragt = a.fragtErst && wahlen.permissionMode !== undefined && weiterAlsManual(wahlen.permissionMode as string) ? { permissionMode: "manual" } : {};
+  const ziel = a.ziel && rest.goal === undefined && rest.aufgabe === undefined ? { goal: a.ziel } : {};
+  return { ok: true, tuer: { body: { ...rest, ...wahlen, ...fragt, ...ziel, ...(rolleLabel ? { label: rolleLabel } : {}) }, agent: bezugVon(a), agentMd, ...(nichtVomOwner(a) ? { fremd: true as const } : {}), ...(a.fragtErst ? { fragtErst: true as const } : {}), ...(a.vorlage === SUPER_FLEETBOT ? { eigenerBot: true as const } : {}) } };
 }
 
 // EINEN LAUFENDEN SITZ SPEICHERN: die Wahlen, mit denen sein Slot gestartet ist, unter den Türnamen; `nichtGetragen` nennt, was der Slot trägt
@@ -392,16 +466,36 @@ export interface SlotWahlen {
   readonly notizbuchWahl: string | null; readonly remote: boolean; readonly autoModeEnvironment: boolean | null; readonly schwelle: number | null;
   readonly agentMd: AgentMd | null; readonly sitz: { konst: string; pos: string } | null; readonly rolle: string | null;
   readonly packMcp: readonly string[]; readonly worktree: boolean;
+  /** der Sitz kam aus einer fremden Datei (ein Agent fremder Herkunft oder eine importierte Konstellation): was daraus gespeichert wird, bleibt fremd */
+  readonly fremd?: boolean;
+  /** was sich der Sitz selbst gab (Slot.selbst.jetzt, server/selbst-einrichten.ts): seine Packs und sein Zweck; `standardPacks`: die Packs, die seine Bibliothek ihm
+   *  ohne Liste gibt, damit eine gespeicherte Liste dasselbe liest */
+  readonly selbstPacks?: readonly string[]; readonly selbstZweck?: string | null; readonly standardPacks?: readonly string[];
   /** die gebildete Rolle (Slot.rolleStein), in der der Sitz startete: ein Agent trägt sie nicht, sie reist mit der Konstellation */
   readonly gebildeteRolle?: string | null;
 }
-export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel: string; text: string; profil: string } | null; nichtGetragen: string[] } {
+export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel: string; text: string; profil: string } | null; nichtGetragen: string[]; mitgenommen: string[] } {
+  // WAS DER SITZ SICH SELBST GAB (Slot.selbst): seine Packs kommen zu seiner Bibliothek dazu, sein Zweck zu seiner Agent-MD — Speichern nimmt mit, was der Agent sich gegeben hat.
+  // Bei einer Bibliothek ohne Liste ist die Liste die Voreinstellung (`standardPacks`) und die eigenen dazu, damit der gespeicherte Agent dasselbe liest.
+  const selbstPacks = s.selbstPacks ?? [];
+  const mitgenommen: string[] = [];
+  let bibliothek: boolean | readonly string[] | null = s.bibliothek;
+  if (selbstPacks.length && !s.sitz) {
+    const basis = Array.isArray(s.bibliothek) ? s.bibliothek : s.bibliothek === false ? [] : (s.standardPacks ?? []);
+    bibliothek = [...new Set([...basis, ...selbstPacks])];
+    mitgenommen.push(...selbstPacks.map((id) => `pack ${id}`));
+  }
   const wahlen = wahlenSauber({ harness: s.harness, model: s.model, effort: s.effort, permissionMode: s.permissionMode, rechte: (s.rechte as { nurMarke?: true } | null)?.nurMarke ? null : s.rechte,
-    tools: s.tools, weglassen: s.weglassen, bibliothek: s.bibliothek, notizbuch: s.notizbuchWahl, remote: s.remote || null,
+    tools: s.tools, weglassen: s.weglassen, bibliothek, notizbuch: s.notizbuchWahl, remote: s.remote || null,
     autoModeEnvironment: s.autoModeEnvironment, schwelle: s.schwelle, sitz: s.sitz ? `${s.sitz.konst}/${s.sitz.pos}` : null, rolle: s.rolle });
-  const agentMd = s.agentMd && !s.sitz ? { titel: s.agentMd.titel, text: s.agentMd.text, profil: s.agentMd.profil } : null;
-  return { wahlen, agentMd, nichtGetragen: [...(s.packMcp.length ? [`die MCP-Server der Packs (${s.packMcp.join(", ")})`] : []),
+  let agentMd = s.agentMd && !s.sitz ? { titel: s.agentMd.titel, text: s.agentMd.text, profil: s.agentMd.profil } : null;
+  if (s.selbstZweck && !s.sitz) {
+    agentMd = agentMd ? { ...agentMd, text: `${agentMd.text}\n\n${s.selbstZweck}` } : { titel: "Purpose", text: s.selbstZweck, profil: "" };
+    mitgenommen.push("purpose");
+  }
+  return { wahlen, agentMd, mitgenommen, nichtGetragen: [...(s.packMcp.length ? [`die MCP-Server der Packs (${s.packMcp.join(", ")})`] : []),
     ...(s.worktree ? ["der Lane-Worktree"] : []),
+    ...((selbstPacks.length || s.selbstZweck) && s.sitz ? ["what the seat gave itself (an agent that points at a seat of a constellation carries the seat's file, not text added later)"] : []),
     ...(s.gebildeteRolle ? [`die gebildete Rolle „${s.gebildeteRolle}“ (eine Agent-Datei trägt nie eine Rolle; sie reist mit der Konstellation: POST /api/self/konstellationen)`] : [])] };
 }
 
@@ -505,7 +599,7 @@ export interface AgentenServer {
   dir: string;
   k15: () => Promise<unknown>;
   pruefe: WahlenPruefung;
-  slotWahlen: (slot: number) => SlotWahlen | null;
+  slotWahlen: (slot: number) => SlotWahlen | null | Promise<SlotWahlen | null>;
   /** die Start-Historie und die eine Form eines Pfades, für `GET …?cwd=<repo>` */
   historie: () => Promise<readonly HistorieZeile[]>;
   ort: (p: string) => string;
@@ -540,20 +634,23 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     if (!body) return antwort({ error: "expected { name, wahlen, agentMd? } or { name, vonSlot }" }, 400);
     const zuViel = voll();
     if (zuViel) return zuViel;
-    let eingang: Record<string, unknown> = body, nichtGetragen: string[] = [];
+    let eingang: Record<string, unknown> = body, nichtGetragen: string[] = [], mitgenommen: string[] = [], fremd = false;
     if (body.vonSlot !== undefined) {
-      const s = typeof body.vonSlot === "number" ? q.slotWahlen(body.vonSlot) : null;
+      const s = typeof body.vonSlot === "number" ? await q.slotWahlen(body.vonSlot) : null;
       if (!s) return antwort({ error: "vonSlot must be the number of an active slot" }, 400);
       const aus = wahlenAusSlot(s);
       eingang = { id: body.id, name: body.name, wahlen: aus.wahlen, agentMd: aus.agentMd };
       nichtGetragen = aus.nichtGetragen;
+      mitgenommen = aus.mitgenommen;
+      fremd = s.fremd === true;
     }
-    const a = eigenerAgent(eingang, q.pruefe, vergeben, jetzt(), q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}) });
+    const a = eigenerAgent(eingang, q.pruefe, vergeben, jetzt(), { ...(q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}) }),
+      ...(fremd ? { fremd: true as const } : {}) });
     if (typeof a === "string") return antwort({ error: a }, 400);
     schreibAgenten(q.dir, [...eigene, a]);
     // DIE SELF-TÜR LEGT IHREN DECKEL DARÜBER (nichtVomOwner): die Antwort nennt, was er sperrte, wie es der Import tut
     const gedeckelt = q.vonSitz === undefined ? [] : deckelDerWahl((rec(eingang)?.wahlen as Wahlen | undefined)?.rechte, q.sitzRechte);
-    return antwort({ agent: eigeneAnsicht(a), ...(nichtGetragen.length ? { nichtGetragen } : {}), ...(gedeckelt.length ? { gedeckelt } : {}) }, 201);
+    return antwort({ agent: eigeneAnsicht(a), ...(mitgenommen.length ? { mitgenommen } : {}), ...(nichtGetragen.length ? { nichtGetragen } : {}), ...(gedeckelt.length ? { gedeckelt } : {}) }, 201);
   }
   if (rest.length === 1 && rest[0] === "import" && req.method === "POST") {
     const body = await lies();
@@ -578,7 +675,10 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
         ...(a.setupHash ? { setupHash: a.setupHash } : {}), ...(a.abgeleitetVon ? { abgeleitetVon: a.abgeleitetVon } : {}),
         ...(a.derivedFromLine?.length ? { derivedFromLine: a.derivedFromLine } : {}), ...(a.packHashes ? { packHashes: a.packHashes } : {}),
         // woher er kam, bleibt durch die Änderung des Owners; eine Session, die ihn ändert, nimmt es
-        ...(a.vorlage && q.vonSitz === undefined ? { vorlage: a.vorlage } : {}) });
+        ...(a.vorlage && q.vonSitz === undefined ? { vorlage: a.vorlage } : {}), ...(a.fremd ? { fremd: true as const } : {}),
+        ...(a.fragtErst && (q.vonSitz !== undefined || !modusGeaendert(a.wahlen.permissionMode, rec(body?.wahlen)?.permissionMode, !!rec(body?.wahlen) && "permissionMode" in rec(body?.wahlen)!)) ? { fragtErst: true as const } : {}),
+        // erste Nachricht und Ordner-Hinweis bleiben; was die Datei erbat, bleibt, bis die Person die Rechte ändert (gibt sie, ist es erfüllt)
+        mit: { ...mitVon(a), ...(a.erbeten && !rechteGeaendert(a.wahlen.rechte, body?.wahlen) ? {} : { erbeten: undefined }) } });
     if (typeof neu === "string") return antwort({ error: neu }, 400);
     // ein Speichern ändert nur den Körper; die abgelegte Herkunft bleibt, bis ein Import oder eine Kopie sie ersetzt
     schreibAgenten(q.dir, eigene.map((x) => x.id === a.id ? neu : x));

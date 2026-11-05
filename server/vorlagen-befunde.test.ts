@@ -172,7 +172,7 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
     expect(modusVon(f, bauer?.body.slot)).toBe("auto");
   }, LIFE_DEADLINE_MS * 6);
 
-  test("R2-1 B · eine Position mit dontAsk unter einer Leitung in auto startet in dontAsk", async () => {
+  test("R2-1 B · eine Position mit dontAsk unter einer Leitung aus einer fremden Datei (manual) startet in manual, nicht weiter", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
     const [datei] = await life(f, [get(`/api/setups/vorlagen/${LEAD_WITH_BUILDERS}/datei`)], env);
@@ -183,10 +183,11 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
     const konst = (imp?.body.konstellation as { id: string }).id;
     const [lead] = await life(f, [post("/api/slots/1/open", { sitz: `${konst}/lead`, cwd: ordner(f, "lead") })], env);
     expect(lead?.status).toBe(200);
-    expect(modusVon(f, 1)).toBe("auto");
+    // eine fremde Datei (hier ein umgeschriebenes Team) fragt zuerst: die Leitung startet in manual, und der Bauer ist nie weiter als sie (dontAsk wäre weiter)
+    expect(modusVon(f, 1)).toBe("manual");
     const [bauer] = await life(f, [as(tokenOf(f, 1), post(OPEN, { sitz: "builder", cwd: ordner(f, "bau"), goal: "Build." }))], env);
     expect(bauer?.status).toBe(200);
-    expect(modusVon(f, bauer?.body.slot)).toBe("dontAsk");
+    expect(modusVon(f, bauer?.body.slot)).toBe("manual");
   }, LIFE_DEADLINE_MS * 6);
 
   test("R2-2 · dieselbe fremde Datei zweimal importiert legt die umbenannte Rolle einmal aufs Regal", async () => {

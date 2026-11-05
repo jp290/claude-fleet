@@ -23,7 +23,7 @@ import {
 import { rechteAus, istRechtId, type RechtId, type Rechte } from "../session-rechte";
 import { harnessFamilie } from "../session-blocks";
 import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
-import { permissionModeDerTuer, type PermissionModeWahl } from "./eigenes-setup";
+import { MODUS_RANG, permissionModeDerTuer, weiterAlsManual, type PermissionModeWahl } from "./eigenes-setup";
 import { fassungsHash } from "./konst-fassungen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 import type { Lauf } from "./laeufe";
@@ -236,7 +236,8 @@ export async function sitzDerTuer(body: Record<string, unknown> | null, harness:
       ...(rec(g.pos.ordner) ? { ordner: { hint: typeof rec(g.pos.ordner)!.hint === "string" ? String(rec(g.pos.ordner)!.hint) : null } } : {}) },
     rechte: s ? sitzRechte(s.darf) : null,
     // der Modus der Position (darf.modus): die Tür nimmt ihn, wenn ihr Body keinen nennt (modusAnDerTuer); einer, den Claude Code nicht kennt, zählt nicht
-    modus: s?.darf.modus ? (() => { const m = permissionModeDerTuer(s.darf.modus); return m.ok ? m.wahl : null; })() : null,
+    // ...aus einer fremden Datei fragt er zuerst: wo die Datei einen weiteren Modus als manual nennt (auto, acceptEdits, dontAsk), gilt manual, bis die Person die Konstellation selbst speichert (Stück 5, Punkt 6)
+    modus: s?.darf.modus ? (() => { const m = permissionModeDerTuer(g.form.fremd === true && weiterAlsManual(s.darf.modus) ? "manual" : s.darf.modus); return m.ok ? m.wahl : null; })() : null,
     notizbuch: s?.notizbuch ?? null, agentMd };
 }
 
@@ -244,7 +245,7 @@ export async function sitzDerTuer(body: Record<string, unknown> | null, harness:
 // Modus der Position, sonst nähme Claude Code den Standard des Nutzers (bis bypass). An der Selbst-Tür (`oeffnerin` = ihr Modus) das Engere aus Position und
 // Öffnerin nach MODUS_RANG: eine Öffnerin in bypass gibt einem Sitz aus einer Position nie bypass, und eine engere Position bleibt eng. Eine Öffnerin ohne
 // Claude-Modus (null: ein anderer Harness) ist nicht vergleichbar; dann gilt die Position. Die Position selbst ist nie bypass (sitzDerTuer lehnt das ab).
-export const MODUS_RANG: readonly PermissionModeWahl[] = ["plan", "manual", "dontAsk", "acceptEdits", "auto", "bypassPermissions"];
+export { MODUS_RANG };
 export function modusAnDerTuer(tuer: PermissionModeWahl | null, position: PermissionModeWahl | null, oeffnerin?: string | null): PermissionModeWahl | null {
   if (tuer || !position) return tuer;
   const o = oeffnerin === undefined || oeffnerin === null ? null : MODUS_RANG.find((m) => m === oeffnerin) ?? null;
@@ -266,15 +267,15 @@ export function modusUnterOeffnerin(oeffnerin: string | null | undefined, start:
 
 // WAS DIE TÜR GELESEN HAT, FÜR JEDEN SPÄTEREN START DIESES PLATZES (Orchestratorin, Auftrag 9; server.ts#ensureSlot): der Modus der Öffnerin (`undefined`: die Tür des Owners, dort gibt es keine; null: sie hat keinen
 // vergleichbaren) und die Marke „nicht vom Owner“. Ein Text, kein Verweis auf ihren Slot: sie darf längst beendet sein. Ohne beides gibt es nichts zu merken: null.
-export interface ModusGrenze { oeffnerin?: string | null; fremd: boolean }
-export function modusGrenzeVon(oeffnerin: string | null | undefined, fremd: boolean): ModusGrenze | null {
-  return oeffnerin === undefined && !fremd ? null : { ...(oeffnerin === undefined ? {} : { oeffnerin }), fremd };
+export interface ModusGrenze { oeffnerin?: string | null; fremd: boolean; fragtErst?: true }
+export function modusGrenzeVon(oeffnerin: string | null | undefined, fremd: boolean, fragtErst = false): ModusGrenze | null {
+  return oeffnerin === undefined && !fremd && !fragtErst ? null : { ...(oeffnerin === undefined ? {} : { oeffnerin }), fremd, ...(fragtErst ? { fragtErst: true as const } : {}) };
 }
 export function modusGrenzeGeladen(raw: unknown): ModusGrenze | null {
   const r = rec(raw);
   if (!r || typeof r.fremd !== "boolean") return null;
   const o = r.oeffnerin;
-  return o === undefined || o === null || typeof o === "string" ? modusGrenzeVon(o as string | null | undefined, r.fremd) : null;
+  return o === undefined || o === null || typeof o === "string" ? modusGrenzeVon(o as string | null | undefined, r.fremd, r.fragtErst === true) : null;
 }
 
 // IST EIN MODUS AN DER SELBST-TÜR NICHT WEITER ALS DER DER ÖFFNERIN (Orchestratorin, Auftrag 20, Queue 96220964): nach MODUS_RANG, derselben Ordnung wie
@@ -397,8 +398,7 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
         for (const pk of k.packs) {
           const weg = wege.box.includes(pk.id) ? "start" as const : wege.skills.includes(pk.id) ? "skill" as const : null;
           if (!weg || pk.text === null) continue;
-          // ein eigener Pack dieser Maschine reist nicht mit: geteilt wird, was im Register steht (Slot 1, 26.10.)
-          if (pk.privat) { hinweise.push(`${name}: ${pk.id} ist ein eigener Pack dieser Maschine und bleibt daheim`); continue; }
+          // ein eigener Pack dieser Maschine reist mit Text und Hash wie einer aus dem Register; nur seine Marke `personal` macht ihn zum leeren Platz
           const quellen = pk.sources.map((s) => ({ pfad: s.path, anker: s.anchor }));
           if (istPersoenlich(pk.id, pk.personal === true)) persoenlich.push({ id: pk.id, weg, quellen, wofuer: pk.useWhen, text: null });
           else liest.push({ id: pk.id, weg, quellen, wofuer: pk.useWhen, text: pk.text });
@@ -439,7 +439,7 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
   const text = JSON.stringify(datei);
   const k = await liesBibliothek();
   const persoenlicheTexte = [
-    ...(typeof k === "string" ? [] : k.packs.filter((pk) => (istPersoenlich(pk.id, pk.personal === true) || pk.privat) && pk.text !== null).map((pk) => pk.text as string)),
+    ...(typeof k === "string" ? [] : k.packs.filter((pk) => istPersoenlich(pk.id, pk.personal === true) && pk.text !== null).map((pk) => pk.text as string)),
     ...positionen.flatMap((p) => { const s = p?.sitz === undefined ? null : sitzAus(p.sitz); return s && typeof s !== "string" ? s.persoenlich.flatMap((x) => x.text ? [x.text] : []) : []; }),
   ];
   const fund = persoenlichIn(text, persoenlicheTexte);

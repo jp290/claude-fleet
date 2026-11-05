@@ -351,3 +351,24 @@
   .k15sitz .sfbriefbtn, .k15sitz .sfhclose { display: none !important; }
   .k15sitz .sfsheet { overflow: visible; }
 }
+
+/* Stück 5: what travels when you share, what a dropped file starts and asks, what a file asked and was not given */
+.k15sitz .sfpanel { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid #24324f; background: #0d1220; }
+.k15sitz .sfpanel h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--sf-ink); }
+.k15sitz .sfpanel p { margin: 2px 0 8px; color: var(--sf-ink2); font-size: 13px; }
+.k15sitz .sfpanel .sfhinw { color: var(--sf-ink3); font-size: 12.5px; }
+.k15sitz .sfpreihe { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid #1b2540; }
+.k15sitz .sfpt { display: flex; flex-direction: column; min-width: 0; }
+.k15sitz .sfpt b { color: var(--sf-ink); font-weight: 500; overflow-wrap: anywhere; }
+.k15sitz .sfpw { color: var(--sf-ink3); font-size: 12.5px; }
+.k15sitz .sfpreihe.daheim .sfpw { color: var(--sf-amber); }
+.k15sitz .sfpblock { padding: 7px 0; border-top: 1px solid #1b2540; }
+.k15sitz .sfpblock b { color: var(--sf-ink); font-weight: 500; }
+.k15sitz .sfpzeile { color: var(--sf-ink2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.k15sitz .sfpwort { color: var(--sf-ink3); font-size: 12.5px; margin-top: 4px; }
+.k15sitz .sfptext { margin: 4px 0 6px 10px; font-size: 12.5px; color: var(--sf-ink2); }
+.k15sitz .sfptext summary { cursor: pointer; color: var(--sf-ink3); }
+.k15sitz .sfpinhalt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; margin-top: 2px; padding: 4px 8px; border-left: 2px solid var(--sf-ink3); }
+.k15sitz .sfpanel .sfacts { margin-top: 10px; justify-content: flex-end; }
+.k15sitz .sfbitte { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; padding: 8px 12px; border-radius: 12px; border: 1px solid #4a3a22; background: #141009; color: var(--sf-ink2); font-size: 13px; }
+.k15sitz .sfbitte b { color: var(--sf-amber); font-weight: 500; }

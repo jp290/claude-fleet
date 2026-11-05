@@ -205,7 +205,13 @@ describe("der gewählte Tür-Pack steht im Startbrief als ein + Teil", () => {
   test("gegenüber der Vorgängerin genau ein Part, und er ist ein +", () => {
     const neu = gegenVorgaengerin(f(mit), f(null), "");
     expect(neu.filter((b) => b.key === "pack:fleet-doors").length).toBe(1);
-    expect(neu.find((b) => b.key === "pack:fleet-doors")).toMatchObject({ zeichen: "+", wer: "Your predecessor" });
+    expect(neu.find((b) => b.key === "pack:fleet-doors")).toMatchObject({ zeichen: "+", wer: "Your predecessor in this slot" });
+  });
+  test("das Fenster nennt den Autor, den die Fassung nennt, nicht für jeden Pack die Vorgängerin", () => {
+    const geerbt = mit.replace("author: your predecessor in this slot", "author: the session in slot 3");
+    expect(gegenVorgaengerin(f(geerbt), f(null), "").find((b) => b.key === "pack:fleet-doors")!.wer).toBe("The session in slot 3");
+    const ohne = mit.replace(" · author: your predecessor in this slot", "");
+    expect(gegenVorgaengerin(f(ohne), f(null), "").find((b) => b.key === "pack:fleet-doors")!.wer).toBe("Fleet");
   });
 });
 

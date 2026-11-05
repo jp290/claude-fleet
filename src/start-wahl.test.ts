@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { abweichungen, dreier, gleich, normal, ohneWahl, packsAktiv, schaltePack, tuer, vorschau, wahlAus, wahlenVon } from "./start-wahl";
+import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN } from "./start-wahl";
 
 describe("the choices of the start window, read by the doors", () => {
   test("normal sends nothing: the session starts like claude by hand", () => {
@@ -149,5 +149,50 @@ describe("Asks you ohne Wahl", () => {
   test("der Modus des Startbriefs mit „your setting“; nennt er keinen, nur „Your setting“, nie ein angenommenes Manual", () => {
     expect(["auto", "acceptEdits", "manual", null, "eigenes Setup — Fleet setzt keinen Berechtigungsmodus, es gilt deiner"].map((m) => ohneWahl(m).label))
       .toEqual(["On its own · your setting", "Before commands · your setting", "Before changes · your setting", "Your setting", "Your setting"]);
+  });
+});
+
+// Stück 5 Punkt 2: ein gespeicherter Agent mit Zweck ist im Fenster nicht mehr gehalten, auch nicht als Kopie
+describe("ein Agent mit eigenem Zweck", () => {
+  const zweck = { titel: "Reviewer", text: "Answer in three sentences.", profil: "reviewer" };
+  test("seine Wahlen sind keine fremden: der Zweck steht nicht unter dem, was das Fenster nicht setzen kann", () => {
+    expect(wahlAus({ model: "claude-sonnet-5-5", effort: "high" }).fremd).toEqual([]);
+  });
+  test("Speichern schickt den Zweck mit, sonst verliert die Kopie ihn", () => {
+    const w = { ...normal(), model: "claude-sonnet-5-5" };
+    expect(speicherBody("copy", w, zweck)).toEqual({ name: "copy", wahlen: { model: "claude-sonnet-5-5" }, agentMd: zweck });
+    expect(speicherBody("copy", w, null)).toEqual({ name: "copy", wahlen: { model: "claude-sonnet-5-5" } });
+  });
+  test("ein Start mit geänderter, ungespeicherter Wahl wartet aufs Speichern; ohne Zweck oder unverändert nicht", () => {
+    expect(zweckHaelt(zweck, false)).toBe(ZWECK_ERST_SPEICHERN);
+    expect(zweckHaelt(zweck, true)).toBeNull();
+    expect(zweckHaelt(null, false)).toBeNull();
+  });
+});
+
+describe("eine Datei bittet, sie gibt nichts", () => {
+  test("die erbetenen Rechte stehen in Worten, nicht als Kennungen", () => {
+    expect(erbetenWorte({ stufe: "bauen", an: [], aus: [], recht: ["overview.fleet", "setup.save"] })).toEqual(["see every seat that runs in Fleet", "save an agent as its own setup"]);
+    expect(erbetenWorte({ stufe: "landen", an: [], aus: [] })).toEqual(["may land"]);
+    expect(erbetenWorte(undefined)).toEqual([]);
+  });
+  test("ein Agent aus einer fremden Datei zeigt manual, wo die Datei weiter geht als manual (auto, acceptEdits, dontAsk) oder schweigt; ein engerer Modus bleibt", () => {
+    const a = normal(), b = { ...normal(), permissionMode: "auto" }, c = { ...normal(), permissionMode: "acceptEdits" }, d = normal();
+    expect([fragtErstWahl(a, true), a.permissionMode]).toEqual([true, "manual"]);
+    expect([fragtErstWahl(b, true), b.permissionMode]).toEqual([true, "manual"]);
+    expect([fragtErstWahl(c, true), c.permissionMode]).toEqual([true, "manual"]);
+    const e = { ...normal(), permissionMode: "plan" };
+    expect([fragtErstWahl(e, true), e.permissionMode]).toEqual([false, "plan"]);
+    expect([fragtErstWahl(d, false), d.permissionMode]).toEqual([false, null]);
+  });
+  test("D5: die Vorschau nennt, was der Agent tun wird, nicht was die Datei will: weiter als manual heißt manual", () => {
+    expect(modusWort("acceptEdits")).toBe("the file names acceptEdits; it starts in manual until you change that");
+    expect(modusWort("plan")).toBe("starts in plan");
+  });
+  test("die Zeile unter einem Pack nennt, wohin er geht", () => {
+    expect(packWort({ reist: false, marke: "unmarked", quelle: "own" })).toContain("stays home until you free it");
+    expect(packWort({ reist: true, marke: "shared", quelle: "own" })).toBe("travels with its text");
+    // K4, 5.11.: a pack that came with an imported file isn't from Fleet's library
+    expect(packWort({ reist: true, marke: "shared", quelle: "carried" })).toBe("came with a file you imported, travels with its text");
   });
 });

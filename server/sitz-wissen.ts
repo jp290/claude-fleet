@@ -99,11 +99,16 @@ export interface SeatPack {
   readonly autor?: string;
   /** die Marke am Wissen: sein Text bleibt in einer geteilten Datei daheim */
   readonly personal?: true;
+  /** ein eigener Pack, den ein anderer Sitz als der Schreibende ersetzt hat (server/pack-herkunft.ts): „Slot 5 · 2026-11-05 14:02“; der Start-Brief der Leser nennt es („changed by …“) */
+  readonly geaendertVon?: string;
   /** ein Pack aus dem Register des Repos, in dem der Sitz arbeitet (server.ts#projektPacksFor): das Wissen des Projekts, wie eine Lane es liest; seine Quelle ist ein ganzer Pfad */
   readonly projekt?: true;
   /** nur ein Projekt-Pack: der Commit des Projekts, an dem er gelesen wurde (seine SKILL.md nennt ihn statt Fleets Kopf) */
   readonly kopf?: string;
 }
+
+/** Der Zusatz in der Zeile eines Packs, den ein anderer Sitz ersetzt hat: kein Sitz überschreibt still, was ein anderer liest. */
+export const geaendertZeile = (pack: Pick<SeatPack, "geaendertVon">): string => pack.geaendertVon ? ` — changed by ${pack.geaendertVon} (the earlier text is kept)` : "";
 
 export interface SeatKnowledge {
   readonly tree: SeatTree;
@@ -137,11 +142,13 @@ export interface PackBlockPack {
   readonly sources: readonly { readonly path: string; readonly anchor: string }[];
   readonly text: string | null;
   readonly autor?: string;
+  /** ein eigener Pack, den ein anderer Sitz als der Schreibende ersetzt hat: der Leser erfährt es in dem Text, den er bekommt, nicht nur die Person in der Fassung (Prüfung Stück 5, D7) */
+  readonly geaendertVon?: string;
 }
 /** DER KOPF EINES PACKS, wie der Start ihn trägt: Kennung, Quelle und Autor im Kopf, dann der Text. Auch der Pack eines
  *  Rollensteins aus dem Regal (server/setup-datei.ts#SetupPack) zeigt hier seinen Autor, wie ein mitgereister Pack. */
 export const packBlock = (pack: PackBlockPack): string => {
-  const herkunft = [quelleOf(pack), pack.autor ? `author: ${pack.autor}` : ""].filter(Boolean).join(" · ");
+  const herkunft = [quelleOf(pack), pack.autor ? `author: ${pack.autor}` : "", pack.geaendertVon ? `changed by ${pack.geaendertVon}, the earlier text is kept` : ""].filter(Boolean).join(" · ");
   return `--- ${pack.id}${herkunft ? ` (${herkunft})` : ""} ---\n${pack.text}`;
 };
 const boxBlock = (pack: SeatPack): string => packBlock(pack);
@@ -195,7 +202,7 @@ export function seatKatalog(k: SeatKnowledge): KatalogPack[] {
  *  der Text am Kopf. */
 export function renderSkillFile(pack: SeatPack, head: string): string {
   return `---\nname: ${pack.id}\ndescription: ${JSON.stringify(pack.useWhen ?? "")}\n---\n`
-    + `${pack.projekt ? "From the project's register" : "From Fleet's library"}: ${quelleOf(pack)} at commit ${(pack.kopf ?? head).slice(0, 12)}.\n\n${pack.text}`;
+    + `${pack.projekt ? "From the project's register" : "From Fleet's library"}: ${quelleOf(pack)} at commit ${(pack.kopf ?? head).slice(0, 12)}.${geaendertZeile(pack).replace(" — c", " C")}\n\n${pack.text}`;
 }
 
 /** WO DIE SKILLS EINES SITZES LIEGEN: Claude Code im Ordner seiner Belegung, den der Start mit `--add-dir` bekommt
@@ -351,11 +358,11 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
       nichtWirksam ? `nicht wirksam: ${nichtWirksam}` : undefined),
     ...box.map((pack) => textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       boxBlock(pack), true, undefined, undefined, nichtWirksam ? `nicht wirksam: ${nichtWirksam}`
-        : `wörtlich im Start: ${SEAT_BOX[pack.id] ?? (pack.privat ? "ein eigener Pack, gewählt" : pack.mitgereist ? "ein Pack aus einer importierten Setup-Datei, gewählt" : pack.zurWahl ? "ein Pack zur Wahl, gewählt" : pack.projekt ? "aus dem Register dieses Repos (.fleet/context-packs.json), wie eine Lane es liest" : "so mitgereist")}`)),
+        : `wörtlich im Start: ${SEAT_BOX[pack.id] ?? (pack.privat ? `ein eigener Pack, gewählt${geaendertZeile(pack)}` : pack.mitgereist ? "ein Pack aus einer importierten Setup-Datei, gewählt" : pack.zurWahl ? "ein Pack zur Wahl, gewählt" : pack.projekt ? "aus dem Register dieses Repos (.fleet/context-packs.json), wie eine Lane es liest" : "so mitgereist")}`)),
     ...skills.map((pack) => textAbschnitt("wissen", `${skillsPfad}/${pack.id}/SKILL.md\n`
       + pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       skillZeile(pack), true, undefined, undefined,
-      `Skill: im Kontext steht diese Beschreibung, beim Aufruf lädt sie ${groesse(Buffer.byteLength(renderSkillFile(pack, k.head)))}`)),
+      `Skill: im Kontext steht diese Beschreibung, beim Aufruf lädt sie ${groesse(Buffer.byteLength(renderSkillFile(pack, k.head)))}${geaendertZeile(pack)}`)),
   ];
 }
 

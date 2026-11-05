@@ -107,6 +107,10 @@ export const MITGEGEBEN_NICHTS = "nothing";
 // für `--permission-mode` nennt. Ohne Wahl setzt Fleet im eigenen Setup keinen, und es gilt der Default des Nutzers.
 export const PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"] as const;
 export type PermissionModeWahl = typeof PERMISSION_MODES[number];
+/** Von eng nach weit: ein Modus weiter vorn fragt mehr (server/sitz-reise.ts: die Tür nimmt nie einen weiteren als den der Öffnerin). */
+export const MODUS_RANG: readonly PermissionModeWahl[] = ["plan", "manual", "dontAsk", "acceptEdits", "auto", "bypassPermissions"];
+/** Fragt der Modus weniger als manual (oder kennt der Rang ihn nicht)? Eine Datei aus fremder Hand darf nicht weiter als manual starten (Stück 5, Punkt 6). */
+export const weiterAlsManual = (m: string | null | undefined): boolean => { const r = MODUS_RANG.findIndex((x) => x === m); return r < 0 || r > MODUS_RANG.indexOf("manual"); };
 export function permissionModeDerTuer(v: unknown): { ok: true; wahl: PermissionModeWahl | null } | { ok: false; error: string } {
   if (v === undefined || v === null) return { ok: true, wahl: null };
   return typeof v === "string" && (PERMISSION_MODES as readonly string[]).includes(v) ? { ok: true, wahl: v as PermissionModeWahl }

@@ -103,15 +103,21 @@ working with it, not by reading it.
   borrows `making-a-pack` for it.
 - **True for this project:** the repository's own rules, its `AGENTS.md` or `CLAUDE.md`, which every session there
   reads. Change them in a branch like any other file.
-- **Only for this person or this machine:** a private context pack (`POST /api/self/packs`), in Fleet's own state, valid at
-  once, visible to them, never shared.
+- **For this person and, when they share the setup, for whoever takes it:** a context pack of your own
+  (`POST /api/self/packs`), in Fleet's own state, valid at once. It travels with its text and hash when the setup is
+  shared, unless it is marked personal (`"personal": true`): then it stays home and arrives as an empty place. A pack
+  written before packs could travel carries no mark and stays home until the person frees it in the share preview; writing
+  it again does not free it, and a pack marked personal stays personal when you rewrite it. Mark
+  a pack personal when its text names the person, their people or their private habits.
+- **Only for this person:** a pack marked personal, and the owner's private pack. Neither ever stands in a file.
 
 A stone can bring a product to agents: whoever made a tool writes a context pack for it, and every agent that takes
 the pack knows when and how to use it. The pack brings only that knowledge, as text; the tool itself, and any right
 or connector it needs, the person installs and grants.
 
-A setup someone shares carries its shareable stones: purpose, context packs, rights and settings. Their private stones and
-their own rule files stay with them; whoever takes the setup fills those places with their own. The setup says
+A setup someone shares carries its shareable stones: purpose, context packs (also the ones you wrote), first message,
+threshold and the rights it asks for. A file gives no rights: it asks, and the person who imports it gives them with a
+button. Their private stones and their own rule files stay with them; whoever takes the setup fills those places with their own. The setup says
 which one it was derived from, so the person who takes it can see what was changed and change it further.
 
 ## Traps

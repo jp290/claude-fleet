@@ -107,14 +107,14 @@ describe("ein Kind ohne Modus ist nie weiter als seine Öffnerin", () => {
       ["bypass", {}, null, null, null],
     ]));
   }, LIFE_DEADLINE_MS);
-  test("das erste einfache Kind eines importierten Sitzes startet in dessen auto, nicht im bypass der Einstellungen; bypass beim Namen genannt bleibt 409", async () => {
+  test("das erste einfache Kind eines importierten Sitzes startet in dessen manual (eine fremde Datei fragt zuerst), nicht im bypass der Einstellungen; bypass beim Namen genannt bleibt 409", async () => {
     await mitNutzer(BYPASS, async () => {
       const id = await importiere("Fremd Leitung"), lead = ordner("b5w-imp"), slot = frei();
       const o = await call(`/api/slots/${slot}/open`, { body: { cwd: lead, agent: id, label: "Fremd Leitung" } });
       expect([o.status, o.body.error]).toEqual([200, undefined]);
-      expect(await modusAufZeile(lead)).toBe("auto");
+      expect(await modusAufZeile(lead)).toBe("manual");
       expect((await call(`/api/slots/${slot}/rechte`, { body: { grant: ["seat.open"] } })).status).toBe(200);
-      expect((await kind(eintrag(slot).selfToken, "b5w-imp-k")).modus).toBe("auto");
+      expect((await kind(eintrag(slot).selfToken, "b5w-imp-k")).modus).toBe("manual");
       const nein = await call("/api/self/seats/open", { self: eintrag(slot).selfToken, body: { cwd: ordner("b5w-imp-k2"), permissionMode: "bypassPermissions" } });
       expect(nein.status).toBe(409);
     });
@@ -216,13 +216,13 @@ describe("ein späterer Start geht durch dieselbe Regel wie der erste (Auftrag 9
     return { slot, cwd, modus: await modusAufZeile(cwd) };
   };
 
-  test("ein importierter Agent: Zeile leer beim ersten Start, bypass kommt später in die Einstellungen, seine Nachfolge startet in auto", async () => {
+  test("ein importierter Agent: er fragt zuerst (manual, auch wo seine Datei keinen Modus nennt), bypass kommt später in die Einstellungen, seine Nachfolge startet in manual", async () => {
     const id = await importiere("Fremd Nachfolge");
     const o = await oeffne("a9-imp", { agent: id, label: "Fremd Nachfolge" });
-    expect([await modusAufZeile(o.cwd), eintrag(o.slot).spawn?.startModus?.modus]).toEqual([null, "auto"]);
+    expect([await modusAufZeile(o.cwd), eintrag(o.slot).permissionMode]).toEqual(["manual", "manual"]);
     await mitNutzer(BYPASS, async () => {
       const n = await nachfolge(o.slot, o.cwd);
-      expect([n.zeile, eintrag(o.slot).permissionMode, n.fassung]).toEqual(["auto", "auto", "auto"]);
+      expect([n.zeile, eintrag(o.slot).permissionMode, n.fassung]).toEqual(["manual", "manual", "manual"]);
     });
   }, LIFE_DEADLINE_MS);
 
@@ -342,38 +342,39 @@ describe("die Branch-Tür liest den Ordner, in dem das Kind läuft (Auftrag 9)",
     sh(f.repo, "worktree", "remove", "--force", baum);
     expect(await modus("ab=traegt-plan")).toBe("dontAsk");
   }, LIFE_DEADLINE_MS * 2);
-  test("ein importierter Agent: die Vorschau eines Branch-Starts nennt auto, wo der Branch das bypass des Nutzers nicht verengt, der Checkout es aber täte", async () => {
+  test("ein importierter Agent: die Vorschau eines Branch-Starts nennt plan, wo der Checkout plan sagt, und manual, wo er es nicht verengt: eine fremde Datei fragt zuerst, ohne einen engeren Modus zu weiten", async () => {
     nurImCheckout("plan");
     const id = await importiere("Fremd Zweig");
     await mitNutzer(BYPASS, async () => {
       const modus = async (q: string) => abschnitt((await vorschau(f.repo, q)).fassung, "darf", "modus").text;
+      // D4: wo der Checkout plan sagt, bleibt es plan (manual wäre weiter); wo der Branch es nicht verengt, fragt die Datei zuerst: manual statt des bypass der Einstellungen
       expect(await modus(`agent=${id}`)).toBe("plan");
-      expect(await modus(`agent=${id}&ab=`)).toBe("auto");
+      expect(await modus(`agent=${id}&ab=`)).toBe("manual");
     });
   }, LIFE_DEADLINE_MS);
 });
 
 describe("ein Agent aus einer Datei erbt kein bypass", () => {
-  test("mit bypass in den Einstellungen des Nutzers: die Vorschau nennt auto, die Tür nimmt den Hash, die Zeile trägt auto", async () => {
+  test("mit bypass in den Einstellungen des Nutzers: die Vorschau nennt manual, die Tür nimmt den Hash, die Zeile trägt manual", async () => {
     nutzer({ permissions: { defaultMode: "bypassPermissions" } });
     try {
       const id = await importiere("Fremd"), cwd = ordner("b6");
       const p = await vorschau(cwd, `agent=${id}`);
-      expect(abschnitt(p.fassung, "darf", "modus").text).toBe("auto");
+      expect(abschnitt(p.fassung, "darf", "modus").text).toBe("manual");
       const slot = frei();
       const o = await call(`/api/slots/${slot}/open`, { body: { cwd, label: "Fremd", fassung: p.fassungsHash, agent: id } });
       expect([o.status, o.body.error]).toEqual([200, undefined]);
-      expect(await modusAufZeile(cwd)).toBe("auto");
-      expect(eintrag(slot).permissionMode).toBe("auto");
+      expect(await modusAufZeile(cwd)).toBe("manual");
+      expect(eintrag(slot).permissionMode).toBe("manual");
       // wo es auto nicht gibt: Manual, nie bypass
       const alt = await importiere("Fremd alt", { model: "claude-haiku-4-5-20251001" }), c2 = ordner("b6-alt");
       expect(abschnitt((await vorschau(c2, `agent=${alt}`)).fassung, "darf", "modus").text).toBe("manual");
     } finally { nutzer(null); }
   }, LIFE_DEADLINE_MS);
-  test("ohne geerbtes bypass bleibt seine Zeile ohne Modus; ein Agent des Owners erbt weiter; No limits von Hand bleibt die Wahl des Menschen", async () => {
+  test("seine Zeile fragt zuerst (manual); ein Agent des Owners bleibt ohne Modus und erbt weiter; No limits von Hand bleibt die Wahl des Menschen", async () => {
     const id = await importiere("Fremd zwei"), cwd = ordner("b6-ohne");
     expect((await oeffne("b6-ohne", { agent: id, label: "Fremd zwei" })).a.status).toBe(200);
-    expect(await modusAufZeile(cwd)).toBe(null);
+    expect(await modusAufZeile(cwd)).toBe("manual");
     nutzer({ permissions: { defaultMode: "bypassPermissions" } });
     try {
       const eigen = await call("/api/agenten", { body: { id: "mein", name: "Mein", wahlen: { effort: "low" } } });
@@ -423,7 +424,8 @@ describe("ein importierter Agent bleibt importiert, was immer das Fenster an ihm
         const a = await call("/api/branches/open", { body: { repo: f.repo, branch: br.body.branch, ...koerper } });
         expect([name, a.status, a.body.error]).toEqual([name, 200, undefined]);
         platz = Math.max(platz, Number(a.body.slot));
-        expect([name, eintrag(Number(a.body.slot)).permissionMode]).toEqual([name, "auto"]);
+        // mit der Kennung fragt die Datei zuerst (manual); nur mit der Herkunft allein, ohne die Kennung, bleibt es bei auto, das Fenster setzt dann den Modus selbst (fragtErstWahl)
+        expect([name, eintrag(Number(a.body.slot)).permissionMode]).toEqual([name, "agent" in koerper ? "manual" : "auto"]);
       }
     });
     await mitNutzer({ ...BYPASS, disableAutoMode: "disable" }, async () => {
@@ -434,6 +436,18 @@ describe("ein importierter Agent bleibt importiert, was immer das Fenster an ihm
       const o = await call(`/api/slots/${slot}/open`, { body: { cwd, label: "Fremd ohne auto", fassung: p.fassungsHash, agent: id } });
       expect([o.status, o.body.error]).toEqual([200, undefined]);
       expect(await modusAufZeile(cwd)).toBe("manual");
+    });
+  }, LIFE_DEADLINE_MS);
+  // D9: ein Agent aus einer fremden Datei ohne Modus fragt zuerst. Hat die Öffnerin einen weiteren Modus als manual, gewann bisher ihr Modus (modusUnterOeffnerin kam vor fragtErst);
+  // jetzt startet er in manual, und eine Öffnerin in plan lässt ihn in plan.
+  test("ein Agent aus einer fremden Datei ohne Modus startet unter einer Öffnerin in acceptEdits oder auto in manual, unter plan in plan", async () => {
+    await mitNutzer(BYPASS, async () => {
+      const id = await importiere("Fremd unter Öffnerin", { effort: "low", bibliothek: false });
+      for (const [name, oeffnerin, erwartet] of [["acceptEdits", { permissionMode: "acceptEdits" }, "manual"], ["auto", { permissionMode: "auto" }, "manual"], ["plan", { permissionMode: "plan" }, "plan"]] as const) {
+        const o = await oeffne(`d9-o-${name}`, oeffnerin);
+        const r = await kind(o.token, `d9-k-${name}`, { agent: id });
+        expect([name, r.modus]).toEqual([name, erwartet]);
+      }
     });
   }, LIFE_DEADLINE_MS);
   test("die Herkunft nimmt nur einem fremden Agenten das Erbe: ein Agent des Owners und eine unbekannte Kennung erben weiter", async () => {

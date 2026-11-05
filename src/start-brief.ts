@@ -194,7 +194,8 @@ export function startbrief(jetzt: Fassung, normal: Fassung, x: Dazu): Startbrief
   for (const id of vereint(pn, pj, (p) => p.id)) {
     const a = pj.find((p) => p.id === id), b = pn.find((p) => p.id === id), p = (a ?? b)!;
     fleetText(`pack:${id}`, x.pack?.(id)?.titel ?? (p.titel || id), PACK_SATZ[id] ?? x.pack?.(id)?.wann ?? "", a?.text ?? null, b?.text ?? null, [`pack:${id}`], p.pfad,
-      p.autor ? "Your predecessor" : "Fleet");
+      // the author the Fassung names (an inherited pack: "the session in slot 3"), never a fixed "predecessor" for every pack
+      p.autor ? p.autor.charAt(0).toUpperCase() + p.autor.slice(1) : "Fleet");
   }
   // ③ the rule files: at the start, or when a matching file is read
   const rj2 = regelDateien(abschnitte(jetzt, "liest", "projektregeln")[0]), rn2 = regelDateien(abschnitte(normal, "liest", "projektregeln")[0]);

@@ -92,7 +92,7 @@ describe("die ganze Geschichte", () => {
     expect(vorschau.status).toBe(200);
     const v = vorschau.body.vorschau as Record<string, any>;
     expect(v.seatList.map((s: any) => [s.name, s.role, s.goal])).toEqual([[lead!.name, null, null], ["Bauer", null, "Baue die Funktion."], ["Prüfer", "prufer", "Prüfe, was der Bauer baut."]]);
-    expect(v.requestedRoles).toEqual([{ id: "prufer", name: "Prüfer", rights: ["text.pack"] }]);
+    expect(v.requestedRoles).toEqual([{ id: "prufer", name: "Prüfer", rights: ["text.pack"], text: "Du prüfst, was gebaut wurde, unabhängig von seinem Bauer." }]);
     expect(v.edges).toEqual(datei.edges);
     expect(v.emptyPlaces).toEqual(expect.arrayContaining(datei.seats.map((s) => `folder:${s.id}`)));
     expect((await importiereSetup(JSON.parse(JSON.stringify(roh)), { dir: zwei }, { schreiben: true })).status).toBe(201);

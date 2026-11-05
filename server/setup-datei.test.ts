@@ -10,7 +10,7 @@ import { eigenerAgent, eigeneAnsicht, herkunftAusDatei, ketteFuerExport, liesAge
 import { hashText, importiereSetup, liesKonzept, liesShelf, loeseBausteine, mitSetupHash, pruefeSetupDatei, RICHTUNG_PLATZ, roleHash, roleStein,
   setupAusAgent, setupAusDatei, setupAusKonstellation, setupHashVon, setupRoute, schreibShelf, SETUP_FORMAT, setupShelfPfad, startBlockAusSteinen,
   steineFuerAgentWahl, type SetupDatei, type SetupServer } from "./setup-datei";
-import { liesEigenePacks, schreibEigenenPack } from "./eigene-packs";
+import { liesEigenePacks, schreibEigenenPack, setzePackMarke } from "./eigene-packs";
 import { fassungsHash } from "./konst-fassungen";
 import { k15Freigabe, k15Speicher } from "./k15-speicher";
 import { dateiFuer, sitzDerTuer, sitzWissen } from "./sitz-reise";
@@ -87,6 +87,72 @@ describe("der Setup-Hash deckt, was der Start liest", () => {
     const alt = { ...datei, setupHash: altHash };
     expect(altHash).not.toBe(datei.setupHash);
     expect(pruefeSetupDatei(alt)).toEqual(alt);
+  });
+});
+
+describe("selbst geschriebene Packs reisen (Stück 5, Punkt 1)", () => {
+  const EIGEN = "A sentence the agent wrote for how this project names its tests.";
+  const mitEigenem = (extra: { personal?: true }): SeatKnowledge => ({ ...SEAT, packs: [...SEAT.packs, { id: "how-we-name-tests", useWhen: "Read this when you name a test.",
+    sources: [{ path: "/state/eigene-packs/how-we-name-tests.md", anchor: "# How we name tests" }], text: `# How we name tests\n\n${EIGEN}`, weg: "start" as const, privat: true as const, ...extra }] });
+  test("ein eigener Pack reist mit Text und Hash; die Datei besteht ihre Prüfung", async () => {
+    const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "how-we-name-tests"] }), { bibliothek: () => mitEigenem({}) });
+    if (typeof d === "string") throw new Error(d);
+    const p = d.datei.packs.find((x) => x.id === "how-we-name-tests")!;
+    expect([p.text, p.hash, p.personal]).toEqual([`# How we name tests\n\n${EIGEN}`, hashText(`# How we name tests\n\n${EIGEN}`), undefined]);
+    expect(pruefeSetupDatei(d.datei)).toEqual(d.datei);
+  });
+  test("mit der Marke persönlich bleibt er ein leerer Platz, und die Probe findet seinen Text nirgends", async () => {
+    const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "how-we-name-tests"] }), { bibliothek: () => mitEigenem({ personal: true }) });
+    if (typeof d === "string") throw new Error(d);
+    expect(d.datei.packs.find((x) => x.id === "how-we-name-tests")).toMatchObject({ text: null, hash: null, personal: true });
+    expect(JSON.stringify(d.datei).includes(EIGEN)).toBe(false);
+  });
+  // K6, 5.11., gegen die echten Packs: Überschrift und „wann“ reisten im leeren Platz, und eine Überschrift ab 40 Zeichen ließ die Probe das ganze Teilen verweigern
+  test("ein leerer Platz aus einem eigenen Pack trägt weder Überschrift noch „wann“ noch den Pfad dieser Maschine", async () => {
+    const titel = "Wie ich die Unterlagen einer bestimmten Person prüfe und was ich darüber weiß";
+    const k: SeatKnowledge = { ...SEAT, packs: [...SEAT.packs, { id: "lang-und-privat", useWhen: "Read this for one named person.",
+      sources: [{ path: "/Users/jemand/fleet/eigene-packs/lang-und-privat.md", anchor: `# ${titel}` }], text: `# ${titel}\n\n${EIGEN}`, weg: "start" as const, privat: true as const, personal: true as const }] };
+    const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "lang-und-privat"] }), { bibliothek: () => k });
+    if (typeof d === "string") throw new Error(d);
+    expect(d.datei.packs.find((x) => x.id === "lang-und-privat")).toMatchObject({ text: null, hash: null, personal: true, useWhen: null, sources: [] });
+    const roh = JSON.stringify(d.datei);
+    for (const stelle of [titel, "one named person", "/Users/jemand", EIGEN]) expect(roh.includes(stelle)).toBe(false);
+    expect(pruefeSetupDatei(d.datei)).toEqual(d.datei);
+  });
+  test("ein leerer Platz aus Fleets Bibliothek behält seine öffentliche Beschreibung", async () => {
+    const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "private-pack"] }), { bibliothek: () => SEAT });
+    if (typeof d === "string") throw new Error(d);
+    expect(d.datei.packs.find((x) => x.id === "private-pack")).toMatchObject({ personal: true, useWhen: "Read this when you talk.", sources: [{ path: "docs/packs/private-pack.md", anchor: "# Private pack" }] });
+  });
+  test("ein eigener Pack, der reist, trägt den Pfad dieser Maschine nicht, und derselbe Text ergibt auf zwei Maschinen denselben Setup-Hash", async () => {
+    const datei = async (ort: string) => {
+      const k: SeatKnowledge = { ...SEAT, packs: [...SEAT.packs, { id: "how-we-name-tests", useWhen: "Read this when you name a test.",
+        sources: [{ path: `${ort}/eigene-packs/how-we-name-tests.md`, anchor: "# How we name tests" }], text: `# How we name tests\n\n${EIGEN}`, weg: "start" as const, privat: true as const }] };
+      const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "how-we-name-tests"] }), { bibliothek: () => k });
+      if (typeof d === "string") throw new Error(d);
+      return d.datei;
+    };
+    const a = await datei("/Users/jemand/fleet"), b = await datei("/home/jemand-anders/fleet");
+    expect(a.packs.find((x) => x.id === "how-we-name-tests")!.sources).toEqual([{ path: "eigene-packs/how-we-name-tests.md", anchor: "# How we name tests" }]);
+    expect(JSON.stringify(a).includes("/Users/jemand")).toBe(false);
+    expect(a.setupHash).toBe(b.setupHash);
+  });
+  test("ein Pack von vor der Marke (aus dem Ordner gelesen) bleibt leer, bis er freigegeben ist; frei gegeben reist er", async () => {
+    const dir = frisch();
+    mkdirSync(join(dir, "eigene-packs"), { recursive: true });
+    writeFileSync(join(dir, "eigene-packs", "alt.md"), `---\nuseWhen: "x"\nvon: "Slot 3"\nam: 5\n---\n# Alt\n\n${EIGEN}\n`);
+    const a = agent({ bibliothek: ["alt"] });
+    const vorher = await setupAusAgent(a, { eigenePacks: () => liesEigenePacks(dir) });
+    if (typeof vorher === "string") throw new Error(vorher);
+    expect(vorher.datei.packs[0]).toMatchObject({ id: "alt", text: null, personal: true });
+    expect(JSON.stringify(vorher.datei).includes(EIGEN)).toBe(false);
+    // freigegeben wird er nur von der Person im Teilen-Fenster, nie durch ein Neuschreiben (Prüfung D1)
+    schreibEigenenPack(dir, { id: "alt", useWhen: "x", text: `# Alt\n\n${EIGEN}`, personal: false }, "Slot 3");
+    expect((await setupAusAgent(a, { eigenePacks: () => liesEigenePacks(dir) }) as { datei: { packs: { text: string | null }[] } }).datei.packs[0]!.text).toBeNull();
+    setzePackMarke(dir, "alt", false);
+    const nachher = await setupAusAgent(a, { eigenePacks: () => liesEigenePacks(dir) });
+    if (typeof nachher === "string") throw new Error(nachher);
+    expect(nachher.datei.packs[0]).toMatchObject({ id: "alt", text: `# Alt\n\n${EIGEN}` });
   });
 });
 

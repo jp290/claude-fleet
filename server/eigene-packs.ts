@@ -27,9 +27,41 @@ export interface EigenerPack {
   /** wer ihn geschrieben hat, etwa „Slot 8“; null bei einer Datei von Hand */
   readonly von: string | null;
   readonly am: number | null;
-  /** die Marke am Wissen: dieser Text bleibt daheim und wird in einer geteilten Datei ein leerer Platz */
+  /** die Marke am Wissen: dieser Text bleibt daheim und wird in einer geteilten Datei ein leerer Platz. Sie gilt, wenn die Datei `personal: true` trägt,
+   *  und auch dann, wenn sie gar keine trägt (`vorStand`): ein Pack von vor dieser Marke bleibt daheim, bis jemand ihn freigibt. */
   readonly personal?: true;
+  /** die Person hat genau diesen Text freigegeben (setzePackMarke): der Hash von useWhen und Text, wie sie ihn im Teilen-Fenster sah. Schreibt ein Sitz einen anderen Text, fällt der Pack
+   *  auf „bleibt daheim“ zurück (schreibEigenenPack, D1c). Ein Pack ohne diese Marke wurde nie von der Person freigegeben: er reist, weil er so geschrieben wurde. */
+  readonly freigegeben?: string;
+  /** der Pack trug beim Lesen keine Marke (geschrieben, bevor eigene Packs mitreisen konnten): er gilt als persönlich, bis `personal: false` an ihm steht */
+  readonly vorStand?: true;
+  /** wer ihn schrieb, als Herkunft: die Linie (`linie`, die Linien-Kennung des Sitzes, der ihn schrieb) und der gespeicherte Agent (`agent`), aus dem dieser Sitz kam;
+   *  null bei einem Pack ohne diese Marke (von Hand oder von vor der Marke: er zählt als der Person eigen) */
+  readonly herkunft?: PackHerkunft;
+  /** ein anderer Sitz als der, der ihn schrieb, hat ihn ersetzt (Punkt 8): wer, wann, und der Hash des Textes davor, der im Verlauf erhalten blieb. Die Leser sehen es im Start-Brief. */
+  readonly geaendertVon?: PackAenderung;
 }
+export interface PackAenderung { readonly slot: number; readonly am: number; readonly vorher: string }
+const aenderungAus = (v: unknown): PackAenderung | undefined => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const r = v as Record<string, unknown>;
+  return Number.isInteger(r.slot) && typeof r.am === "number" && typeof r.vorher === "string" && /^[0-9a-f]{8,64}$/.test(r.vorher)
+    ? { slot: r.slot as number, am: r.am, vorher: r.vorher } : undefined;
+};
+/** Wo der Text vor einem Überschreiben erhalten bleibt: `<eigene-packs>/verlauf/<id>.<am>.md` */
+export const PACK_VERLAUF_ORDNER = "verlauf";
+/** Woher ein eigener Pack stammt (Punkt 8): `linie` ist die Linie des Sitzes, der ihn schrieb (Slot.lineageId), `agent` der gespeicherte Agent, aus dem er startete,
+ *  `fremd` ein Sitz, der aus einer fremden Datei oder als Kind eines anderen Sitzes kam und darum nicht zu den eigenen Sitzen der Person zählt. */
+export interface PackHerkunft { readonly linie?: string; readonly agent?: string; readonly fremd?: true }
+const herkunftAus = (v: unknown): PackHerkunft | undefined => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const r = v as Record<string, unknown>;
+  const out: { linie?: string; agent?: string; fremd?: true } = {};
+  if (typeof r.linie === "string" && r.linie) out.linie = r.linie.slice(0, 120);
+  if (typeof r.agent === "string" && r.agent) out.agent = r.agent.slice(0, 120);
+  if (r.fremd === true) out.fremd = true;
+  return Object.keys(out).length ? out : undefined;
+};
 
 export const eigenePacksDir = (stateDir: string): string => join(stateDir, EIGENE_PACKS_ORDNER);
 const titelVon = (text: string): string | null => /^# (.+)$/m.exec(text.trimStart().split("\n")[0] ?? "")?.[1]?.trim() || null;
@@ -49,8 +81,15 @@ export function eigenerPackAus(id: string, roh: string, pfad: string): EigenerPa
   const titel = titelVon(text);
   const bytes = Buffer.byteLength(text);
   if (typeof kopf.useWhen !== "string" || !titel || bytes > EIGENER_PACK_MAX_BYTES) return null;
+  // DIE MARKE: `personal: true` bleibt daheim, `personal: false` reist (geschrieben nach dieser Änderung, oder freigegeben); fehlt sie, ist der Pack von vor
+  // der Marke und bleibt daheim, bis jemand ihn freigibt. Der private Pack des Owners bleibt immer daheim.
+  const vorStand = typeof kopf.personal !== "boolean";
+  const personal = kopf.personal === true || vorStand || id === PRIVATER_OWNER_PACK_ID;
+  const herkunft = herkunftAus(kopf.herkunft);
+  const freigegeben = !personal && typeof kopf.freigegeben === "string" && /^[0-9a-f]{16}$/.test(kopf.freigegeben) ? kopf.freigegeben : undefined;
   return { id, useWhen: kopf.useWhen, text, titel, pfad, bytes, von: typeof kopf.von === "string" ? kopf.von : null,
-    am: typeof kopf.am === "number" ? kopf.am : null, ...(kopf.personal === true ? { personal: true as const } : {}) };
+    am: typeof kopf.am === "number" ? kopf.am : null, ...(personal ? { personal: true as const } : {}), ...(vorStand ? { vorStand: true as const } : {}),
+    ...(freigegeben ? { freigegeben } : {}), ...(herkunft ? { herkunft } : {}), ...(aenderungAus(kopf.geaendertVon) ? { geaendertVon: aenderungAus(kopf.geaendertVon)! } : {}) };
 }
 
 /** Alle eigenen Packs, nach Id; eine Datei, die keiner ist, wird übersprungen. */
@@ -94,17 +133,61 @@ export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>,
  *  only its id, so the Orchestratorin's start can find it when it exists. */
 export const PRIVATER_OWNER_PACK_ID = "working-with-this-owner";
 
-/** Schreibt den Pack, ganz oder gar nicht; `ersetzt`, wenn es ihn schon gab. */
-export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen: string; text: string; personal?: true }, von: string, am = Date.now()):
-  { pack: EigenerPack; ersetzt: boolean } {
+/** Der Hash dessen, was die Person freigibt: useWhen und Text. */
+export const packFreigabeHash = (useWhen: string, text: string): string => new Bun.CryptoHasher("sha256").update(`${useWhen}\n${text.trim()}`).digest("hex").slice(0, 16);
+
+/** Schreibt den Pack, ganz oder gar nicht; `ersetzt`, wenn es ihn schon gab. Die Marke steht immer in der Datei: `personal: true` oder `personal: false`
+ *  (ein Pack ohne `personal` reist). `herkunft`: woher der Schreibende kam (Punkt 8). */
+export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen: string; text: string; personal?: boolean }, von: string, am = Date.now(),
+  opts: { herkunft?: PackHerkunft; quer?: { slot: number } } = {}):
+  { pack: EigenerPack; ersetzt: boolean; zurueckDaheim: boolean } {
+  const { herkunft, quer } = opts;
   const dir = eigenePacksDir(stateDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const pfad = join(dir, `${pack.id}.md`);
-  let ersetzt = true;
-  try { readFileSync(pfad); } catch { ersetzt = false; }
-  const roh = `---\nuseWhen: ${JSON.stringify(pack.useWhen)}\nvon: ${JSON.stringify(von)}\nam: ${am}\n${pack.personal === true ? "personal: true\n" : ""}---\n${pack.text}\n`;
+  let ersetzt = true, vorher: string | null = null;
+  try { vorher = readFileSync(pfad, "utf8"); } catch { ersetzt = false; }
+  // QUER ÜBERSCHRIEBEN (ein anderer Sitz der Person als der, der ihn schrieb): der alte Text bleibt im Verlauf, und der Pack nennt, wer ihn änderte
+  let geaendert = "";
+  if (vorher !== null && quer) {
+    const verlauf = join(dir, PACK_VERLAUF_ORDNER);
+    mkdirSync(verlauf, { recursive: true, mode: 0o700 });
+    writeFileSync(join(verlauf, `${pack.id}.${am}.md`), vorher, { mode: 0o600 });
+    geaendert = `geaendertVon: ${JSON.stringify({ slot: quer.slot, am, vorher: new Bun.CryptoHasher("sha256").update(vorher).digest("hex").slice(0, 16) })}\n`;
+  }
+  // DIE MARKE BLEIBT BEIM ÜBERSCHREIBEN (Prüfung Stück 5, D1): ein Pack, der daheim bleibt (`personal: true` oder von vor der Marke), wird durch Neuschreiben nicht freigegeben, auch
+  // nicht mit `personal: false` im Body; freigeben tut nur die Person im Teilen-Fenster (setzePackMarke). Die Tür hebt die Marke höchstens an (false → true).
+  const alt = vorher === null ? null : eigenerPackAus(pack.id, vorher, pfad);
+  const bleibtDaheim = vorher !== null && (alt === null || alt.personal === true); // eine Datei, die keiner mehr ist, bleibt auch daheim
+  // DIE FREIGABE GALT DEM TEXT, DEN DIE PERSON SAH (Owner, D1c): schreibt ein Sitz einen anderen Text oder anderes useWhen über einen freigegebenen Pack, fällt er auf „[Zitat entfernt]“ zurück;
+  // die Person gibt ihn mit einem Griff wieder frei. Derselbe Text bleibt frei. „[Zitat entfernt]“ geht vor jedem anderen Ziel.
+  const zurueckDaheim = alt !== null && alt.personal !== true && alt.freigegeben !== undefined && alt.freigegeben !== packFreigabeHash(pack.useWhen, pack.text);
+  const personal = pack.personal === true || bleibtDaheim || zurueckDaheim;
+  const freigegeben = !personal && alt?.freigegeben !== undefined ? `freigegeben: ${JSON.stringify(alt.freigegeben)}\n` : "";
+  const roh = `---\nuseWhen: ${JSON.stringify(pack.useWhen)}\nvon: ${JSON.stringify(von)}\nam: ${am}\npersonal: ${personal ? "true" : "false"}\n${freigegeben}${herkunft && Object.keys(herkunft).length ? `herkunft: ${JSON.stringify(herkunft)}\n` : ""}${geaendert}---\n${pack.text}\n`;
   const tmp = `${pfad}.${process.pid}.tmp`;
   writeFileSync(tmp, roh, { mode: 0o600 });
   renameSync(tmp, pfad);
-  return { pack: eigenerPackAus(pack.id, roh, pfad)!, ersetzt };
+  return { pack: eigenerPackAus(pack.id, roh, pfad)!, ersetzt, zurueckDaheim };
+}
+
+/** DIE MARKE UMSCHALTEN (Stück 5, Punkt 4: die Vorschau beim Teilen): nur die Zeile `personal:` im Kopf ändert sich, Text, Herkunft und Verlauf bleiben.
+ *  `personal: false` gibt den Pack frei (er reist), `personal: true` hält ihn daheim. Den privaten Pack des Owners fasst das nie an. Null, wenn es den Pack nicht gibt. */
+export function setzePackMarke(stateDir: string, id: string, personal: boolean): EigenerPack | null | "privat" {
+  if (!PACK_ID.test(id)) return null;
+  if (id === PRIVATER_OWNER_PACK_ID) return "privat";
+  const pfad = join(eigenePacksDir(stateDir), `${id}.md`);
+  let roh: string;
+  try { roh = readFileSync(pfad, "utf8"); } catch { return null; }
+  const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(roh);
+  if (!m) return null;
+  const zeilen = m[1]!.split("\n").filter((z) => !/^(personal|freigegeben): /.test(z));
+  // frei gibt sie genau diesen Text frei (D1c): der Hash steht daneben; daheim hält sie ihn ohne
+  const alt = eigenerPackAus(id, roh, pfad);
+  const hash = !personal && alt ? [`freigegeben: ${JSON.stringify(packFreigabeHash(alt.useWhen, alt.text))}`] : [];
+  const neu = `---\n${[...zeilen, `personal: ${personal ? "true" : "false"}`, ...hash].join("\n")}\n---\n${m[2]}`;
+  const tmp = `${pfad}.${process.pid}.tmp`;
+  writeFileSync(tmp, neu, { mode: 0o600 });
+  renameSync(tmp, pfad);
+  return eigenerPackAus(id, neu, pfad);
 }

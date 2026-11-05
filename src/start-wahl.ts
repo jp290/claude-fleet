@@ -223,3 +223,53 @@ export function wahlAus(wahlen: Record<string, unknown>): { wahl: Wahl; fremd: s
 }
 // the same agent, field by field (the window's „not saved yet“); a task and a branch come at the door, beside any agent
 export const gleich = (a: Wahl, b: Wahl): boolean => JSON.stringify(wahlenVon(a)) === JSON.stringify(wahlenVon(b));
+
+// ---------- an agent with a purpose of its own (agentMd): the window can't edit it, but it must not lose it ----------
+export interface ZweckText { titel: string; text: string; profil: string }
+/** What a save sends: the choices of the window and the purpose the agent carries, so a copy or a changed agent keeps it. */
+export function speicherBody(name: string, w: Wahl, zweck: ZweckText | null): Record<string, unknown> {
+  return { name, wahlen: wahlenVon(w), ...(zweck ? { agentMd: { titel: zweck.titel, text: zweck.text, profil: zweck.profil } } : {}) };
+}
+/** A start of choices that differ from the saved agent would leave its purpose behind: the start waits for the save. */
+export const ZWECK_ERST_SPEICHERN = "Save the change first: this agent carries a purpose, and a start with a changed choice would leave it behind.";
+export function zweckHaelt(zweck: ZweckText | null, alsGespeicherterAgent: boolean): string | null {
+  return zweck && !alsGespeicherterAgent ? ZWECK_ERST_SPEICHERN : null;
+}
+
+// ---------- a file asks, it gives nothing (Stück 5, Punkte 3, 5 and 6) ----------
+const RECHT_WORTE: Readonly<Record<string, string>> = {
+  "overview.fleet": "see every seat that runs in Fleet",
+  "setup.save": "save an agent as its own setup",
+  "setup.export": "export a setup as one file",
+  "setup.import": "import a setup file",
+  "seat.open": "open a seat",
+  "role.form": "form a role of its own",
+  "branch.passt": "say „passt“ on a seat's work it opened",
+  "land.branch": "land its own branch",
+  "text.pack": "write a context pack",
+  "edge.grant": "grant or close an edge",
+};
+/** The rights a file asks for, in words for the person: the level, then each right. `erbeten` is the rights object as the file wrote it. */
+export function erbetenWorte(erbeten: Record<string, unknown> | null | undefined): string[] {
+  if (!erbeten) return [];
+  const stufe = STUFEN.find((x) => x.id === erbeten.stufe);
+  const recht = Array.isArray(erbeten.recht) ? erbeten.recht.filter((x): x is string => typeof x === "string") : [];
+  return [...(stufe && recht.length === 0 ? [stufe.wort.toLowerCase()] : []), ...recht.map((r) => RECHT_WORTE[r] ?? r)];
+}
+/** An agent from a foreign file asks first: where the file says auto or nothing, the window shows what the start does (manual). True when it changed the choice. */
+const WEITER_ALS_MANUAL: readonly string[] = ["dontAsk", "acceptEdits", "auto", "bypassPermissions"];
+/** What the import preview says of the mode a file names: an agent from a file never starts wider than manual, so the preview names what it will do, not what the file wants. */
+export function modusWort(modus: string): string {
+  return WEITER_ALS_MANUAL.includes(modus) ? `the file names ${modus}; it starts in manual until you change that` : `starts in ${modus}`;
+}
+export function fragtErstWahl(w: Wahl, fragtErst: boolean): boolean {
+  if (!fragtErst || (w.permissionMode !== null && !WEITER_ALS_MANUAL.includes(w.permissionMode)) || w.planFirst) return false;
+  w.permissionMode = "manual";
+  return true;
+}
+/** The line under a pack in the share preview: where it goes and why. */
+export function packWort(p: { reist: boolean; marke: "shared" | "personal" | "unmarked"; quelle: "own" | "library" | "carried" }): string {
+  if (p.reist) return p.quelle === "own" ? "travels with its text" : p.quelle === "carried" ? "came with a file you imported, travels with its text" : "from Fleet's library, travels with its text";
+  if (p.marke === "unmarked") return "written before packs could travel, so it stays home until you free it";
+  return p.quelle === "own" ? "marked personal: stays home, an empty place for whoever imports the file" : "personal: stays home, an empty place in the file";
+}

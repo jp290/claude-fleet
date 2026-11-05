@@ -166,7 +166,7 @@ describe("gespeichert als Konstellation des Speichers", () => {
     const v = vorschau.body.vorschau as Record<string, any>;
     expect(v.seats).toBe(3);
     expect(v.seatList.map((s: any) => [s.name, s.role, s.goal])).toEqual([["Leitung", null, null], ["Bauer", null, "Baue die Funktion."], ["Prüfer", "prufer", "Prüfe, was der Bauer baut."]]);
-    expect(v.requestedRoles).toEqual([{ id: "prufer", name: "Prüfer", rights: ["text.pack"] }]);
+    expect(v.requestedRoles).toEqual([{ id: "prufer", name: "Prüfer", rights: ["text.pack"], text: "Du prüfst, was gebaut wurde." }]);
     expect(v.edges).toEqual(d.datei.edges);
     expect(v.emptyPlaces).toEqual(expect.arrayContaining(d.datei.seats.map((s) => `folder:${s.id}`)));
     const geschrieben = await importiereSetup(roh, { dir: leer }, { schreiben: true, jetzt: 7000 });

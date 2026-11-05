@@ -17,7 +17,7 @@ import type { DirInfoResp } from "./client";
 import { morph } from "./dom-morph";
 import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
-import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, gleich, normal, packsAktiv, schaltePack as schalte, setzePacks, tuer, vorschau, wahlAus, wahlenVon, type Wahl } from "./start-wahl";
+import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
 
 // an agent as GET /api/agenten lists it (server/agenten.ts#AgentAnsicht), with `zuletzt` for this repo
@@ -25,7 +25,17 @@ export interface AgentZeile {
   id: string; name: string; wahlen: Record<string, unknown>; agentMd: { titel: string; text: string; profil: string } | null;
   art: string; aenderbar: boolean; quelle: string; hash: string; kopieVon?: { id: string; name: string; hash: string };
   abgeleitetVon?: string; importiert?: true; vonSitz?: number; vorlage?: string; zuletzt?: number | null;
+  // what a file brought beside the choices (server/agenten.ts): its first message, its folder hint, the rights it asked and was not given; the setup hash of the file it came from
+  setupHash?: string; ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown>; fragtErst?: true;
+  // a position of a saved team: its name, its seat count, and whether it stands on top
+  team?: { konst: string; name: string; sitze: number; spitze: boolean };
 }
+// the share preview (GET /api/setups/:id/datei) and the import preview (POST /api/setups/import without schreiben)
+interface PackVorschau { id: string; titel: string | null; quelle: "own" | "library" | "carried"; reist: boolean; marke: "shared" | "personal" | "unmarked"; umschaltbar: boolean; bytes: number | null }
+interface TeilenStand { datei: unknown; hinweise: string[]; packs: PackVorschau[]; laedt: boolean; fehler: string | null }
+interface EinfuhrVorschau { name: string; setupHash: string; seats: number; seatList: { id: string; name: string; goal: string | null; purpose?: { titel: string; text: string } | null; ownFile?: { titel: string; text: string } | null; mode?: string | null; threshold?: number | null }[]; requestedRights: Record<string, unknown>[];
+  requestedRoles: { id: string; name: string; rights: string[]; text?: string }[]; emptyPlaces: string[]; hinweise: string[] }
+interface EinfuhrStand { datei: unknown; dateiname: string; vorschau: EinfuhrVorschau; busy: boolean }
 type Liste = AgentZeile[] | "laedt" | { fehler: string };
 export interface FensterStand {
   schritt: 1 | 2; wechsel: boolean; liste: "agenten" | "gestalten" | "import";
@@ -43,11 +53,13 @@ export interface FensterStand {
   // shows the proposal; kept across redraws, which would otherwise put the proposal back); „Delete…“ asked once
   brief: boolean; speichern: boolean; nameEntwurf: string | null; loeschen: boolean;
   letzte: { a: Answer; n: Answer } | null; busy: boolean; fehler: string | null;
+  // „Share…“ shows what travels before the file is made; a dropped file shows what it starts and asks before it is written
+  teilen: TeilenStand | null; einfuhr: EinfuhrStand | null;
 }
 export interface VorlageZeile { id: string; name: string; satz: string; spitze: string; sitze: number }
 export const fensterStand0 = (): FensterStand => ({ schritt: 1, wechsel: false, liste: "agenten", agenten: new Map(), vorlagen: null, alle: false, startet: null, ordnerOffen: false, agent: null, name: "",
   wahl: normal(), basis: normal(), fremd: [], offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false,
-  speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null });
+  speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null, teilen: null, einfuhr: null });
 
 const KB = (b: number): string => b < 1000 ? `${b} B` : `${(b / 1000).toFixed(1)} kB`;
 const mehrzahl = (n: number, eins: string, mehr = `${eins}s`): string => `${n} ${n === 1 ? eins : mehr}`;
@@ -217,6 +229,8 @@ function agentName(a: AgentZeile): string {
 function agentSatz(a: AgentZeile, imMenue = false): string {
   if (a.id === "repo") return "Claude Code as you would start it here yourself";
   const { wahl, fremd } = wahlAus(a.wahlen);
+  // the tile says what the start will do, as the page does: a seat from a file asks first until the person switches it
+  if (a.fragtErst) fragtErstWahl(wahl, true);
   if (rolleVon(a)) return "a role of Fleet's: plans the work, opens the branches, brings back the results";
   // a role from the shelf is a stone the agent carries: its start reads the role's text (and its concepts), as the preview shows
   if (typeof a.wahlen.rolle === "string") return `reads the role „${a.wahlen.rolle}“${a.agentMd ? ` · ${a.agentMd.titel}` : ""}`;
@@ -240,8 +254,11 @@ function oeffne(s: St, a: AgentZeile | null): void {
   const { wahl, fremd } = a ? wahlAus(a.wahlen) : { wahl: normal(), fremd: [] as string[] };
   // ⎇+ under a session (src/k15-lader.ts#Eingang with a parent): it starts on a branch of its own, from that session's branch
   if (abzweig(s) && !fremd.length && wahl.branch === null) wahl.branch = "";
-  Object.assign(z, { schritt: 2, wechsel: z.schritt !== 2, liste: "agenten", agent: a, name: a ? agentName(a) : "New agent", wahl, basis: structuredClone(wahl),
-    fremd: a?.agentMd ? [...fremd, "agentMd"] : fremd, offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false, speichern: false,
+  // an agent from a foreign file asks first, and the window shows it as the start does (server/agenten.ts#agentAnDerTuer)
+  if (a?.fragtErst) fragtErstWahl(wahl, true);
+  Object.assign(z, { teilen: null, schritt: 2, wechsel: z.schritt !== 2, liste: "agenten", agent: a, name: a ? agentName(a) : "New agent", wahl, basis: structuredClone(wahl),
+    // an agent's purpose is no block the window holds it for: choices change on it, and a save sends the purpose along (start-wahl#speicherBody)
+    fremd, offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false, speichern: false,
     loeschen: false, fehler: null });
   render();
 }
@@ -403,6 +420,15 @@ function bereit(s: St, l: AgentZeile[]): Bereit[] {
     const spitze = v.sitze > 1 ? l.find((a) => a.id.startsWith("sitz:") && a.id.endsWith(`/${v.spitze}`) && a.name.startsWith(`${v.name} · `)) : undefined;
     out.push({ key: `vorlage:${v.id}`, name: da?.name ?? v.name, satz: v.satz, her: "ready-made", vorlage: v, ...(da ? { agent: da } : {}), ...(spitze ? { sitz: spitze.id.slice(5) } : {}) });
   }
+  // A TEAM FROM A FILE gets its start line too (Stück 5, Punkt 7): one row per saved team that is not one of Fleet's templates, starting at its top seat
+  const teams = new Map<string, AgentZeile[]>();
+  for (const a of l) if (a.team) teams.set(a.team.konst, [...(teams.get(a.team.konst) ?? []), a]);
+  for (const [konst, sitze] of teams) {
+    const spitze = sitze.find((a) => a.team!.spitze) ?? sitze[0]!;
+    if (out.some((b) => b.sitz === spitze.id.slice(5))) continue;
+    out.push({ key: `team:${konst}`, name: spitze.team!.name, satz: `A team of ${spitze.team!.sitze} seats · starts with ${spitze.name.replace(`${spitze.team!.name} · `, "")}`,
+      her: spitze.abgeleitetVon || spitze.importiert ? "imported" : "your team", sitz: spitze.id.slice(5) });
+  }
   // the seats and profiles of a constellation are its own: they show in the constellation view, not as agents to start
   const rest = l.filter((a) => a.id !== "repo" && !genommen.has(a.id) && !a.id.startsWith("sitz:") && !a.id.startsWith("profil:"));
   const hier = rest.filter((a) => a.zuletzt).sort((a, b) => (b.zuletzt ?? 0) - (a.zuletzt ?? 0));
@@ -414,7 +440,7 @@ function bereitZeile(s: St, b: Bereit): HTMLElement {
   zeile.dataset.agent = b.agent?.id ?? b.key;
   zeile.dataset.bereit = b.key;
   // the row opens the agent's page (what it gets, its blocks) for a look before starting; Start starts at once. A constellation has no such page.
-  if (!(b.vorlage && b.vorlage.sitze > 1)) {
+  if (!(b.vorlage && b.vorlage.sitze > 1) && !b.key.startsWith("team:")) {
     zeile.classList.add("sfoffen");
     zeile.onclick = () => void gestalte(s, b);
   }
@@ -447,7 +473,7 @@ function spalteAgenten(s: St): HTMLElement {
     if (z.liste === "gestalten") {
       liste.append(el("div", "sfsub", "Change which one?"));
       // an agent of several seats is a constellation: its seats are designed in the constellation view, not in this form
-      for (const b of alle.filter((x) => !(x.vorlage && x.vorlage.sitze > 1))) {
+      for (const b of alle.filter((x) => !(x.vorlage && x.vorlage.sitze > 1) && !x.key.startsWith("team:"))) {
         const k = knopf("sfag", [], () => void gestalte(s, b));
         k.dataset.gestalten = b.key;
         const tt = el("span", "sfagt");
@@ -457,7 +483,7 @@ function spalteAgenten(s: St): HTMLElement {
         liste.append(k);
       }
     }
-    if (z.liste === "import") liste.append(einwurf(s));
+    if (z.liste === "import") liste.append(einfuhrPanel(s) ?? einwurf(s));
   }
   if (z.fehler) liste.append(el("div", "sffehler", z.fehler));
   const knoepfe = el("div", "sfbtns");
@@ -565,26 +591,100 @@ async function agentAntwort(s: St, r: Response | null): Promise<AgentZeile | nul
 }
 const post = (url: string, body: unknown, method = "POST"): Promise<Response | null> =>
   api(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+// IMPORT: first what the file starts, asks and leaves empty (Stück 5, Punkt 5), then the writing. Dropping a file writes nothing.
 async function importiere(s: St, f: File): Promise<void> {
   let datei: unknown;
   try { datei = JSON.parse(await f.text()); } catch { s.sitz.fehler = `${f.name} is not an agent file (no JSON).`; render(); return; }
   const roh = datei && typeof datei === "object" && "datei" in datei ? (datei as { datei: unknown }).datei : datei;
-  // ONE DOOR FOR EVERY SETUP FILE (server/setup-datei.ts#importiereSetup): fleet-setup/1, and the older agent and constellation files
-  const r = await post("/api/setups/import", { datei: roh, schreiben: true });
+  // ONE DOOR FOR EVERY SETUP FILE (server/setup-datei.ts#importiereSetup): fleet-setup/1, and the older agent and constellation files; without schreiben it only reads
+  const r = await post("/api/setups/import", { datei: roh });
+  const j = r ? await r.json().catch(() => null) as { vorschau?: EinfuhrVorschau; error?: string } | null : null;
+  if (S !== s) return;
+  if (!r?.ok || !j?.vorschau) { s.sitz.fehler = j?.error ?? (r ? `The server answered ${r.status}.` : "The server is not reachable."); render(); return; }
+  Object.assign(s.sitz, { einfuhr: { datei: roh, dateiname: f.name, vorschau: j.vorschau, busy: false }, fehler: null });
+  render();
+}
+async function schreibeImport(s: St, geben: boolean): Promise<void> {
+  const z = s.sitz, e = z.einfuhr;
+  if (!e || e.busy) return;
+  e.busy = true;
+  render();
+  const r = await post("/api/setups/import", { datei: e.datei, schreiben: true });
   const j = r ? await r.json().catch(() => null) as { agent?: AgentZeile; konstellation?: { name: string; seats: number }; weggelassen?: string[]; error?: string } | null : null;
   if (S !== s) return;
-  if (!r?.ok || !j || (!j.agent && !j.konstellation)) { s.sitz.fehler = j?.error ?? (r ? `The server answered ${r.status}.` : "The server is not reachable."); render(); return; }
-  if (s.repo) s.sitz.agenten.delete(s.repo);
+  if (!r?.ok || !j || (!j.agent && !j.konstellation)) { z.einfuhr = { ...e, busy: false }; z.fehler = j?.error ?? (r ? `The server answered ${r.status}.` : "The server is not reachable."); render(); return; }
+  z.einfuhr = null;
+  if (s.repo) z.agenten.delete(s.repo);
   const weg = j.weggelassen?.length ? ` Left out, the file has no text for: ${j.weggelassen.join(", ")}.` : "";
   if (j.agent) {
-    if (weg) meldung(`Imported „${j.agent.name}“.${weg}`);
-    oeffne(s, j.agent);
+    let agent = j.agent;
+    // the button of the preview gives the rights the file asked for; the file itself gave none
+    if (geben && agent.erbeten) {
+      const g = await post(`/api/agenten/${encodeURIComponent(agent.id)}`, { wahlen: { ...agent.wahlen, rechte: agent.erbeten } }, "PUT");
+      const k = g?.ok ? await g.json().catch(() => null) as { agent?: AgentZeile } | null : null;
+      if (S !== s) return;
+      if (k?.agent) agent = k.agent;
+    }
+    meldung(`Imported „${agent.name}“.${weg}`);
+    oeffne(s, agent);
     return;
   }
   // a file of several seats: each seat shows under the agents of every repo
-  Object.assign(s.sitz, { liste: "agenten", fehler: null });
+  Object.assign(z, { liste: "agenten", fehler: null });
   meldung(`Imported „${j.konstellation!.name}“ with ${mehrzahl(j.konstellation!.seats, "seat")}.${weg}`);
   render();
+}
+function platzWort(p: string): string {
+  const [art, ...rest] = p.split(":"), id = rest.join(":");
+  return art === "pack" ? `pack ${id}` : art === "folder" ? `a folder for the seat „${id}“` : art === "concept" ? `concept ${id}` : p;
+}
+function einfuhrPanel(s: St): HTMLElement | null {
+  const z = s.sitz, e = z.einfuhr;
+  if (!e) return null;
+  const v = e.vorschau, b = el("div", "sfpanel");
+  b.dataset.einfuhr = "1";
+  b.append(el("h3", "", `„${v.name}“`), el("p", "sfhinw", `${mehrzahl(v.seats, "seat")} · setup hash ${v.setupHash.slice(0, 12)} — the same hash in another Fleet means the same setup`));
+  const sitze = el("div", "sfpblock");
+  sitze.append(el("b", "", "What starts"));
+  // EVERYTHING THE FILE TELLS A SEAT, whole (Prüfung Stück 5, D5): its first message, its purpose and its own file as the agent will read them, its mode and its threshold; a long text scrolls inside its box, never cut
+  const text = (kopf: string, inhalt: string): HTMLElement => {
+    const d = el("details", "sfptext");
+    d.setAttribute("open", "");
+    d.append(el("summary", "", kopf), el("div", "sfpinhalt", inhalt));
+    return d;
+  };
+  for (const x of v.seatList) {
+    sitze.append(el("div", "sfpzeile", x.name));
+    if (x.goal) sitze.append(text("first message", x.goal));
+    if (x.purpose) sitze.append(text(`purpose · ${x.purpose.titel}`, x.purpose.text));
+    if (x.ownFile) sitze.append(text(`file it reads · ${x.ownFile.titel}`, x.ownFile.text));
+    const wie = [x.mode ? modusWort(x.mode) : "", x.threshold ? `hands over at ${x.threshold} %` : x.threshold === 0 ? "never hands over by itself" : ""].filter(Boolean).join(" · ");
+    if (wie) sitze.append(el("div", "sfpwort", wie));
+  }
+  for (const r of v.requestedRoles) if (r.text) sitze.append(text(`role ${r.name} · what it is told`, r.text));
+  b.append(sitze);
+  const worte = [...v.requestedRights.flatMap((r) => erbetenWorte(r)), ...v.requestedRoles.flatMap((r) => r.rights.map((x) => `${r.name}: ${erbetenWorte({ stufe: "bauen", recht: [x] })[0] ?? x}`))];
+  const rechte = el("div", "sfpblock");
+  rechte.append(el("b", "", worte.length ? "It asks for" : "It asks for no rights"));
+  for (const w of [...new Set(worte)]) rechte.append(el("div", "sfpzeile", w));
+  rechte.append(el("div", "sfpwort", "A setup you import asks first. It asks for its rights and gets none until you grant them, and its agent asks before it acts until you change that."));
+  b.append(rechte);
+  if (v.emptyPlaces.length) {
+    const leer = el("div", "sfpblock");
+    leer.append(el("b", "", "Left for you to fill"));
+    for (const p of v.emptyPlaces) leer.append(el("div", "sfpzeile", platzWort(p)));
+    b.append(leer);
+  }
+  if (v.hinweise.length) b.append(el("p", "sfhinw", v.hinweise.join(" · ")));
+  const unten = el("div", "sfacts");
+  // the button gives what a single seat asked beyond the default level: a named right, or a level above „builds“
+  const nurEiner = v.seats === 1 && v.requestedRights.some((r) => (Array.isArray(r.recht) && r.recht.length > 0) || r.stufe === "landen" || r.stufe === "deployen");
+  unten.append(knopf("sfsec", ["Cancel"], () => { z.einfuhr = null; render(); }),
+    knopf("sfsec", ["Import"], () => void schreibeImport(s, false)),
+    ...(nurEiner ? [knopf("sfsec hot", ["Import and give the rights"], () => void schreibeImport(s, true))] : []));
+  for (const k of Array.from(unten.querySelectorAll("button"))) (k as HTMLButtonElement).disabled = e.busy;
+  b.append(unten);
+  return b;
 }
 async function kopiere(s: St, a: AgentZeile): Promise<void> {
   const k = await agentAntwort(s, await post(`/api/agenten/${encodeURIComponent(a.id)}/kopie`, {}));
@@ -598,6 +698,8 @@ function spalteSitzung(s: St, p: ReturnType<typeof plaene>): HTMLElement {
   const inn = el("div", "sfsin");
   const fj = fassungVon(p.a), fn = fassungVon(p.n);
   inn.append(held(s, p));
+  const tp = teilenPanel(s);
+  if (tp) inn.append(tp);
   const b = banner(s, fj);
   if (b) inn.append(b);
   if (!p.a || !fj) inn.append(el("div", "sfleer", p.fehler ? `The preview is not readable: ${p.fehler}` : "Reading what this session gets …"));
@@ -615,14 +717,25 @@ function held(s: St, p: ReturnType<typeof plaene>): HTMLElement {
   const wozu = rolleVon(a ?? null) ? "Plans the work, opens the branches and brings back the results." : a?.agentMd?.titel ?? null;
   links.append(el("div", "sfpurpose", wozu ?? (istRepo(a) && eigenesSetup(fassungVon(z.letzte?.a)) ? "Nothing from Fleet unless you switch it on."
     : z.wahl.harness === null ? "Your Claude Code with what Fleet adds on top." : `${agentWort(z.wahl.harness)} with what Fleet adds on top.`)));
-  const her = a?.importiert || a?.abgeleitetVon ? `Imported from a file · derived from ${(a.abgeleitetVon ?? a.hash).slice(0, 12)}. It brings its choices; your rules, skills and connectors stay yours.`
-    : a?.kopieVon ? `Copy of ${a.kopieVon.name === "Agent des Repos" || a.kopieVon.name === "Repo agent" ? "the repo's agent" : a.kopieVon.name} · ${a.hash.slice(0, 12)}` : null;
+  // the setup hash is what two Fleets compare (the file names it too); the agent's own hash changes with every edit and is not that
+  const sh = a?.setupHash ? ` · setup hash ${a.setupHash.slice(0, 12)}` : "";
+  const her = a?.importiert || a?.abgeleitetVon ? `Imported from a file · derived from ${(a.abgeleitetVon ?? a.hash).slice(0, 12)}${sh}. It brings its choices; your rules, skills and connectors stay yours.`
+    : a?.kopieVon ? `Copy of ${a.kopieVon.name === "Agent des Repos" || a.kopieVon.name === "Repo agent" ? "the repo's agent" : a.kopieVon.name} · ${a.hash.slice(0, 12)}${sh}` : null;
   const offen = ungesichert(z);
   if (her || offen) {
     const l = el("div", "sflineage", her ?? "");
     if (offen) l.append(el("b", "", `${her ? " · " : ""}not saved yet`));
     links.append(l);
   }
+  // what the file asked and was not given: in words, with the one button that gives it (the only grip for overview.fleet); and the folder it suggests
+  if (a?.erbeten && erbetenWorte(a.erbeten).length) {
+    const b = el("div", "sfbitte");
+    b.dataset.bitte = a.id;
+    b.append(el("b", "", "It asks for rights it was not given"), el("span", "", `: ${erbetenWorte(a.erbeten).join(" · ")}. A file gives no rights; they start when you give them.`),
+      knopf("sfsec", ["Give these rights"], () => void gibRechte(s, a)));
+    links.append(b);
+  }
+  if (a?.ordner?.hint) links.append(el("div", "sflineage", `The file suggests the folder ${a.ordner.hint}`));
   const rechts = el("div", "sfacts-col");
   const acts = el("div", "sfacts");
   if (z.speichern) {
@@ -641,7 +754,7 @@ function held(s: St, p: ReturnType<typeof plaene>): HTMLElement {
       z.speichern = true; z.nameEntwurf = null; render();
       requestAnimationFrame(() => s.shell.detail.querySelector<HTMLInputElement>('[data-feld="name"]')?.select());
     }));
-  if (z.agent?.art === "eigen") acts.append(knopf("sfsec", ["Share…"], () => void teile(s), "Download it as a file someone else can import"));
+  if (z.agent?.art === "eigen") acts.append(knopf("sfsec", ["Share…"], () => void teile(s), "See what travels, then download it as a file someone else can import"));
   if (z.agent?.art === "eigen" && z.agent.aenderbar && !z.speichern) acts.append(...(z.loeschen
     ? [knopf("sfsec", ["Keep it"], () => { z.loeschen = false; render(); }), knopf("sfsec warn", [`Delete „${z.name}“`], () => void loesche(s))]
     : [knopf("sfsec", ["Delete…"], () => { z.loeschen = true; render(); }, "Delete this agent; it disappears under every repo")]));
@@ -653,7 +766,8 @@ function held(s: St, p: ReturnType<typeof plaene>): HTMLElement {
   // under Start, what happens (Soll 9: the newcomer was only half sure what Start does)
   const ab = abzweig(s)?.branch;
   const hint = el("div", `sfhint${z.fehler || p.fehler ? " warn" : ""}`, nein ?? (z.wahl.branch !== null ? `On its own branch${ab ? ` from ${ab}` : ""}; Fleet opens it in a free slot.`
-    : z.wahl.aufgabe?.trim() ? "Starts on its first task right away." : "Opens in your checkout. You give it its task there."));
+    : z.wahl.aufgabe?.trim() ? "Starts on its first task right away."
+    : z.agent?.ziel ? "Starts with the first message from its file." : "Opens in your checkout. You give it its task there."));
   rechts.append(acts, hint);
   h.append(links, rechts);
   return h;
@@ -668,6 +782,9 @@ function blocker(s: St, a: Answer | null, fehler: string | null = null, laedt = 
   const gewaehlt = z.wahl.harness ?? (s.katalog ? standardAgent(s.katalog) : null) ?? "claude";
   const cc = s.katalog ? agentVon(s.katalog, gewaehlt) : null;
   if (cc?.aus) return `${agentWort(gewaehlt)} doesn't start here: ${cc.aus.grund}.`;
+  // an agent with a purpose and a choice not saved yet would start without its purpose
+  const zweck = zweckHaelt(z.agent?.agentMd ?? null, alsAgent(z));
+  if (zweck) return zweck;
   if (z.wahl.branch !== null && !z.wahl.branch.trim()) return "Give its branch a name for the board.";
   if (z.wahl.branch === null && freierPlatz(s) === null) return "No free slot in the bar.";
   return null;
@@ -1433,7 +1550,7 @@ async function speichere(s: St, name: string): Promise<void> {
   const z = s.sitz, n = name.trim();
   if (!n) return;
   const aendern = !!z.agent?.aenderbar;
-  const a = await agentAntwort(s, await post(aendern ? `/api/agenten/${encodeURIComponent(z.agent!.id)}` : "/api/agenten", { name: n, wahlen: wahlenVon(z.wahl) }, aendern ? "PUT" : "POST"));
+  const a = await agentAntwort(s, await post(aendern ? `/api/agenten/${encodeURIComponent(z.agent!.id)}` : "/api/agenten", speicherBody(n, z.wahl, z.agent?.agentMd ?? null), aendern ? "PUT" : "POST"));
   if (!a) return;
   // what the preview said of it before this save is over: the tile says what the agent does now, and a start takes the hash of now (the owner's rule at server/agenten.ts takes the mark with the change)
   s.plaene.clear();
@@ -1441,21 +1558,86 @@ async function speichere(s: St, name: string): Promise<void> {
   meldung(`Saved as „${a.name}“. It shows under the agents of every repo.`);
   render();
 }
+// SHARE: first what travels, then the file (Stück 5, Punkt 4). The file is made at the door when the list is read and again after each switch, so what is downloaded is what was shown.
 async function teile(s: St): Promise<void> {
   const z = s.sitz, a = z.agent;
   if (!a) return;
+  z.teilen = { datei: null, hinweise: [], packs: [], laedt: true, fehler: null };
+  render();
+  await ladeTeilen(s);
+}
+async function ladeTeilen(s: St): Promise<void> {
+  const z = s.sitz, a = z.agent;
+  if (!a || !z.teilen) return;
   // ONE FILE FOR A SETUP (server/setup-datei.ts, format fleet-setup/1): its packs travel with their text and hash
   const r = await api(`/api/setups/${encodeURIComponent(a.id)}/datei`).catch(() => null);
-  const j = r ? await r.json().catch(() => null) as { datei?: unknown; hinweise?: string[]; error?: string } | null : null;
-  if (!r?.ok || !j?.datei) { z.fehler = j?.error ?? "The file could not be made."; render(); return; }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(j.datei, null, 2)], { type: "application/json" }));
+  const j = r ? await r.json().catch(() => null) as { datei?: unknown; hinweise?: string[]; packs?: PackVorschau[]; error?: string } | null : null;
+  if (S !== s || !z.teilen) return;
+  z.teilen = !r?.ok || !j?.datei ? { datei: null, hinweise: [], packs: [], laedt: false, fehler: j?.error ?? "The file could not be made." }
+    : { datei: j.datei, hinweise: j.hinweise ?? [], packs: j.packs ?? [], laedt: false, fehler: null };
+  render();
+}
+async function schaltePackMarke(s: St, p: PackVorschau): Promise<void> {
+  const z = s.sitz, a = z.agent;
+  if (!a || !z.teilen) return;
+  z.teilen = { ...z.teilen, laedt: true };
+  render();
+  const r = await post(`/api/setups/${encodeURIComponent(a.id)}/packs/${encodeURIComponent(p.id)}`, { personal: p.reist }, "PUT");
+  if (S !== s) return;
+  if (!r?.ok) {
+    const j = r ? await r.json().catch(() => null) as { error?: string } | null : null;
+    z.teilen = { ...z.teilen!, laedt: false, fehler: j?.error ?? "The mark could not be changed." };
+    render();
+    return;
+  }
+  await ladeTeilen(s);
+}
+function ladeDatei(name: string, datei: unknown): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(datei, null, 2)], { type: "application/json" }));
   const l = document.createElement("a");
   l.href = url;
-  l.download = `${a.name.replace(/[^\w.-]+/g, "-")}.fleet-setup.json`;
+  l.download = `${name.replace(/[^\w.-]+/g, "-")}.fleet-setup.json`;
   l.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  // what the file leaves out or what to look at before it goes on, said once
-  if (j.hinweise?.length) meldung(`The file is made. Look at this before you pass it on: ${j.hinweise.join(" · ")}`);
+}
+function teilenPanel(s: St): HTMLElement | null {
+  const z = s.sitz, t = z.teilen, a = z.agent;
+  if (!t || !a) return null;
+  const b = el("div", "sfpanel");
+  b.dataset.teilen = a.id;
+  b.append(el("h3", "", `Share „${a.name}“`));
+  if (t.fehler) b.append(el("div", "sffehler", t.fehler));
+  else if (t.laedt && !t.packs.length) b.append(el("div", "sfleer", "Reading what travels …"));
+  else {
+    b.append(el("p", "", t.packs.length ? "What travels with the file, pack by pack. A pack you keep home arrives as an empty place the other person fills with their own." : "This agent reads no packs."));
+    for (const p of t.packs) {
+      const row = el("div", `sfpreihe${p.reist ? "" : " daheim"}`);
+      row.dataset.pack = p.id;
+      const tx = el("span", "sfpt");
+      tx.append(el("b", "", p.id), el("span", "sfpw", packWort(p)));
+      row.append(tx);
+      if (p.umschaltbar) row.append(knopf("sfsec", [p.reist ? "Keep it home" : "Let it travel"], () => void schaltePackMarke(s, p)));
+      b.append(row);
+    }
+    if (t.hinweise.length) b.append(el("p", "sfhinw", t.hinweise.join(" · ")));
+  }
+  const unten = el("div", "sfacts");
+  const dl = knopf("sfsec hot", ["Download the file"], () => { if (t.datei) { ladeDatei(a.name, t.datei); z.teilen = null; render(); } });
+  dl.disabled = !t.datei || t.laedt;
+  unten.append(knopf("sfsec", ["Cancel"], () => { z.teilen = null; render(); }), dl);
+  b.append(unten);
+  return b;
+}
+// GIVE THE RIGHTS A FILE ASKED FOR: the owner's own change of the agent (PUT), the one grip for overview.fleet
+async function gibRechte(s: St, a: AgentZeile): Promise<void> {
+  if (!a.erbeten) return;
+  const k = await agentAntwort(s, await post(`/api/agenten/${encodeURIComponent(a.id)}`, { wahlen: { ...a.wahlen, rechte: a.erbeten } }, "PUT"));
+  if (!k) return;
+  s.plaene.clear();
+  const z = s.sitz;
+  Object.assign(z, { agent: k, name: k.name });
+  meldung(`„${k.name}“ now has the rights it asked for.`);
+  render();
 }
 async function loesche(s: St): Promise<void> {
   const z = s.sitz, a = z.agent;

@@ -21,11 +21,11 @@ import { PROFILE0, exportObjekt, type Konst, type Profil, type Quelle } from "..
 import { importKonst } from "../src/k15-import";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { frontMatterFlag, istPersoenlich, notizIstPersoenlich, persoenlichIn, rechteGedeckelt } from "../src/sitz";
-import { istRechtId, rechteAus, type RechtId } from "../session-rechte";
+import { istRechtId, RECHTE_STANDARD, rechteAus, type Rechte, type RechtId } from "../session-rechte";
 import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
-  liesAgenten, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
+  liesAgenten, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
 import { agentMdText } from "./agentmd";
-import type { EigenerPack } from "./eigene-packs";
+import { PRIVATER_OWNER_PACK_ID, setzePackMarke, type EigenerPack } from "./eigene-packs";
 import { merkeFassungen } from "./konst-fassungen";
 import { ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH } from "./orchestrator-start";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD } from "./rollenkarten";
@@ -80,7 +80,9 @@ export interface SetupSeat {
   id: string; name: string;
   who: { harness: string | null; model: string | null; effort: string | null };
   /** goal: was dem Sitz zuerst gesagt wird (das Ziel seiner Öffnung); die eine Aufgabe mit dem Fertig-wenn bleibt am Setup (`task`) */
-  start: { purpose?: { titel: string; text: string }; role?: string; direction?: SetupDirection; ownFile?: { titel: string; text: string }; goal?: string; folder?: SetupFolder };
+  start: { purpose?: { titel: string; text: string }; role?: string; direction?: SetupDirection; ownFile?: { titel: string; text: string }; goal?: string; folder?: SetupFolder;
+    /** die Übergabe-Schwelle in Prozent (0 = aus), mit der der Sitz startet; fehlt sie, gilt die der Fleet */
+    threshold?: number };
   reads: SetupKnowledgeRef[];
   may: { rechte: unknown; permissionMode: string | null; plan?: Record<string, unknown> };
   worksWith: { reportsTo?: string };
@@ -108,8 +110,9 @@ const str = (v: unknown, max: number): string | null => typeof v === "string" &&
 const hashOrNull = (v: unknown): string | null | undefined => v === null || v === undefined ? null : typeof v === "string" && HEX64.test(v) ? v : undefined;
 const noteId = (v: unknown): string | null => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.md$/.test(v) && v !== "MEMORY.md" ? v : null;
 
-/** Ein Ordner-Hinweis reist nur als relativer Pfad ohne `..`: ein Pfad dieser Maschine gehört nicht in eine Datei, die hinausgeht. */
-export const relativerHinweis = (h: string): boolean => h.length > 0 && h.length <= 200 && !/^[/\\~]|^[A-Za-z]:|\0/.test(h) && !h.split(/[/\\]/).includes("..");
+export { relativerHinweis };
+/** Die Übergabe-Schwelle, wie die Tür sie liest (server/types.ts#handoverPctOk): 0 oder ein Vielfaches von 5 von 5 bis 95. */
+const schwelleOk = (n: unknown): n is number => n === 0 || (typeof n === "number" && Number.isInteger(n) && n >= 5 && n <= 95 && n % 5 === 0);
 
 function quellenAus(v: unknown): SetupQuelle[] | null {
   if (!Array.isArray(v) || v.length > 8) return null;
@@ -276,6 +279,11 @@ function pruefeSeat(raw: unknown, packs: Map<string, SetupPack>, concepts: Map<s
     if (typeof f.hint === "string" && !relativerHinweis(f.hint)) return `seat ${id}: the folder hint is a relative path without .. (the place is the person's, a path of this machine does not travel)`;
     folder = { text: null, personal: true, hint: f.hint };
   }
+  let threshold: number | undefined;
+  if (start.threshold !== undefined && start.threshold !== null) {
+    if (!schwelleOk(start.threshold)) return `seat ${id}: threshold is 0 (off) or a multiple of 5 from 5 to 95`;
+    threshold = start.threshold;
+  }
   const permissionMode = may.permissionMode === null || may.permissionMode === undefined ? null : str(may.permissionMode, 40);
   if (permissionMode === "bypassPermissions") return `seat ${id}: an imported setup never starts in bypass`;
   if (may.permissionMode !== null && may.permissionMode !== undefined && permissionMode === null) return `seat ${id}: permissionMode is one word`;
@@ -305,7 +313,7 @@ function pruefeSeat(raw: unknown, packs: Map<string, SetupPack>, concepts: Map<s
   }
   return { id, name, who: { harness: str(who.harness, 80) ?? null, model: str(who.model, 120) ?? null, effort: str(who.effort, 40) ?? null },
     start: { ...(purpose ? { purpose } : {}), ...(start.role !== undefined ? { role: str(start.role, 80) ?? "" } : {}),
-      ...(direction ? { direction } : {}), ...(ownFile ? { ownFile } : {}), ...(goal ? { goal } : {}), ...(folder ? { folder } : {}) },
+      ...(direction ? { direction } : {}), ...(ownFile ? { ownFile } : {}), ...(goal ? { goal } : {}), ...(folder ? { folder } : {}), ...(threshold !== undefined ? { threshold } : {}) },
     reads, may: { rechte: rechte ?? null, permissionMode, ...(rec(may.plan) ? { plan: rec(may.plan)! } : {}) },
     worksWith: { ...(typeof works.reportsTo === "string" && works.reportsTo ? { reportsTo: works.reportsTo } : {}) }, notebook };
 }
@@ -529,15 +537,27 @@ export interface SetupQuellen {
   jetzt?: () => number;
 }
 /** `weggelassen`: die Packs, für die die Quelle keinen Text hat und die darum nicht mitreisen (Kennungen, die die Bibliothek, die den Agenten las, nicht kennt) */
-export interface SetupExport { datei: SetupDatei; hinweise: string[]; weggelassen?: string[] }
+export interface SetupExport { datei: SetupDatei; hinweise: string[]; weggelassen?: string[];
+  /** DIE VORSCHAU BEIM TEILEN (Stück 5, Punkt 4): je Pack des Agenten, ob sein Text mitreist (`reist`) oder als leerer Platz bleibt, woher die Marke kommt
+   *  (`marke`: `shared` reist, `personal` gesetzt, `unmarked` ein Pack von vor der Marke, der daheim bleibt, bis jemand ihn freigibt) und ob die Person sie umschalten kann
+   *  (`umschaltbar`: nur ihre eigenen Packs; die der Bibliothek tragen ihre Marke im Repo). */
+  packs?: PackVorschau[] }
+export interface PackVorschau { id: string; titel: string | null; quelle: "own" | "library" | "carried"; reist: boolean; marke: "shared" | "personal" | "unmarked"; umschaltbar: boolean; bytes: number | null }
 
+const nurDieBitte = (r: Rechte): boolean => r.stufe === RECHTE_STANDARD && !r.an.length && !r.aus.length && !r.recht?.length;
 const quelle = (q: { path: string; anchor: string }): SetupQuelle => ({ path: q.path, anchor: q.anchor });
 export const alsPack = (p: SeatPack): SetupPack => {
-  const personal = istPersoenlich(p.id, p.personal === true) || p.privat === true;
+  // ein eigener Pack (`privat`) reist mit Text und Hash; nur seine Marke `personal` macht ihn zum leeren Platz
+  const personal = istPersoenlich(p.id, p.personal === true);
   const text = p.text ?? "";
   const hash = personal ? null : hashText(text);
+  // EIN EIGENER PACK LIEGT AUF DIESER MASCHINE: Sein Pfad reist nie. Bleibt er daheim, bleiben auch Überschrift und „wann“ daheim, denn sie sind sein Text
+  // (K6, 5.11.: acht echte Packs zeigten beides im leeren Platz, und eine lange Überschrift ließ die Probe das ganze Teilen verweigern). Nur Fleets Bibliothek
+  // trägt auf einem leeren Platz ihre öffentliche Beschreibung.
+  const eigen = p.privat === true;
+  const sources = !eigen ? p.sources.map(quelle) : personal ? [] : p.sources.map((q) => ({ path: `eigene-packs/${p.id}.md`, anchor: q.anchor }));
   return { kind: "pack", id: p.id, hash, text: personal ? null : text, ...(personal ? { personal: true as const } : {}),
-    useWhen: p.useWhen, sources: p.sources.map(quelle), ...(p.autor ? { author: p.autor } : {}), ...(p.weg ? { way: p.weg } : {}) };
+    useWhen: eigen && personal ? null : p.useWhen, sources, ...(p.autor ? { author: p.autor } : {}), ...(p.weg ? { way: p.weg } : {}) };
 };
 /** Ein Pack aus der Bibliothek dieses Sitzes (Fleets Register und die eigenen Packs der Person) als Baustein, für eine gebildete Rolle, die ihn liest.
  *  Null, wenn die Bibliothek ihn nicht hat oder er persönlich ist (ein persönlicher Pack bleibt bei seiner Person). */
@@ -563,7 +583,7 @@ function notebookAus(index: string, dateien: readonly { datei: string; text: str
 }
 
 export function privateTexteAusWissen(k: SeatKnowledge): string[] {
-  return k.packs.filter((p) => (istPersoenlich(p.id, p.personal === true) || p.privat === true) && p.text !== null).map((p) => p.text as string);
+  return k.packs.filter((p) => istPersoenlich(p.id, p.personal === true) && p.text !== null).map((p) => p.text as string);
 }
 function privateTexteAusNotizen(n: SetupNotebook | null): string[] {
   return n ? n.notes.filter((x) => x.personal && x.text !== null).map((x) => x.text as string) : [];
@@ -645,8 +665,12 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<Set
     who: { harness: typeof a.wahlen.harness === "string" ? a.wahlen.harness : null, model: typeof a.wahlen.model === "string" ? a.wahlen.model : null,
       effort: typeof a.wahlen.effort === "string" ? a.wahlen.effort : null },
     start: { ...(a.agentMd ? { purpose: { titel: a.agentMd.titel, text: a.agentMd.text } } : {}),
-      ...(roleId ? { role: roleId, direction: { text: null, personal: true as const } } : {}) },
-    reads: refs, may: { rechte: a.wahlen.rechte ?? null, permissionMode: typeof a.wahlen.permissionMode === "string" ? a.wahlen.permissionMode : null },
+      ...(roleId ? { role: roleId, direction: { text: null, personal: true as const } } : {}),
+      ...(a.ziel ? { goal: a.ziel } : {}),
+      ...(a.ordner ? { folder: { text: null, personal: true as const, hint: a.ordner.hint } } : {}),
+      ...(typeof a.wahlen.schwelle === "number" ? { threshold: a.wahlen.schwelle } : {}) },
+    // was die Datei erbat und nicht bekam, reist weiter wie sie es schrieb; was die Person gab, steht in den Wahlen
+    reads: refs, may: { rechte: a.erbeten ?? a.wahlen.rechte ?? null, permissionMode: typeof a.wahlen.permissionMode === "string" ? a.wahlen.permissionMode : null },
     worksWith: {}, notebook };
   const roh: SetupDatei = { format: SETUP_FORMAT, name: a.name, setupHash: "",
     derivedFrom: null, derivedFromLine: [], seats: [seat], edges: [] as SetupEdge[], packs, concepts, roles };
@@ -658,7 +682,16 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<Set
   const texte = [...privateTexteAusWissen(k), ...privateTexteAusNotizen(notebook), ...privateKonzepte, ...(q.privateTexte ?? [])];
   const fund = persoenlicherTextInDatei(datei, texte);
   if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
-  return { datei, hinweise, ...(weggelassen.length ? { weggelassen } : {}) };
+  // die Vorschau: je Pack der Datei, wohin er geht und ob die Person das ändern kann
+  const eigen = new Map((await (q.eigenePacks?.() ?? [])).map((p) => [p.id, p]));
+  const zeilen: PackVorschau[] = datei.packs.map((p) => {
+    const e = eigen.get(p.id.split("@")[0]!);
+    const reist = p.text !== null;
+    const herQuelle = e ? "own" as const : k.packs.find((x) => x.id === p.id)?.mitgereist ? "carried" as const : "library" as const;
+    return { id: p.id, titel: p.text ? /^# (.+)$/m.exec(p.text)?.[1]?.trim() ?? null : e?.titel ?? null, quelle: herQuelle, reist,
+      marke: reist ? "shared" : e?.vorStand ? "unmarked" : "personal", umschaltbar: !!e && e.id !== PRIVATER_OWNER_PACK_ID, bytes: e ? e.bytes : p.text ? Buffer.byteLength(p.text) : null };
+  });
+  return { datei, hinweise, ...(weggelassen.length ? { weggelassen } : {}), packs: zeilen };
 }
 
 /** EINE GEBILDETE ROLLE ALS SETUP-DATEI (Richtung Schritt 5): ein Sitz, der die Rolle als Stein trägt, so wie ein Rollensitz einer
@@ -795,6 +828,7 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
         ...(role ? { role: role.id, direction: { text: null, personal: true as const } } : {}),
         ...(own ? { ownFile: { titel: own.titel, text: own.text } } : {}),
         ...(typeof p.ziel === "string" && p.ziel.trim() ? { goal: p.ziel } : {}),
+        ...(schwelleOk(profil.uebergabeAb ?? profil.schwelle) ? { threshold: (profil.uebergabeAb ?? profil.schwelle) as number } : {}),
         ...(rec(p.ordner) ? { folder: { text: null, personal: true as const, hint: typeof rec(p.ordner)!.hint === "string" ? String(rec(p.ordner)!.hint) : null } } : {}) },
       reads: refs,
       may: { rechte: darf.rechte ?? p.rechte ?? null, permissionMode: modus === "auto" ? null : modus,
@@ -848,16 +882,20 @@ const PLAN_STANDARD = { schiene: "session", werte: {}, schalter: {}, autonomie: 
 // ---- import: preview, then write -----------------------------------------------------------------
 export interface SetupVorschau {
   format: typeof SETUP_FORMAT; name: string; seats: number;
+  /** der Setup-Hash der Datei: die Gleichheit zweier Fleets, im Fenster sichtbar (Stück 5, Punkt 5) */
+  setupHash: string;
   packs: { id: string; hash: string | null; source: "local" | "carried" | "collision" | "personal" }[];
   concepts: { id: string; hash: string | null; source: "local" | "carried" | "collision" | "personal" }[];
   /** je Sitz Name, Rolle und Ziel, damit die Vorschau die Sitze nennt und nicht nur zählt; die Kanten dazu */
-  seatList: { id: string; name: string; role: string | null; goal: string | null }[];
+  seatList: { id: string; name: string; role: string | null; goal: string | null;
+    /** was die Datei dem Sitz sonst zu lesen gibt und mit welchem Modus und welcher Schwelle er startet: alles, was die Person vor dem Schreiben sehen soll (Prüfung Stück 5, D5) */
+    purpose: { titel: string; text: string } | null; ownFile: { titel: string; text: string } | null; mode: string | null; threshold: number | null }[];
   edges: SetupEdge[];
   personalPlaces: string[]; emptyPlaces: string[];
   collisions: { kind: "pack" | "concept" | "role"; id: string; neu: string }[];
   /** die Rechte, die der Import erbittet: die des Sitzes und je Rolle ihr Bundel */
   requestedRights: unknown[];
-  requestedRoles: { id: string; name: string; rights: RechtId[] }[];
+  requestedRoles: { id: string; name: string; rights: RechtId[]; text?: string }[];
   hinweise: string[];
 }
 export interface Loesung { datei: SetupDatei; vorschau: SetupVorschau; zuSpeichern: SetupShelf }
@@ -907,11 +945,13 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
   const shelf = liesShelf(dir);
   const neuPacks: SetupPack[] = [], neuConcepts: SetupConcept[] = [], leereAufRegal: SetupPack[] = [];
   const map = new Map<string, string>();
-  const vorschau: SetupVorschau = { format: SETUP_FORMAT, name: d.name, seats: d.seats.length, packs: [], concepts: [],
-    seatList: d.seats.map((s) => ({ id: s.id, name: s.name, role: s.start.role ?? null, goal: s.start.goal ?? null })), edges: d.edges.map((e) => ({ ...e })),
+  const vorschau: SetupVorschau = { format: SETUP_FORMAT, name: d.name, setupHash: d.setupHash, seats: d.seats.length, packs: [], concepts: [],
+    seatList: d.seats.map((s) => ({ id: s.id, name: s.name, role: s.start.role ?? null, goal: s.start.goal ?? null,
+      purpose: s.start.purpose ? { titel: s.start.purpose.titel, text: s.start.purpose.text } : null, ownFile: s.start.ownFile ? { titel: s.start.ownFile.titel, text: s.start.ownFile.text } : null,
+      mode: s.may.permissionMode ?? null, threshold: s.start.threshold ?? null })), edges: d.edges.map((e) => ({ ...e })),
     personalPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []), emptyPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []),
     collisions: [], requestedRights: [...d.seats.flatMap((s) => s.may.rechte ? [s.may.rechte] : []), ...d.roles.map((r) => r.rights)],
-    requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights] })),
+    requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights], text: r.start.text })),
     hinweise: [...umbenannt.entries()].map(([alt, neu]) => `${alt} arrives as ${neu} (old collision form)`), };
   const packKey = (id: string, hash: string | null): string => `pack|${id}|${hash ?? "personal"}`;
   const frei = (basis: string, vorhanden: ReadonlySet<string>): string => {
@@ -1079,15 +1119,21 @@ async function schreibeEinSitz(d: SetupDatei, original: SetupDatei, dir: string,
   const wahlen: Wahlen = {
     ...(seat.who.harness ? { harness: seat.who.harness } : {}), ...(seat.who.model ? { model: seat.who.model } : {}),
     ...(seat.who.effort ? { effort: seat.who.effort } : {}), ...(seat.may.permissionMode ? { permissionMode: seat.may.permissionMode } : {}),
-    ...(deckel ? { rechte: deckel.rechte } : {}),
+    // FLEETS VORLAGE ERBITTET NUR: Bleibt nach dem Deckel nichts als die Bitte, trägt ihr Agent keine Rechte. Sonst setzte ein leeres „bauen“ eine Stufe, die der Sitz vorher
+    // nicht hatte, und die Marke „mein Bot“ (Rechte.nurMarke) läse sich als Recht, in der Datei, im Kind und in der Nachfolge (server/bot-erkannt.test.ts). Die Bitte liegt in `erbeten`.
+    ...(deckel && !(vorlage && deckel.gedeckelt.length && nurDieBitte(deckel.rechte)) ? { rechte: deckel.rechte } : {}),
     ...(packIds.length ? { bibliothek: packIds } : {}), ...(conceptIds.length ? { konzepte: conceptIds } : {}),
+    ...(seat.start.threshold !== undefined ? { schwelle: seat.start.threshold } : {}),
   };
   const eigene = liesAgenten(dir);
   const vergeben = ["repo", "orchestratorin", ...eigene.map((a) => a.id)];
   const herkunft = herkunftAusDatei(original);
   const a = eigenerAgent({ name: d.name, wahlen,
     ...(seat.start.purpose ? { agentMd: { titel: seat.start.purpose.titel, text: seat.start.purpose.text } } : {}) },
-    () => null, vergeben, Date.now(), { ...herkunft, importiert: true, ...(vorlage ? { vorlage } : {}),
+    () => null, vergeben, Date.now(), { ...herkunft, importiert: true, ...(vorlage ? { vorlage } : { fremd: true as const, fragtErst: true as const }),
+      // erste Nachricht, Ordner-Hinweis und die erbetenen Rechte kommen an wie bei einem Team; die Rechte warten auf die Person
+      mit: { ...(seat.start.goal ? { ziel: seat.start.goal } : {}), ...(seat.start.folder ? { ordner: { hint: seat.start.folder.hint } } : {}),
+        ...(recht && deckel?.gedeckelt.length && rec(seat.may.rechte) ? { erbeten: rec(seat.may.rechte)! } : {}) },
       // der Agent behält je Pack die Kennung UND den Hash der Datei: sein Start liest den Text mit diesem Hash (server.ts#packsNachHash)
       packHashes: Object.fromEntries(seat.reads.flatMap((r) => r.kind === "pack" && r.hash ? [[tuerPackId(r.id), r.hash]] : [])) });
   if (typeof a === "string") throw new Error(a);
@@ -1144,7 +1190,7 @@ function sitzAusSetup(seat: SetupSeat, d: SetupDatei): Record<string, unknown> {
 const PLAN_ROLES: ReadonlySet<string> = new Set(["lane", "main", "orchestratorin", "nur-ordner"]);
 /** `marke`: wer die Konstellation schreibt, wenn nicht ein Import (der Autor und der Satz im Speicher); ohne sie ist es ein Import. */
 export async function schreibeMehrSitz(d: SetupDatei, original: Parameters<typeof herkunftAusDatei>[0], dir: string, jetzt: number,
-  marke: { autor: string; satz: string } = { autor: "setup", satz: "imported" }): Promise<Record<string, unknown>> {
+  marke: { autor: string; satz: string; fremd?: true } = { autor: "setup", satz: "imported" }): Promise<Record<string, unknown>> {
   const roleOf = (s: SetupSeat): SetupRole | null => s.start.role ? d.roles.find((r) => r.id === s.start.role) ?? null : null;
   // A ROLE STAYS A BLOCK: its start text and sitz.darf.rolle travel; the profile never takes the built-in Orchestratorin name,
   // because the start door maps `rolle` alone to Fleet's bypass track. Other plan roles (lane/main) keep their id only so a
@@ -1156,7 +1202,7 @@ export async function schreibeMehrSitz(d: SetupDatei, original: Parameters<typeo
     return { id: `setup-${s.id}`, name: s.name, glyph: "file", v: 1, kurz: "", satz: "", autor: "setup",
       rolle: profilRolle(role), schiene: "session",
       agent: s.who.harness ?? null, modell: s.who.model ?? null, effort: s.who.effort ?? null,
-      schwelle: null, schalter: {}, nativ: null, einV: 1, rechteV: 1, werte: {}, autonomie: null,
+      schwelle: s.start.threshold ?? null, schalter: {}, nativ: null, einV: 1, rechteV: 1, werte: {}, autonomie: null,
       ...(role ? { datei: quelleAusText(role.name, role.start.text) }
         : s.start.purpose ? { datei: quelleAusText(s.start.purpose.titel, s.start.purpose.text) } : {}) };
   });
@@ -1182,8 +1228,9 @@ export async function schreibeMehrSitz(d: SetupDatei, original: Parameters<typeo
   const altProfile = Array.isArray(alt.profile) ? alt.profile.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
   const neue = imp.neueProfile.filter((p) => !altProfile.some((x) => x.id === p.id));
   const alleProfile = [...PROFILE0, ...altProfile as unknown as Profil[], ...neue];
+  // EINE FREMDE DATEI FRAGT ZUERST (Stück 5, Punkt 6): die Konstellation trägt die Marke, bis die Person sie selbst speichert; ihre Sitze starten, wo die Datei „auto“ nennt, in manual (sitzDerTuer)
   const form = { id: k.id, ...exportObjekt({ ebene: "konst", voll: true, konst: [k], k, profile: alleProfile, q: null, p: alleProfile[0]! }),
-    ...herkunft };
+    ...herkunft, ...(marke.fremd ? { fremd: true as const } : {}) };
   const konstellationen = [...(Array.isArray(alt.konstellationen) ? alt.konstellationen : []), form]
     .filter((x, i, a) => a.findIndex((y) => rec(y)?.id === rec(x)?.id) === i);
   schreibeAtomar(join(dir, SPEICHER_DATEI), JSON.stringify({ ...alt, profile: [...altProfile, ...neue], konstellationen }));
@@ -1213,7 +1260,7 @@ export async function importiereSetup(raw: unknown, q: SetupQuellen & { dir: str
     const mitRolle = loes.datei.seats.some((s) => !!s.start.role);
     const geschrieben = loes.datei.seats.length === 1 && !mitRolle
       ? await schreibeEinSitz(loes.datei, gel.datei, q.dir, hinweise, opts.vorlage)
-      : await schreibeMehrSitz(loes.datei, gel.datei, q.dir, opts.jetzt ?? Date.now());
+      : await schreibeMehrSitz(loes.datei, gel.datei, q.dir, opts.jetzt ?? Date.now(), { autor: "setup", satz: "imported", ...(opts.vorlage ? {} : { fremd: true as const }) });
     // `weggelassen`: die Packs, die der Sitz nicht liest, weil die Datei keinen Text für sie hat (die Bibliothek des Lesers kennt sie nicht, oder es ist ein
     // persönlicher Platz des Absenders, für den hier kein eigener Text steht): beim Namen, damit der Owner sie sieht
     const weggelassen = [...new Set([...(gel.weggelassen ?? []), ...loes.vorschau.emptyPlaces.filter((x) => x.startsWith("pack:")).map((x) => x.slice(5))])];
@@ -1260,6 +1307,20 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     if (typeof alte === "string") return antwort({ error: alte }, 409);
     const d = setupAusKonstellation(alte.datei, form, alte.hinweise, q);
     return typeof d === "string" ? antwort({ error: d }, 409) : antwort(d);
+  }
+  // DIE MARKE EINES EIGENEN PACKS UMSCHALTEN, aus der Vorschau beim Teilen (Stück 5, Punkt 4): nur an der Tür des Owners, nur ein Pack dieses Agenten, nur ein eigener
+  if (rest.length === 3 && rest[1] === "packs" && req.method === "PUT") {
+    if (!ownerTuer) return antwort({ error: "the mark of a pack is set at the owner's door" }, 403);
+    const body = rec(await req.json().catch(() => null));
+    if (!body || typeof body.personal !== "boolean" || Object.keys(body).length !== 1) return antwort({ error: "expected { personal: true | false }" }, 400);
+    const agent = (await q.agenten()).find((a) => a.id === rest[0] && a.art === "eigen");
+    if (!agent) return antwort({ error: `no own agent „${rest[0]}“` }, 404);
+    const liste = Array.isArray(agent.wahlen.bibliothek) ? agent.wahlen.bibliothek : [];
+    if (!liste.includes(rest[2]!)) return antwort({ error: `„${rest[2]}“ is not one of this agent's packs` }, 404);
+    const r = setzePackMarke(q.dir, rest[2]!, body.personal);
+    if (r === "privat") return antwort({ error: `„${rest[2]}“ is the owner's private pack and stays home` }, 409);
+    if (!r) return antwort({ error: `„${rest[2]}“ is not a pack of your own — Fleet's library packs carry their mark in the repo` }, 404);
+    return antwort({ ok: true, id: r.id, personal: r.personal === true, vorStand: r.vorStand === true });
   }
   // FLEETS VORLAGEN (server/vorlagen.ts): die Liste, eine als Datei, und der Import mit `vorlage` statt `datei` — dieselbe Prüfung, dasselbe Schreiben
   if (rest[0] === VORLAGEN_PFAD && req.method === "GET" && rest.length === 1)

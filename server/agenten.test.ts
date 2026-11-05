@@ -248,6 +248,28 @@ describe("einen laufenden Sitz speichern", () => {
   });
 });
 
+describe("einen laufenden Sitz speichern nimmt mit, was der Agent sich selbst gab", () => {
+  const sitz = { harness: null, model: null, effort: null, permissionMode: null, rechte: null, tools: null, weglassen: null, bibliothek: null, notizbuchWahl: null,
+    remote: false, autoModeEnvironment: null, schwelle: null, agentMd: null, sitz: null, rolle: null, packMcp: [], worktree: false };
+  test("eigene Packs kommen zur Liste dazu: bei der Voreinstellung zu den Standardpacks, bei einer Liste zu ihr, bei ausgeschalteter Bibliothek allein", () => {
+    expect(wahlenAusSlot({ ...sitz, selbstPacks: ["mein"], standardPacks: ["a", "b"] }).wahlen.bibliothek).toEqual(["a", "b", "mein"]);
+    expect(wahlenAusSlot({ ...sitz, bibliothek: ["a"], selbstPacks: ["mein", "a"] }).wahlen.bibliothek).toEqual(["a", "mein"]);
+    expect(wahlenAusSlot({ ...sitz, bibliothek: false, selbstPacks: ["mein"] }).wahlen.bibliothek).toEqual(["mein"]);
+    expect(wahlenAusSlot(sitz).wahlen.bibliothek).toBeUndefined();
+  });
+  test("der Zweck, den er sich gab, wird die Agent-MD; steht schon eine da, kommt er danach, nichts geht verloren", () => {
+    expect(wahlenAusSlot({ ...sitz, selbstZweck: "Kurz antworten." }).agentMd).toMatchObject({ titel: "Purpose", text: "Kurz antworten." });
+    const mit = wahlenAusSlot({ ...sitz, agentMd: { profil: "p", titel: "t", text: "Du prüfst.", sha256: "" }, selbstZweck: "Kurz antworten." });
+    expect(mit.agentMd?.text).toBe("Du prüfst.\n\nKurz antworten.");
+    expect(mit.mitgenommen).toEqual(["purpose"]);
+  });
+  test("ein Sitz aus einer Datei trägt es nicht, und die Antwort sagt es", () => {
+    const r = wahlenAusSlot({ ...sitz, sitz: { konst: "k", pos: "p" }, selbstPacks: ["mein"], selbstZweck: "x" });
+    expect(r.mitgenommen).toEqual([]);
+    expect(r.nichtGetragen.join()).toContain("gave itself");
+  });
+});
+
 describe("ein Sitz in einer gebildeten Rolle als Agent", () => {
   test("der Agent trägt die Rolle nicht (eine Datei trägt nie eine Rolle) und die Antwort sagt es, mit dem Weg zur Konstellation", () => {
     const sitz = { harness: null, model: null, effort: null, permissionMode: null, rechte: null, tools: null, weglassen: null, bibliothek: null, notizbuchWahl: null,

@@ -62,9 +62,10 @@ const sitz = (id: string, name: string, role: string, reportsTo: string | null, 
  *
  *  `entering-fleet` steht in keinem ihrer Starts: im Start läge es nach dem Einstieg weiter bei jeder Anfrage dort, was `building-an-agent` als Falle nennt, und als Skill-Zeile würde
  *  es verpasst. Es steht im Register als Wahl (seat-choice), und der Zweck des FleetBot und seine erste Nachricht sagen, dass er es mit GET /api/self/context/entering-fleet liest.
+ *  `building-an-agent` steht in beiden ganz im Start wie bei jedem Sitz (server/sitz-wissen.ts), weil das Einrichten von Agenten die Mitte ihrer Arbeit ist und ein bloßer Zeiger nicht geöffnet wird.
  *  `thinking-it-through` gibt er einem Sitz, der ein Thema denkt, er liest es selbst; `showing-steps` schreiben beide in jedem Text, der der Person Schritte nennt. */
-export const FLEETBOT_PACKS: readonly string[] = ["operating-a-constellation", "finishing-desktop-work", "fleet-doors", "thinking-it-through", "showing-steps"];
-export const STANDARD_PACKS: readonly string[] = ["fleet-doors", "showing-steps"];
+export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "thinking-it-through", "showing-steps"];
+export const STANDARD_PACKS: readonly string[] = ["building-an-agent", "fleet-doors", "showing-steps"];
 export const FLEETBOT_PLATZ = { id: "working-with-the-owner", useWhen: "When you talk with this person or write something they will read." };
 export const FLEETBOT_ZWECK = { titel: "Super FleetBot", text: [
   "You are this person's own agent in Fleet: the one they talk to, who keeps watch over the system and keeps a good understanding of it.",

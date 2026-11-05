@@ -58,7 +58,8 @@ other; step 5 can run beside them, and step 6 comes last.
 - DeepSeek Flash does real building work. Its credit of about $5 is the budget for runs with other providers' models.
   Report the cost of every run.
 - Models from other providers run only on the workhorse.
-- Before a land that changes what the person sees on the board, show them the test instance.
+- Before a land that changes what the person sees, show them the test instance only where it really matters, is
+  critical, or their taste decides.
 - The parts that rest (queue, cards, MAIN) stay as they are; a newcomer's first path doesn't need them.
 
 ## Not now

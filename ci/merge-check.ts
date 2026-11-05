@@ -17,11 +17,12 @@
 // der Helfer diese Maschine: dasselbe bare Repo unter $CI_HOME/repo.git und derselbe Runner durch `sh`, ohne ssh
 // auf sich selbst. Jeder Abbruch vor dem Urteil schreibt `exit: 3` und den Grund in die Zeile, damit am Board
 // „nicht prüfbar: <Grund>“ steht (der Server verwirft stdout und stderr dieses Prozesses).
-import { appendFileSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ADJUDICATION_CLEARS_RED } from "../server/adjudication";
 import { BIG_UNITS, bigUnitsFor, bigUnitsLine, type BigUnitSelection } from "./big-units";
+import { pathMitBun } from "./schnitte-vorprobe";
 import { repairProofOf, type RepairProof } from "./repair-proof";
 import { maschinenName, plattformHier, pushSiegel, schreibeSiegel } from "../server/pruef-siegel";
 
@@ -335,6 +336,79 @@ export async function runOnHelper(helper: Helper, sha: string, big: readonly str
   return { exit: await p.exited, out };
 }
 
+// DIE VORPROBE DER SCHNITTE (Mangel 180): ci/schnitte-vorprobe.ts des KANDIDATEN, in einem Auszug seines Baums, vor allem Schieben
+// und vor den großen Jobs. Die Schnitte der Testdateien (Funktionen, die als Text aus server.ts kommen und mit Stubs laufen) fahren
+// so in Sekunden; ein neuer Name ohne Stub macht das Urteil hier rot statt nach einer Stunde im Audit-Shard — und ohne dass der
+// Check erst hinter dem laufenden anstehen muss (run.lock). Rot ist nur ein Anspruch, der falsch ist, oder ein Schnitt, der wirft
+// (Exit 1). Was nicht fahrbar ist — der Kandidat bringt keine Vorprobe mit (der erste Check, der sie einführt), ein Auszug
+// lässt sich nicht machen, das Limit —, ist „nicht anwendbar“ mit Grund und hält den Check nicht auf: ein falsches Rot kostet
+// einen ganzen Lauf, ein ausgelassenes Grün kostet, was es heute kostet.
+export const VORPROBE_SKRIPT = "ci/schnitte-vorprobe.ts";
+export const VORPROBE_LIMIT_MS = 110_000;
+// Die Pakete, gegen die die Schnitte laufen, sind die node_modules eines anderen Baums. Bringt der Kandidat eine andere Paketliste
+// (ein Bausitz fügt ein Paket hinzu oder hebt eins), würden die großen Jobs sie installieren, die Vorprobe aber gegen die alten
+// Module laufen: ein Rot, das mit dem Code nichts zu tun hat. Dann fährt sie nicht. Die Dateien: die, die es im Repo gibt.
+export const VORPROBE_PAKETDATEIEN = ["package.json", "bun.lock", "bun.lockb"] as const;
+export function paketAbweichung(sha: string, modulesTree: string, dir = REPO_DIR): string | null {
+  const diff: string[] = [];
+  for (const f of VORPROBE_PAKETDATEIEN) {
+    const cand = Bun.spawnSync(["git", "-C", dir, "show", `${sha}:${f}`], { stdin: "ignore" });
+    const mine = join(modulesTree, f);
+    const a = cand.exitCode === 0 ? Buffer.from(cand.stdout) : null;
+    const b = existsSync(mine) ? readFileSync(mine) : null;
+    if (a === null && b === null) continue;
+    if (a === null || b === null || !a.equals(b)) diff.push(f);
+  }
+  return diff.length ? `${diff.join(" und ")} des Kandidaten weicht von dem Baum ab, dessen node_modules die Vorprobe nutzt (${modulesTree}); die großen Jobs installieren neu` : null;
+}
+
+export interface VorprobeResult { ran: boolean; ok: boolean; ms: number; line: string; fails: string[]; quar: string[]; na?: string }
+
+export async function vorprobeOf(sha: string, dir = REPO_DIR, limitMs = VORPROBE_LIMIT_MS): Promise<VorprobeResult> {
+  const t0 = Date.now();
+  const skip = (na: string): VorprobeResult => ({ ran: false, ok: true, ms: Date.now() - t0, line: `Vorprobe nicht gefahren: ${na}`, fails: [], quar: [], na });
+  if (!git(["cat-file", "-e", `${sha}:${VORPROBE_SKRIPT}`], undefined, dir).ok) return skip(`der Kandidat bringt ${VORPROBE_SKRIPT} nicht mit`);
+  let tree = "";
+  try {
+    tree = mkdtempSync(join(tmpdir(), "vorprobe-"));
+    const tar = Bun.spawnSync(["sh", "-c", 'git -C "$1" archive "$2" | tar -x -C "$3"', "sh", dir, sha, tree]);
+    if (tar.exitCode !== 0) return skip(`kein Auszug des Kandidaten: ${tar.stderr.toString().slice(0, 200)}`);
+    // e2e/context-plan.ts liest die getrackten Pfade des Baums mit `git ls-files`: der Auszug braucht ein Repo, mit denselben Pfaden
+    // und einen Commit (ein Test fragt HEAD): auf jeder Maschine gleich — eigene Identität, ohne Signatur, ohne Hook, ohne die Git-Config des Hauses
+    const init = Bun.spawnSync(["sh", "-c", "git init -q && git add -A && git -c user.name=vorprobe -c user.email=vorprobe@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --no-verify --allow-empty -m vorprobe"],
+      { cwd: tree, env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tree, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+    if (init.exitCode !== 0) return skip(`kein Repo im Auszug: ${init.stderr.toString().slice(0, 200)}`);
+    const modules = [join(dir, "node_modules"), join(REPO_DIR, "node_modules")].find((m) => existsSync(m));
+    // ein echtes Verzeichnis voller Verweise, kein Verweis auf das Verzeichnis: e2e/slots.ts#runPerfMarks liest src/client.ts dort, wohin
+    // node_modules per realpath zeigt, und das soll der Auszug des Kandidaten sein, nicht der Baum, der die Module hält
+    if (!modules) return skip("kein node_modules zu finden, die Module der Schnitte ließen sich nicht laden");
+    const paket = paketAbweichung(sha, dirname(modules), dir);
+    if (paket) return skip(paket);
+    mkdirSync(join(tree, "node_modules"));
+    for (const f of readdirSync(modules)) symlinkSync(join(modules, f), join(tree, "node_modules", f));
+    const env: Record<string, string> = { PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? tree };
+    const p = Bun.spawn([process.execPath, VORPROBE_SKRIPT], { cwd: tree, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: limitMs, killSignal: "SIGKILL" });
+    const [out, err, exit] = [await new Response(p.stdout).text(), await new Response(p.stderr).text(), await p.exited];
+    const ms = Date.now() - t0;
+    const fails = [...new Set([...out.matchAll(/^fail (.*)$/gm)].map((m) => m[1]!))];
+    const quar = [...out.matchAll(/^quar (.*)$/gm)].map((m) => m[1]!);
+    const quarText = quar.length ? ` (in Quarantäne, nicht gezählt: ${quar.join("; ")})` : "";
+    // der Schluss steht immer da: ein Skript, das vorher endet (ein Modul, das beim Import process.exit(0) ruft), hat nichts geurteilt —
+    // „nicht gefahren“ statt Grün, und statt Rot, denn kein Anspruch ist als falsch belegt
+    const schluss = /^schnitte-vorprobe (green|red) /m.exec(out)?.[1];
+    if ((exit === 0 && schluss !== "green") || (exit === 1 && schluss !== "red"))
+      return skip(`${VORPROBE_SKRIPT} endete mit Exit ${exit} ohne seine Schlusszeile nach ${(ms / 1000).toFixed(1)} s: ${(out.trim().split("\n").at(-1) ?? err.trim()).slice(0, 300)}`);
+    if (exit === 0) return { ran: true, ok: true, ms, line: `Vorprobe grün in ${(ms / 1000).toFixed(1)} s${quarText}`, fails, quar };
+    if (exit === 1) return { ran: true, ok: false, ms, fails, quar,
+      line: `Vorprobe rot in ${(ms / 1000).toFixed(1)} s: ${fails[0] ?? "ohne Prüfzeile"}${fails.length > 1 ? ` (+${fails.length - 1} weitere)` : ""}${quarText}` };
+    return skip(`${VORPROBE_SKRIPT} endete mit ${exit === null ? "Signal" : `Exit ${exit}`} nach ${(ms / 1000).toFixed(1)} s: ${(out.trim().split("\n").at(-1) ?? err.trim()).slice(0, 300)}`);
+  } catch (e) {
+    return skip(e instanceof Error ? e.message : String(e));
+  } finally {
+    if (tree) rmSync(tree, { recursive: true, force: true });
+  }
+}
+
 // DAS URTEIL, EINMAL. Jeder Weg endet in `finish` — auch jeder Abbruch VOR dem Urteil (kein Helfer, der Kandidat
 // kommt nicht hinüber, der Runner stirbt): er schreibt `exit: 3` mit dem Grund in die Zeile, damit am Board
 // „nicht prüfbar: <Grund>“ steht statt nichts. Ein Wurf ohne Zeile war der Fehler, den der Workhorse am 27.10.
@@ -355,6 +429,8 @@ function noteText(row: Record<string, unknown>): string {
     + (row.candidateForm === "ein-schritt" ? ` in einem Schritt (Basis ${String(row.mergeBase).slice(0, 8)})` : "") + `\n${String(row.why ?? "")}`
     + (Array.isArray(row.notApplicable) && row.notApplicable.length ? `\nnicht anwendbar: ${row.notApplicable.join("; ")}` : "")
     + (Array.isArray(row.alreadyOnMain) ? `\nschon auf main, übersprungen: ${row.alreadyOnMain.length} Commit(s)` : "")
+    // ein rotes Urteil trägt die Vorprobe schon in `why`: einmal
+    + (typeof row.vorprobeLine === "string" && !String(row.why ?? "").includes(row.vorprobeLine) ? `\n${row.vorprobeLine}` : "")
     + (typeof row.bigUnitsLine === "string" ? `\n${row.bigUnitsLine}` : "")
     // repariert ein Branch ein rotes main, steht es an der Spitze — und woran es belegt ist; ein
     // verlangtes, aber nicht belegtes repair steht mit seinem Grund da, damit niemand es für vergessen hält
@@ -392,6 +468,15 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
       ...(cand.onMain.length ? { alreadyOnMain: cand.onMain } : {}) });
     const hidden = hiddenLayerOf(cand.sha, repo);
     if (hidden.length) return finish("red", false, `verweigert, ein verstecktes Regelbuch: ${hidden.join("; ")}`, 1);
+    // DIE VORPROBE zuerst: rot heißt, die großen Jobs laufen nicht (und der Kandidat wird nicht einmal geschoben)
+    const vor = await vorprobeOf(cand.sha, repo);
+    Object.assign(row, { vorprobe: { ran: vor.ran, ok: vor.ok, ms: vor.ms, ...(vor.na ? { na: vor.na } : {}), ...(vor.quar.length ? { quarantaene: vor.quar } : {}) }, vorprobeLine: vor.line });
+    if (!vor.ok) {
+      row.fails = vor.fails.slice(0, 10);
+      // das Urteil fällt vor dem Beleg: die Note sagt es, statt „kein repair:“ ohne Grund
+      if (a.repair === true) row.repairWhy = "die Vorprobe der Schnitte war rot, der Beleg wurde nicht gerechnet";
+      return finish("red", false, `rot: ${vor.line}`, 1);
+    }
     // WO DER HELFER IST: MERGE_CHECK_HOST zuerst, sonst das Remote `hub`; ein lokaler Pfad heißt: hier
     const helper = helperOf(git(["remote", "get-url", "hub"], undefined, repo).out || null, env, a.home ?? homedir());
     const where = helper.kind === "ssh" ? `Helfer ${helper.host}` : `lokalen Helfer ${helper.repo}`;
@@ -433,7 +518,7 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     }
     const runLine = /^merge-check (green|red) (\d+)(?: — (.*))?$/m.exec(run.out);
     const red = redOf(run.out);
-    const notApplicable = [...run.out.matchAll(/^na (\S+) — (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
+    const notApplicable = [...(vor.na ? [`vorprobe: ${vor.na}`] : []), ...[...run.out.matchAll(/^na (\S+) — (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`)];
     Object.assign(row, { jobs, modules, units, notApplicable, helperMs: runLine ? Number(runLine[2]) : null,
       ...(red.fails.length ? { fails: red.fails } : {}),
       run: /^run (\S+)/m.exec(run.out)?.[1] ?? null, helperWaitMs: Number(/^run \S+ wait=(\d+)/m.exec(run.out)?.[1] ?? 0) });

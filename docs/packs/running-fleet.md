@@ -43,7 +43,8 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   branch waits for the next green audit, and a landed repair carries `repair` in its land record.
 - **The board door runs the checkout's runner, not the branch's.** `POST /api/branches/check` starts
   `<repo>/ci/merge-check.ts` from the checkout the body names. A branch that changes the runner is checked from its
-  own worktree, `bun ci/merge-check.ts <branch> --base main`, or its first check runs the old runner.
+  own worktree, `bun ci/merge-check.ts <branch> --base main`, or its first check runs the old runner. The
+  cut-function pre-check (below) is part of that script, so the first check of a change to it runs without it.
 - **A dirty main checkout refuses a land.** The land ends with a fast-forward of the main checkout, and an
   uncommitted edit to a file the land touches stops it: the door answers 409 `dirty-main` and names up to five
   paths (`server.ts#dirtyMainStop`). Only the overlap counts. Commit an edit in the main checkout right away.
@@ -66,7 +67,21 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   The same cut happens in about twenty more files (`rg -l 'new Function\(' e2e server ci`; `e2e/history.ts`
   and `e2e/context-plan.ts` among them), which the check runs in its other jobs: a new name called
   inside a cut function needs its stub there as well. Local tests and pins stay green on such a name, and only the
-  helper's gate shows it, so whoever gives cut code a new name runs `./e2e-claude-gate.sh` before the report.
+  helper's gate shows it.
+- **`bun ci/schnitte-vorprobe.ts` runs the cuts that need no instance, in about 3 seconds, before you report.** It covers the gate
+  fixtures (`paneAgentAt`, the first model turn, `openSlot`'s spawn, `ensureSlot`/`openSlot` permissions; they live in
+  `e2e/gate-schnitte.ts`), `e2e/api-stall.ts`, `e2e/context-plan.ts` with `e2e/context-borrow.ts`, the instance-free parts of
+  `e2e/history.ts`, `e2e/host-hygiene.ts` and `e2e/slots.ts` (perf marks), and every `server/*.test.ts` and `ci/*.test.ts` that cuts
+  text. It prints `fail <cut>: <claim>`; a name a cut function calls without a stub shows as `ReferenceError: <name> is not
+  defined`, and the stub goes into the fixture the line names. Exit 1 is red, 3 means it could not run and checked nothing. The
+  merge check runs the same script first, on the candidate's tree, before it pushes the candidate or starts a job: red there is a
+  verdict in seconds, the big jobs do not run, and the row's `fails` carry the lines. It runs against the `node_modules` of the checkout
+  that holds them: a candidate whose `package.json` or `bun.lock` differs from that checkout's gets "not run" naming the file (the big
+  jobs install anew), never red. Red means a claim is false, nothing else: a claim named in `e2e/quarantine.json` is listed as
+  `quar` and not counted, a child that ends at its limit or by a signal makes the whole run "not run" (exit 3), and bun's directory leads the
+  `PATH` whatever shell started the server (the tool folders `~/.local/bin`, `~/.bun/bin` and the Homebrew ones follow at the end). A run that ends before its closing line `schnitte-vorprobe green|red`, or whose temp is not writable, is "not run" too. A cut in a file this list does not name
+  (`e2e/tasks.ts`, `e2e/programs.ts`, `e2e/lanes-lifecycle.ts`, the rest of `e2e/slots.ts` …) sits between calls to a booted
+  instance and is covered only by its unit: run it with `FLEET_E2E_MODULES=<name> ./e2e-isolated.sh`, or leave it to the check.
 - **Land under a quiet host.** Lands die at the verify budget once the load average climbs past about 30 and pass
   below 20; the owner set the line at a 5-minute load under 25. Before you land into a busy host, find orphaned
   suite leftovers first (a parent wrapper that is gone, a tmux server nobody uses) and end them by PID or socket,

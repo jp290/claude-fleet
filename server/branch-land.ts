@@ -35,6 +35,8 @@ export interface LandDeps {
   zusage(repo: string): boolean;
   // die Zeile im Audit-Log, die ein Land schreibt (W3b): wessen „passt“ es trug — der Owner, ein Sitz, die Zusage oder keins (die Owner-Tür)
   audit?(detail: string, fields: Record<string, string | number | boolean>): void;
+  // server/land-pruefung.ts: what this step would bring onto main, read before main moves
+  landPruefung(repo: string, von: string, nach: string): Promise<{ stop: string | null; hinweis: string | null }>;
   // the answer's word on a deploy, where the server runs from this repo
   deployNote(repo: string): string | null;
   // a repo that is not Fleet's own gets its charge commit in English (chargeMessage)
@@ -123,6 +125,9 @@ export async function landCharge(d: LandDeps, a: LandAsk): Promise<LandAnswer> {
       if (commit.code !== 0 || !commit.out) return refuse(409, `commit-tree: ${commit.err.slice(0, 200)}`);
       sha = commit.out;
     }
+    // the commit it would become, message included, and not the branch: only that reaches main (a squash leaves a commit's body behind)
+    const pruefung = await d.landPruefung(repo, mainSha, sha);
+    if (pruefung.stop) return refuse(409, pruefung.stop);
     const moved = await d.advanceIntegration(repo, main, sha);
     if (moved) return refuse(409, `main wurde nicht bewegt: ${moved.error}`);
     const landed = recordLand(d.book(), repo, branch, { sha, at: Date.now(), tip, base, subject, points: doneSinceLastLand(record), passt, checked, form,
@@ -135,7 +140,7 @@ export async function landCharge(d: LandDeps, a: LandAsk): Promise<LandAnswer> {
     await d.saveStateNow();
     await d.afterLand(repo, main, branch, sha);
     const deploy = d.deployNote(repo);
-    return { status: 200, body: { ok: true, sha, main, commits: commits.length, passt, zusage: aufZusage, ...(vonSitz ? { passtVon: vonSitz } : {}), checked, form, ...(use?.row.repair === true ? { repair: true } : {}), ...(deploy ? { deploy } : {}) } };
+    return { status: 200, body: { ok: true, sha, main, commits: commits.length, passt, zusage: aufZusage, ...(vonSitz ? { passtVon: vonSitz } : {}), checked, form, ...(use?.row.repair === true ? { repair: true } : {}), ...(deploy ? { deploy } : {}), ...(pruefung.hinweis ? { landPruefung: pruefung.hinweis } : {}) } };
   } finally {
     d.landing.delete(repo);
   }

@@ -185,6 +185,7 @@ type AuditEvent =
   // a charge land through server/branch-land.ts#landCharge (W3b): whose „passt“ carried it — owner, seat <slot> (the right branch.passt),
   // the repo's standing word, or none (the owner's own door)
   | "charge_land"
+  | "land_pruefung_rot" | "land_pruefung_aus" | "land_pruefung_keine_liste" // server/land-pruefung.ts: nie ein Wort, nur Zahlen und Art
   // a seat with the right branch.passt set „passt“ on the tip of a seat it opened (POST /api/self/seats/<n>/passt)
   | "branch_passt"
   // a test instance a seat brought up for acceptance (POST /api/self/testinstanz) ended with a „passt“ on its branch or its seat's end (server/abnahme-instanz.ts)

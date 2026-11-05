@@ -88,6 +88,43 @@ export async function run(): Promise<void> {
       `main=${headOf(cf.repo, cf.main)} before=${cfMainBefore}`);
     await post(`/api/slots/${cfLane.slot}/kill`, {});
 
+    // --- THE CONFIRM LANDS ONLY THE COMMIT THE LAND CHECK READ: a lane that commits inside the window before the
+    // fast-forward (the product's TEST-ONLY latch) ends lane-moved, and its late commit stays off main. ---
+    const cmLatch = `${ROOT}/confirm-moved.latch`;
+    for (const f of [cmLatch, `${cmLatch}.reached`, `${cmLatch}.release`]) rmSync(f, { force: true });
+    await restartSrv({ FLEET_TEST_LAND_FF_LATCH: cmLatch });
+    const cm = await freshRepo("confirm-moved");
+    const cmLane = (await (await post("/api/lanes", { repo: cm.repo })).json()) as { slot: number; cwd: string };
+    await Bun.write(`${cmLane.cwd}/base.txt`, "base\nlane-side\n");
+    await post(`/api/slots/${cmLane.slot}/commit`, { mode: "quick", confirm: true });
+    await Bun.write(`${cm.repo}/base.txt`, "base\nmain-side\n");
+    spawnSync("git", ["-C", cm.repo, "commit", "-aqm", "main conflict"]);
+    const cmMainBefore = headOf(cm.repo, cm.main);
+    await setMergeMode("do");
+    await settleForMerge(cmLane.slot);
+    await post(`/api/slots/${cmLane.slot}/merge`, {});
+    const cmV = await waitMerge(cmLane.slot);
+    await Bun.write(cmLatch, "armed\n");
+    const cmConfirm = post(`/api/slots/${cmLane.slot}/merge`, { confirm: true });
+    let cmReached = false;
+    for (let i = 0; i < 400 && !cmReached; i++) {
+      cmReached = await Bun.file(`${cmLatch}.reached`).exists();
+      if (!cmReached) await Bun.sleep(50);
+    }
+    await Bun.write(`${cmLane.cwd}/spaet.txt`, "after the check\n");
+    spawnSync("git", ["-C", cmLane.cwd, "add", "spaet.txt"]);
+    spawnSync("git", ["-C", cmLane.cwd, "commit", "-qm", "chore: after the check"]);
+    await Bun.write(`${cmLatch}.release`, "go\n");
+    const cmAnswer = await cmConfirm;
+    const cmBody = (await cmAnswer.json()) as { status?: string; errorReason?: string; landed?: boolean };
+    check("confirm: a lane commit after the land check ends lane-moved, and main keeps what it had",
+      cmV.last?.status === "resolved" && cmReached && cmAnswer.status === 409 && cmBody.errorReason === "lane-moved"
+        && headOf(cm.repo, cm.main) === cmMainBefore,
+      JSON.stringify({ first: cmV.last?.status, reached: cmReached, http: cmAnswer.status, cmBody, moved: headOf(cm.repo, cm.main) !== cmMainBefore }));
+    await post(`/api/slots/${cmLane.slot}/kill`, {});
+    for (const f of [cmLatch, `${cmLatch}.reached`, `${cmLatch}.release`]) rmSync(f, { force: true });
+    await restartSrv();
+
     // --- V2: server-written git-note provenance at land ("own your work", design note §4).
     // On every land that MOVES main, the SERVER attaches the review story to the landed tip
     // as a note under refs/notes/fleet/land — server-authored (never the agent), best-effort

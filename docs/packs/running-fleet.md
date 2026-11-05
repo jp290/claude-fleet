@@ -90,6 +90,18 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
 - **Braces in every refspec.** The shell here is zsh, which reads `$SHA:refs/...` as a history modifier and eats
   the `:r`. Write `"${SHA}:refs/heads/x"` and `"${SHA}:path"`, and after a push to the hub confirm with
   `git ls-remote <hub> refs/heads/main`.
+- **A land check stands on this machine, because only here lies the list.** `server/land-pruefung.ts` reads the step main
+  would take in Fleet's own repo, at every land and already at the check door, and answers 409 with `file:line:column`, never
+  the word. It refuses a word from `~/.config/claude-fleet/namen.json` when the land raises that word's number (`ersetzen`,
+  `entscheiden`, `umsetzen.entfernen`; not `bleibt`, and no entry with `landFrei`), and a new dated owner quotation in a file the publication carries
+  (`server/veroeffentlichung.ts#istPositiv`). Old lines don't count, moved ones neither. Take it out, commit and check again;
+  a commit text counts when it reaches main, so reword the commit.
+- **When the land check itself is wrong, you get out without the owner.** Write
+  `~/.config/claude-fleet/land-pruefung-aus.json` with `{ "bis": "<ISO time, at most 24 h after you write it>", "warum": "<what
+  is wrong, at least 10 characters>" }`. Every land reads it, with no restart. A wrong file does not count, and the refusal says
+  why. Under a valid one, the door you called says so in its answer (`landPruefung`), and every land writes the audit row
+  `land_pruefung_aus`. The board shows nothing, so tell the orchestrator you set it, and delete the file once the fix is deployed.
+  It is not for a word you would rather keep: that goes to the orchestrator, who keeps the list.
 - **A landed branch ends by itself, and comes back in three steps.** Once nothing has been added since its land and
   no session, open point or ignored upload holds it, the server stops its test instance (unless someone is looking)
   and removes its worktree, git branch and board entry (`server/branch-ende.ts`). To bring one back:

@@ -240,7 +240,7 @@ import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
-import { ladeNachbarn } from "./server/nachbarn";
+import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
   type PostfachEntry, type PostfachPlan } from "./server/postfach-zustellen";
@@ -260,6 +260,7 @@ import { adoptNotes, BRANCH_TEXT_MAX, type BranchBook, type BranchPlace, type Br
   setLandForm as setBranchLandForm, setOpener, usableCheck, writeText } from "./server/branches";
 import { CHARGE_REWRITTEN, chargeRewritten as chargeRewrittenBy, landCharge, type LandDeps } from "./server/branch-land";
 import { readZusagen, setZusage, zusageOn, zusageView, type LandZusagen } from "./server/land-zusage";
+import { istFleet, landPruefung, type Urteil as LandPruefungUrteil } from "./server/land-pruefung";
 import { agentDirOf, paneVars, readLoginEnv, removeEnvFile, writeEnvFile } from "./server/login-umgebung";
 import { checkCmdProblem, confirmedCheck, OWN_MERGE_CHECK, proposeCheck, readRepoChecks, repoCheckView, setCheck, type RepoChecks } from "./server/pruefbefehl";
 import { endLandedBranches, endParkedInstances, heldBy, type BranchEnd, type EndDeps, type EndHolds, type Instance } from "./server/branch-ende";
@@ -10173,6 +10174,25 @@ async function worktreeRisk(repo: string, path: string, preservedBy?: string): P
 // full suite (`proportional` false) — the merge check is no such verdict (Mangel 94).
 // It stands here, after worktreeRisk: e2e/lanes-lifecycle.ts#workplacesChecks runs the block from WtEntry to worktreeRisk,
 // and an object built there at load reads `git`, which that fixture does not hand in
+// THE LAND CHECK (server/land-pruefung.ts), for Fleet's own repo: every other repo here may well name its own project. It stands on every way a
+// land moves main here: landCharge, and on a lane's path the two doors (before a gate is spent), the job's last round and the confirm. Past it
+// come only a direct commit in the main checkout and main following the hub (fleet-sync.sh, catchUpMainToHub): those are not lands here.
+// FLEET_LAND_PRUEFUNG_REPO: a test names its fixture as that repo.
+// Which repo this is, is read here and not through fleetBaumVon: a git failure there means "not Fleet", here it stops the land (istFleet).
+async function landPruefungVon(repo: string, von: string, nach: string, nachrichten: boolean): Promise<LandPruefungUrteil> {
+  const gilt = async (r: string): Promise<boolean | "unklar"> => process.env.FLEET_LAND_PRUEFUNG_REPO
+    ? realpathLoose(r) === realpathLoose(process.env.FLEET_LAND_PRUEFUNG_REPO)
+    : FLEET_GIT_COMMON === null ? (await fleetBaumVon(r)) !== null : istFleet(r, { wurzel: repoRootOf, gemeinsam: gitCommonDirOf }, FLEET_GIT_COMMON);
+  return landPruefung({ lesen: gitRead, gilt, dir: bindungsOrdner(), now: () => Date.now(), sage: (art, detail) => { audit(art, undefined, detail); console.log(detail); } },
+    repo, von, nach, nachrichten);
+}
+// ...before the work is spent: from where the branch left main, the files only. Which commit texts reach main is decided at the land itself.
+async function landPruefungVorab(repo: string, main: string, branch: string): Promise<LandPruefungUrteil> {
+  const base = await gitRead(repo, "merge-base", main, branch);
+  return base.code === 0 ? landPruefungVon(repo, base.out, branch, false) : { stop: null, hinweis: null };
+}
+// what a door's answer carries when the check let this through and has something to say: it is off, or its off-file is wrong
+const landPruefungFeld = (u: LandPruefungUrteil): { landPruefung?: string } => (u.hinweis ? { landPruefung: u.hinweis } : {});
 const branchLandDeps: LandDeps = {
   gitRead, git, integrationBranch: (repo) => integrationBranch(repo), branchExists, hasMergeCheck, mergeCheckRows, chargeLog, chargeTree,
   advanceIntegration, book: () => branchBook, setBook: (book) => { branchBook = book; }, saveStateNow,
@@ -10187,6 +10207,7 @@ const branchLandDeps: LandDeps = {
   zusage: (repo) => zusageOn(landZusagen, repo),
   // wessen „passt“ ein Land trug (W3b): eine Zeile im Audit-Log, auch für die Owner-Tür
   audit: (detail, fields) => audit("charge_land", undefined, detail, fields),
+  landPruefung: (repo, von, nach) => landPruefungVon(repo, von, nach, true),
   deployNote: (repo) => (FLEET_REPO_ROOT && repoCanon(FLEET_REPO_ROOT) === repo ? "nötig — der Server fährt den neuen Stand erst nach einem Deploy" : null),
   english: async (repo) => (await fleetBaumVon(repo)) === null,
 };
@@ -21060,6 +21081,9 @@ async function selfLandTaskForMain(s: Slot, id: string, switches: LandSwitches =
   // a run on a branch that could never land (variantLandRefusal; landLane repeats it as the last lock)
   const variantRefusal = variantLandRefusal(lane);
   if (variantRefusal) return json({ error: variantRefusal }, 409);
+  // (11c) THE LAND CHECK, before the gate spends a run on work that could not land (landPruefungVon; the job's last round repeats it)
+  const landCheckDoor = await landPruefungVorab(lane.worktree.repo, await laneBaseRef(lane) ?? "main", lane.worktree.branch);
+  if (landCheckDoor.stop) return json({ error: landCheckDoor.stop }, 409);
   // (12) THE LANE MUST LOOK DONE. `done-looking` and nothing weaker: host-commit-looking is the
   // disjoint predicate for an uncommitted tree, and there is nothing there to fast-forward. This is
   // a server predicate over facts, not a claim that the work is good — the MAIN supplies that
@@ -21106,7 +21130,7 @@ async function selfLandTaskForMain(s: Slot, id: string, switches: LandSwitches =
       const confirmJob: Promise<void> = guardedConfirmJob(lane, cwd, repo, integration, branch, actor)
         .finally(() => { if (mergeInflight.get(lane.id) === confirmJob) mergeInflight.delete(lane.id); });
       mergeInflight.set(lane.id, confirmJob);
-      return json({ running: true, task: { id: t.id, status: t.status, programId: t.programId },
+      return json({ running: true, task: { id: t.id, status: t.status, programId: t.programId }, ...landPruefungFeld(landCheckDoor),
         laneSlot: lane.id, candidate, sessionIdMatch, selfLand: policy.selfLand,
         confirm: "resolved-candidate",
         resolution: { conflicted: pending?.conflicted ?? [], resolvedBy: pending?.resolvedBy ?? null,
@@ -21136,7 +21160,7 @@ async function selfLandTaskForMain(s: Slot, id: string, switches: LandSwitches =
     // through the merge-terminal event it is told to subscribe to here. This route adds no retry
     // and no automatic attention: what to do about a red land is the MAIN's judgement, and a loop
     // that re-ran it would be the auto-land this Program's non-goals forbid.
-    return json({ running: true, task: { id: t.id, status: t.status, programId: t.programId },
+    return json({ running: true, task: { id: t.id, status: t.status, programId: t.programId }, ...landPruefungFeld(landCheckDoor),
       laneSlot: lane.id, candidate, sessionIdMatch, selfLand: policy.selfLand,
       squash: switches.squash !== false, ...(switches.keep ? { keep: true } : {}),
       watch: { kind: "merge", target: lane.id }, ansatzReviews: taskAnsatzReviews(t) });
@@ -42711,12 +42735,21 @@ async function confirmResolvedCandidate(s: Slot, cwd: string, repo: string, main
     ...(s.worktree?.baseSha ? { forkSha: s.worktree.baseSha } : {}) };
   // same declaration-before-the-advance as the clean auto-land path (see markLandIntent)
   const laneTip = currentCandidate?.candidateSha ?? (await git(repo, "rev-parse", branch)).out;
+  const landCheck = await landPruefungVon(repo, mainBefore, laneTip, true);
+  if (landCheck.stop) return { status: 409, body: { status: "error", detail: landCheck.stop.slice(0, 600) } };
   // TEST-ONLY, inert in production — the same deterministic window the clean path's mergeJob latch
   // widens (waitForLandFfTestLatch): after the fresh verify, before the fast-forward. The guarded
   // confirm's lost ff is otherwise a few milliseconds of real race no external probe can hit.
   await waitForLandFfTestLatch();
   await markLandIntent(repo, main, branch, mainBefore, laneTip, prov);
-  const adv = await advanceIntegration(repo, main, branch);
+  // only the commit the land check read goes onto main (the same line stands in mergeJob)
+  const tipNow = (await git(repo, "rev-parse", branch)).out;
+  if (tipNow !== laneTip) {
+    clearLandIntent(repo);
+    return { status: 409, body: { status: "error", errorReason: "lane-moved",
+      detail: `the lane committed after the land check: ${branch} is at ${tipNow.slice(0, 8)}, not the checked ${laneTip.slice(0, 8)} — nothing was landed, lane kept` } };
+  }
+  const adv = await advanceIntegration(repo, main, laneTip);
   if (adv) {
     clearLandIntent(repo);
     // TYPED, not prose: the caller (guardedConfirmJob) has to tell a lost fast-forward from a real
@@ -44155,6 +44188,14 @@ async function mergeJob(s: Slot, cwd: string, root: string, branch: string, main
               const squashPlan: SquashPlan | null = planned && "sha" in planned ? planned : null;
               const squashOff: SquashOff | null = switches.squash === false ? "switch" : planned && "off" in planned ? planned.off : null;
               const squashNote = squashed ?? squashPlan?.squash ?? null;
+              // THE LAND CHECK on what this round would really make of main: a rebase or a resolver may have changed it since the door, and a
+              // squash has its own message. Before the intent and before the hub push: the hub must not hear of a land that stops here.
+              const landCheckTip = squashPlan?.sha ?? await mergeRevParse(root, branch, "check-tip");
+              const landCheck = await landPruefungVon(root, mainBefore, landCheckTip, true);
+              if (landCheck.stop) {
+                res = { status: "error", landed: false, branch, at: Date.now(), verify, ...(ffRounds ? { ffRounds } : {}), detail: landCheck.stop.slice(0, 600) };
+                break;
+              }
               const landCard = await landCardNote(s, cwd, mainBefore, squashPlan?.sha ?? gatedTip ?? "HEAD");
               // declare the land before making it — the marker is on disk before main moves, so a
               // restart in the advance→record window is finishable at boot instead of unrecoverable.
@@ -44226,6 +44267,13 @@ async function mergeJob(s: Slot, cwd: string, root: string, branch: string, main
                 clearLandIntent(root); // main never moved — the declaration is void, not pending
                 throw new Error(`cannot read ${laneTip === null ? branch : main} before the hub push (git rev-parse failed) — nothing was landed`);
               }
+              // ONLY THE COMMIT THE LAND CHECK READ GOES OUT, on every land form: a lane that committed since would bring what nobody read to the hub and to main.
+              if (laneTip !== landCheckTip) {
+                clearLandIntent(root);
+                res = { status: "error", landed: false, branch, at: Date.now(), verify, errorReason: "lane-moved", ...(ffRounds ? { ffRounds } : {}),
+                  detail: `the lane committed after the land check: ${branch} is at ${laneTip.slice(0, 8)}, not the checked ${landCheckTip.slice(0, 8)} — nothing was landed, lane kept` };
+                break;
+              }
               const mainAtPush = { out: mainAtPushSha };
               const arb = await (async () => {
                 if (mainAtPush.out !== mainBefore) return null;
@@ -44283,7 +44331,7 @@ async function mergeJob(s: Slot, cwd: string, root: string, branch: string, main
               const adv = await (async () => {
                 if (mainAtPush.out !== mainBefore)
                   return { error: `${main} moved from ${mainBefore} to ${mainAtPush.out} before the hub push` };
-                const adv = await advanceIntegration(root, main, branch);
+                const adv = await advanceIntegration(root, main, laneTip);
                 return adv;
               })();
               if (adv) {
@@ -54871,8 +54919,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // die Entscheidung, dass ein Land auf rotem main laufen darf, bleibt beim Owner.
         if (body?.repair === true)
           return json({ error: "repair is the owner's door — a session starts its check without it; the owner starts it with POST /api/branches/check { repair: true }" }, 409);
+        const vorab = await landPruefungVorab(own.repo, await integrationBranch(own.repo) ?? "main", own.branch);
+        if (vorab.stop) return json({ error: vorab.stop }, 409);
         const started = await startBranchCheck(own.repo, own.branch);
-        return json(started.body, started.status);
+        return json({ ...started.body, ...landPruefungFeld(vorab) }, started.status);
       }
       const view = await branchesOfRepo(own.repo);
       const b = view.branches.find((x) => x.branch === own.branch);
@@ -57243,8 +57293,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!body || typeof body.branch !== "string") return json({ error: "expected { repo, branch }" }, 400);
       const ro = await branchRepoOf(body.repo);
       if (!ro.ok) return json({ error: ro.error }, 400);
+      const vorab = await landPruefungVorab(ro.repo, await integrationBranch(ro.repo) ?? "main", body.branch);
+      if (vorab.stop) return json({ error: vorab.stop }, 409);
       const started = await startBranchCheck(ro.repo, body.branch, body.repair === true);
-      return json(started.body, started.status);
+      return json({ ...started.body, ...landPruefungFeld(vorab) }, started.status);
     }
     // A REPO'S CHECK COMMAND (server/pruefbefehl.ts), set at the board: from now on it is the repo's merge check, land
     // gate and audit. OWNER-ONLY BY POSITION, like /api/repo-worker: the value is executed over the repo's contents, so a
@@ -57612,6 +57664,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         if (mainSha.code !== 0 || !mainSha.out) return json({ status: "blocked", detail: `cannot read ${main} before land` });
         const dirty = await dirtyMainStop(repo, main, mainSha.out, branch, {});
         if (dirty) return json({ status: "blocked", detail: dirty.detail, errorReason: dirty.errorReason });
+        const landCheckDoor = await landPruefungVorab(repo, main, branch);
+        if (landCheckDoor.stop) return json({ status: "blocked", detail: landCheckDoor.stop });
         // confirm-land: the owner reviewed an agent conflict resolution and is landing it. No agent, no
         // trust in the stored verdict — the guarantee is purely git: main is an ancestor of the clean lane
         // branch. If main moved since, the ancestry fails and they re-run ⏫.
@@ -57620,7 +57674,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           // so the two confirms cannot drift into two land paths.
           const confirmed = await confirmResolvedCandidate(s, cwd, repo, main, branch,
             { byHuman: true, actor: ownerActor });
-          return json(confirmed.body, confirmed.status);
+          return json({ ...confirmed.body, ...landPruefungFeld(landCheckDoor) }, confirmed.status);
         }
         // already merged (by hand, or an empty lane)? No agent needed — land directly.
         // Against the integration branch, not the primary's HEAD (which may be parked off it).
@@ -57657,7 +57711,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         const job: Promise<void> = mergeJob(s, cwd, repo, branch, main, carry.carried, carry.carriedBy, carry.carriedRuns, ownerActor, switches)
           .finally(() => { if (mergeInflight.get(s.id) === job) mergeInflight.delete(s.id); });
         mergeInflight.set(s.id, job);
-        return json({ running: true, squash: switches.squash !== false, ...(switches.keep ? { keep: true } : {}) });
+        return json({ running: true, squash: switches.squash !== false, ...(switches.keep ? { keep: true } : {}), ...landPruefungFeld(landCheckDoor) });
       } finally {
         mergeStart.delete(s.id);
       }

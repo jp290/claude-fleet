@@ -26,6 +26,26 @@ export function ersetzungsDatei(eintraege: readonly Ersetzung[]): string {
     }).join("");
 }
 
+// --- die Positivliste: was veröffentlicht wird, ist Produkt und Wissen; alles andere fällt aus der ganzen Geschichte ---------------
+
+/** Ordner, die ganz zum Produkt gehören: Code, Tests, Werkzeuge, Betrieb, Demo, Packs und Skills und die Dateien, die Fleet beim Start liest. */
+export const POSITIV_ORDNER: readonly string[] = ["server", "src", "e2e", "tools", "ci", "public", "ops", "helper-daemon", "drills",
+  "docs/start", "docs/skills", "docs/packs", "docs/aufgaben", ".claude", ".fleet", ".codex"];
+
+/** Referenz-Doku in docs/: Dateien, die erklären, wie etwas ist oder wie man es benutzt, ohne Datum im Namen und ohne Plan, Entwurf, Audit, Auftrag oder Bericht.
+ *  Eine Datei, die zwischen Produkt und Tagebuch liegt, bleibt nur, wenn ihr Titel beschreibt, was sie behandelt, statt zu erzählen, wann und von wem. */
+export const POSITIV_DOKUMENTE: readonly string[] = ["docs/README.md", "docs/agent-objekt.md", "docs/clarification-channel.md", "docs/codex-recovery.md",
+  "docs/container.md", "docs/controller.md", "docs/data-saver.md", "docs/dual-host-git-transport.md", "docs/e2e-trail.md", "docs/fleet-performance.md",
+  "docs/haltung-auftraggeber.md", "docs/haltung-worker.md", "docs/harness-adapter.md", "docs/jev.md", "docs/knowledge-currency.md",
+  "docs/kontext-einer-session.md", "docs/land-mechanics.md", "docs/lane-brief-template.md", "docs/pruefpraxis.md", "docs/review-signals.md", "docs/rollenkarten.md",
+  "docs/schwarm-praxis.md", "docs/scope-inflation.md", "docs/self-api.md", "docs/steward.md", "docs/suite-contention.md", "docs/system-capabilities.generated.md",
+  "docs/repo-map.generated.md", "docs/tailored-context.md", "docs/testinstanz.md", "docs/trace-timeline-contract.md", "docs/ungoverned-artifacts.md",
+  "docs/verfassung.md", "docs/verify-tiering.md", "docs/vorlage-start-AGENTS.md", "docs/konstellation/modell.md", "docs/how-it-works.md",
+  "AGENTS.md", "README.md", "SHARING.md", "SYSTEM.md", "LICENSE", "Dockerfile", ".dockerignore", ".gitignore", "package.json", "tsconfig.json", "bun.lock", "bun.lockb"];
+
+/** Ein Pfad der Positivliste? (dieselbe Regel wie `positivRegex`, für Proben und Tests) */
+export const istPositiv = (pfad: string): boolean => POSITIV_ORDNER.some((o) => pfad.startsWith(`${o}/`)) || POSITIV_DOKUMENTE.includes(pfad) || /^[^/]+\.(?:ts|js|mjs|sh|py|service|timer|plist|toml)$/.test(pfad);
+
 export type IpKlasse = "ip-tailnet" | "ip-privat" | "ip-oeffentlich";
 /** Tailnet (100.64.0.0/10), privat (RFC 1918), sonst öffentlich; Loopback, Link-Local, 0/8, Broadcast und die Doku-Netze zählen nicht. */
 export function ipKlasse(ip: string): IpKlasse | null {

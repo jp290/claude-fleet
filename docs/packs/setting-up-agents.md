@@ -53,6 +53,11 @@ It never says how to do the work.
 
 - Run every command, path and wake-up in the brief yourself.
 - Say what the agent may decide on its own. Without that sentence, a good agent asks instead of building.
+- When the result replaces a text that exists, name that text's path; a seat that doesn't know it finds it after
+  its first plan. When the material it reads is a cut tree, say so: otherwise a missing file reads as a finding.
+- When the work needs a read its classifier may take for a credential, such as the token of a test instance whose
+  real window it must open (`.testinstanz.token` in the instance's folder, `docs/testinstanz.md`), say in the brief
+  that it may and where. A refused seat stands on a question in its pane and shows only as quiet.
 - A clock time in a brief reads as the seat's limit. Say what the time is: when you look in, or a real limit.
 - Write for the model that gets it. A weaker or less familiar model needs more about the situation and more
   material, not more prohibitions.
@@ -92,7 +97,8 @@ The mechanics: open the checker through `POST /api/self/seats/open` with the mod
 formed (`POST /api/self/roles`) when it needs rights or a start text of its own; write through the mailbox (the door names
 its cap and its rules itself; a message may be a short probe before the report: answer it, then report); when its work is done, tell it to end its seat (`POST /api/self/retire`) so your cap of live seats
 stays free. Everything you give a seat shows in the owner's start brief as a + line with you as its author. The bodies
-of these doors are in `fleet-doors`.
+of these doors are in `fleet-doors`. A seat that shows as quiet while mail waits for it may be standing on a question
+in its pane: look at the pane before you wait longer.
 
 A purpose for a lead, from the trial, four sentences: "You lead this task. You never call your own work done: you set
 up an independent checker through Fleet's seat and role doors, fix what it finds, and it looks again after each fix.

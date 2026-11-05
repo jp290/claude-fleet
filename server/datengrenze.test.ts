@@ -204,7 +204,7 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
     expect(sPi).not.toContain(ID);
   }, LIFE_DEADLINE_MS * 2);
 
-  test("das Kind einer pi-Öffnerin erbt den persönlichen Pack nicht, das Kind einer Claude-Öffnerin erbt ihn", async () => {
+  test("das Kind erbt den persönlichen Pack einer Öffnerin nie, auch nicht das Kind einer Claude-Öffnerin; der Rest ihrer Wahl kommt an (Owner 5.11.: „[Zitat entfernt]“)", async () => {
     const f = mitPack();
     const [bPi, bClaude] = await life(f, [post("/api/branches", { repo: f.repo, name: "Erbe pi" }),
       post("/api/branches", { repo: f.repo, name: "Erbe claude" }), "save"]);
@@ -215,7 +215,9 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
       as(f, 13, post("/api/self/branches/open", { branch: String(bPi?.body.branch) })),
       as(f, 12, post("/api/self/branches/open", { branch: String(bClaude?.body.branch) })), "save"]);
     expect([kPi?.status, kClaude?.status, kPi?.body.error]).toEqual([200, 200, undefined]);
-    expect(await startOf(Number(kClaude?.body.slot))).toContain("endet auf 4711");
+    const sClaude = await startOf(Number(kClaude?.body.slot));
+    expect(sClaude).toContain("--- fleet-doors (");
+    expect(sClaude).not.toContain("endet auf 4711");
     const sPi = await startOf(Number(kPi?.body.slot));
     expect(sPi).toContain("--- fleet-doors (");
     expect(sPi).not.toContain("endet auf 4711");
@@ -264,7 +266,7 @@ describe("die übrigen Türen", () => {
     expect(wissenFuerSitz(k, "pi-deepseek", "deepseek-flash").packs).toEqual([]);
   });
 
-  test("Steine der Vorgängerin: ein persönlicher Pack, den sich die Öffnerin gab, geht nicht in den Start des pi-Kindes, in den des Claude-Kindes schon", async () => {
+  test("Steine der Öffnerin: ein persönlicher Pack, den sich die Öffnerin gab, geht in keinen Start eines Kindes, auch nicht in den des Claude-Kindes", async () => {
     const f = fixture();
     schreibEigenenPack(f.state, { id: "privat-probe", useWhen: "Wenn die Probe läuft.", text: "# Privat\n\nDas Konto des Owners endet auf 4711.", personal: true }, "test");
     const [bPi, bClaude] = await life(f, [post("/api/branches", { repo: f.repo, name: "Stein pi" }), post("/api/branches", { repo: f.repo, name: "Stein claude" }), "save"]);
@@ -278,15 +280,15 @@ describe("die übrigen Türen", () => {
       as(f, 13, post("/api/self/branches/open", { branch: String(bPi?.body.branch) })),
       as(f, 12, post("/api/self/branches/open", { branch: String(bClaude?.body.branch) })), "save"]);
     expect([kPi?.status, kClaude?.status]).toEqual([200, 200]);
-    expect(await startOf(Number(kClaude?.body.slot))).toContain("endet auf 4711");
+    expect(await startOf(Number(kClaude?.body.slot))).not.toContain("endet auf 4711");
     const sPi = await startOf(Number(kPi?.body.slot));
     expect(sPi).toContain("--- fleet-doors (");
     expect(sPi).not.toContain("endet auf 4711");
-    // ...und die Fassung des pi-Kindes nennt den Stein als Zeile statt als Text
+    // ...und die Fassung nennt ihn nicht einmal als Zeile: er ging nie in die Wahl des Kindes
     const [fassung] = await life(f, [get(`/api/slots/${Number(kPi?.body.slot)}/fassung?anlass=laufend`)]);
     const wissen = ((fassung?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[] | undefined) ?? [])
       .filter((teil) => teil.id === "liest").flatMap((teil) => teil.abschnitte).filter((x) => x.id === "wissen").map((x) => x.text ?? "").join("\n");
-    expect(wissen).toContain(weggelassenZeile("pack privat-probe", "pi", null));
+    expect(wissen).not.toContain("privat-probe");
   }, LIFE_DEADLINE_MS * 4);
 
   test("Richtung: sie reist nur als leerer Platz, nie mit Text", () => {

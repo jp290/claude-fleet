@@ -1,7 +1,12 @@
 // DIE TÜR, DIE NUR TEXT DAZUGIBT (server/selbst-einrichten.ts): was eine Session ihrer Nachfolgerin setzt, was die Nachfolge daraus macht,
 // und was das Board als neu zählt
 import { describe, expect, test } from "bun:test";
-import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, nachfolgeZeile, neuGegenueber, selbstDerNachfolge, selbstGeerbt, slotSelbstGeladen, type SlotSelbst } from "./selbst-einrichten";
+import { einrichtenDerTuer, einrichtenZeilen, erbeDerTuer, mitNaechstem, nachfolgeZeile, neuGegenueber, selbstDerNachfolge, selbstGeerbt, slotSelbstGeladen, type SlotSelbst } from "./selbst-einrichten";
+import { bibliothekGewaehlt, packBlock, type BibliothekWahl, type SeatKnowledge } from "./sitz-wissen";
+
+const pk = (id: string, mehr: Record<string, true> = {}) => ({ id, useWhen: "w", sources: [], text: `# ${id}`, ...mehr });
+const WISSEN: SeatKnowledge = { tree: "foreign", repoRoot: "/f", head: "h", packs: [pk("a"), pk("b"), pk("privat", { privat: true }),
+  pk("datei", { mitgereist: true }), pk("marke", { personal: true })] };
 
 const naechster = (body: unknown, s: SlotSelbst | null = null) => {
   const r = einrichtenDerTuer(body, s);
@@ -56,15 +61,65 @@ describe("die Nachfolge", () => {
     expect(neuGegenueber({ packs: [], zweck: "A" }, { packs: [], zweck: "A" })).toEqual([]);
   });
   test("ein Kind erbt die Packs der Öffnerin, aber nicht ihren Zweck", () => {
-    expect(selbstGeerbt(null)).toBeNull();
-    expect(selbstGeerbt({ jetzt: { packs: [], zweck: "Z" }, naechster: null, neu: [] })).toBeNull();
-    // was sie mitbringt und was sie ihrer Nachfolgerin gab, je einmal; der Zweck bleibt ihre
-    expect(selbstGeerbt({ jetzt: { packs: ["a"], zweck: "Z" }, naechster: { packs: ["b", "a"], zweck: "Y" }, neu: [] }))
-      .toEqual({ jetzt: { packs: ["a", "b"], zweck: null }, naechster: null, neu: [] });
+    expect(selbstGeerbt(null, 9, WISSEN)).toBeNull();
+    expect(selbstGeerbt({ jetzt: { packs: [], zweck: "Z" }, naechster: null, neu: [] }, 9, WISSEN)).toBeNull();
+    // was sie mitbringt und was sie ihrer Nachfolgerin gab, je einmal; der Zweck bleibt ihre; der Autor ist sie, mit Slot
+    expect(selbstGeerbt({ jetzt: { packs: ["a"], zweck: "Z" }, naechster: { packs: ["b", "a"], zweck: "Y" }, neu: [] }, 9, WISSEN))
+      .toEqual({ jetzt: { packs: ["a", "b"], zweck: null }, naechster: null, neu: [],
+        geerbt: { a: "the session in slot 9", b: "the session in slot 9" } });
+  });
+  // Owner 5.11.: „[Zitat entfernt]“ (Auftrag Erbe nur am Branch)
+  test("ein persönlicher Pack geht nie durch das Erbe: privat, mitgereist und mit der Marke bleiben weg, auch einer, den sie sich selbst gab", () => {
+    const sie: SlotSelbst = { jetzt: { packs: ["a", "privat", "datei", "marke"], zweck: null }, naechster: { packs: ["privat", "b"], zweck: null }, neu: [] };
+    expect(selbstGeerbt(sie, 9, WISSEN)?.jetzt.packs).toEqual(["a", "b"]);
+    expect(selbstGeerbt({ jetzt: { packs: ["privat"], zweck: null }, naechster: null, neu: [] }, 9, WISSEN)).toBeNull();
+    // ist das Wissen nicht zu lesen, weiß keiner, was persönlich ist: dann geht nichts mit
+    expect(selbstGeerbt(sie, 9, null)).toBeNull();
+  });
+  const sie = (bibliothek: BibliothekWahl | null, packs: string[] = ["a", "privat"]) =>
+    ({ slot: 9, bibliothek, selbst: { jetzt: { packs, zweck: null }, naechster: null, neu: [] } as SlotSelbst });
+  test("die Ordner-Tür erbt nichts: weder ihre Packs noch ihre Bibliothekswahl; der Body gilt", () => {
+    expect(erbeDerTuer("ordner", sie(["a", "privat"]), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, selbst: null });
+    expect(erbeDerTuer("ordner", sie(false), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, selbst: null });
+    expect(erbeDerTuer("ordner", sie(["a"]), { gegeben: true, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], selbst: null });
+  });
+  test("die Branch-Tür erbt weiter: Bibliothekswahl und Packs, ohne die persönlichen; eine eigene Wahl im Body gilt vor ihrer", () => {
+    const r = erbeDerTuer("branch", sie(["a", "privat", "b"]), { gegeben: false, wahl: null }, WISSEN);
+    expect(r.bibliothek).toEqual(["a", "b"]);
+    expect(r.selbst?.jetzt.packs).toEqual(["a"]);
+    // nur Persönliches gewählt: bleibt keine Auswahl, also keine Bibliothek, nicht die ganze
+    expect(erbeDerTuer("branch", sie(["privat"]), { gegeben: false, wahl: null }, WISSEN).bibliothek).toBe(false);
+    expect(erbeDerTuer("branch", sie(true), { gegeben: false, wahl: null }, WISSEN).bibliothek).toBe(true);
+    expect(erbeDerTuer("branch", sie(["a", "privat"]), { gegeben: true, wahl: ["b"] }, WISSEN).bibliothek).toEqual(["b"]);
+    // nicht zu lesen: die Liste fällt, die Voreinstellung gilt
+    expect(erbeDerTuer("branch", sie(["a"]), { gegeben: false, wahl: null }, null)).toEqual({ bibliothek: null, selbst: null });
+    // ohne Öffnerin (Owner-Tür) erbt keine Tür
+    expect(erbeDerTuer("branch", null, { gegeben: false, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], selbst: null });
+  });
+  test("ein geerbter Pack steht im Start des Kindes mit der Öffnerin und ihrem Slot als Autor; was die Vorgängerin gab, bleibt „your predecessor“", () => {
+    const kind = erbeDerTuer("branch", sie(null, ["a"]), { gegeben: false, wahl: null }, WISSEN).selbst!;
+    const start = bibliothekGewaehlt(WISSEN, false, kind.jetzt.packs, false, kind.geerbt);
+    expect(start.packs.map((p) => packBlock(p).split("\n")[0])).toEqual(["--- a (author: the session in slot 9) ---"]);
+    // ohne Erbe: wie bisher
+    expect(bibliothekGewaehlt(WISSEN, false, ["a"], false).packs.map((p) => p.autor)).toEqual(["your predecessor in this slot"]);
+    // ein Pack, der selbst einen Autor trägt, behält ihn
+    const mit: SeatKnowledge = { ...WISSEN, packs: [{ ...WISSEN.packs[0]!, autor: "Fleet" }] };
+    expect(bibliothekGewaehlt(mit, false, ["a"], false, { a: "the session in slot 9" }).packs[0]!.autor).toBe("Fleet");
+  });
+  test("die Nachfolge des Kindes bleibt, wie sie ist: seine Packs gehen weiter, der Stand der Einrichtung auch, `geerbt` ist nur der Start des Kindes", () => {
+    const kind = erbeDerTuer("branch", sie(null, ["a"]), { gegeben: false, wahl: null }, WISSEN).selbst!;
+    expect(selbstDerNachfolge(kind)).toEqual({ jetzt: { packs: ["a"], zweck: null }, naechster: null, neu: [] });
+    const eigen = mitNaechstem(kind, { packs: ["a", "b"], zweck: "Z" })!;
+    expect(eigen.geerbt).toEqual(kind.geerbt);
+    expect(selbstDerNachfolge(eigen)).toEqual({ jetzt: { packs: ["a", "b"], zweck: "Z" }, naechster: null, neu: ["b", "purpose"] });
   });
   test("aus fleet.json nur eine lesbare Form", () => {
     const s: SlotSelbst = { jetzt: { packs: ["a"], zweck: "Z" }, naechster: { packs: [], zweck: null }, neu: ["a"] };
     expect(slotSelbstGeladen(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    // ...auch der Autor eines geerbten Packs, und nur für Packs, die der Start noch trägt
+    const g: SlotSelbst = { ...s, geerbt: { a: "the session in slot 9" } };
+    expect(slotSelbstGeladen(JSON.parse(JSON.stringify(g)))).toEqual(g);
+    expect(slotSelbstGeladen({ ...s, geerbt: { fremd: "x", a: 5 } })?.geerbt).toBeUndefined();
     expect(slotSelbstGeladen({ jetzt: { packs: "a", zweck: null } })).toBeNull();
     expect(slotSelbstGeladen(null)).toBeNull();
   });

@@ -77,7 +77,7 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
     expect(sN).toContain("(Skill tool): fleet-doors, setting-up-agents.");
   }, 90_000);
 
-  test("die Packs, die die Öffnerin sich selbst gab, gehen als Text mit — ihr Zweck nicht", async () => {
+  test("die Packs, die die Öffnerin sich selbst gab, gehen mit — ihr Zweck und ein persönlicher Pack nicht", async () => {
     const f = fixture();
     const [b] = await life(f, [post("/api/branches", { repo: f.repo, name: "Mit eigenen Steinen" }), "save"]);
     const [o] = await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin mit Stein", bibliothek: [...P] }), "save"]);
@@ -85,12 +85,14 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
     // was eine Session sich selbst gab (Slot.selbst): hier der Stand einer Nachfolgerin, die einen Pack trägt
     const st = persisted(f);
     (st.slots as Record<string, Record<string, unknown>>)["12"]!.selbst =
-      { jetzt: { packs: ["working-with-the-owner"], zweck: "Ein Zweck, der nur der Öffnerin gehört." }, naechster: null, neu: [] };
+      { jetzt: { packs: ["your-seat-in-fleet", "working-with-the-owner"], zweck: "Ein Zweck, der nur der Öffnerin gehört." }, naechster: null, neu: [] };
     writeFileSync(join(f.state, "fleet.json"), JSON.stringify(st));
     const [c] = await life(f, [als(tokenOf(f, 12), post("/api/self/branches/open", { branch: String(b?.body.branch) })), "save"]);
     expect(c?.status).toBe(200);
     const s = await startOf(Number(c?.body.slot));
-    expect(s).toContain("--- working-with-the-owner ");
+    expect(s).toMatch(/As skills[^\n]*your-seat-in-fleet/); // ein Pack, der nicht in die Box gehört, kommt als Skill-Zeile
+    // ihr persönlicher Pack nicht (Owner 5.11.: „[Zitat entfernt]“)
+    expect(s).not.toContain("--- working-with-the-owner ");
     // der Zweck der Öffnerin steht nicht im Start des Kindes: er ist ihrer, nicht seines
     expect(s).not.toContain("Ein Zweck, der nur der Öffnerin gehört.");
   }, 90_000);

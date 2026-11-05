@@ -18,7 +18,7 @@ import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergiss
 import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
 import { agentMdBlock, agentMdDerTuer, agentMdGeladen, type AgentMd } from "./server/agentmd";
 import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein } from "./server/korrektur-stein";
-import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, selbstGeerbt, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SlotSelbst } from "./server/selbst-einrichten";
+import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SlotSelbst } from "./server/selbst-einrichten";
 import { eigenerPackDerTuer, liesEigenePacks, schreibEigenenPack } from "./server/eigene-packs";
 import { fernpostAbgelehnt, istAnthropic, persoenlichAbgelehnt, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
@@ -9125,10 +9125,9 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   const acc = planned.accepted;
   const bib = bibliothekDerTuer(body, acc ? acc.answer.plan.bausteine : null, opener);
   if (!bib.ok) return json({ error: bib.error }, 400);
-  // DIE PACKS DER ÖFFNERIN GEHEN MIT (wie an der Branch-Tür, openBoardBranch): ihre Bibliothekswahl und die Packs, die sie sich selbst gab
-  const erbe = opener === "self" && by
-    ? { bibliothek: body.bibliothek === undefined ? by.bibliothek ?? null : bib.wahl, selbst: selbstGeerbt(by.selbst) }
-    : { bibliothek: bib.wahl, selbst: null };
+  // DIE ORDNER-TÜR ERBT NICHTS (Owner 5.11.: „[Zitat entfernt]“): ein Sitz, den eine Session in einem Ordner öffnet, startet mit dem, was
+  // der Body ihm gibt, nicht mit den Packs oder der Bibliothekswahl seiner Öffnerin; nur die Branch-Tür erbt (server/selbst-einrichten.ts#erbeDerTuer)
+  const erbe = erbeDerTuer("ordner", null, { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, null);
   const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), ho.harness, opener === "self");
   guard();
   if (bibFehlt) return json({ error: bibFehlt }, 400);
@@ -9889,12 +9888,12 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   const bib = bibliothekDerTuer(body, null, opener);
   if (!bib.ok) return json({ error: bib.error }, 400);
   // DIE PACKS DER ÖFFNERIN GEHEN MIT (Owner 28.10.: „[Zitat entfernt]“): ein Sitz,
-  // den eine Session öffnet, startete ohne Wissen und entdeckte die Welt jedes Mal neu. Sie gibt ihm ihre Bibliothekswahl und die
-  // Packs, die sie sich selbst gab, als Text mit — eine eigene Wahl im Body gilt vor ihrer. Rechte, Modell, Effort, Sandbox und
-  // Harness bleiben, wie sie sind: das Kind trägt davon nie mehr als die Öffnerin.
-  const erbe = opener === "self" && by
-    ? { bibliothek: body.bibliothek === undefined ? by.bibliothek ?? null : bib.wahl, selbst: selbstGeerbt(by.selbst) }
-    : { bibliothek: bib.wahl, selbst: null };
+  // den eine Session auf einem Branch öffnet, startete ohne Wissen und entdeckte die Welt jedes Mal neu. Sie gibt ihm ihre Bibliothekswahl und die
+  // Packs, die sie sich selbst gab, als Text mit — eine eigene Wahl im Body gilt vor ihrer. Persönliche Packs gehen nie mit (Owner 5.11.: „[Zitat entfernt]“
+  // ; server/selbst-einrichten.ts#erbeDerTuer). Rechte, Modell, Effort, Sandbox und Harness bleiben, wie sie sind: das Kind
+  // trägt davon nie mehr als die Öffnerin.
+  const erbe = erbeDerTuer("branch", opener === "self" && by ? { slot: by.id, bibliothek: by.bibliothek, selbst: by.selbst } : null,
+    { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, opener === "self" && by ? await seatKnowledgeFor(ro.repo, ho.harness).then((x) => x.knowledge, () => null) : null);
   const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, ro.repo, ho.harness, opener === "self");
   if (bibFehlt) return json({ error: bibFehlt }, 400);
   // a branch session always sits on its board branch, so "branch" needs no further look here
@@ -11528,7 +11527,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           // spawn is where the skills of an earlier spawn go away (server/sitz-skills.ts#piSkillsWrite)
           // ...and a seat in its own setup gets the doors lines, whatever it chose, when a session or a file or an agent opened it (tuerenZeile)
           if (an || dazu.length || pi || eigen) {
-            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s));
+            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), occupant.selbst?.geerbt);
             seat = { text: start.text, skillsDir: start.skillsDir };
           }
         } catch (e) { logError("ensureSlot:seat-library", e); }
@@ -23078,7 +23077,7 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen = 
   if (s.label === STEWARD_LABEL) return [unknownAbschnitt("wissen", "der Steward hat keinen Kontextplan")];
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
     spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null }, s.sitz, eigen,
-    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s));
+    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), s.selbst?.geerbt);
 }
 // WHO GETS THE DOOR LINES OUTSIDE FLEET'S REPO (server/sitz-wissen.ts#mitTuerenSkill): a seat a session opened (it holds a pass), a seat from a file and one of the
 // owner's agents. The plain Claude Code the owner starts from his window or the board gets nothing from Fleet's library until it is switched on (owner 1.11.: the own repo agent gets nothing from Fleet by default).
@@ -23099,7 +23098,7 @@ function packHashesDesAgenten(agent: AgentBezug | null | undefined): Readonly<Re
 async function fassungSeatWissen(cwd: string, harness: string | null, wahl: BibliothekWahl | null,
   laufend?: { slot: number; openedAt: number; spawn: SpawnBibliothek | null; compactionAt: number | null }, sitz: SitzStart | null = null,
   eigen = false, dazu: readonly string[] = [], model: string | null = null, hashes: Readonly<Record<string, string>> | null = null,
-  rollenPacks: readonly { id: string; text: string }[] = [], tueren = true): Promise<FassungAbschnittEingang[]> {
+  rollenPacks: readonly { id: string; text: string }[] = [], tueren = true, autoren: Readonly<Record<string, string>> = {}): Promise<FassungAbschnittEingang[]> {
   try {
     const claude = harnessFamilie(harness ?? "claude") === "claude";
     const pi = harnessFamilie(harness ?? "claude") === "pi";
@@ -23111,7 +23110,7 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
     if (aus && !((claude || pi) && eigen))
       return [unknownAbschnitt("wissen", eigen ? "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"
         : "Fleets Bibliothek ist für diese Session ausgeschaltet (beim Öffnen gewählt)")];
-    const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren);
+    const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren, autoren);
     if (aus && !start.knowledge.packs.length)
       return [unknownAbschnitt("wissen", "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst")];
     // the block the conversation reads: the one of its first request until a compaction after the newest spawn (Claude Code);
@@ -45004,7 +45003,8 @@ function packsNachHash(k: SeatKnowledge, wahl: BibliothekWahl | null, hashes: Re
 // `dazu`: the packs the seat gave itself (Slot.selbst, server/selbst-einrichten.ts), always added; `an` false = its library is off, then only those
 async function seatStartFor(cwd: string, harness: string | null, belegung: { slot: number; openedAt: number } | null, write: boolean,
   sitz: SitzStart | null = null, wahl: BibliothekWahl | null = null, dazu: readonly string[] = [], an = true, model: string | null = null,
-  hashes: Readonly<Record<string, string>> | null = null, rollenPacks: readonly { id: string; text: string }[] = [], tueren = true): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
+  hashes: Readonly<Record<string, string>> | null = null, rollenPacks: readonly { id: string; text: string }[] = [], tueren = true,
+  autoren: Readonly<Record<string, string>> = {}): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
     skillOrt: SkillOrt | null; zurWahl: SeatKnowledge["packs"]; voll: SeatKnowledge["packs"]; leer: string[]; weggelassen: string[] }> {
   // a list at the door keeps only its packs, in the block and among the skills alike (server/sitz-wissen.ts#bibliothekGewaehlt)
   // a carried seat may start without a readable library; its own block still gives sitzWissen the carried packs
@@ -45023,7 +45023,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   const ohneRolle = (k: SeatKnowledge): SeatKnowledge => rollenPacks.length
     ? { ...k, packs: k.packs.filter((pack) => !rollenPacks.some((r) => r.id === pack.id && r.text === pack.text)) } : k;
   // `tueren` false: a plain Claude Code the owner starts in his own folder gets no Fleet pack at all, not even the door lines; they come with the whole library switched on
-  const gewaehlt = ohneRolle(tueren || wahl === true ? mitTuerenSkill(bibliothekGewaehlt(voll, wahl, dazu, an), register) : bibliothekGewaehlt(voll, wahl, dazu, an));
+  const gewaehlt = ohneRolle(tueren || wahl === true ? mitTuerenSkill(bibliothekGewaehlt(voll, wahl, dazu, an, autoren), register) : bibliothekGewaehlt(voll, wahl, dazu, an, autoren));
   // ...and the packs of the repo it works in, as a lane reads them, whatever its library choice (projektPacksFor): through the same data boundary as the
   // library, and never under an id of Fleet's — chosen or not, Fleet's register, the seat's library and the door lines keep their names
   const projekt = await projektPacksFor(cwd, harness).catch((e) => { logError("seatStartFor:projekt-register", e); return { packs: [] as SeatPack[], zeilen: [] as string[] }; });
@@ -45032,7 +45032,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   const projektDa = wissenFuerSitz({ ...gewaehlt, packs: projektFrei }, harness, model).packs;
   const knowledge: SeatKnowledge = projektDa.length ? { ...gewaehlt, packs: [...gewaehlt.packs, ...projektDa] } : gewaehlt;
   // ...und was der Sitz ohne die Grenze bekommen hätte, steht in der Fassung als Zeile, nicht still weg
-  const weggelassen = [...(voll === roh ? [] : bibliothekGewaehlt(roh, wahl, dazu, an).packs.filter((pack) => pack.personal === true)
+  const weggelassen = [...(voll === roh ? [] : bibliothekGewaehlt(roh, wahl, dazu, an, autoren).packs.filter((pack) => pack.personal === true)
     .map((pack) => weggelassenZeile(`pack ${pack.id}`, harness, model))), ...nachHash.zeilen, ...projekt.zeilen,
     ...projekt.packs.filter((pack) => fleetIds.has(pack.id)).map((pack) => `− pack ${pack.id}: the project's register names one of Fleet's packs — Fleet's keeps the name, the project's is left out`),
     ...projektFrei.filter((pack) => !projektDa.includes(pack)).map((pack) => weggelassenZeile(`pack ${pack.id}`, harness, model))];

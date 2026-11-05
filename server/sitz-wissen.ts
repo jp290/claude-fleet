@@ -278,14 +278,24 @@ export function packAuswahlFehlt(wahl: BibliothekWahl | null, k: SeatKnowledge):
   const da = new Set(k.packs.map((pack) => pack.id));
   return Array.isArray(wahl) ? wahl.filter((id) => !da.has(id)) : [];
 }
+/** Darf dieser Pack an ein Kind weitergegeben werden, das eine Session öffnet? Nein, wenn er persönlich ist: ein eigener (privater), einer aus einer
+ *  importierten Datei oder einer mit der Marke (Owner 5.11.: „[Zitat entfernt]“). Das sind dieselben, die die Selbst-Tür in
+ *  `bibliothek` abweist (server.ts#packAuswahlAnDerTuer). Eine Id, die das Wissen nicht kennt, ist keine persönliche. Rein. */
+export function packVererbbar(id: string, k: SeatKnowledge): boolean {
+  const pack = k.packs.find((p) => p.id === id);
+  return !pack || !(pack.privat || pack.mitgereist || pack.personal);
+}
+
 /** Die Bibliothek eines Sitzes, wie seine Wahl sie lässt: bei einer Liste nur ihre Packs, sonst jeder Pack des Registers, ein eigener
  *  oder einer zur Wahl nie von selbst; in der Reihenfolge des Katalogs. `dazu`: was der Sitz sich selbst gab (server/selbst-einrichten.ts),
  *  kommt immer dazu; `an` false = die Bibliothek ist für ihn aus, dann nur das. Ein gewählter Pack mit `statt` nimmt den genannten heraus,
- *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. Rein. */
-export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null, dazu: readonly string[] = [], an = true): SeatKnowledge {
+ *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. `autoren`: wer einen Pack aus `dazu` gab, wenn nicht die
+ *  Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn. Rein. */
+export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null, dazu: readonly string[] = [], an = true,
+  autoren: Readonly<Record<string, string>> = {}): SeatKnowledge {
   const ids = Array.isArray(wahl) ? new Set(wahl) : null, extra = new Set(dazu);
   const da = k.packs.filter((pack) => extra.has(pack.id) || an && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist))
-    .map((pack) => extra.has(pack.id) ? { ...pack, autor: "your predecessor in this slot" } : pack);
+    .map((pack) => extra.has(pack.id) ? { ...pack, autor: pack.autor ?? autoren[pack.id] ?? "your predecessor in this slot" } : pack);
   const weg = new Set(da.flatMap((pack) => pack.statt ? [pack.statt] : []));
   return { ...k, packs: da.filter((pack) => !weg.has(pack.id)) };
 }

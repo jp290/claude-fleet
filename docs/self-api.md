@@ -1212,6 +1212,11 @@ Agenten richten Agenten und Rollen ein (Owner 29./30.10.: „[Zitat entfernt]“
     (`["setting-up-agents"]`, wörtlich im Start; eine unbekannte oder private Id ist 400), `false` keine, `true` oder nichts die Voreinstellung des
     Ordners — `true` schaltet an dieser Tür nie die ganze Bibliothek an. Vorher warf die Tür eine Liste weg (`bibliothekDerTuer`, Abnahme 22.10.);
     sie gibt nur Text, den jeder Sitz mit Self-Token ohnehin über `GET /api/self/context/<id>` ausleiht. Dasselbe gilt an `POST /api/self/branches/open`.
+    **Ein Kind erbt an dieser Tür nichts von seiner Öffnerin** (Owner 5.11.: „[Zitat entfernt]“): weder ihre Bibliothekswahl noch die Packs, die sie
+    sich selbst gab (`Slot.selbst`); ohne `bibliothek` im Body startet es wie jeder Sitz an dieser Tür. Nur `POST /api/self/branches/open` erbt beides, und auch dort
+    nie einen persönlichen Pack (einen eigenen, einen mitgereisten, einen mit der Marke `personal`), weder in der Wahl noch in den Packs
+    (`server/selbst-einrichten.ts#erbeDerTuer`). Ein geerbter Pack steht in Start und Fassung des Kindes als `+` Zeile mit der Öffnerin und ihrem Slot als Autor
+    („the session in slot N“), nicht als „your predecessor in this slot“. Die eigene Nachfolge eines Sitzes bleibt, wie sie war.
   - **`purpose`:** ein Text, der durch eine Selbst-Tür kommt, trägt seinen Autor („written for you by the session in slot N“) in
     Start und Fassung, nie als Wort des Owners (`server/agentmd.ts#agentMdBlock`); dasselbe gilt jetzt an der Branch-Tür.
 - **Eine Position aus einer Datei öffnen** (Runde 2, F1): `"sitz": "<konst>/<pos>"` (an dieser Tür nur `"<pos>"` in der Konstellation der Öffnerin) bringt, was die

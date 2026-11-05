@@ -7,7 +7,7 @@
 // Gesetzt wird am eigenen Slot und für die Nachfolge (`naechster`): ein Neustart derselben Belegung behält ihren Start. Die Nachfolge macht
 // `naechster` zu `jetzt` und hält fest, was neu ist (`neu`); daraus macht das Board sein Zeichen („gave itself N stones“). Rein.
 import { MAX_AGENTMD_BYTES } from "./agentmd";
-import { packAuswahlVon } from "./sitz-wissen";
+import { packAuswahlVon, packVererbbar, type BibliothekWahl, type SeatKnowledge } from "./sitz-wissen";
 
 export interface SelbstStart {
   /** Packs zusätzlich zu dem, was die Bibliothek diesem Sitz gibt, in der Reihenfolge der Tür */
@@ -22,6 +22,8 @@ export interface SlotSelbst {
   readonly naechster: SelbstStart | null;
   /** was diese Belegung gegenüber ihrer Vorgängerin neu bekam, je Stein ein Wort: die Pack-Ids, dann „purpose“ */
   readonly neu: readonly string[];
+  /** Packs, die diese Belegung von der Session erbte, die sie öffnete: Pack-Id → ihr wahrer Autor („the session in slot N“); nur der Start des Kindes liest es */
+  readonly geerbt?: Readonly<Record<string, string>>;
 }
 
 export const ZWECK_MAX_BYTES = MAX_AGENTMD_BYTES;
@@ -78,18 +80,37 @@ export function mitNaechstem(s: SlotSelbst | null, naechster: SelbstStart): Slot
   const jetzt = s?.jetzt ?? LEER;
   const gleich = gleicherStart(jetzt, naechster);
   if (leer(jetzt) && gleich) return null;
-  return { jetzt, naechster: gleich ? null : naechster, neu: s?.neu ?? [] };
+  return { jetzt, naechster: gleich ? null : naechster, neu: s?.neu ?? [], ...(s?.geerbt ? { geerbt: s.geerbt } : {}) };
 }
 const gleicherStart = (a: SelbstStart, b: SelbstStart): boolean => a.zweck === b.zweck && a.packs.join("\n") === b.packs.join("\n");
 
-/** DIE PACKS, DIE EINE ÖFFNERIN IHREM KIND MITGIBT (Owner 28.10.: „[Zitat entfernt]“):
- *  ein Sitz, den eine Session auf einem Branch öffnet, startet sonst ohne Wissen und entdeckt die Welt jedes Mal neu. Er bekommt
- *  ihre Packs als Text — die, mit denen sie läuft, und die, die sie sich für ihre Nachfolgerin gab —, nie ihren Zweck (der bleibt
- *  ihre). Rechte, Modell, Effort und Sandbox stehen nicht in dieser Form und gehen darum nie mit. Rein. */
-export function selbstGeerbt(s: SlotSelbst | null): SlotSelbst | null {
-  const packs = [...new Set([...(s?.jetzt.packs ?? []), ...(s?.naechster?.packs ?? [])])];
+/** DIE PACKS, DIE EINE ÖFFNERIN IHREM KIND MITGIBT (Owner 28.10.: „[Zitat entfernt]“): ein Sitz,
+ *  den eine Session auf einem BRANCH öffnet, startet sonst ohne Wissen und entdeckt die Welt jedes Mal neu. Er bekommt ihre Packs als Text —
+ *  die, mit denen sie läuft, und die, die sie sich für ihre Nachfolgerin gab —, nie ihren Zweck (der bleibt ihre). Persönliche Packs erbt er
+ *  nie (Owner 5.11.: „[Zitat entfernt]“): ein privater, ein mitgereister und ein als persönlich gemarkter Pack geht nur
+ *  mit, wer ihn beim Öffnen selbst nennt, und das geht an dieser Tür, wie es geht. Jeder geerbte Pack trägt als Autor die Öffnerin mit
+ *  Slot (`geerbt`), nicht „your predecessor in this slot“. Rechte, Modell, Effort und Sandbox stehen nicht in dieser Form und gehen darum
+ *  nie mit. `k`: das Wissen, an dem sich zeigt, welcher Pack persönlich ist; null = nicht zu lesen, dann geht nichts mit. Rein. */
+export function selbstGeerbt(s: SlotSelbst | null, slot: number, k: SeatKnowledge | null): SlotSelbst | null {
+  const alle = [...new Set([...(s?.jetzt.packs ?? []), ...(s?.naechster?.packs ?? [])])];
+  const packs = k ? alle.filter((id) => packVererbbar(id, k)) : [];
   if (!packs.length) return null;
-  return { jetzt: { packs, zweck: null }, naechster: null, neu: [] };
+  const von = `the session in slot ${slot}`;
+  return { jetzt: { packs, zweck: null }, naechster: null, neu: [], geerbt: Object.fromEntries(packs.map((id) => [id, von])) };
+}
+
+/** WAS EIN KIND VON SEINER ÖFFNERIN ERBT, je Tür (Auftrag Erbe nur am Branch, Owner 5.11.): Die Ordner-Tür erbt nichts, weder Packs noch
+ *  Bibliothekswahl; sie startet mit dem, was der Body ihm gibt. Die Branch-Tür erbt ihre Bibliothekswahl (eine eigene im Body gilt vor ihr)
+ *  und ihre Packs — beides ohne persönliche Packs, so wie die Tür sie in `bibliothek` abweist. Rein. */
+export function erbeDerTuer(tuer: "ordner" | "branch", oeffnerin: { slot: number; bibliothek: BibliothekWahl | null | undefined; selbst: SlotSelbst | null } | null,
+  eigene: { gegeben: boolean; wahl: BibliothekWahl | null }, k: SeatKnowledge | null): { bibliothek: BibliothekWahl | null; selbst: SlotSelbst | null } {
+  if (tuer === "ordner" || !oeffnerin) return { bibliothek: eigene.wahl, selbst: null };
+  const bisher = oeffnerin.bibliothek ?? null;
+  const bibliothek = eigene.gegeben ? eigene.wahl
+    : !Array.isArray(bisher) ? bisher
+    : !k ? null
+    : ((rest) => rest.length ? rest : false)(bisher.filter((id) => packVererbbar(id, k)));
+  return { bibliothek, selbst: selbstGeerbt(oeffnerin.selbst, oeffnerin.slot, k) };
 }
 
 /** WAS DIE NACHFOLGERIN TRÄGT: der nächste Start wird ihr jetziger, und `neu` nennt, was sie gegenüber der Vorgängerin mehr hat. */
@@ -134,5 +155,7 @@ export function slotSelbstGeladen(raw: unknown): SlotSelbst | null {
   if (!r || !jetzt) return null;
   const naechster = r.naechster === null || r.naechster === undefined ? null : start(r.naechster);
   const neu = Array.isArray(r.neu) && r.neu.every((w) => typeof w === "string") ? r.neu as string[] : [];
-  return { jetzt, naechster, neu };
+  const g = r.geerbt && typeof r.geerbt === "object" && !Array.isArray(r.geerbt) ? Object.entries(r.geerbt as Record<string, unknown>)
+    .filter(([id, von]) => jetzt.packs.includes(id) && typeof von === "string") as [string, string][] : [];
+  return { jetzt, naechster, neu, ...(g.length ? { geerbt: Object.fromEntries(g) } : {}) };
 }

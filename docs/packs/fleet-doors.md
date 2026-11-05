@@ -169,7 +169,11 @@ mode or rights.
 What either child gets: its own start, your slot recorded as its opener, and your `goal` as its first message. It does
 not get your conversation, your purpose or your model. Without `rechte` it inherits the rights you were granted;
 `rechte` narrows them, never wider than yours (`rechte give … more than yours`). On the branch door it inherits your library choice and
-the packs you gave yourself (`Slot.selbst`) as text, shown in its start and in Info → Setup. It is a seat without a
+the packs you gave yourself (`Slot.selbst`) as text, shown in its start and in Info → Setup as `+` lines that name you with your slot as their author
+("the session in slot N"); a pack of yours that is personal (your own private pack, one that came with an imported file, one marked personal) never
+goes along, in the choice or in the packs — a seat that should read one is told its id in `bibliothek`, and that door refuses a private one. On the
+folder door it inherits none of this: it starts with what your body gives it (`bibliothek`, `purpose`) and otherwise like any seat at that door. A seat's
+own succession is not a child: it carries its start as before. It is a seat without a
 standing role, so it can hand over, succeed, retire, read and write its own branch, and borrow packs. A seat you open
 counts against your cap until it retires: tell it to when its work is done.
 

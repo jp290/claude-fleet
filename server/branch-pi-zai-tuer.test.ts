@@ -7,7 +7,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { join } from "node:path";
 import { branchTestkit, get, persisted, post } from "./branches-testkit";
 import { schreibEigenenPack } from "./eigene-packs";
-import { weggelassenZeile } from "./datengrenze";
 
 const { TMP, BIN, fixture, life, cleanup } = branchTestkit();
 const ARGV = join(TMP, "argv");
@@ -99,7 +98,7 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
 
   // Datengrenze (server/datengrenze.ts): der ganze Weg „Claude-Öffnerin trägt einen persönlichen Pack -> Branch-Tür -> gezäunter Sitz“.
   // Der Pack steht in ihren eigenen Packs (Slot.selbst) UND in ihrer Bibliotheks-Wahl; das Fixture-Pack ist erfunden.
-  test("Datengrenze: das pi-deepseek- und das pi-zai-Kind einer Claude-Öffnerin mit persönlichem Pack bekommen dessen Text nicht, das Claude-Kind schon", async () => {
+  test("Datengrenze: das pi-deepseek- und das pi-zai-Kind einer Claude-Öffnerin mit persönlichem Pack bekommen dessen Text nicht, und das Claude-Kind auch nicht: ein persönlicher Pack wird nie vererbt", async () => {
     for (const name of readdirSync(ARGV)) rmSync(join(ARGV, name));
     const PACK = "datengrenze-weg-probe", GEHEIM = "endet auf 4711";
     const f = fixture();
@@ -135,12 +134,13 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
       expect(existsSync(join(agentDir, "skills", "sharpen3", "SKILL.md"))).toBe(true);
       for (const datei of alleDateien(agentDir)) expect(readFileSync(datei, "utf8")).not.toContain(GEHEIM);
     }
-    // die Fassung des deepseek-Kindes nennt den Pack als Zeile statt als Text
+    // die Fassung des deepseek-Kindes nennt ihn gar nicht: er wird nicht vererbt, also lässt die Grenze auch nichts weg
     const [fassung] = await life(f, [get(`/api/slots/${Number(kDs?.body.slot)}/fassung?anlass=laufend`)], ZAUN);
     const wissen = ((fassung?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[] | undefined) ?? [])
       .filter((teil) => teil.id === "liest").flatMap((teil) => teil.abschnitte).filter((x) => x.id === "wissen").map((x) => x.text ?? "").join("\n");
-    expect(wissen).toContain(weggelassenZeile(`pack ${PACK}`, "pi-deepseek", "deepseek-v4-pro"));
-    // Gegenbeweis: das Claude-Kind derselben Öffnerin bekommt den Text
+    expect(wissen).not.toContain(`pack ${PACK}`);
+    expect(wissen).not.toContain(GEHEIM);
+    // auch das Claude-Kind derselben Öffnerin bekommt ihn nicht (Owner 5.11.: „[Zitat entfernt]“) ...
     const claudeFile = join(ARGV, `claude-slot-${Number(kClaude?.body.slot)}`);
     for (let i = 0; i < 200 && !existsSync(claudeFile); i++) await Bun.sleep(50);
     const args = readFileSync(claudeFile, "utf8").split("\0");
@@ -148,7 +148,9 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
       const wert = args[args.indexOf(flag) + 1];
       return args.includes(flag) && wert ? [wert.startsWith("/") && existsSync(wert) ? readFileSync(wert, "utf8") : wert] : [];
     }).join("\n\n");
-    expect(claudeStart).toContain(GEHEIM);
-    expect(claudeStart).toContain(`--- ${PACK} `);
+    expect(claudeStart).not.toContain(GEHEIM);
+    expect(claudeStart).not.toContain(`--- ${PACK} `);
+    // ... der Rest ihrer Wahl kommt an, sonst zeigte dieses Nein nichts
+    expect(claudeStart).toContain("--- fleet-doors (");
   }, 120_000);
 });

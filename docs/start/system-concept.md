@@ -126,11 +126,9 @@ separate machine; whether a harness runs inside a fence differs by harness. In a
 own branch. A test instance runs a copy of Fleet on its own port, state and terminals, so a change can be tried before
 it lands.
 
-Not there yet: rights are four switches that Claude Code applies, not checks at Fleet's doors, and saving, sharing and
-importing setups take the owner's key. Fleet's orchestrator role is offered only in Fleet's repo, and an import never
-starts in a role. An agent, a profile and a constellation are still three objects in two file
-formats, and a start has one hash. Edges exist as writing permissions the orchestrator grants for a while. The
-direction names each gap and how to tell it is closed.
+Not there yet: a person's first moves on an imported team (opening its lead, attaching a task) take the person's key,
+and edges between seats are writing permissions granted for a while. Fleet's own lead still lands and deploys with
+the person's key, which it holds on this machine. The direction names the rest.
 
 ## Where it goes
 

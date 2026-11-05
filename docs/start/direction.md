@@ -55,8 +55,8 @@ other; step 5 can run beside them, and step 6 comes last.
 
 ## Limits on the way
 
-- DeepSeek Flash does real building work. Its credit of about $5 is the budget for runs with other providers' models.
-  Report the cost of every run.
+- GLM-5.3 Flash does real building work on the workhorse; when it isn't available, a seat takes what makes sense for
+  the work. Money beyond its plan needs the owner's word. Report the cost of every run.
 - Models from other providers run only on the workhorse.
 - Before a land that changes what the person sees, show them the test instance only where it really matters, is
   critical, or their taste decides.

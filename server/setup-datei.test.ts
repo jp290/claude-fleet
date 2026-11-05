@@ -508,7 +508,7 @@ describe("Rollen sind Steine", () => {
     const d = setupAusKonstellation(form, form);
     if (typeof d === "string") throw new Error(d);
     const role = d.datei.roles[0]!;
-    expect([role.id, role.start.text.includes("You take Fleet where it is going"), role.rights]).toEqual(
+    expect([role.id, role.start.text === readFileSync("docs/start/orchestrator.md", "utf8"), role.rights]).toEqual(
       ["orchestratorin", true, expect.arrayContaining(["seat.open", "edge.grant", "text.handover"])]);
     expect(role.hash).toBe(roleHash(role));
     expect(role.packs.map((p) => p.id)).toEqual(expect.arrayContaining(["system-concept", "setting-up-agents", "working-with-the-owner"]));

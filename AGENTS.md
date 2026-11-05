@@ -34,6 +34,8 @@ owner's word.
 - About twenty test files cut functions out of `server.ts` as text and run them with stubs (list them with
   `rg -l 'new Function\(' e2e server ci fleet-e2e-harness.ts`). When a `server.ts` function you change calls a new
   name, find that function in those files, add the stub, and run them before you report; the merge check runs them all.
+- Type-check in your own worktree after `bun install --frozen-lockfile`, never with a `tsc` borrowed from another
+  checkout. A worktree whose `node_modules` is a symlink makes the DOM rig test the linked checkout's `src`, not yours.
 - A test instance's seat root is its own `home/` folder (`FLEET_SELF_SEAT_ROOT`): a folder a seat there opens lies under it.
 - Remove before you add: look for the layer that can go. New parts are loadable modules outside `server.ts`.
 - Write docs only where a decision hangs on them. A measurement note is evidence, not a result.

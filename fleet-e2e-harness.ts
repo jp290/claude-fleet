@@ -1396,6 +1396,7 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
           ? {sandbox:"danger-full-access",approval:"never"} : {...profile},sleeping:null,codexRecoveryState:null,worktree:null };
       const commands = [], publications = [];
       const PATH_EXPORT="",CODEX_TEXT_LANE_MCP="",SHELL="/usr/bin/true";
+      const paneInboxOccupantDir = (slot, openedAt) => "/fixture/pane-inbox/slot" + slot + "-" + openedAt; // a closure of ensureSlot since step 6; pi-zai alone reads it
       const realpathSync = (p) => p, shellSingleQuote = (v) => "'" + v.replaceAll("'", "'\\\\''") + "'";
       const h = {id:"codex",permissions:{default:{sandbox:"danger-full-access",approval:"never"}},supports:{resume:true},pinsSession:false,
         spawnCmd:(o)=>{${adapter}}};

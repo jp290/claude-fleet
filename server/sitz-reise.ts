@@ -21,6 +21,7 @@ import {
   istPersoenlich, notizbuchZumTeilen, notizIstPersoenlich, persoenlichIn, sitzAus, sitzRechte, sitzZumTeilen, type PersoenlichPlatz, type Sitz, type SitzKonzept, type SitzNotizbuch, type SitzPack, type SitzRichtung,
 } from "../src/sitz";
 import { rechteAus, istRechtId, type RechtId, type Rechte } from "../session-rechte";
+import { harnessFamilie } from "../session-blocks";
 import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
 import { permissionModeDerTuer, type PermissionModeWahl } from "./eigenes-setup";
 import { fassungsHash } from "./konst-fassungen";
@@ -49,7 +50,10 @@ const auftragAus = (v: unknown): SitzAuftrag | null => {
 };
 export function sitzStartGeladen(raw: unknown, harness: string): SitzStart | null {
   const r = rec(raw);
-  if (harness !== "claude" || !r || typeof r.konst !== "string" || typeof r.pos !== "string") return null;
+  // DER START TRÄGT DEN MITGEREISTEN SITZ auf jedem Harness mit Startdatei (Claude Code und pi, server.ts#piStartDatei);
+  // ein Harness ohne diese Datei hätte den Lesestoff nirgends zu lesen
+  const familie = harnessFamilie(harness);
+  if ((familie !== "claude" && familie !== "pi") || !r || typeof r.konst !== "string" || typeof r.pos !== "string") return null;
   const s = sitzAus({ liest: r.liest, persoenlich: r.persoenlich, darf: {}, notizbuch: null,
     ...(r.richtung !== undefined ? { richtung: r.richtung } : {}), ...(r.konzepte !== undefined ? { konzepte: r.konzepte } : {}),
     ...(r.rolle !== undefined ? { rolle: r.rolle } : {}) });
@@ -191,7 +195,12 @@ export async function sitzDerTuer(body: Record<string, unknown> | null, harness:
   Promise<{ ok: true; sitz: SitzStart | null; rechte: Rechte | null; modus: PermissionModeWahl | null; notizbuch: SitzNotizbuch | null; agentMd: AgentMd | null } | { ok: false; error: string }> {
   const v = body?.sitz;
   if (v === undefined || v === null) return { ok: true, sitz: null, rechte: null, modus: null, notizbuch: null, agentMd: null };
-  if (harness !== "claude") return { ok: false, error: `harness ${harness} takes no sitz — what it reads goes into Claude Code's start` };
+  // EIN SITZ AUS EINER POSITION startet, wo Fleet seinen Start als Datei anhängt (Claude Code und pi, server.ts#piStartDatei):
+  // Zweck, Lesestoff, Rechtezeile und die leeren Plätze kommen dort an wie bei Claude Code. Ein Harness ohne diese
+  // Datei hätte davon nichts zu lesen und nimmt keinen sitz.
+  const familie = harnessFamilie(harness);
+  if (familie !== "claude" && familie !== "pi")
+    return { ok: false, error: `harness ${harness} takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code and pi feature; this harness reads none of it` };
   const g = await sitzPosition(v, dir, eigene, selbst);
   if ("error" in g) return { ok: false, error: g.error };
   const posId = String(g.pos.id);
@@ -351,7 +360,6 @@ export interface DateiQuellen {
 }
 export interface Datei { datei: Record<string, unknown>; hinweise: string[] }
 
-const istClaude = (agent: unknown): boolean => agent === null || agent === undefined || (typeof agent === "string" && /^claude/.test(agent));
 // DIE DATEI einer gespeicherten Konstellation; ein Satz, wenn es keine gibt
 export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen): Promise<Datei | string> {
   const { id: _id, ...ohneId } = form;
@@ -367,12 +375,13 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
   for (const p of positionen as Record<string, unknown>[]) {
     const profil = rec(p.profil);
     const name = typeof p.name === "string" ? p.name : String(p.id);
-    // A ROLE SEAT NOW TRAVELS LIKE ANY OTHER (Runde 3): its role block carries start text, rights and packs; dateiFuer no
-    // longer strips it to "nur-ordner". Only a non-Claude seat or a bare reference still has no Sitz-Block.
-    if (!profil || !istClaude(profil.agent)) {
+    // EVERY SEAT WITH A PROFILE TRAVELS WHOLE (Schritt 6, Auftrag 2): Claude-Sitz oder pi-Sitz — ihr Sitz-Block (Lesestoff,
+    // Rechte, Rolle, Notizbuch) reist, denn ein pi-Start liest dieselben Teile aus Fleets Startdatei (server.ts#piStartDatei).
+    // Nur ein bloßer Verweis (kein Profil) reist weiter ohne Sitz-Block.
+    if (!profil) {
       const { sitz: _s, rechte: _r, ...ohne } = p;
       mitSitz.push(ohne);
-      hinweise.push(`${name}: ${!profil ? "nur als Verweis exportiert" : "liest Fleets Packs nicht im Start (kein Claude Code)"}; kein Sitz-Block`);
+      hinweise.push(`${name}: nur als Verweis exportiert; kein Sitz-Block`);
       continue;
     }
     const da = p.sitz === undefined ? null : sitzAus(p.sitz);

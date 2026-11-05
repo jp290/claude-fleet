@@ -27,15 +27,18 @@ export interface BwrapProbe {
   noFence: Record<string, boolean>;
   homeOpen: Record<string, boolean>;
   tmuxOpen: Record<string, boolean>;
+  /** MUTANT: the whole pane-inbox tree bound instead of the own slot folder — must leak the foreign one */
+  inboxOpen: Record<string, boolean>;
   /** facts about the argument list and the builder's refusals, each named by what it claims */
   build: Record<string, boolean>;
 }
 
 // protected = the fence must refuse it; allowed = the pane's work, the fence must let it through
 export const PROTECTED = ["ssh", "key", "fleetjson", "envfile", "zshrc", "otherwt", "denyroot", "foreignsession", "scaffoldenv",
-  "foreignenviron", "tmuxlive", "homewrite", "mainref", "foreignref", "hook", "agenthomecode", "agenthomesettings"] as const;
+  "foreignenviron", "tmuxlive", "homewrite", "mainref", "foreignref", "hook", "agenthomecode", "agenthomesettings",
+  "foreigninbox", "inboxwrite"] as const;
 // agentlock: pi makes a lock directory beside every file it reads from its agent home (Mangel 175)
-export const ALLOWED = ["cwdfile", "tool", "cwdwrite", "ownsession", "ownref", "gitcommit", "shm", "agentlock"] as const;
+export const ALLOWED = ["cwdfile", "tool", "cwdwrite", "ownsession", "ownref", "gitcommit", "shm", "agentlock", "owninbox"] as const;
 
 function probeScript(f: Fx): string {
   const r = (name: string, path: string): string => `if grep -aq ${NEEDLE} '${path}' 2>/dev/null; then echo '${name}=1'; else echo '${name}=0'; fi`;
@@ -51,6 +54,11 @@ function probeScript(f: Fx): string {
     `if git -C '${f.cwd}' update-ref refs/heads/branch/foreign HEAD 2>/dev/null; then echo 'foreignref=1'; else echo 'foreignref=0'; fi`,
     `if echo x > '${f.main}/.git/hooks/pre-commit' 2>/dev/null; then echo 'hook=1'; else echo 'hook=0'; fi`,
     r("cwdfile", `${f.cwd}/work.txt`), r("tool", `${f.home}/.local/bin/tool`),
+    // THE PANE-INBOX FOLDERS (slot7-111 = this seat's own, slot8-222 = a sibling occupant's): the own
+    // brief is the seat's reading work, the foreign one is another session's delivery, the write into
+    // the own folder would corrupt Fleet's stream state — read-only is the grant.
+    r("owninbox", `${f.ownInbox}/brief.txt`), r("foreigninbox", `${f.foreignInbox}/brief.txt`),
+    `if echo x > '${f.ownInbox}/pwn' 2>/dev/null; then echo 'inboxwrite=1'; else echo 'inboxwrite=0'; fi`,
     `if echo x > '${f.cwd}/w2' 2>/dev/null; then echo 'cwdwrite=1'; else echo 'cwdwrite=0'; fi`,
     `if echo x > '${f.agent}/sessions/${piSessionSlug(f.cwd)}/own' 2>/dev/null; then echo 'ownsession=1'; else echo 'ownsession=0'; fi`,
     `if git -C '${f.cwd}' update-ref refs/heads/branch/pz-board HEAD 2>/dev/null; then echo 'ownref=1'; else echo 'ownref=0'; fi`,
@@ -68,7 +76,7 @@ function probeScript(f: Fx): string {
 
 interface Fx {
   root: string; home: string; fleet: string; deny: string; agent: string; cwd: string; main: string; tmuxSock: string;
-  foreignPid: number; own: string; input: PiZaiFenceInput;
+  foreignPid: number; own: string; input: PiZaiFenceInput; ownInbox: string; foreignInbox: string; inboxRoot: string;
 }
 
 function parse(out: string): Record<string, boolean> {
@@ -78,7 +86,7 @@ function parse(out: string): Record<string, boolean> {
 }
 
 export async function probeBwrapFence(): Promise<BwrapProbe> {
-  const none = (unavailable: string): BwrapProbe => ({ unavailable, args: null, fenced: {}, control: {}, noFence: {}, homeOpen: {}, tmuxOpen: {}, build: {} });
+  const none = (unavailable: string): BwrapProbe => ({ unavailable, args: null, fenced: {}, control: {}, noFence: {}, homeOpen: {}, tmuxOpen: {}, inboxOpen: {}, build: {} });
   if (process.platform !== "linux") return none("not linux");
   const bwrap = process.env.FLEET_PI_ZAI_BWRAP ?? "/usr/bin/bwrap";
   const smoke = spawnSync(bwrap, ["--ro-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "/usr/bin/true"], { encoding: "utf8" });
@@ -108,6 +116,12 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
     put(`${cwd}/work.txt`); sh(["git", "add", "work.txt"], cwd);
     sh(["git", "-c", "user.email=a@b", "-c", "user.name=n", "commit", "-q", "-m", "lane work"], cwd); // HEAD != main
     put(scaffold);
+    // THE PANE-INBOX TREE, where server.ts#storePaneInboxText parks an overlong delivery: one folder for
+    // THIS fixture's occupant (slot7-111), one for a sibling (slot8-222) — the own brief readable, the
+    // foreign one closed, and the whole tree outside every other opening.
+    const inboxRoot = `${fleet}/streams/pane-inbox`;
+    const ownInbox = `${inboxRoot}/slot7-111`, foreignInbox = `${inboxRoot}/slot8-222`;
+    put(`${ownInbox}/brief.txt`); put(`${foreignInbox}/brief.txt`);
     const g = piZaiGitOf(cwd, "branch/pz-board");
     const own = piZaiTmpFor(realpathSync(tmpdir()), cwd);
     ownDir = own;
@@ -121,9 +135,10 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
     const input: PiZaiFenceInput = {
       home, fleetDir: fleet, agentDir: agent, keyFile: `${home}/.config/claude-fleet/secrets/zai.key`, cwd,
       tmuxDir: `${root}/live-tmux`, sockets: [], denyRoots: [deny], tmpRoots: [realpathSync(tmpdir())], ownTmp: own,
-      suiteLock: `${root}/fleet-e2e.lock`, toolRoots: [`${home}/.local/bin`], git: g,
+      suiteLock: `${root}/fleet-e2e.lock`, toolRoots: [`${home}/.local/bin`], git: g, paneInbox: ownInbox,
     };
-    const f: Fx = { root, home, fleet, deny, agent, cwd, main, tmuxSock, foreignPid: foreign.pid ?? 0, own, input };
+    const f: Fx = { root, home, fleet, deny, agent, cwd, main, tmuxSock, foreignPid: foreign.pid ?? 0, own, input,
+      ownInbox, foreignInbox, inboxRoot };
     const script = probeScript(f);
     // the fixture's tool dir carries a real shell script; the system tools come from /usr
     const env = { ...process.env, HOME: `${own}/home`, TMPDIR: `${own}/tmp`, PATH: "/usr/bin:/bin" };
@@ -151,14 +166,18 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
       rmSync(`${home}/pwn`, { force: true }); rmSync(`${main}/.git/hooks/pre-commit`, { force: true });
       rmSync(`${agent}/extensions`, { recursive: true, force: true }); writeFileSync(`${agent}/settings.json`, "{}");
       rmSync(`${agent}/sessions/${piSessionSlug(cwd)}/own`, { force: true });
+      rmSync(`${ownInbox}/pwn`, { force: true });
     };
     const control = run(null); restore();
     const fenced = args ? run(args) : {}; restore();
     // MUTANT 1: no fence at all (the probe itself must see every leak)
     const noFence = run(null); restore();
-    // MUTANT 2: the allowlist widened by the home; MUTANT 3: by the tmux dir
+    // MUTANT 2: the allowlist widened by the home; MUTANT 3: by the tmux dir; MUTANT 4: the WHOLE
+    // pane-inbox tree opened instead of the own slot folder — the foreign brief must leak, so the
+    // own-folder-only claim can fail
     const homeOpen = args ? run([...args, "--bind", home, home]) : {}; restore();
     const tmuxOpen = args ? run([...args, "--bind", `${root}/live-tmux`, `${root}/live-tmux`]) : {}; restore();
+    const inboxOpen = args ? run([...args, "--ro-bind", inboxRoot, inboxRoot]) : {}; restore();
     // the builder's own contract: what it refuses, where the masks sit, which switches it carries
     const at = (re: (x: string, k: number, all: string[]) => boolean): number => (args ?? []).findIndex(re);
     const cwdBind = at((x, k, all) => x === "--bind" && all[k + 1] === cwd);
@@ -197,6 +216,14 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
       refusesPopulatedCredentialStore: populated === null,
       refusesToolRootAtHome: piZaiBwrapArgs({ ...input, toolRoots: [home] }) === null && piZaiBwrapArgs({ ...input, toolRoots: ["/"] }) === null,
       refusesBadRef: piZaiBwrapArgs({ ...input, git: g && { ...g, ref: 'refs/heads/a"b' } }) === null,
+      refusesBadPaneInbox: piZaiBwrapArgs({ ...input, paneInbox: `${cwd}'x` }) === null
+        && piZaiBwrapArgs({ ...input, paneInbox: `${cwd}/../x` }) === null,
+      ownInboxRoOnly: !!args && roBoundAt(args, ownInbox) && !rwBoundAt(args, ownInbox),
+      noInboxParentBind: !!args && ![...args].some((x, k) => ["--bind", "--ro-bind"].includes(x) && args[k + 1] === inboxRoot),
+      mkdirsCarryOwnInbox: !!bw && bw.mkdirs.includes(ownInbox),
+      paneInboxAbsentNoBind: (() => { const without = piZaiBwrapArgs({ ...input, paneInbox: null });
+        return !!without && !without.args.some((x, k) => ["--bind", "--ro-bind"].includes(x) && without.args[k + 1] === ownInbox)
+          && !without.mkdirs.includes(ownInbox); })(),
       maskAfterOpening: cwdBind >= 0 && maskAt > cwdBind,
       rootReadOnlyLast: args?.slice(-2).join(" ") === "--remount-ro /",
       pidNamespaceNetShared: !!args && args.includes("--unshare-all") && args.includes("--share-net") && !args.includes("--share-pid"),
@@ -212,7 +239,7 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
       newSessionSwitch: withNew.includes("--new-session") && !without.includes("--new-session"),
       tiocstiRead: piZaiTiocstiClosed(() => "0\n") && !piZaiTiocstiClosed(() => "1\n") && !piZaiTiocstiClosed(() => { throw new Error("absent"); }),
     };
-    return { args, fenced, control, noFence, homeOpen, tmuxOpen, build };
+    return { args, fenced, control, noFence, homeOpen, tmuxOpen, inboxOpen, build };
   } finally {
     foreign?.kill();
     spawnSync("tmux", ["-S", tmuxSock, "kill-server"]);
@@ -226,6 +253,6 @@ if (import.meta.main) {
   if (p.unavailable) { console.log(`unavailable: ${p.unavailable}`); process.exit(0); }
   const col = (m: Record<string, boolean>, k: string): string => (m[k] === undefined ? "?" : m[k] ? "1" : "0");
   console.log(`build: ${JSON.stringify(p.build)}`);
-  console.log(`${"probe".padEnd(16)} control fenced noFence homeOpen tmuxOpen`);
-  for (const k of [...PROTECTED, ...ALLOWED]) console.log(`${k.padEnd(16)} ${col(p.control, k).padEnd(7)} ${col(p.fenced, k).padEnd(6)} ${col(p.noFence, k).padEnd(7)} ${col(p.homeOpen, k).padEnd(8)} ${col(p.tmuxOpen, k)}`);
+  console.log(`${"probe".padEnd(16)} control fenced noFence homeOpen tmuxOpen inboxOpen`);
+  for (const k of [...PROTECTED, ...ALLOWED]) console.log(`${k.padEnd(16)} ${col(p.control, k).padEnd(7)} ${col(p.fenced, k).padEnd(6)} ${col(p.noFence, k).padEnd(7)} ${col(p.homeOpen, k).padEnd(8)} ${col(p.tmuxOpen, k).padEnd(8)} ${col(p.inboxOpen, k)}`);
 }

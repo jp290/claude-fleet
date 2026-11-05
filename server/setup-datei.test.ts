@@ -1,14 +1,14 @@
 // EIN SETUP, EINE DATEI (Runde 2): Format, Export, Import mit Vorschau, Regal, persönliche Marke, alte Dateien,
 // Kette beim Speichern. Die Tests halten die Sätze fest, die der Prüfer als Bedingungen genannt hat.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROFILE0, exportObjekt, pos, type Konst, type Profil } from "../src/k15-entwurf-modell";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { eigenerAgent, eigeneAnsicht, herkunftAusDatei, ketteFuerExport, liesAgenten, schreibAgenten } from "./agenten";
-import { hashText, importiereSetup, liesKonzept, liesShelf, loeseBausteine, pruefeSetupDatei, RICHTUNG_PLATZ, roleHash, roleStein,
-  setupAusAgent, setupAusDatei, setupAusKonstellation, setupHashVon, setupRoute, schreibShelf, SETUP_FORMAT, startBlockAusSteinen,
+import { hashText, importiereSetup, liesKonzept, liesShelf, loeseBausteine, mitSetupHash, pruefeSetupDatei, RICHTUNG_PLATZ, roleHash, roleStein,
+  setupAusAgent, setupAusDatei, setupAusKonstellation, setupHashVon, setupRoute, schreibShelf, SETUP_FORMAT, setupShelfPfad, startBlockAusSteinen,
   steineFuerAgentWahl, type SetupDatei, type SetupServer } from "./setup-datei";
 import { liesEigenePacks, schreibEigenenPack } from "./eigene-packs";
 import { fassungsHash } from "./konst-fassungen";
@@ -195,7 +195,7 @@ describe("der Importtisch", () => {
     expect(l.vorschau.packs[0]).toMatchObject({ id: "fremd-pack", source: "carried" });
     expect(l.zuSpeichern.packs.map((p) => p.id)).toEqual(["fremd-pack"]);
   });
-  test("gleiche Id, anderer Hash: lokal bleibt, mitgereist landet unter id@hash8", async () => {
+  test("gleiche Id, anderer Hash: lokal bleibt, mitgereist landet unter id-hash8", async () => {
     const dir = frisch();
     const alt = "# Alt\n\nAnderer Text";
     schreibShelf(dir, { version: 1, packs: [{ kind: "pack", id: "fremd-pack", hash: hashText(alt), text: alt, useWhen: "x", sources: [] }], concepts: [] });
@@ -203,9 +203,69 @@ describe("der Importtisch", () => {
     const l = await loeseBausteine(d, { bibliothek: () => ({ ...SEAT, packs: [] }) }, dir);
     if (typeof l === "string") throw new Error(l);
     const kollision = l.vorschau.collisions[0]!;
-    expect([kollision.id, kollision.neu]).toEqual(["fremd-pack", `fremd-pack@${hashText("# Neu\n\nNeuer Text").slice(0, 8)}`]);
+    expect([kollision.id, kollision.neu]).toEqual(["fremd-pack", `fremd-pack-${hashText("# Neu\n\nNeuer Text").slice(0, 8)}`]);
     expect(l.datei.packs.find((p) => p.id === kollision.neu)?.text).toBe("# Neu\n\nNeuer Text");
     expect(liesShelf(dir).packs[0]!.text).toBe(alt);
+  });
+  test("eine ältere Datei trägt die alte Kollisionsform id@hash8 wörtlich: der Import normiert sie und sagt es in der Vorschau", async () => {
+    const dir = frisch();
+    const text = "# Neu\n\nNeuer Text";
+    const d = await setupMit("fremd-pack", text);
+    const alt = `fremd-pack@${hashText(text).slice(0, 8)}`;
+    // die Datei mit der alten Kennung trägt ihren eigenen Hash (ein echter Export vor der Korrektur täte dasselbe)
+    const altDatei = mitSetupHash({ ...d, packs: d.packs.map((p) => ({ ...p, id: alt })),
+      seats: d.seats.map((s) => ({ ...s, reads: s.reads.map((r) => r.id === "fremd-pack" ? { ...r, id: alt } : r) })) });
+    const l = await loeseBausteine(altDatei, { bibliothek: () => ({ ...SEAT, packs: [] }) }, dir);
+    if (typeof l === "string") throw new Error(l);
+    expect(l.vorschau.hinweise).toEqual([`${alt} arrives as fremd-pack-${hashText(text).slice(0, 8)} (old collision form)`]);
+    expect(l.datei.packs[0]!.id).toBe(`fremd-pack-${hashText(text).slice(0, 8)}`);
+    // und der ganze Import trägt den Sitz mit der normierten Kennung durch (vor der Korrektur: 500 am Sitz-Bau, halbes Regal)
+    const r = await importiereSetup(altDatei, { dir, bibliothek: () => ({ ...SEAT, packs: [] }) }, { schreiben: true, jetzt: 7 });
+    expect(r.status).toBe(201);
+    expect(liesShelf(dir).packs[0]).toMatchObject({ id: `fremd-pack-${hashText(text).slice(0, 8)}`, text });
+  });
+  test("eine ältere Datei, deren ROLLE den Pack in der alten Form liest: die Rolle bleibt auf dem Regal lesbar (ihr Hash zählt die umbenannte Kennung)", async () => {
+    const dir = frisch();
+    const text = "# Neu\n\nNeuer Text";
+    const d = await setupMit("fremd-pack", text);
+    const neu = `fremd-pack-${hashText(text).slice(0, 8)}`, alt = `fremd-pack@${hashText(text).slice(0, 8)}`;
+    // eine Datei von Hand gebaut: die Rolle trägt ihren Hash über die alte Kennung, wie ihn jeder Export vor der Korrektur über den Block gerechnet hätte
+    const ohne = { id: "pruefer", name: "Prüfer", start: { titel: "Prüfer", text: "Du prüfst." }, rights: [] as never[],
+      packs: [{ kind: "pack" as const, id: alt, hash: hashText(text) }] };
+    const rolle = { ...ohne, hash: roleHash(ohne) };
+    const altDatei = mitSetupHash({ ...d, packs: d.packs.map((p) => ({ ...p, id: alt })), roles: [rolle],
+      seats: d.seats.map((s) => ({ ...s, start: { ...s.start, role: "pruefer" }, reads: s.reads.map((r) => r.id === "fremd-pack" ? { ...r, id: alt } : r) })) });
+    expect(pruefeSetupDatei(altDatei)).toEqual(altDatei);
+    const r = await importiereSetup(altDatei, { dir, bibliothek: () => ({ ...SEAT, packs: [] }) }, { schreiben: true, jetzt: 7 });
+    expect(r.status).toBe(201);
+    // das Regal gibt die Rolle beim Lesen wieder her: liesShelf lehnt eine Rolle ab, deren Hash nicht zu ihrem Block passt
+    const stein = roleStein("pruefer", dir, "/nonexistent");
+    expect(stein?.role.id).toBe("pruefer");
+    expect(stein?.role.packs).toEqual([{ kind: "pack", id: neu, hash: hashText(text) }]);
+    expect(stein?.role.hash).toBe(roleHash({ ...stein!.role, hash: undefined } as never));
+    expect(stein?.packs.map((p) => p.id)).toEqual([neu]);
+  });
+  test("ein Import, der nicht fertig wird, hinterlässt das Regal, wie es war", async () => {
+    const dir = frisch();
+    const merker = "# Merker\n\nNur ich.";
+    schreibShelf(dir, { version: 1, packs: [{ kind: "pack", id: "merker", hash: hashText(merker), text: merker, useWhen: "x", sources: [] }], concepts: [] });
+    const vorher = readFileSync(setupShelfPfad(dir), "utf8");
+    // ein Rundlauf in den Meldelinien besteht die Datei-Prüfung (dort wird nur ein Dangling abgelehnt)
+    // und fällt erst am Sitz-Bau (k15-import: „the reporting lines form a cycle“) — nach dem Regal-Schreiben;
+    // der Sitz trägt einen mitgereisten Pack, damit der abgebrochene Import am Regal sichtbar wäre
+    const form = { fleet: "konstellation", format: 1, name: "Rundlauf", positionen: [
+      { id: "bauer", name: "Bauer", meldetAn: "pruefer", profil: { id: "p1", rolle: "nur-ordner", datei: { titel: "b.md", abschnitte: [{ titel: "", text: "Du baust." }] } },
+        sitz: { liest: [{ id: "rund-pack", weg: "start", quellen: [{ pfad: "x.md", anker: "# X" }], wofuer: "lies mich beim Bauen", text: "# Rund\n\nPack" }], persoenlich: [], darf: { rechte: null, modus: "auto" }, notizbuch: null } },
+      { id: "pruefer", name: "Prüfer", meldetAn: "bauer", profil: { id: "p2", rolle: "nur-ordner" } }] };
+    const made = setupAusKonstellation(form, form);
+    if (typeof made === "string") throw new Error(made);
+    const v = await importiereSetup(made.datei, { dir, bibliothek: () => SEAT }, { schreiben: false });
+    expect(v.status).toBe(200);
+    const r = await importiereSetup(made.datei, { dir, bibliothek: () => SEAT }, { schreiben: true, jetzt: 7 });
+    expect(r.status).toBe(500);
+    expect((r.body as Record<string, unknown>).error).toContain("cycle");
+    expect(readFileSync(setupShelfPfad(dir), "utf8")).toBe(vorher);
+    expect(liesShelf(dir).packs.map((p) => p.id)).toEqual(["merker"]);
   });
   test("ein leerer persönlicher Platz wird genannt, nicht mit fremdem Text gefüllt", async () => {
     const dir = frisch();

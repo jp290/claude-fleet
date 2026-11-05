@@ -10,7 +10,9 @@ import { importKonst } from "../src/k15-import";
 import { baueFassung } from "./fassung";
 import { fassungsHash } from "./konst-fassungen";
 import type { Lauf } from "./laeufe";
-import { dateiFuer, leerePlaetze, leererPlatzZeilen, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzWissen, type DateiQuellen, type SitzStart } from "./sitz-reise";
+import { dateiFuer, leerePlaetze, leererPlatzZeilen, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzStartGeladen, sitzWissen, type DateiQuellen, type SitzStart } from "./sitz-reise";
+import { roleHash, schreibShelf, setupAusKonstellation } from "./setup-datei";
+import type { RechtId } from "../session-rechte";
 import type { Oeffnerin } from "./kind-weite";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { rechteRegeln, type Rechte } from "../session-rechte";
@@ -43,8 +45,8 @@ const quellen = (o: Partial<DateiQuellen> = {}): DateiQuellen => ({ bibliothek: 
   notizbuch: async (profil) => profil === "bauer" ? { index: INDEX, dateien: [{ datei: "lauf-dauer.md", text: NOTIZ_PROJEKT }, { datei: "owner-stil.md", text: NOTIZ_OWNER }] } : null, ...o });
 const PROFILE = [...PROFILE0, BAUER];
 
-async function datei(k = K): Promise<{ text: string; obj: Record<string, unknown>; hinweise: string[] }> {
-  const d = await dateiFuer(form(k, PROFILE), quellen());
+async function datei(k = K, profile: readonly Profil[] = PROFILE): Promise<{ text: string; obj: Record<string, unknown>; hinweise: string[] }> {
+  const d = await dateiFuer(form(k, profile), quellen());
   if (typeof d === "string") throw new Error(d);
   return { text: JSON.stringify(d.datei, null, 2), obj: d.datei, hinweise: d.hinweise };
 }
@@ -248,5 +250,78 @@ describe("das Darf aus der Datei ist an der Self-Tür nie weiter als die Öffner
     expect(rechteAnDerTuer(r("lesen"), r("deployen"), "claude", auto(r("lesen")))).toEqual({ ok: true, rechte: r("lesen") });
     expect(rechteAnDerTuer(null, r("deployen"), "claude", null)).toEqual({ ok: true, rechte: r("deployen") });
     expect(rechteAnDerTuer(null, r("deployen"), "claude", { ...auto(null), modus: "bypassPermissions" })).toEqual({ ok: true, rechte: r("deployen") });
+  });
+});
+
+// Schritt 6, Auftrag 2: ein pi-Sitz reist und startet an seiner Position. Der Export streicht seinen Sitz-Block nicht mehr —
+// Fleet hängt auch einem pi-Sitz seinen Start als Datei an (server.ts#piStartDatei), also liest er Zweck, Lesestoff und
+// Rechtezeile daraus wie Claude Code. Die Tür nimmt sitz für die Familien mit dieser Datei (claude, pi), und der geladene
+// Stand behält den Block für dieselben Familien.
+describe("ein pi-Sitz reist ganz und startet an seiner Position", () => {
+  const FINDER: Profil = { ...PROFILE0.find((p) => p.id === "eigen")!, id: "finder", name: "Finder", autor: "du",
+    agent: "pi-zai", modell: "glm-5.3-flash", effort: "max", datei: undefined };
+  const PI_SITZ = {
+    liest: [{ id: "fleet-doors", weg: "start" as const, quellen: [] as { pfad: string; anker: string }[], wofuer: "Fleet's doors",
+      text: "# Fleet's doors\n\nA seat reads its doors here." }],
+    persoenlich: [], darf: { rechte: { stufe: "bauen" as const, an: [] as string[], aus: [] as string[] }, modus: "auto" },
+    rolle: "prover", notizbuch: null, richtung: { text: null, personal: true as const } };
+  const mitPi = (fremd = true): Konst => ({ ...K, wurzeln: [pos("bauer", "Bauer", "bauer",
+    { kids: fremd ? [{ ...pos("finder", "Finder", "finder"), sitz: PI_SITZ }, pos("fremd", "Fremd", "gibtsnicht")] : [{ ...pos("finder", "Finder", "finder"), sitz: PI_SITZ }] })] });
+
+  test("der Export trägt den Sitz-Block eines pi-Sitzes ganz; nur der bloße Verweis bleibt leicht", async () => {
+    const d = await dateiFuer(form(mitPi(), [...PROFILE, FINDER]), quellen());
+    if (typeof d === "string") throw new Error(d);
+    const positionen = d.datei.positionen as Record<string, unknown>[];
+    const finder = positionen.find((p) => p.id === "finder")!;
+    expect(d.hinweise.some((h) => h.includes("kein Sitz-Block") && h.includes("Finder"))).toBe(false);
+    const sitz = finder.sitz as { liest: { id: string }[]; darf: { rechte: unknown; rolle?: string[] }; rolle?: string };
+    expect([sitz.liest.map((l) => l.id), sitz.darf.rechte, sitz.rolle, sitz.darf.rolle])
+      .toEqual([["fleet-doors"], { stufe: "bauen", an: [], aus: [] }, "prover", undefined]);
+    // ein bloßer Verweis (kein Profil in der gespeicherten Form) bleibt ohne Sitz-Block und sagt es
+    const arm = await dateiFuer({ id: "k9", name: "Arm", positionen: [{ id: "fremd", name: "Fremd" }] } as unknown as Record<string, unknown>, quellen());
+    if (typeof arm === "string") throw new Error(arm);
+    const verweis = (arm.datei.positionen as Record<string, unknown>[]).find((p) => p.id === "fremd")!;
+    expect(["sitz" in verweis, arm.hinweise]).toEqual([false, ["Fremd: nur als Verweis exportiert; kein Sitz-Block"]]);
+    // auf B kommt der Block ganz an: Lesestoff, Rechte, Rolle, Richtung
+    const imp = importKonst(JSON.stringify(d.datei), PROFILE0, 7);
+    if (typeof imp === "string") throw new Error(imp);
+    const angekommen = imp.k.wurzeln[0]!.kids!.find((x) => x.id === "finder")!.sitz!;
+    expect([angekommen.liest.map((l) => l.id), angekommen.darf.rechte?.stufe, angekommen.rolle])
+      .toEqual([["fleet-doors"], "bauen", "prover"]);
+  });
+
+  test("die Rolle eines pi-Sitzes reist als Rollenstein in der Datei", async () => {
+    const d = await dateiFuer(form(mitPi(false), [...PROFILE, FINDER]), quellen());
+    if (typeof d === "string") throw new Error(d);
+    const dir = mkdtempSync(join(tmpdir(), "sitz-pi-rolle-"));
+    const start = { titel: "Prover", text: "# Prover\n\nDu prüfst." };
+    const rolle = { id: "prover", name: "Prover", hash: "", start, rights: [] as RechtId[], packs: [] };
+    schreibShelf(dir, { version: 1, packs: [], concepts: [], roles: [{ ...rolle, hash: roleHash(rolle) }] });
+    const setup = setupAusKonstellation(d.datei, { name: "Team" }, [], { dir });
+    if (typeof setup === "string") throw new Error(setup);
+    const prover = setup.datei.seats.find((s) => s.id === "finder")!;
+    expect([setup.datei.roles.map((r) => r.id), prover.start.role, prover.who]).toEqual([["prover"], "prover",
+      { harness: "pi-zai", model: "glm-5.3-flash", effort: "max" }]);
+  });
+
+  test("die Tür nimmt den sitz eines pi-Sitzes an und lehnt einen Harness ohne Startdatei ab", async () => {
+    const imp = importKonst((await datei(mitPi(), [...PROFILE, FINDER])).text, PROFILE0, 1792000000000);
+    if (typeof imp === "string") throw new Error(imp);
+    const dir = mkdtempSync(join(tmpdir(), "sitz-pi-tuer-"));
+    writeFileSync(join(dir, SPEICHER_DATEI), JSON.stringify({ fassungen: [], packs: [], profile: [], konstellationen: [form(imp.k, [...PROFILE0, ...imp.neueProfile])] }));
+    const t = await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "pi-zai", dir, null, () => false);
+    if (!t.ok) throw new Error(t.error);
+    expect([t.sitz?.liest.map((l) => l.id), t.sitz?.rolle, t.rechte?.stufe]).toEqual([["fleet-doors"], "prover", "bauen"]);
+    expect((await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "pi-deepseek", dir, null, () => false)).ok).toBe(true);
+    const codex = await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "codex", dir, null, () => false);
+    expect(codex.ok).toBe(false);
+    if (!codex.ok) expect(codex.error).toBe("harness codex takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code and pi feature; this harness reads none of it");
+  });
+
+  test("der geladene Stand behält den mitgereisten Block für claude und pi, für keinen anderen", () => {
+    const roh = { konst: "k1", pos: "finder", herkunft: null, liest: [], persoenlich: [], block: true, auftrag: null };
+    expect(sitzStartGeladen(roh, "pi-zai")?.pos).toBe("finder");
+    expect(sitzStartGeladen(roh, "claude")?.pos).toBe("finder");
+    expect(sitzStartGeladen(roh, "codex")).toBe(null);
   });
 });

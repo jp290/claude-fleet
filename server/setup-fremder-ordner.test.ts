@@ -63,7 +63,7 @@ describe("ein importierter Sitz öffnet im fremden Ordner", () => {
       post("/api/slots/1/open", { cwd: f.repo, agent: "$1.agent.id" }),
       get("/api/slots/1/fassung?anlass=laufend"),
     ]);
-    const neu = `testinstanz-abnahme@${hashText(fremderText).slice(0, 8)}`;
+    const neu = `testinstanz-abnahme-${hashText(fremderText).slice(0, 8)}`;
     expect(ok(vorschau).vorschau.collisions).toEqual([{ kind: "pack", id: "testinstanz-abnahme", neu }]);
     expect(ok(importiert).agent.wahlen.bibliothek).toEqual([tuerPackId(neu)]);
     // das Regal hält den fremden Text nur unter der neuen Kennung, nie unter der des Registers

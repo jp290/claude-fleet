@@ -838,6 +838,11 @@ interface Harness {
     // the slot's lane branch from Fleet's own record (Slot.worktree.branch), null for a non-lane.
     // Only pi-zai reads it: its fence grants writing that ONE ref, never one read from the worktree.
     laneBranch?: string | null;
+    // the CURRENT occupant's pane-inbox folder (server.ts#paneInboxOccupantDir). Only pi-zai reads it:
+    // its fence opens exactly this one folder READ-ONLY, so the seat can read an overlong delivery
+    // (a succession brief above PASTE_MAX_BYTES is stored there and reaches the pane as a pointer line).
+    // A sibling occupant's folder never opens. Null/absent: no opening, the line stays as it was.
+    paneInboxDir?: string | null;
     // the MCP servers the founding plan's Zusaetze bring (context-plan.ts#planMcpServers). Only an
     // adapter whose CONTEXT_PACK_MCP_ANSCHLUSS row is `apply` reads it — today claude alone.
     packMcp?: readonly ContextPackMcpServer[];
@@ -1365,7 +1370,8 @@ function piZaiDevPath(): string {
 // null = the fence cannot be BUILT for this cwd; the spawn line then starts no pi (PI_ZAI_FENCE_FAILED).
 // The agent home and the key file are the only things a Pi seat behind this fence may differ in
 // (pi-zai, pi-deepseek): they are parameters, so a second seat cannot grow a second, drifting fence.
-function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBranch: string | null): PiZaiFenceInput {
+function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBranch: string | null,
+  paneInbox: string | null = null): PiZaiFenceInput {
   const home = realpathLoose(HOME);
   const realCwd = realpathLoose(cwd);
   return {
@@ -1375,14 +1381,15 @@ function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBra
     denyRoots: PI_ZAI_DENY_ROOTS,
     tmpRoots: piZaiTmpRoots(), ownTmp: piZaiTmpFor(realpathLoose("/tmp"), realCwd),
     suiteLock: realpathLoose(SUITE_LOCK), toolRoots: piZaiToolRoots(home), git: piZaiGitOf(realCwd, laneBranch),
+    paneInbox: paneInbox ? realpathLoose(paneInbox) : null,
     userTemp: piZaiUserTemp(), darwin: process.platform === "darwin",
   };
 }
-function piZaiFenceInput(cwd: string, laneBranch: string | null): PiZaiFenceInput {
-  return piFenceInputFor(PI_ZAI_AGENT_DIR, PI_ZAI_KEY_FILE, cwd, laneBranch);
+function piZaiFenceInput(cwd: string, laneBranch: string | null, paneInbox: string | null = null): PiZaiFenceInput {
+  return piFenceInputFor(PI_ZAI_AGENT_DIR, PI_ZAI_KEY_FILE, cwd, laneBranch, paneInbox);
 }
-function piZaiFenceFor(cwd: string, laneBranch: string | null): string | null {
-  return piZaiFenceProfile(piZaiFenceInput(cwd, laneBranch));
+function piZaiFenceFor(cwd: string, laneBranch: string | null, paneInbox: string | null = null): string | null {
+  return piZaiFenceProfile(piZaiFenceInput(cwd, laneBranch, paneInbox));
 }
 // The pane's one line when pi is NOT started because its fence failed — unbuildable, or the self-test
 // at /usr/bin/true refused it (sandbox-exec missing: not found; invalid profile: exit 65, f18c1ec).
@@ -1603,9 +1610,9 @@ function piFenceBwrapFor(o: { fenceBwrap?: string | null }): string | null {
   return o.fenceBwrap === undefined ? PI_ZAI_BWRAP : o.fenceBwrap;
 }
 function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
-  o: { cwd: string; laneBranch?: string | null; fenceBwrap?: string | null }, cmd: string): string {
+  o: { cwd: string; laneBranch?: string | null; fenceBwrap?: string | null; paneInboxDir?: string | null }, cmd: string): string {
   const bwrap = piFenceBwrapFor(o);
-  const bw = bwrap ? piZaiBwrapArgs(piFenceInputFor(seat.agentDir, seat.keyFile, o.cwd, o.laneBranch ?? null)) : null;
+  const bw = bwrap ? piZaiBwrapArgs(piFenceInputFor(seat.agentDir, seat.keyFile, o.cwd, o.laneBranch ?? null, o.paneInboxDir ?? null)) : null;
   if (!bwrap || !bw || [bwrap, ...bw.args, ...bw.mkdirs].some((x) => x.includes("'") || x.includes("\n"))) {
     console.error(`${seat.prefix}: no bwrap fence buildable for ${o.cwd} - pi not started`);
     return `${guard}printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}`;
@@ -1613,9 +1620,15 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
   const own = piZaiTmpFor(realpathLoose("/tmp"), realpathLoose(o.cwd));
   const auth = `${seat.agentDir}/auth.json`;
   const q = (x: string): string => `'${x}'`;
+  // the pane-inbox folder is made in the OWNER-ONLY group (umask 077), like the pane's temp home, and
+  // left out of the plain mkdirs above it — the server creates the same folder 0700 (storePaneInboxText),
+  // and a pane-made world-listable folder would read differently from that. It must exist before bwrap
+  // runs: the builder's bind needs its source, even while the folder is still empty.
+  const inboxMk = o.paneInboxDir ? ` '${o.paneInboxDir}'` : "";
+  const mkdirs = bw.mkdirs.filter((d) => d !== o.paneInboxDir);
   return `${guard}fleet_pz() { ${q(bwrap)} ${bw.args.map(q).join(" ")} "$@"; }; `
-    + `{ mkdir -p '${seat.agentDir}/sessions/${piSessionSlug(realpathLoose(o.cwd))}' ${bw.mkdirs.map(q).join(" ")} `
-    + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp') && { [ -e '${auth}' ] || printf '{}' > '${auth}'; } && fleet_pz /usr/bin/true; } `
+    + `{ mkdir -p '${seat.agentDir}/sessions/${piSessionSlug(realpathLoose(o.cwd))}' ${mkdirs.map(q).join(" ")} `
+    + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp'${inboxMk}) && { [ -e '${auth}' ] || printf '{}' > '${auth}'; } && fleet_pz /usr/bin/true; } `
     + `|| { printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
     + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
     + `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false `
@@ -1667,7 +1680,7 @@ const PI_ZAI_HARNESS: Harness = {
     // while the key FILE stays denied to pi and every child (trap (a) of the measurement). The
     // session dir is created out here because the fence denies creating it under sessions/.
     if (piFenceBwrapFor(o)) return piZaiBwrapLine(guard, o, cmd);
-    const profile = piZaiFenceFor(o.cwd, o.laneBranch ?? null);
+    const profile = piZaiFenceFor(o.cwd, o.laneBranch ?? null, o.paneInboxDir ?? null);
     if (!profile) {
       console.error(`pi-zai: no read fence buildable for ${o.cwd} — pi not started`);
       return `${guard}printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}`;
@@ -11575,6 +11588,9 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // from anything else would grant a directory the pane is not in.
         `${selfExport}${stewardExport}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, model: occupant.model,
           effort: occupant.effort, cwd: occupant.cwd, ...boxFor(occupant),
+          // the pane-inbox folder of THIS occupant: the fence reads it (pi-zai alone), so a seat can
+          // read the overlong deliveries stored for it — the succession brief included
+          paneInboxDir: paneInboxOccupantDir(occupant.slot, occupant.openedAt),
           // the MCP profile is a LANE property only: a MAIN or plain session keeps its ambient MCPs
           browserMcp: !s.worktree || occupant.browser, context: occupant.context, permissions: po.permissions, fleetCheckout,
           webSearch: h.id === "codex" && occupant.webSearch, laneBranch: s.worktree?.branch ?? s.boardBranch?.branch ?? null, projectDocMaxBytes,
@@ -11897,7 +11913,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   const pi = harnessFamilie(h.id) === "pi";
   s.rechte = rechteFuerHarness(rechte, h.id); // server rights on every harness; the four switches stay Claude's (Owner 2026-10-26)
   s.agentMd = h.id === "claude" || pi ? agentMd : null; // ...nor its Agent-MD (a pi seat keeps the purpose it reads)
-  s.sitz = h.id === "claude" ? sitz : null; // ...nor what an imported seat reads
+  s.sitz = h.id === "claude" || pi ? sitz : null; // ...nor what an imported seat reads (a pi seat reads it in its start file, server.ts#piStartDatei)
   s.bibliothek = h.id === "claude" || pi ? bibliothek : null; // ...nor its choice of Fleet's library (pi reads it in its start file)
   s.notizbuchWahl = h.id === "claude" ? notizbuchWahl : null; // ...nor its choice of notebook
   s.permissionMode = h.id === "claude" ? permissionMode : null; // ...nor its choice of permission mode
@@ -13222,6 +13238,10 @@ async function waitForWsInputTestLatch(bound: { occupant: SlotStreamOccupant; pa
 // always taken, and everything above it on the path that cannot lose a head.
 const PASTE_MAX_BYTES = 32 * 1024;
 const PANE_INBOX_DIR = `${STREAM_DIR}/pane-inbox`;
+// ONE derivation of an occupant's pane-inbox folder name, read by the writer (storePaneInboxText) and
+// the spawn (ensureSlot → piFenceInputFor): the fence opens exactly this folder and never a sibling's,
+// so both sides must not grow a second, drifting copy of the name.
+const paneInboxOccupantDir = (slot: number, openedAt: number): string => `${PANE_INBOX_DIR}/slot${slot}-${openedAt}`;
 
 // Stores `text` for this slot's CURRENT occupant and returns the one line that replaces the paste.
 // Content-addressed inside the occupant's folder, so a retried send of the same text writes the
@@ -13231,7 +13251,7 @@ function storePaneInboxText(s: Slot, text: string, path: SendPath, notice?: stri
   if (!occupant) throw new Error("slot unavailable for send");
   const bytes = Buffer.byteLength(text, "utf8");
   const sha = createHash("sha256").update(text, "utf8").digest("hex");
-  const dir = `${PANE_INBOX_DIR}/slot${occupant.slot}-${occupant.openedAt}`;
+  const dir = paneInboxOccupantDir(occupant.slot, occupant.openedAt);
   const file = `${dir}/${sha.slice(0, 16)}.txt`;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(file, text, { mode: 0o600 });

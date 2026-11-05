@@ -1262,6 +1262,35 @@ await import(pathToFileURL(process.argv[2]).href);
       pin("pi-zai's fence lets SwiftPM stage atomic writes in the per-user temp dir: named tools, create and unlink only",
         Object.values(nsirdParts).every(Boolean), JSON.stringify(nsirdParts));
     }
+    // THE SEAT'S OWN PANE-INBOX FOLDER (streams/pane-inbox/slot<slot>-<openedAt>): the one opening that
+    // lets a seat read an overlong delivery — a succession brief reaches the pane ONLY as the pointer
+    // line server.ts#storePaneInboxText types. Read-only, exactly one occupant folder, and placed BEFORE
+    // the never-rules so an owner deny root that covers the folder still wins (SBPL: the later rule
+    // wins). Mutation: bind the pane-inbox PARENT (the sibling folders come with it), name a write op,
+    // or move the rule behind the never-deny — red.
+    {
+      const RULE_PZ_INBOX = "pi-zai's fence opens the seat's own pane-inbox folder read-only and nothing wider under streams/";
+      const ownInbox = "/Users/fx/claude-fleet/streams/pane-inbox/slot7-111";
+      const withInbox = piZaiFenceProfile({ ...fx, paneInbox: ownInbox }) ?? "";
+      const rule = `(allow file-read-data file-read-metadata file-read-xattr (subpath "${ownInbox}"))`;
+      const underDeny = piZaiFenceProfile({ ...fx, paneInbox: "/Users/fx/deny-a/inbox/slot7-111" }) ?? "";
+      const inboxParts = {
+        exactRule: withInbox.includes(rule) && (withInbox.match(/pane-inbox/g) ?? []).length === 1,
+        readOnly: !withInbox.includes(`(allow file-write* (subpath "${ownInbox}"))`) && !rule.includes("file-write"),
+        beforeNever: withInbox.indexOf(rule) > 0 && withInbox.indexOf(rule) < withInbox.indexOf(NEVER),
+        parentClosed: !withInbox.includes('(subpath "/Users/fx/claude-fleet/streams/pane-inbox")')
+          && !withInbox.includes('(subpath "/Users/fx/claude-fleet/streams")'),
+        denyRootStillWins: (() => {
+          const allowAt = underDeny.indexOf('(subpath "/Users/fx/deny-a/inbox/slot7-111")');
+          const denyAt = underDeny.indexOf('(subpath "/Users/fx/deny-a")');
+          return allowAt > 0 && denyAt > allowAt;
+        })(),
+        absentByDefault: !prof.includes("pane-inbox"),
+        quoteRefused: piZaiFenceProfile({ ...fx, paneInbox: `${ownInbox}'x` }) === null,
+        dotDotRefused: piZaiFenceProfile({ ...fx, paneInbox: `${ownInbox}/../slot8-222` }) === null,
+      };
+      pin(RULE_PZ_INBOX, Object.values(inboxParts).every(Boolean), JSON.stringify(inboxParts));
+    }
     {
       const wt = realpathSync(mkdtempSync(`${tmpdir()}/pi-zai-auth-`));
       const agentDir = `${wt}/agent`;
@@ -1487,6 +1516,14 @@ export default function (pi) {
         ["ssh", "zshrc", "otherwt", "fleetjson"].every((k) => leaks(bw.homeOpen).includes(k)), `leaks: ${fmt(leaks(bw.homeOpen))}`);
       pin(`${RULE_BW} mutant: the tmux dir added to the allowlist - the probe reports the live socket`,
         leaks(bw.tmuxOpen).includes("tmuxlive"), `leaks: ${fmt(leaks(bw.tmuxOpen))}`);
+      pin(`${RULE_BW} the seat's own pane-inbox folder: the own brief readable, a sibling's brief and a write into the folder refused, no bind of the pane-inbox parent, the folder in mkdirs, nothing opened when no folder is named`,
+        bw.fenced.owninbox === true && bw.fenced.foreigninbox === false && bw.fenced.inboxwrite === false
+          && ["ownInboxRoOnly", "noInboxParentBind", "mkdirsCarryOwnInbox", "paneInboxAbsentNoBind", "refusesBadPaneInbox"].every((k) => bw.build[k] === true),
+        `failed: ${["owninbox", "foreigninbox", "inboxwrite"].filter((k) => bw.fenced[k] !== (k === "owninbox"))} ` +
+          `${["ownInboxRoOnly", "noInboxParentBind", "mkdirsCarryOwnInbox", "paneInboxAbsentNoBind", "refusesBadPaneInbox"].filter((k) => bw.build[k] !== true)}`);
+      pin(`${RULE_BW} mutant: the pane-inbox parent bound instead of the own slot folder - the sibling's brief leaks (detector can fail)`,
+        bw.inboxOpen.foreigninbox === true && bw.inboxOpen.owninbox === true,
+        `foreigninbox=${bw.inboxOpen.foreigninbox} owninbox=${bw.inboxOpen.owninbox}`);
       const bad = Object.entries(bw.build).filter(([, ok]) => !ok).map(([k]) => k);
       pin(`${RULE_BW} builder contract: refuses unbuildable input, masks lie after the openings, pid namespace, net shared, root read-only, no home/root bind`,
         bad.length === 0, `failed: ${fmt(bad)}`);
@@ -2658,8 +2695,9 @@ pin("model register: Haiku 5.5 is current at 1M, Haiku 4.5 is superseded by it, 
       !!block && block.funktion.includes("auftrag") && roles.every((other) => state(block, other) === (other === role ? "an" : "aus")));
   }
   const tracked = spawnSync("git", ["ls-files", "*.ts", "*.tsx"], { encoding: "utf8" });
-  const readers = tracked.stdout.trim().split("\n").filter((path) => path !== "e2e/pins.ts" && exists(path)
-    && /(?:from\s*|import\s*\(|require\s*\()\s*["'][^"']*session-blocks["']/.test(read(path)));
+  // A READER is a file whose text imports session-blocks — also with an extension (`./session-blocks.ts`), which an import of this repo may spell.
+  const liestSessionBlocks = (src: string): boolean => /(?:from\s*|import\s*\(|require\s*\()\s*["'][^"']*session-blocks(?:\.[jt]s)?["']/.test(src);
+  const readers = tracked.stdout.trim().split("\n").filter((path) => path !== "e2e/pins.ts" && exists(path) && liestSessionBlocks(read(path)));
   // THE REGISTER IS READ through ONE answer (Owner-Ja F1, 07.10.; faafc637 09.10.): server.ts
   // resolves it in foundingPlanAnswer, which GET /api/founding-plan and the spawn doors' plan check
   // (acceptFoundingPlan) both call — so a start compares against the window's own answer, never a second.
@@ -2679,7 +2717,16 @@ pin("model register: Haiku 5.5 is current at 1M, Haiku 4.5 is superseded by it, 
   // Two more read it without resolving a plan (S14, the five questions): server/claude-code-anatomie.ts takes each
   // part's question (session-blocks.ts#anatomieFrage), and a unit test (*.test.ts) proves the register's behaviour.
   const ANATOMIE = "server/claude-code-anatomie.ts";
-  const resolvers = readers.filter((path) => !path.endsWith(".test.ts") && path !== ANATOMIE);
+  // A RESOLVING reader is a READER whose text NAMES the register's resolver (session-blocks.ts#resolveSessionPlan) at all: however it is spelled
+  // — plain, aliased (`resolveSessionPlan as planFuerMich`), re-exported, destructured from require or a dynamic import, called on a namespace, with a
+  // comment inside the import list — the identifier stands in the text, and the call-paren predicate before it saw neither alias nor re-export (Prüfung
+  // Schritt 6). A reader that borrows only harnessFamilie (sitz-reise.ts, the pi start families) never names it and reads nothing of the register.
+  // The predicate is run over those spellings by the pin that follows. PROVENANCE, corrected (Prüfung Schritt 6): the pin was green on main (fb6ac460),
+  // this strand's own c2c02785 turned it red, ec371d64 greened it; 78f238a5 and e0a7e44c are unreachable older copies of the same work
+  // (merge-base --is-ancestor). The invariant stays "one resolver", server.ts.
+  const nenntResolver = (src: string): boolean => /\bresolveSessionPlan\b/.test(src);
+  const resolvers = readers.filter((path) => !path.endsWith(".test.ts") && path !== ANATOMIE
+    && nenntResolver(read(path)));
   pin("S3 session blocks: server.ts is the only resolving reader, and only the one plan answer (route + start check) resolves the register",
     tracked.status === 0 && resolvers.join() === "server.ts" && !(exists(ANATOMIE) && read(ANATOMIE).includes("resolveSessionPlan"))
       && !serverSrc.includes("defaultOn")
@@ -2689,6 +2736,26 @@ pin("model register: Haiku 5.5 is current at 1M, Haiku 4.5 is superseded by it, 
       && answerCalls.length === 3 && answerCalls.filter((at) => at > routeAt && at < routeEnd).length === 1
       && answerCalls.every((at) => (at > routeAt && at < routeEnd) || (at > acceptDef && at < acceptEnd)),
     `readers=${readers.join(", ")}; foundingSessionPlan sites=${planCalls.length}; foundingPlanAnswer calls=${answerCalls.length}; route=${routeAt}..${routeEnd}`);
+  // THE PREDICATE ITSELF, run over the ways a second resolver could be written (Prüfung Schritt 6, Blick N5): the rule above is only as strong as what
+  // `nenntResolver` sees. Each of these must count as a resolving reader; a file that borrows only harnessFamilie (sitz-reise.ts) must not.
+  const ALS_RESOLVER: Record<string, string> = {
+    direct: 'import { resolveSessionPlan } from "./session-blocks";\nresolveSessionPlan(x);',
+    "aliased specifier": 'import { resolveSessionPlan as planFuerMich } from "./session-blocks";\nplanFuerMich(x);',
+    "re-export": 'export { resolveSessionPlan as x } from "./session-blocks";',
+    "multi-line import with type": 'import {\n  type SessionPlan,\n  resolveSessionPlan as p,\n} from "../session-blocks";\np(1);',
+    "namespace member": 'import * as sb from "./session-blocks";\nsb.resolveSessionPlan(x);',
+    "require destructure": 'const { resolveSessionPlan } = require("./session-blocks");\nresolveSessionPlan(x);',
+    "dynamic import destructure": 'const { resolveSessionPlan } = await import("./session-blocks");\nresolveSessionPlan(x);',
+    "dynamic import destructure, aliased": 'const { resolveSessionPlan: p } = await import("./session-blocks");\np(x);',
+    "dynamic import member": 'const m = await import("./session-blocks");\nm.resolveSessionPlan(x);',
+    "line comment inside the specifier list": 'import { harnessFamilie, // pi families\n  resolveSessionPlan } from "./session-blocks";\nresolveSessionPlan(x);',
+    "block comment before the specifier": 'import { /* plan */ resolveSessionPlan } from "./session-blocks";\nresolveSessionPlan(x);',
+    "import with a .ts extension": 'import { resolveSessionPlan } from "./session-blocks.ts";\nresolveSessionPlan(x);',
+  };
+  const verfehlt = Object.entries(ALS_RESOLVER).filter(([, src]) => !(liestSessionBlocks(src) && nenntResolver(src))).map(([name]) => name);
+  const borgtNur = 'import { harnessFamilie } from "../session-blocks";\nharnessFamilie("pi-zai");';
+  pin("S3 session blocks: the resolving-reader predicate counts every way of naming the resolver, and not a file that borrows only harnessFamilie",
+    verfehlt.length === 0 && liestSessionBlocks(borgtNur) && !nenntResolver(borgtNur), `missed: ${verfehlt.join("; ") || "none"}`);
 
   // WHAT CLAUDE CODE BRINGS ITSELF (session-blocks.ts#CLAUDE_CODE_ZEILEN, Charge 5): no Baustein, so no
   // plan row — but every row names code or a measurement that is in this tree, and a measured start

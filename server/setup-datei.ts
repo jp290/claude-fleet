@@ -14,7 +14,7 @@
 // keinen Link. Der Setup-Hash dieses Schritts ist der kanonische Hash des Setup-Körpers; die zwei finalen Hashes sind
 // Schritt 4, und diese Datei lässt ihnen den Körper und die Felder bereit.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CONTEXT_PACKS } from "../context-packs";
 import { PROFILE0, exportObjekt, type Konst, type Profil, type Quelle } from "../src/k15-entwurf-modell";
@@ -45,7 +45,7 @@ const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "o
   ? Object.fromEntries(Object.entries(v)) : null;
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 export const hashText = (text: string): string => sha(text);
-/** Die Kennung, unter der ein Pack des Regals an einer Tür gewählt wird: die Kollisionsform `id@hash8` (loeseBausteine) hat an der Tür keinen
+/** Die Kennung, unter der ein Pack des Regals an einer Tür gewählt wird: die alte Kollisionsform `id@hash8` (Regale vor dieser Korrektur) hat an der Tür keinen
  *  Platz (sie ist auch ein Ordnername unter skills/), dort heißt sie `id-hash8`. Jede andere Kennung bleibt, wie sie ist. */
 export const tuerPackId = (id: string): string => id.replace(/@([0-9a-f]{8})$/, "-$1");
 
@@ -874,8 +874,35 @@ async function lokalePacks(dir: string, q: SetupQuellen): Promise<SetupPack[]> {
   return [...shelf, ...ausWissen];
 }
 
-/** Der Importtisch: gleicher Hash = lokale Kopie; neuer Id = mitgereister Text; gleicher Id, anderer Hash = id@hash8. */
+/** Der Importtisch: gleicher Hash = lokale Kopie; neuer Id = mitgereister Text; gleicher Id, anderer Hash = id-hash8 (Kollisionsform, die src/sitz.ts#PACK_ID an einem Sitz besteht).
+ * Eine ältere Datei kann die alte Form `id@hash8` wörtlich tragen (Export vor dieser Korrektur): sie wird vor jedem Vergleich normiert. */
 export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string): Promise<Loesung | string> {
+  // EINE ÄLTERE DATEI MIT `id@hash8` WÖRTLICH (Export vor dieser Korrektur) fiel an src/sitz.ts#PACK_ID beim Sitz-Bau:
+  // die Vorschau nannte `fleet-doors@ea89735f`, der Schreib-Lauf antwortete 500, das Regal blieb halb geschrieben
+  // (Prüfung Schritt 6, D1). Der Import normiert die Kennung vor jedem Vergleich auf die Türform `id-hash8` —
+  // dieselbe Umbenennung, die tuerPackId an einer Tür vollzieht — und nennt sie in der Vorschau.
+  const umbenannt = new Map<string, string>();
+  const sauber = (id: string): string => {
+    const m = /^([a-z0-9][a-z0-9._-]{0,79})@([0-9a-f]{8})$/.exec(id);
+    if (!m) return id;
+    const neu = `${m[1]!.slice(0, 71)}-${m[2]}`;
+    umbenannt.set(id, neu);
+    return neu;
+  };
+  d = {
+    ...d,
+    packs: d.packs.map((p) => p.personal === true ? p : { ...p, id: sauber(p.id) }),
+    concepts: d.concepts.map((c) => ({ ...c, id: sauber(c.id) })),
+    seats: d.seats.map((s) => ({ ...s, reads: s.reads.map((r) => ({ ...r, id: sauber(r.id) })) })),
+    // der Hash einer Rolle zählt ihre Pack-Verweise MIT der Kennung (roleHash): wo die Umbenennung einen Verweis ändert, wird er neu gerechnet — sonst
+    // lehnt liesShelf die Rolle beim Lesen still ab (Blick Schritt 6, N1)
+    roles: d.roles.map((r) => {
+      const packs = r.packs.map((ref) => ({ ...ref, id: sauber(ref.id) }));
+      if (packs.every((ref, i) => ref.id === r.packs[i]!.id)) return { ...r, packs };
+      const { hash: _alt, ...ohne } = r;
+      return { ...ohne, packs, hash: roleHash({ ...ohne, packs }) };
+    }),
+  };
   const lokal = await lokalePacks(dir, q);
   const shelf = liesShelf(dir);
   const neuPacks: SetupPack[] = [], neuConcepts: SetupConcept[] = [], leereAufRegal: SetupPack[] = [];
@@ -884,7 +911,8 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
     seatList: d.seats.map((s) => ({ id: s.id, name: s.name, role: s.start.role ?? null, goal: s.start.goal ?? null })), edges: d.edges.map((e) => ({ ...e })),
     personalPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []), emptyPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []),
     collisions: [], requestedRights: [...d.seats.flatMap((s) => s.may.rechte ? [s.may.rechte] : []), ...d.roles.map((r) => r.rights)],
-    requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights] })), hinweise: [] };
+    requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights] })),
+    hinweise: [...umbenannt.entries()].map(([alt, neu]) => `${alt} arrives as ${neu} (old collision form)`), };
   const packKey = (id: string, hash: string | null): string => `pack|${id}|${hash ?? "personal"}`;
   const frei = (basis: string, vorhanden: ReadonlySet<string>): string => {
     if (!vorhanden.has(basis)) return basis;
@@ -918,7 +946,8 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
     }
     const anders = lokal.find((x) => x.id === p.id && x.hash !== p.hash);
     if (anders) {
-      const id = frei(`${p.id}@${(p.hash ?? "personal").slice(0, 8)}`, idsPack);
+      // die Kollisionsform bleibt in der Kennzeichen-Schreibweise von src/sitz.ts#PACK_ID, sonst fällt der Sitz-Bau (D1)
+      const id = frei(`${p.id.slice(0, 71)}-${(p.hash ?? "personal").slice(0, 8)}`, idsPack);
       idsPack.add(id);
       const block = { ...p, id };
       neuPacks.push(block);
@@ -964,7 +993,8 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       continue;
     }
     if (da && da.id === c.id && da.hash !== c.hash) {
-      const id = frei(`${c.id}@${(c.hash ?? "personal").slice(0, 8)}`, new Set([...lokalKonzepte.map((x) => x.id), ...neuConcepts.map((x) => x.id)]));
+      // wie beim Pack: die Form muss src/sitz.ts#KONZEPT_ID bestehen (höchstens `k-` + 64 Zeichen)
+      const id = frei(`${c.id.slice(0, 57)}-${(c.hash ?? "personal").slice(0, 8)}`, new Set([...lokalKonzepte.map((x) => x.id), ...neuConcepts.map((x) => x.id)]));
       const block = { ...c, id };
       neuConcepts.push(block);
       map.set(k, id);
@@ -1170,12 +1200,14 @@ export async function importiereSetup(raw: unknown, q: SetupQuellen & { dir: str
   const vorschau = { ...loes.vorschau, hinweise: [...gel.hinweise, ...loes.vorschau.hinweise] };
   if (!opts.schreiben) return { status: 200, body: { geschrieben: false, vorschau } };
   const shelf = liesShelf(q.dir);
-  // das Regal hält je (Kennung, Hash) einen Text: ein zweiter Import mit derselben Kennung und anderem Hash ersetzt den ersten nicht
-  schreibShelf(q.dir, { version: 1, packs: [...shelf.packs.filter((p) => !loes.zuSpeichern.packs.some((n) => n.id === p.id && n.hash === p.hash)), ...loes.zuSpeichern.packs],
-    concepts: [...shelf.concepts.filter((c) => !loes.zuSpeichern.concepts.some((n) => n.id === c.id)), ...loes.zuSpeichern.concepts],
-    roles: [...(shelf.roles ?? []).filter((r) => !loes.zuSpeichern.roles?.some((n) => n.id === r.id)), ...(loes.zuSpeichern.roles ?? [])] });
+  const shelfDatei = setupShelfPfad(q.dir);
+  const vorher = existsSync(shelfDatei) ? readFileSync(shelfDatei, "utf8") : null;
   const hinweise = [...vorschau.hinweise];
   try {
+    // das Regal hält je (Kennung, Hash) einen Text: ein zweiter Import mit derselben Kennung und anderem Hash ersetzt den ersten nicht
+    schreibShelf(q.dir, { version: 1, packs: [...shelf.packs.filter((p) => !loes.zuSpeichern.packs.some((n) => n.id === p.id && n.hash === p.hash)), ...loes.zuSpeichern.packs],
+      concepts: [...shelf.concepts.filter((c) => !loes.zuSpeichern.concepts.some((n) => n.id === c.id)), ...loes.zuSpeichern.concepts],
+      roles: [...(shelf.roles ?? []).filter((r) => !loes.zuSpeichern.roles?.some((n) => n.id === r.id)), ...(loes.zuSpeichern.roles ?? [])] });
     // A role seat travels as a seat of a constellation, even when it is the only seat: the owner confirms its rights at
     // POST /api/k15/freigabe on that position, and an imported role never starts in bypass.
     const mitRolle = loes.datei.seats.some((s) => !!s.start.role);
@@ -1186,7 +1218,14 @@ export async function importiereSetup(raw: unknown, q: SetupQuellen & { dir: str
     // persönlicher Platz des Absenders, für den hier kein eigener Text steht): beim Namen, damit der Owner sie sieht
     const weggelassen = [...new Set([...(gel.weggelassen ?? []), ...loes.vorschau.emptyPlaces.filter((x) => x.startsWith("pack:")).map((x) => x.slice(5))])];
     return { status: 201, body: { geschrieben: true, vorschau: { ...vorschau, hinweise }, ...geschrieben, ...(weggelassen.length ? { weggelassen } : {}) } };
-  } catch (e) { return { status: 500, body: { error: e instanceof Error ? e.message : String(e) } }; }
+  } catch (e) {
+    // EIN IMPORT, DER NICHT FERTIG WIRD, HINTERLÄSST DAS REGAL, WIE ES WAR (Prüfung Schritt 6, D1): die Rollen
+    // brauchen ihre Packs auf dem Regal (roleStein liest den Text von dort), darum steht es, bevor der letzte
+    // Sitz steht; wer beim Sitz-Bau fliegt, stellt die alten Bytes wieder her, damit kein halber Import bleibt.
+    if (vorher === null) rmSync(shelfDatei, { force: true });
+    else schreibeAtomar(shelfDatei, vorher);
+    return { status: 500, body: { error: e instanceof Error ? e.message : String(e) } };
+  }
 }
 
 // ---- doors ---------------------------------------------------------------------------------------

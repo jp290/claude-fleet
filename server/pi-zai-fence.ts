@@ -109,6 +109,13 @@ export interface PiZaiFenceInput {
   suiteLock: string;  // e2e-stage.sh#FLEET_SUITE_LOCK's default; it and its `.q` stay read-write
   toolRoots: readonly string[]; // read-only openings inside home: the PATH dirs there, pi's package root
   git: PiZaiGit | null; // piZaiGitOf(cwd)
+  // The CURRENT occupant's own pane-inbox folder (`streams/pane-inbox/slot<slot>-<openedAt>`,
+  // server.ts#paneInboxOccupantDir): over PASTE_MAX_BYTES a delivery is stored WHOLE there and the pane
+  // gets one pointer line naming the file (server.ts#storePaneInboxText) — a succession brief reaches a
+  // seat only through that line, so the fence must let the seat READ its own folder. Nothing else under
+  // streams/ opens: a sibling occupant's folder stays closed. Absent or null: no opening, and the built
+  // profile and argument list stay byte for byte what they were before the field existed.
+  paneInbox?: string | null;
   // darwin's per-user temp dir (`getconf DARWIN_USER_TEMP_DIR`, realpath), inside the closed tmpRoots;
   // names where SwiftPM's atomic writes go (PIZAI_NSIRD_TOOLS). Absent or null: no such opening.
   userTemp?: string | null;
@@ -166,7 +173,8 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
   const userTemp = i.userTemp ?? null;
   if (i.darwin && !(userTemp && i.tmpRoots.includes(dirname(userTemp)))) return null;
   const paths = [...(userTemp ? [userTemp] : []), i.home, i.fleetDir, i.agentDir, i.keyFile, i.cwd, own, ...socks, ...denyRoots,
-    ...i.tmpRoots, i.ownTmp, i.suiteLock, i.tmuxDir, ...i.toolRoots, ...(g ? [g.common, g.admin] : [])];
+    ...i.tmpRoots, i.ownTmp, i.suiteLock, i.tmuxDir, ...i.toolRoots, ...(g ? [g.common, g.admin] : []),
+    ...(i.paneInbox ? [i.paneInbox] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   // the tool roots open READING inside home; one of them equal to or above home would re-open all of it
@@ -226,6 +234,10 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
     // SwiftPM's atomic-write staging dirs in the closed per-user temp dir (PIZAI_NSIRD_TOOLS)
     + (userTemp ? `(allow file-write-create file-write-unlink (regex #"^${rx(userTemp)}/TemporaryItems/NSIRD_`
       + `(${PIZAI_NSIRD_TOOLS.join("|")})_[^/]+(/|$)"))` : "")
+    // THE SEAT'S OWN PANE-INBOX FOLDER, read-only, before the never-rules: a later (C) deny still wins
+    // over it, so a folder under an owner deny root stays closed. No write operation is named: the seat
+    // reads its briefs; what it may write is its worktree, not Fleet's stream state.
+    + (i.paneInbox ? `(allow ${allRead} ${sub(i.paneInbox)})` : "")
     // (B2) THE PI AGENT HOME IS NOT WRITABLE (Mangel 175, owner 31.10.): pi loads code and instructions from it without a trust
     // question and every seat of one adapter shares it, so a write there reaches the next seat that starts. Denied wherever the
     // directory lies (it is under home in production, but nothing here may depend on it); the own session is let back in below,
@@ -343,7 +355,8 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   const exists = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
   if (!i.denyRoots || i.denyRoots.length === 0) return null;
   const g = i.git;
-  const paths = [i.home, i.fleetDir, i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots, ...(g ? [g.common, g.admin] : [])];
+  const paths = [i.home, i.fleetDir, i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
+    ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   if (i.toolRoots.some((p) => p === "/" || i.home === p || i.home.startsWith(`${p}/`))) return null;
@@ -413,6 +426,12 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   // (B) read-write: the lane and the pane's temp home; the pi agent dir below is an overlay, not a read-write bind
   a.push("--bind", i.cwd, i.cwd); open(i.cwd);
   a.push("--bind", i.ownTmp, i.ownTmp); open(i.ownTmp);
+  // THE SEAT'S OWN PANE-INBOX FOLDER (read-only): a bind mounts the DIRECTORY inode, so a brief stored
+  // AFTER the pane started (the succession brief is typed into the running pane) still appears inside.
+  // The outer shell makes the folder first (mkdirs), because a bind without its source refuses to run —
+  // and the whole fence would die with it. Only this one folder: the pane-inbox parent never mounts, so
+  // a sibling occupant's folder does not exist in this sandbox at all.
+  if (i.paneInbox) { mkdirs.push(i.paneInbox); a.push("--ro-bind", i.paneInbox, i.paneInbox); open(i.paneInbox); }
   // THE PI AGENT HOME IS A THROWAWAY COPY-ON-WRITE VIEW (Mangel 175, owner 31.10.): pi loads code and instructions from
   // it WITHOUT a project trust question (settings.json with package paths, extensions/, skills/, prompts/, mcp.json,
   // models.json, SYSTEM.md, AGENTS.md …) and every seat of one adapter shares the directory, so a plain `--bind` let one

@@ -7958,7 +7958,7 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
       if (s.gaveItself?.length) {
         const n = s.gaveItself.length;
         const g = el("span", "gave", `+${n}`);
-        g.title = `gave itself ${n} stone${n === 1 ? "" : "s"} at its start: ${s.gaveItself.map((w) => w === "purpose" ? "its purpose" : `context pack ${w}`).join(", ")}`
+        g.title = `gave itself ${n} stone${n === 1 ? "" : "s"} at its start: ${s.gaveItself.map((w) => w === "purpose" ? "its purpose" : w.startsWith("subagent:") ? `subagent ${w.slice(9)}` : `context pack ${w}`).join(", ")}`
           + " — the board's Info → Setup shows every new line";
         r1.appendChild(g);
       }

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { piSkillsManifest, piSkillsWrite, seatSkillsWrite } from "./sitz-skills";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
+import { rolleSkillSchreiben, unteragentDateien } from "./unteragenten";
 
 const K: SeatKnowledge = { tree: "fleet", repoRoot: "/fleet", head: "c".repeat(40), packs: [
   { id: "who-it-is-for", useWhen: "Wenn du baust.", sources: [{ path: "docs/packs/who-it-is-for.md", anchor: "# Who it is for" }], text: "# Who it is for\n\nText." },
@@ -117,6 +118,26 @@ describe("Claude Codes Ordner einer Belegung, wenn ein Skill nicht geschrieben w
       expect(gelesen(join(dir, ".claude", "skills", "gut", "SKILL.md"))).toBe("gut");
       expect(readdirSync(join(dir, ".claude", "skills"))).toEqual(["gut"]);
       expect(readdirSync(wurzel)).toEqual(["4-200"]);
+    } finally { rmSync(wurzel, { recursive: true, force: true }); }
+  });
+});
+
+describe("Subagenten im Ordner einer Belegung (server/unteragenten.ts)", () => {
+  test("Skills und Agent-Dateien stehen in einem Ordner; ein Neubilden ersetzt nur den Skill der Rolle, ein neuer Spawn alles", () => {
+    const wurzel = mkdtempSync(join(tmpdir(), "fleet-seat-agents-"));
+    try {
+      const dir = join(wurzel, "5-300");
+      const alt = { id: "prufer", name: "Prüfer", von: "the session in slot 1", weg: "skill" as const, text: "Erste Fassung.", packs: [], beschreibung: "Prüft.", lesend: true };
+      seatSkillsWrite(dir, [...seatSkillFiles(K), ...unteragentDateien([alt])]);
+      expect(readdirSync(join(dir, ".claude", "agents"))).toEqual(["fleet-prufer.md"]);
+      expect(readdirSync(join(dir, ".claude", "skills")).sort()).toEqual(["fleet-role-prufer", "running-fleet", "sharpen3"]);
+      const agent = gelesen(join(dir, ".claude", "agents", "fleet-prufer.md"));
+      rolleSkillSchreiben(dir, { ...alt, text: "Zweite Fassung." });
+      expect(gelesen(join(dir, ".claude", "skills", "fleet-role-prufer", "SKILL.md"))).toContain("Zweite Fassung.");
+      expect(gelesen(join(dir, ".claude", "agents", "fleet-prufer.md"))).toBe(agent);
+      expect(readdirSync(join(dir, ".claude", "skills", "fleet-role-prufer"))).toEqual(["SKILL.md"]);
+      seatSkillsWrite(dir, seatSkillFiles(K));
+      expect(existsSync(join(dir, ".claude", "agents"))).toBe(false);
     } finally { rmSync(wurzel, { recursive: true, force: true }); }
   });
 });

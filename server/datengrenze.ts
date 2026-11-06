@@ -50,6 +50,9 @@
 //                                     Kein istAnthropic: Labels und Zweck-Titel tragen keine Marke, markierter Text geht nie mit, und wer
 //                                     die ganze Flotte sieht, wählt der Owner je Sitz
 //                                       server/lagebild-tuer.test.ts „[Zitat entfernt]“
+//  17. Subagenten eines Sitzes        server.ts#seatStartFor → server/unteragenten.ts#unteragentAusStein: Agent-Dateien bekommt nur Claude Code,
+//                                     ein Sitz, der nicht Anthropic ist, keinen persönlichen Pack in einer Rolle (Zeile „− pack … in subagent …“)
+//                                       server/unteragenten-tuer.test.ts „ein pi-Sitz bekommt keine Agent-Datei …“, server/unteragenten.test.ts
 // Nicht zugestellt wird an einen Sitz ohne diese Türen nichts: Notizbuch und Auto-Memory liest nur Claude Code (notizbuchFuerStart).
 //
 // Reine Antworten, sonst nichts: ob ein Sitz Anthropic ist, was die Ablehnung und die Fassungszeile sagen, und das Wissen, wie seine

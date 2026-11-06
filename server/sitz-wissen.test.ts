@@ -294,7 +294,8 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     for (const [fassung, start, fleetSitz] of [[fassungB, starts[0][0], false], [fassung12, starts[1][0], false], [fassung15, wiederStart, true]] as const) {
       expect(fassung?.status).toBe(200);
       const wissen = wissenOf(fassung);
-      expect(wissen.length).toBe(1 + erwartet(fleetSitz).length + (fleetSitz ? 0 : 2));
+      // ...and the subagents (server/unteragenten.ts): their block and one section per agent file, researcher and checker
+      expect(wissen.length).toBe(1 + erwartet(fleetSitz).length + (fleetSitz ? 0 : 2) + 3);
       for (const id of box(fleetSitz)) expect(wissen.some((a) => a.text?.endsWith(textOf(id)))).toBe(true);
       for (const id of skillsOfSeat(fleetSitz)) {
         const a = wissen.find((x) => x.text === `- ${id}: ${pack(id).useWhen}`);

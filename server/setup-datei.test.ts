@@ -669,8 +669,8 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
   });
   test("die Steine lesen ihre Packs aus Fleets eigenem Regal: fehlt ein Pack, fehlt der Stein", () => {
     expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual(["bauen"]);
-    expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code"]);
-    expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls"]);
+    expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code", "security-review-of-doors"]);
+    expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls", "researching-for-a-seat"]);
   });
   test("pruefeRolle liest Stufe und Modus, lehnt Unbekanntes und bypass ab, und alte Rollen ohne die Felder hashen weiter gleich", () => {
     const stein = roleStein("checker", null);

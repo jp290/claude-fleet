@@ -2268,7 +2268,9 @@ interface Slot {
   // the library knowledge the newest spawn of this occupation wrote into its start (server.ts#ensureSlot → seatStartFor); not persisted.
   // The answer of POST /api/self/seats/open reads it, so the opener sees what the child's start carries, not a second computation of it.
   // `rolle`: the packs the block of its role carries word for word (server.ts#rolleSteinBlock), which the library then leaves out.
-  startWissen?: { openedAt: number; knowledge: SeatKnowledge | null; rolle: { name: string; packs: string[] } | null } | null;
+  startWissen?: { openedAt: number; knowledge: SeatKnowledge | null; rolle: { name: string; packs: string[] } | null;
+    /** die Rollen, die dieser Spawn als Subagenten schrieb (server/unteragenten.ts): ihre + Zeilen, und für Weg A′ der Text, den ein Neubilden ersetzt */
+    unteragenten?: readonly import("./unteragenten").Unteragent[] } | null;
   // what Claude Code's own compaction was told at the newest spawn (SlotStartCompact above); null = not recorded
   startCompact: SlotStartCompact | null;
   // the stand reminder's once-per-stand memory (LaneStandNudged above); null = nothing fired yet

@@ -18,7 +18,7 @@ import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergiss
 import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
 import { agentMdBlock, agentMdDerTuer, agentMdGeladen, type AgentMd } from "./server/agentmd";
 import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein } from "./server/korrektur-stein";
-import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SlotSelbst } from "./server/selbst-einrichten";
+import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
 import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { fernpostAbgelehnt, istAnthropic, persoenlichAbgelehnt, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
@@ -292,6 +292,7 @@ import { bibliothekBeimSpawn, bibliothekDerTuer, bibliothekNichtWirksam, packBlo
   seatSkillsVerwaist, startZeilen, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, bibliothekGewaehlt, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
 // die Skill-Ordner selbst: Claude Codes einer je Belegung, pi's `skills/` im Agent-Verzeichnis seines Adapters
 import { piSkillsWrite, seatSkillsRemove, seatSkillsWrite } from "./server/sitz-skills";
+import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unteragentAusStein, unteragentDateien, unteragentenBlock, unteragentenWahl, unteragentZeile, type Unteragent } from "./server/unteragenten";
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { ensureDropsIgnored } from "./server/drops";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
@@ -302,7 +303,7 @@ import { selfAgentenTuer, selfSetupTuer } from "./server/setup-tueren";
 import { konstellationDerTuer, type SitzBild } from "./server/konstellation-aus-sitzen";
 import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/konstellation-sicht";
 import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type ZweigFakt } from "./server/lagebild";
-import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
+import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
@@ -9158,6 +9159,10 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   // DIE ORDNER-TÜR ERBT NICHTS (Owner 5.11.: „[Zitat entfernt]“): ein Sitz, den eine Session in einem Ordner öffnet, startet mit dem, was
   // der Body ihm gibt, nicht mit den Packs oder der Bibliothekswahl seiner Öffnerin; nur die Branch-Tür erbt (server/selbst-einrichten.ts#erbeDerTuer)
   const erbe = erbeDerTuer("ordner", null, { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, null);
+  // ...und die Rollen, die es als Subagenten bekommt (Feld `subagents`, server/unteragenten.ts); ohne Feld Fleets Voreinstellung
+  const ua = unteragentenDerTuer(body);
+  if (!ua.ok) return json({ error: ua.error }, ua.status);
+  const selbstStart = ua.wahl ? mitUnteragenten(erbe.selbst, ua.wahl) : erbe.selbst;
   const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), ho.harness, opener === "self");
   guard();
   if (bibFehlt) return json({ error: bibFehlt }, 400);
@@ -9218,7 +9223,7 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   const eingang: OeffnungEingang = { cwd: resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), label,
     harness: ho.harness, model: mo.model, effort: eo.effort, rechte: wr.rechte, agentMd, bibliothek: erbe.bibliothek, packMcp,
     sitz: sd.sitz, notizbuch: sd.notizbuch, schwelle: sw.schwelle, notizbuchWahl: nb.wahl, permissionMode: modus, weglassen: wg.wahl,
-    autoModeEnvironment: um.wahl, tools: tw.wahl, agent: ag.tuer.agent, remote: ro.remote, rolleStein, oeffner: oeffnerVorab };
+    autoModeEnvironment: um.wahl, tools: tw.wahl, agent: ag.tuer.agent, remote: ro.remote, rolleStein, oeffner: oeffnerVorab, selbst: selbstStart };
   // single rule files left out: each one a file this start reads, carried with the loader's path (weglassenDateienDesStarts)
   const wd = await weglassenDateienDesStarts(fassungSlotDerOeffnung(s, eingang));
   guard();
@@ -9236,7 +9241,7 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
     if (sd.notizbuch) await saeSitzNotizbuch(resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), agentMd, sd.notizbuch);
     const opened = await openSlot(s, typeof body.cwd === "string" ? body.cwd : "~", null, mo.model, label, ho.harness, eo.effort, bo.box,
       null, false, co.context, ro.remote, pe.permissions, false, null, undefined, undefined, undefined,
-      packMcp, undefined, wr.rechte, agentMd, null, erbe.bibliothek, typeof body.fassung === "string" ? body.fassung : undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, erbe.selbst, null, rolleStein, null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true));
+      packMcp, undefined, wr.rechte, agentMd, null, erbe.bibliothek, typeof body.fassung === "string" ? body.fassung : undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, selbstStart, null, rolleStein, null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true));
     if (opened.superseded || s.cwd !== opened.occupant.cwd || s.openedAt !== opened.occupant.openedAt
       || s.selfToken !== opened.occupant.selfToken) throw new Error("slot occupant changed during owner open");
     modelSupport = opened.modelSupport;
@@ -9317,7 +9322,8 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   else if (vornSelbst && by) oeffnungsMomente.merke(s.id, s.openedAt, { von: { slot: by.id, openedAt: by.openedAt, cwd: by.cwd, linie: by.linie }, harness: ho.harness ?? null });
   // THE CHILD'S START (Systemkonzept: „What you see is what starts“): `packs` are sent after the spawn and `packsDelivered` says whether that went through;
   // `start` names the packs the spawn wrote into the start itself — its role's, the `bibliothek` choice, the door lines, the project's own — as + lines, read from that spawn
-  const startDesKindes = opener === "self" ? { start: s.startWissen?.openedAt === s.openedAt ? startZeilen(s.startWissen.knowledge, s.startWissen.rolle) : [] } : {};
+  const startDesKindes = opener === "self" ? { start: s.startWissen?.openedAt === s.openedAt ? [...startZeilen(s.startWissen.knowledge, s.startWissen.rolle),
+    ...(s.startWissen.unteragenten ?? []).map(unteragentZeile)] : [] } : {};
   return json({ ok: true, ...(opener === "self" ? { slot: s.id, openedAt: s.openedAt } : {}), cwd: s.cwd, label: s.label, plan: planBlock, ...startDesKindes, ...(auftrag ? { auftrag: "follows" } : zi.ziel ? { goal: "follows" } : {}), ...(sd.sitz?.ziel ? { goalFromFile: zp.ersetzt ? "replaced" : "used" } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), ...(s.remote ? { remote: true } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, sha256: s.agentMd.sha256 } } : {}),
     ...(s.rolleStein ? { rolle: { id: s.rolleStein.id, name: s.rolleStein.name, address: { kind: "role", role: s.rolleStein.id } } } : {}), ...(roleCard ? { roleCard } : {}),
     ...roleConflictFor(s),
@@ -9329,6 +9335,18 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
       resend: `POST /api/succession-debts/${adopted.id}/resend` } } : {}) });
 }
 
+// DIE SUBAGENTEN AN EINER TÜR (seats/open, branches/open, einrichten; server/unteragenten.ts): eine Liste von Rollen, je eine, die ein Sitz hier
+// öffnen dürfte (rolleSteinDerTuer: Fleets Regalrollen, hier gebildete, vom Owner bestätigte); kein Feld = null, die Voreinstellung gilt.
+function unteragentenDerTuer(body: Record<string, unknown>): { ok: true; wahl: string[] | null } | { ok: false; status: number; error: string } {
+  if (body.subagents === undefined || body.subagents === null) return { ok: true, wahl: null };
+  const u = unteragentenWahl(body.subagents);
+  if (!u.ok) return { ok: false, status: 400, error: u.error };
+  for (const id of u.wahl) {
+    const r = rolleSteinDerTuer(id, STATE_DIR);
+    if (!r.ok) return { ok: false, status: r.status, error: `subagent ${id}: ${r.error}` };
+  }
+  return { ok: true, wahl: u.wahl };
+}
 // DER SITZ ÖFFNET EINEN SITZ IN EINEM ORDNER (POST /api/self/seats/open, Recht seat.open; server/selbst-sitze.ts): Ordner unter der Wurzel,
 // höchstens FLEET_SELF_SEAT_CAP lebende Kinder, eine gebildete Rolle faltet ihr Bundel in die Rechte, kindNieWeiter deckelt Harness, Sandbox
 // und Rechte — und dann geht es durch denselben Weg wie die Owner-Tür (openSeatInFolder). Die Öffnerin und das Kind sind einander Gegenüber im Postfach.
@@ -9601,8 +9619,25 @@ async function selfRollenTuer(s: Slot, openedAt: number, req: Request, rolleId: 
   if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
   const bibliothek = (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge;
   const gebildet = rolleFormen(body, wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)), STATE_DIR, roleLabelOf, { text: `the session in slot ${s.id}`, slot: s.id, cwd: s.cwd!, linie: s.linie }, bibliothek);
+  if (gebildet.ok) unteragentNeuGebildet(gebildet.rolle.id);
   return gebildet.ok ? json({ ok: true, role: gebildet.rolle }, 201)
     : json({ error: gebildet.error, ...(gebildet.missingRight ? { missingRight: gebildet.missingRight, door: `POST ${pfad}` } : {}) }, gebildet.status);
+}
+// WEG A′ (server/unteragenten.ts): eine Rolle wurde neu gebildet — jede laufende Belegung, die sie als Subagent trägt, bekommt ihren Skill neu, und ihr
+// nächster Subagent liest den neuen Text. Die Agent-Datei bleibt (Claude Code liest sie in einem --add-dir nur beim Start); ein Fehler kostet nur diesen Sitz.
+function unteragentNeuGebildet(id: string): void {
+  const r = rolleSteinDerTuer(id, STATE_DIR);
+  if (!r.ok) return;
+  // read from the folder, not from Slot.startWissen: that lives in memory, and a seat started before a server restart carries the skill all the same
+  for (const x of slots) {
+    const ordner = x.cwd ? seatSkillsDir(SEAT_SKILLS_ROOT, x.id, x.openedAt) : null;
+    if (!ordner || !existsSync(`${ordner}/.claude/skills/${rolleSkillName(id)}/SKILL.md`)) continue;
+    try {
+      const neu = unteragentAusStein(r.stein, r.von, false, !istAnthropic(x.harness, x.model)).agent;
+      rolleSkillSchreiben(ordner, neu);
+      if (x.startWissen?.openedAt === x.openedAt) x.startWissen = { ...x.startWissen, unteragenten: (x.startWissen.unteragenten ?? []).map((a) => a.id === id ? neu : a) };
+    } catch (e) { logError("unteragent:neu-gebildet", e); }
+  }
 }
 // THE SELF DOORS ONTO THE BOARD'S BRANCHES (bau/ohne-owner-token Schnitt 6; Orchestratorin 19.10.: an agent can no longer
 // borrow the owner token to open a partner, the classifier blocks it). Any non-lane session but the steward, in ITS OWN
@@ -9971,6 +10006,9 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
     { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, opener === "self" && by ? await seatKnowledgeFor(ro.repo, ho.harness).then((x) => x.knowledge, () => null) : null);
   const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, ro.repo, ho.harness, opener === "self");
   if (bibFehlt) return json({ error: bibFehlt }, 400);
+  const ua = unteragentenDerTuer(body);
+  if (!ua.ok) return json({ error: ua.error }, ua.status);
+  const selbstStart = ua.wahl ? mitUnteragenten(erbe.selbst, ua.wahl) : erbe.selbst;
   // a branch session always sits on its board branch, so "branch" needs no further look here
   const nb = notizbuchDerTuer(body.notizbuch);
   if (!nb.ok) return json({ error: nb.error }, 400);
@@ -10024,7 +10062,7 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
       const oeffnerVorab = by?.cwd && by !== free ? openerAus({ ...by, cwd: by.cwd }) : null;
       const opened = await openSlot(free, path, null, mo.model, record.name, ho.harness, eo.effort, NO_BOX, null, false,
         null, rc.remote, pe.permissions, false, null, undefined, undefined, undefined, undefined, resumeId ?? undefined, wr.rechte, agentMd,
-        null, erbe.bibliothek, undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, erbe.selbst,
+        null, erbe.bibliothek, undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, selbstStart,
         { repo: ro.repo, branch: body.branch }, rolleDerPosition(sd.sitz?.rolle, STATE_DIR), null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true));
       if (opened.superseded || free.cwd !== opened.occupant.cwd || free.openedAt !== opened.occupant.openedAt)
         throw new Error("slot occupant changed during branch open");
@@ -11623,11 +11661,12 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           // a pi seat is called on every spawn even with the library off: its skill folder belongs to its adapter, and the
           // spawn is where the skills of an earlier spawn go away (server/sitz-skills.ts#piSkillsWrite)
           // ...and a seat in its own setup gets the doors lines, whatever it chose, when a session or a file or an agent opened it (tuerenZeile)
-          if (an || dazu.length || pi || eigen) {
-            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), occupant.selbst?.geerbt);
+          // ...and the roles it gets as subagents (Slot.selbst.jetzt.unteragenten; none named = Fleet's default where the library is on, server/unteragenten.ts)
+          if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
+            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), occupant.selbst?.geerbt, occupant.selbst?.jetzt.unteragenten ?? null);
             seat = { text: start.text, skillsDir: start.skillsDir };
             // ...and kept for the answer of the door that opened it: what this start carries, as the spawn wrote it (openSeatInFolder)
-            s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null };
+            s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null, unteragenten: start.unteragenten };
           }
         } catch (e) { logError("ensureSlot:seat-library", e); }
         if (!current()) return;
@@ -11660,7 +11699,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         : seatStart ? (pi ? piStartDatei(h.id, seatStart) : seatStartDatei(seatStart)) : null;
       // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
       const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
-      if (rolleImStart.length) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart } };
+      if (rolleImStart.length) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart }, unteragenten: s.startWissen?.unteragenten ?? [] };
       // A SEAT IN ITS OWN SETUP gets its user's login environment (server/login-umgebung.ts, Mangel 136): a file the pane reads and deletes
       const paneEnv = eigen && PANE_LOGIN_ENV ? await paneEnvFile(s.id, occupant.openedAt, occupant.cwd) : null;
       if (!current()) { if (paneEnv) removeEnvFile(paneEnv.file); return; }
@@ -16349,7 +16388,8 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // (Owner 2026-10-26). Claude Code carries it in its system prompt addition; a harness without one gets the same stones in its
   // succession brief, each as one + line that names its author. The predecessor's held Fassung stays beside the successor's
   // for Info → Setup's + lines (start-fassung.ts#vorher).
-  const carriedSelbst = selbstDerNachfolge(s.selbst);
+  // ...measured against the subagents a start without its own list gets — only a Claude successor gets any
+  const carriedSelbst = selbstDerNachfolge(s.selbst, harnessOf(harness).id === "claude" ? await unteragentenStandardVon(s) : []);
   const vorher = holeFassung(STATE_DIR, s.id, predecessorIdentity.openedAt)?.fassung ?? null;
   const claudeZiel = harnessOf(harness).id === "claude";
   const selbstZeile = claudeZiel ? nachfolgeZeile(carriedSelbst) : null;
@@ -23182,7 +23222,7 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen = 
   if (s.label === STEWARD_LABEL) return [unknownAbschnitt("wissen", "der Steward hat keinen Kontextplan")];
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
     spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null }, s.sitz, eigen,
-    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), s.selbst?.geerbt);
+    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), s.selbst?.geerbt, s.selbst?.jetzt.unteragenten ?? null);
 }
 // WHO GETS THE DOOR LINES OUTSIDE FLEET'S REPO (server/sitz-wissen.ts#mitTuerenSkill): a seat a session opened (it holds a pass), a seat from a file and one of the
 // owner's agents. The plain Claude Code the owner starts from his window or the board gets nothing from Fleet's library until it is switched on (owner 1.11.: the own repo agent gets nothing from Fleet by default).
@@ -23203,7 +23243,8 @@ function packHashesDesAgenten(agent: AgentBezug | null | undefined): Readonly<Re
 async function fassungSeatWissen(cwd: string, harness: string | null, wahl: BibliothekWahl | null,
   laufend?: { slot: number; openedAt: number; spawn: SpawnBibliothek | null; compactionAt: number | null }, sitz: SitzStart | null = null,
   eigen = false, dazu: readonly string[] = [], model: string | null = null, hashes: Readonly<Record<string, string>> | null = null,
-  rollenPacks: readonly { id: string; text: string }[] = [], tueren = true, autoren: Readonly<Record<string, string>> = {}): Promise<FassungAbschnittEingang[]> {
+  rollenPacks: readonly { id: string; text: string }[] = [], tueren = true, autoren: Readonly<Record<string, string>> = {},
+  unteragenten: readonly string[] | null = null): Promise<FassungAbschnittEingang[]> {
   try {
     const claude = harnessFamilie(harness ?? "claude") === "claude";
     const pi = harnessFamilie(harness ?? "claude") === "pi";
@@ -23211,11 +23252,11 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
     // a harness without a prompt keeps the old "nothing to switch off" reading (seatFassungAbschnitte names its borrow path).
     const an = claude || pi ? seatLibraryOn(wahl, eigen, !!sitz) : true;
     // in its own setup the library may be off, but the doors lines still come (server/sitz-wissen.ts#mitTuerenSkill)
-    const aus = !an && !dazu.length;
+    const aus = !an && !dazu.length && !unteragenten?.length;
     if (aus && !((claude || pi) && eigen))
       return [unknownAbschnitt("wissen", eigen ? "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"
         : "Fleets Bibliothek ist für diese Session ausgeschaltet (beim Öffnen gewählt)")];
-    const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren, autoren);
+    const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren, autoren, unteragenten);
     if (aus && !start.knowledge.packs.length)
       return [unknownAbschnitt("wissen", "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst")];
     // the block the conversation reads: the one of its first request until a compaction after the newest spawn (Claude Code);
@@ -23223,6 +23264,11 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
     const nichtWirksam = !laufend || !claude || !start.text ? undefined
       : bibliothekNichtWirksam(laufend.spawn, sha256Of(start.text), laufend.compactionAt);
     return [...seatFassungAbschnitte(start.knowledge, claude, start.skillsDir, nichtWirksam, start.skillOrt),
+      // the subagents: their block stands in the start, each agent's text loads only when the seat calls it (server/unteragenten.ts)
+      ...(start.unteragenten.length ? [textAbschnitt("wissen", "server/unteragenten.ts#unteragentenBlock", unteragentenBlock(start.unteragenten), false, undefined, undefined,
+        nichtWirksam ? `nicht wirksam: ${nichtWirksam}` : "wörtlich im Start: welche Subagenten der Sitz hat und wofür"),
+      ...start.unteragenten.map((a) => textAbschnitt("wissen", `${start.skillsDir ?? BELEGUNGSORDNER_PLATZ}/${agentPfad(a.id)}`, unteragentZeile(a), true, undefined, undefined,
+        `Subagent: Claude Code liest die Datei beim Start; ihr Text (${Buffer.byteLength(a.text)} B) steht im Kontext des Subagenten, wenn der Sitz ihn ruft, nicht in seinem`))] : []),
       ...(start.leer.length ? [textAbschnitt("wissen", "server/sitz-reise.ts#leererPlatzZeilen", start.leer.join("\n"), false)] : []),
       ...(start.weggelassen.length ? [textAbschnitt("wissen", "server/datengrenze.ts#weggelassenZeile", start.weggelassen.join("\n"), false)] : [])];
   } catch (e) {
@@ -23808,6 +23854,8 @@ interface OeffnungEingang {
   readonly agent?: AgentBezug | null;
   // Remote Control, wie die Tür es gewählt hat (remoteOf): es steht unter „mitgegeben“ der Fassung; claude only
   readonly remote?: boolean;
+  // was der Start über die Bibliothek hinaus trägt (Slot.selbst): an der Tür die Subagenten, die sie nennt (unteragentenDerTuer)
+  readonly selbst?: SlotSelbst | null;
 }
 // DIE SCHWELLE AN DER TÜR: dieselben Werte wie PATCH /api/slots/:id/handover (handoverPctOk), ohne Angabe keine
 const schwelleDerTuer = (v: unknown): { ok: true; schwelle: number | null } | { ok: false; error: string } =>
@@ -23827,6 +23875,7 @@ const fassungSlotDerOeffnung = (basis: Slot, eingang: OeffnungEingang): Slot => 
     // Setup-Wahlen fallen auf einem anderen Harness weg (Owner 2026-10-26).
     rechte: eingang.rechte, agentMd: claude || pi ? eingang.agentMd : null, sitz: claude ? eingang.sitz ?? null : null, bibliothek: claude || pi ? eingang.bibliothek : null, notizbuchWahl: claude ? eingang.notizbuchWahl ?? null : null, permissionMode: claude ? eingang.permissionMode ?? null : null, weglassen: claude ? eingang.weglassen ?? null : null,
     autoModeEnvironment: claude ? eingang.autoModeEnvironment ?? null : null, tools: claude ? eingang.tools ?? null : null, agent: eingang.agent ?? null, rolleStein: eingang.rolleStein ?? null, zustellung: null, lauf: null, openedBy: eingang.oeffner ?? null,
+    ...(eingang.selbst !== undefined ? { selbst: eingang.selbst } : {}),
     packMcp: claude ? [...eingang.packMcp] : [], permissions: null, context: null, container: null, containerContext: null, taskId: null, originId: null,
     programId: null, releasedBy: null, lineageId: null, linie: null,
     handover: claude && eingang.schwelle != null ? schwelleAmStart(basis.id, openedAt, eingang.schwelle) : null, laneSuccessions: 0, laneSeats: [], plan: null, sessionId: null,
@@ -45076,6 +45125,16 @@ function seatLibraryOn(wahl: BibliothekWahl | null, eigen = false, ausDatei = fa
   if (Array.isArray(wahl)) return true; // a list of packs switches it on (server/sitz-wissen.ts#BibliothekWahl)
   return eigen ? wahl === true || wahl === null && ausDatei : wahl !== false;
 }
+// THE SUBAGENTS A START WITHOUT ITS OWN LIST GETS (server/unteragenten.ts): Fleet's, where a Claude seat's library is on, read with the seat's own
+// setup the way its spawn reads it (seatStartFor's `an`), so einrichten and the successor's brief name only what a start really carries. The spawn
+// gives them only to a seat whose list role is generic: a lane, a bound MAIN, the Orchestratorin and the steward get none
+async function unteragentenStandardVon(s: Slot): Promise<readonly string[]> {
+  if (harnessOf(s.harness).id !== "claude" || !s.cwd || !isSeat(s)) return [];
+  const listRole = spawnListRole({ claude: true, lane: !!s.worktree, orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
+  if (listRole !== "generic") return [];
+  const eigen = eigenesSetup({ claude: true, role: listRole, fleetRepo: (await fleetBaumVon(s.cwd)) !== null });
+  return seatLibraryOn(s.bibliothek, eigen, !!s.sitz) ? FLEET_UNTERAGENTEN : [];
+}
 // THE SKILLS LIVE IN FLEET'S STATE, one folder per occupancy (server/sitz-wissen.ts#seatSkillsDir): written anew on every
 // spawn, removed with the occupancy (teardownSlotOccupant), and what no occupancy holds is removed at boot. Not
 // `bibliothek/`: that name is the library's own tracked folder to come, and the state dir is the Fleet checkout by default.
@@ -45146,8 +45205,8 @@ function packsNachHash(k: SeatKnowledge, wahl: BibliothekWahl | null, hashes: Re
 async function seatStartFor(cwd: string, harness: string | null, belegung: { slot: number; openedAt: number } | null, write: boolean,
   sitz: SitzStart | null = null, wahl: BibliothekWahl | null = null, dazu: readonly string[] = [], an = true, model: string | null = null,
   hashes: Readonly<Record<string, string>> | null = null, rollenPacks: readonly { id: string; text: string }[] = [], tueren = true,
-  autoren: Readonly<Record<string, string>> = {}): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
-    skillOrt: SkillOrt | null; zurWahl: SeatKnowledge["packs"]; voll: SeatKnowledge["packs"]; leer: string[]; weggelassen: string[] }> {
+  autoren: Readonly<Record<string, string>> = {}, unteragentenGewaehlt: readonly string[] | null = null): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
+    skillOrt: SkillOrt | null; zurWahl: SeatKnowledge["packs"]; voll: SeatKnowledge["packs"]; leer: string[]; weggelassen: string[]; unteragenten: Unteragent[] }> {
   // a list at the door keeps only its packs, in the block and among the skills alike (server/sitz-wissen.ts#bibliothekGewaehlt)
   // a carried seat may start without a readable library; its own block still gives sitzWissen the carried packs
   const eigene = sitz?.block ? await seatKnowledgeFor(cwd, harness).then((k) => k.knowledge, () => null) : null;
@@ -45196,14 +45255,28 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   const skillOrt: SkillOrt | null = familie === "claude" ? { art: "claude" }
     : familie === "pi" ? { art: "pi", agentDir: piAgentDir, ordner: piOrdner } : null;
   const files = skillOrt ? seatSkillFiles(knowledge, skillOrt) : [];
+  // ROLLEN ALS SUBAGENTEN (server/unteragenten.ts): nur Claude Code liest Agent-Dateien, aus demselben --add-dir-Ordner der Belegung. Ohne eigene
+  // Liste bekommt ein Sitz mit eingeschalteter Bibliothek Fleets researcher und checker; eine Rolle, die er nicht öffnen dürfte, fehlt mit Zeile
+  const unteragenten: Unteragent[] = [];
+  for (const id of skillOrt?.art === "claude" ? unteragentenGewaehlt ?? (an ? FLEET_UNTERAGENTEN : []) : []) {
+    const r = rolleSteinDerTuer(id, STATE_DIR);
+    if (!r.ok) { weggelassen.push(`− subagent ${id}: ${r.error}`); continue; }
+    const u = unteragentAusStein(r.stein, r.von, r.von === REGAL_ROLLEN_VON, !istAnthropic(harness, model));
+    unteragenten.push(u.agent);
+    weggelassen.push(...u.weggelassen);
+  }
+  // ...a list for a harness that reads no agent files is dropped with its line, as a refused role is
+  if (skillOrt?.art !== "claude") for (const id of unteragentenGewaehlt ?? [])
+    weggelassen.push(`− subagent ${id}: only Claude Code reads agent files, and this seat runs on ${harness ?? "claude"}`);
+  const agentFiles = unteragentDateien(unteragenten);
   // Claude Code lädt Skills aus einem --add-dir in der laufenden Session neu, darum bekommt jede Belegung ihren eigenen
   // Ordner; der Skill-Ordner eines pi-Adapters mit Agent-Verzeichnis gehört dem Adapter und wird an Ort und Stelle aufgeräumt (piSkillsWrite)
-  let skillsDir = !belegung || !files.length ? null
+  let skillsDir = !belegung || !files.length && !agentFiles.length ? null
     : skillOrt?.art === "claude" ? seatSkillsDir(SEAT_SKILLS_ROOT, belegung.slot, belegung.openedAt) : piOrdner;
   if (write && skillsDir) {
     try {
       // (the pi folder's file paths are absolute under it; seatSkillsWrite takes them relative to the folder)
-      seatSkillsWrite(skillsDir, skillOrt?.art === "pi" ? files.map((f) => ({ ...f, pfad: f.pfad.slice(skillsDir!.length + 1) })) : files);
+      seatSkillsWrite(skillsDir, skillOrt?.art === "pi" ? files.map((f) => ({ ...f, pfad: f.pfad.slice(skillsDir!.length + 1) })) : [...files, ...agentFiles]);
     } catch (e) {
       // a pi seat without an agent directory loses only its --skill flag, not its whole start; Claude's failure stays the caller's
       if (skillOrt?.art !== "pi") throw e;
@@ -45214,7 +45287,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   if (write && skillOrt?.art === "pi" && skillOrt.agentDir) piSkillsWrite(skillOrt.agentDir, files);
   // the register's packs a seat may choose (trigger seat-choice), chosen or not: the start window offers each as a stone
   const zurWahl = voll.packs.filter((pack) => pack.zurWahl);
-  return { knowledge, text: [renderSeatStart(knowledge, skillOrt?.art !== "pi"), ...leer].filter(Boolean).join("\n\n"), files, skillsDir, skillOrt, zurWahl, voll: voll.packs, leer, weggelassen };
+  return { knowledge, text: [renderSeatStart(knowledge, skillOrt?.art !== "pi"), unteragentenBlock(unteragenten), ...leer].filter(Boolean).join("\n\n"), files, skillsDir, skillOrt, zurWahl, voll: voll.packs, leer, weggelassen, unteragenten };
 }
 // what a seat's claude line carries: the start block and the folder its library skills come from
 interface SeatStart { readonly text: string; readonly skillsDir: string | null;
@@ -54805,10 +54878,12 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      const leer = { packs: [], zweck: null };
-      const ansicht = (x: SlotSelbst | null) => ({ jetzt: { purpose: (x?.jetzt ?? leer).zweck, packs: (x?.jetzt ?? leer).packs },
-        naechster: { purpose: (x?.naechster ?? x?.jetzt ?? leer).zweck, packs: (x?.naechster ?? x?.jetzt ?? leer).packs },
-        zeilen: einrichtenZeilen(x?.jetzt ?? leer, x?.naechster ?? x?.jetzt ?? leer), gilt: "bei deiner Übergabe (POST /api/self/succeed); ein Neustart behält deinen Start" });
+      const leer: SelbstStart = { packs: [], zweck: null };
+      // the subagents a start without its own list gets: Fleet's, where a Claude seat's library is on (server/unteragenten.ts)
+      const standard = await unteragentenStandardVon(s);
+      const ansicht = (x: SlotSelbst | null) => ({ jetzt: { purpose: (x?.jetzt ?? leer).zweck, packs: (x?.jetzt ?? leer).packs, subagents: (x?.jetzt ?? leer).unteragenten ?? standard },
+        naechster: { purpose: (x?.naechster ?? x?.jetzt ?? leer).zweck, packs: (x?.naechster ?? x?.jetzt ?? leer).packs, subagents: (x?.naechster ?? x?.jetzt ?? leer).unteragenten ?? standard },
+        zeilen: einrichtenZeilen(x?.jetzt ?? leer, x?.naechster ?? x?.jetzt ?? leer, standard), gilt: "bei deiner Übergabe (POST /api/self/succeed); ein Neustart behält deinen Start" });
       if (req.method === "GET") return json(ansicht(s.selbst));
       const noRight = verlangeRecht(s, "text.handover", "POST /api/self/einrichten", "set the purpose and packs its successor starts with");
       if (noRight) return noRight;
@@ -54816,6 +54891,15 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!isSeat(s)) return json({ error: "a seat with a standing role (MAIN, Orchestratorin, steward) gets its start from that role — einrichten is for a seat without one" }, 409);
       const er = einrichtenDerTuer(await readJson(req), s.selbst);
       if (!er.ok) return json({ error: er.error }, 400);
+      // each subagent a role this seat may open (unteragentenDerTuer), and a role it doesn't have yet only with the right that names one at
+      // seats/open: the same seat can't name more for its successor than for a child
+      const ua = unteragentenDerTuer({ subagents: er.naechster.unteragenten ?? null });
+      if (!ua.ok) return json({ error: ua.error }, ua.status);
+      const hat = new Set(s.selbst?.jetzt.unteragenten ?? standard), dazuRollen = (er.naechster.unteragenten ?? []).filter((id) => !hat.has(id));
+      if (dazuRollen.length) {
+        const ohneRecht = verlangeRecht(s, "seat.open", "POST /api/self/einrichten", `name ${dazuRollen.join(", ")} as subagents it doesn't have`);
+        if (ohneRecht) return ohneRecht;
+      }
       // each pack one this seat can get: from Fleet's register for its folder, or one of its own (packAuswahlFehlt)
       if (er.naechster.packs.length) {
         try {

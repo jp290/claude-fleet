@@ -288,7 +288,7 @@ describe("S5 · die Regalrollen", () => {
     }
     expect(rolleSteinDerTuer("gibt-es-nicht", dir)).toMatchObject({ ok: false, status: 404 });
     expect(regalRollen().map((r) => [r.id, r.packs, r.von ?? null]))
-      .toEqual([["builder", ["bauen"], null], ["checker", ["clean-and-effective-code"], null], ["researcher", ["working-in-few-calls"], null]]);
+      .toEqual([["builder", ["bauen"], null], ["checker", ["clean-and-effective-code", "security-review-of-doors"], null], ["researcher", ["working-in-few-calls", "researching-for-a-seat"], null]]);
   });
   test("ein Stein des Regals unter derselben Kennung zählt, wenn er anders ist: er wartet weiter auf die Freigabe", () => {
     const dir = frisch();

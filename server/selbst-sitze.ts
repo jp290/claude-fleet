@@ -82,7 +82,7 @@ export const ROLLE_SCHLUESSEL: readonly string[] = ["name", "text", "rights", "p
 // was openSeatInFolder und seine Helfer aus dem Body lesen (harness bis tools), dazu `role`, `agent`, `sitz`, `plan` (der Satz der Tür dazu) und `fassung`
 export const SITZ_SCHLUESSEL: readonly string[] = ["cwd", "label", "harness", "model", "effort", "container", "containerContext", "context", "permissions", "packs",
   "remote", "rechte", "profil", "purpose", "goal", "aufgabe", "sitz", "schwelle", "notizbuch", "permissionMode", "weglassen", "autoModeEnvironment", "tools",
-  "bibliothek", "konzepte", "agent", "role", "plan", "fassung"];
+  "bibliothek", "konzepte", "agent", "role", "plan", "fassung", "subagents"];
 export function unbekannteSchluessel(body: Record<string, unknown>, erlaubt: readonly string[]): string | null {
   const fremd = Object.keys(body).filter((k) => !erlaubt.includes(k));
   if (!fremd.length) return null;

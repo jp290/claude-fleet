@@ -1,7 +1,7 @@
 // DIE TÜR, DIE NUR TEXT DAZUGIBT (server/selbst-einrichten.ts): was eine Session ihrer Nachfolgerin setzt, was die Nachfolge daraus macht,
 // und was das Board als neu zählt
 import { describe, expect, test } from "bun:test";
-import { einrichtenDerTuer, einrichtenZeilen, erbeDerTuer, mitNaechstem, nachfolgeZeile, neuGegenueber, selbstDerNachfolge, selbstGeerbt, slotSelbstGeladen, type SlotSelbst } from "./selbst-einrichten";
+import { einrichtenDerTuer, einrichtenZeilen, erbeDerTuer, mitNaechstem, mitUnteragenten, nachfolgeZeile, neuGegenueber, selbstDerNachfolge, selbstGeerbt, slotSelbstGeladen, type SlotSelbst } from "./selbst-einrichten";
 import { bibliothekGewaehlt, packBlock, type BibliothekWahl, type SeatKnowledge } from "./sitz-wissen";
 
 const pk = (id: string, mehr: Record<string, true> = {}) => ({ id, useWhen: "w", sources: [], text: `# ${id}`, ...mehr });
@@ -122,5 +122,46 @@ describe("die Nachfolge", () => {
     expect(slotSelbstGeladen({ ...s, geerbt: { fremd: "x", a: 5 } })?.geerbt).toBeUndefined();
     expect(slotSelbstGeladen({ jetzt: { packs: "a", zweck: null } })).toBeNull();
     expect(slotSelbstGeladen(null)).toBeNull();
+  });
+});
+
+describe("die Subagenten (server/unteragenten.ts)", () => {
+  test("einrichten setzt die Rollen der Nachfolgerin; null nimmt die eigene Liste zurück, [] gibt keine; die Zeilen messen gegen die Voreinstellung", () => {
+    const n = naechster({ subagents: ["researcher"] });
+    expect(n).toEqual({ packs: [], zweck: null, unteragenten: ["researcher"] });
+    expect(einrichtenZeilen({ packs: [], zweck: null }, n, ["researcher", "checker"])).toEqual(["− subagent checker"]);
+    const s = mitNaechstem(null, n);
+    expect(naechster({ subagents: null }, s)).toEqual({ packs: [], zweck: null });
+    expect(naechster({ subagents: [] }, s).unteragenten).toEqual([]);
+    expect(einrichtenDerTuer({ subagents: "researcher" }, null).ok).toBe(false);
+  });
+  test("die Nachfolge trägt die Wahl, neu ist eine Rolle, die die Vorgängerin nicht hatte, und fleet.json liest sie wieder", () => {
+    const s = mitNaechstem(null, naechster({ subagents: ["researcher", "builder"] }));
+    const nach = selbstDerNachfolge(s);
+    expect(nach?.jetzt.unteragenten).toEqual(["researcher", "builder"]);
+    expect(nach?.neu).toEqual(["subagent:researcher", "subagent:builder"]);
+    expect(nachfolgeZeile(nach)).toContain("+ subagent fleet-researcher, + subagent fleet-builder");
+    expect(slotSelbstGeladen(JSON.parse(JSON.stringify(nach)))?.jetzt.unteragenten).toEqual(["researcher", "builder"]);
+    // gegen die Voreinstellung gemessen: wer researcher schon ohne Liste hatte, bekommt ihn nicht „neu“ (Prüfung Bau 6, D4)
+    const nurResearcher = mitNaechstem(null, naechster({ subagents: ["researcher"] }));
+    expect(selbstDerNachfolge(nurResearcher, ["researcher", "checker"])?.neu).toEqual([]);
+    expect(nachfolgeZeile(selbstDerNachfolge(nurResearcher, ["researcher", "checker"]))).toBeNull();
+    expect(selbstDerNachfolge(mitNaechstem(null, naechster({ subagents: ["researcher", "builder"] })), ["researcher", "checker"])?.neu).toEqual(["subagent:builder"]);
+    // ...und wer eine eigene leere Liste hatte, bekommt mit null die Voreinstellung als neu
+    const zurueck = { jetzt: { packs: [], zweck: "Z", unteragenten: [] }, naechster: { packs: [], zweck: "Z" }, neu: [] };
+    expect(selbstDerNachfolge(zurueck, ["researcher"])?.neu).toEqual(["subagent:researcher"]);
+    // (Prüfung Bau 6, Runde 2) auch ohne Zweck: eine eigene [] auf null zurück — einrichten sagt „+“, und der Brief sagt dasselbe
+    const nurListe = { jetzt: { packs: [], zweck: null, unteragenten: [] }, naechster: { packs: [], zweck: null }, neu: [] };
+    expect(einrichtenZeilen(nurListe.jetzt, nurListe.naechster, ["researcher", "checker"])).toEqual(["+ subagent researcher", "+ subagent checker"]);
+    expect(nachfolgeZeile(selbstDerNachfolge(nurListe, ["researcher", "checker"]))).toContain("+ subagent fleet-researcher, + subagent fleet-checker");
+    // ...und wo die Voreinstellung nichts gibt, bleibt ein leerer Start leer
+    expect(selbstDerNachfolge(nurListe, [])).toBeNull();
+    // eine leere Liste ist eine Wahl, keine Leere: sie geht mit der Nachfolge
+    expect(selbstDerNachfolge(mitNaechstem(null, naechster({ subagents: [] })))?.jetzt.unteragenten).toEqual([]);
+  });
+  test("die Öffnerin nennt sie ihrem Kind neben dem, was es erbte", () => {
+    expect(mitUnteragenten(null, ["checker"])).toEqual({ jetzt: { packs: [], zweck: null, unteragenten: ["checker"] }, naechster: null, neu: [] });
+    const geerbt = selbstGeerbt({ jetzt: { packs: ["a"], zweck: null }, naechster: null, neu: [] }, 4, WISSEN);
+    expect(mitUnteragenten(geerbt, []).jetzt).toEqual({ packs: ["a"], zweck: null, unteragenten: [] });
   });
 });

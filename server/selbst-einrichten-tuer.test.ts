@@ -57,7 +57,8 @@ describe("eine Session baut ihre Nachfolgerin", () => {
     expect(fremd?.status).toBe(400);
     expect(String(fremd?.body.error)).toContain("only adds text");
     expect(unbekannt?.status).toBe(400);
-    expect(ansicht?.body.naechster).toEqual({ purpose: ZWECK, packs: [PACK.id] });
+    // ein Sitz im eigenen Setup ohne Bibliothekswahl startet ohne Fleets Subagenten, und einrichten nennt keine (Prüfung Bau 6, D3)
+    expect(ansicht?.body.naechster).toEqual({ purpose: ZWECK, packs: [PACK.id], subagents: [] });
     // ein Neustart behält den Start dieser Belegung: nichts davon auf der Zeile
     expect(neustart?.status).toBeLessThan(300);
     expect(startzeile(f, f.repo)).not.toContain("PURPOSE (written for you by your predecessor");
@@ -74,7 +75,7 @@ describe("eine Session baut ihre Nachfolgerin", () => {
       als(selfToken(f, 1), get("/api/self/einrichten"))]);
     const reihe = (sessions?.body.slots as { id: number; gaveItself?: string[] }[]).find((s) => s.id === 1);
     expect(reihe?.gaveItself).toEqual([PACK.id, "purpose"]);
-    expect(wieder?.body.jetzt).toEqual({ purpose: ZWECK, packs: [PACK.id] });
+    expect(wieder?.body.jetzt).toEqual({ purpose: ZWECK, packs: [PACK.id], subagents: [] });
     // Info → Setup: dieselbe Vergleichsfunktion wie das Startfenster, die Vorgängerin an der Stelle von „normal“
     const vorher = fassung?.body.vorgaengerin as Fassung | undefined;
     expect(vorher).toBeTruthy();

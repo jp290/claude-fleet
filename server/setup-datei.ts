@@ -450,7 +450,8 @@ function packBlockAusFleet(root: string, path: string): SetupPack | null {
 // Ihre Rechte nennt jede (FALTE S5): der Builder das, was er zum Bauen und Berichten braucht — seinen eigenen Zweig
 // landen; das Übergaberecht trägt jedes Rollenbundel an den Türen (server/tuer-rechte.ts#bundelMitRolle). Checker
 // und Researcher lesen nur: ihr Zaun ist ihre Stufe, und die Türen geben ihnen nichts. Ihre Packs liest sie aus
-// Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der Orchestratorin).
+// Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der Orchestratorin). Dieselben Steine sind Fleets Subagenten
+// (server/unteragenten.ts): der Researcher trägt darum, wie man für einen Sitz recherchiert, der Checker, wie Fleets Türen angegriffen werden.
 const REGAL_ROLLEN: readonly { id: string; name: string; stufe: RechteStufe; modus: PermissionModeWahl; packs: readonly string[]; rights: readonly RechtId[]; text: string }[] = [
   { id: "builder", name: "Builder", stufe: "bauen", modus: "auto", packs: ["bauen"], rights: ["land.branch"],
     text: `You build one goal to done: on your own branch, until its check is green.
@@ -460,11 +461,11 @@ If you have no goal yet, ask for it in one question. Before you change anything,
 If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
 
 Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.` },
-  { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code"], rights: [],
+  { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code", "security-review-of-doors"], rights: [],
     text: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. You look again after every fix until you find nothing.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.` },
-  { id: "researcher", name: "Researcher", stufe: "lesen", modus: "auto", packs: ["working-in-few-calls"], rights: [],
+  { id: "researcher", name: "Researcher", stufe: "lesen", modus: "auto", packs: ["working-in-few-calls", "researching-for-a-seat"], rights: [],
     text: `You find out what is true and report it with where you found it. You change nothing.
 
 If you have no question yet, ask for it. Each finding carries its source: \`file:line\`, a URL, a command with its result. Separate what you verified from what you inferred. End with what you did not check. Report to whoever opened you. Then stop and wait.` },

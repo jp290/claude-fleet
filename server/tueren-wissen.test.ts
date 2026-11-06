@@ -260,7 +260,9 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
   const imStart = (appended: string): string[] => [...appended.matchAll(/^--- ([a-z0-9-]+)(?: \(| ---)/gm)].map((m) => m[1]!);
   const zeilenAus = async (slot: number): Promise<string[]> => {
     const start = await startOf(slot);
-    return [...imStart(start.appended).map((id) => `+ pack ${id} · in the start`), ...[...skillsIn(start.addDirs).keys()].map((id) => `+ pack ${id} · as a skill`)].sort();
+    // ...und je Subagent die + Zeile, die der Block „Your subagents“ im Start trägt (server/unteragenten.ts#unteragentenBlock)
+    return [...imStart(start.appended).map((id) => `+ pack ${id} · in the start`), ...[...skillsIn(start.addDirs).keys()].map((id) => `+ pack ${id} · as a skill`),
+      ...[...start.appended.matchAll(/^\+ subagent .+$/gm)].map((m) => m[0])].sort();
   };
   test("bibliothek: [setting-up-agents, system-concept] in einem fremden Ordner: beide im Start, fleet-doors als Skill; plan bleibt, wie er ohne Wahl ist", async () => {
     const f = fixture();
@@ -274,7 +276,10 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
       { ...post("/api/self/seats/open", { cwd: kind("t4-kind-ohne") }), token: null, self },
       { ...post("/api/self/seats/open", { cwd: kind("t4-kind-aus"), bibliothek: false }), token: null, self }, "save"], env);
     expect([zwei?.status, zwei?.body.error, ohne?.status, aus?.status]).toEqual([200, undefined, 200, 200]);
-    expect(zwei?.body.start).toEqual(["+ pack setting-up-agents · in the start", "+ pack system-concept · in the start", "+ pack fleet-doors · as a skill"]);
+    // ...und mit der Bibliothek an Fleets researcher und checker als Subagenten, unter dem Namen, den ihr Agent-Werkzeug ruft
+    expect(zwei?.body.start).toEqual(["+ pack setting-up-agents · in the start", "+ pack system-concept · in the start", "+ pack fleet-doors · as a skill",
+      "+ subagent fleet-researcher (role Researcher, built into Fleet; without Write and Edit, its Bash unfenced): + pack working-in-few-calls, + pack researching-for-a-seat",
+      "+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code, + pack security-review-of-doors"]);
     // die Zeilen sind die des Starts, den das Kind wirklich bekam — auch ohne Wahl und mit der Bibliothek aus (dann bleiben die Tür-Zeilen)
     for (const a of [zwei, ohne, aus]) expect([...(a?.body.start as string[])].sort()).toEqual(await zeilenAus(Number(a?.body.slot)));
     expect(aus?.body.start).toEqual(["+ pack fleet-doors · as a skill", "+ pack setting-up-agents · as a skill"]);

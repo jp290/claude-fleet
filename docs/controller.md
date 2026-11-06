@@ -405,6 +405,16 @@ turn after 50 min idle, switchable off per occupancy (`docs/self-api.md` §Defau
   prepare the handover, wait for its result, check it, forward it, then succeed. Have subagents write results
   into a durable folder, never only into the scratchpad.
 
+### In the turn the hint arrives
+
+On this host the cache of a Claude conversation lives about 60 minutes after its last model call (measured 07.10.:
+every pause up to 60 minutes was warm, every one from 62 minutes cold). Be done before 55 minutes since your last call;
+tool run time counts. Waiting at the threshold pays for the old history once more: at 40 % of a 1M window a cold
+rewrite costs about 3.12 dollars more than a cache read, a factor of 40, and a cold resume writes about 200 000 tokens.
+Make durable first: commit; put result, evidence, open work and the next act into your standing handover; let running
+subagents finish and secure their results; read your unread mail (GET /api/self/messages?unread=1) and check watches
+and open reports. Then hand over by the way the hint names.
+
 ## Kontext-Hinweis des Servers
 
 Der Tick `server.ts#tickMigrate` (nur registriert bei `FLEET_MIGRATE_PCT > 0`) stupst ausschließlich

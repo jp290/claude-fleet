@@ -518,8 +518,17 @@ export interface HintFacts { fillPct: number; usedTokens: number; windowTokens: 
   cache: CacheState; choice: ThresholdChoice;
   // der Name des Agenten, der beim Compact zusammenfasst (default „Claude“, damit der Claude-Text unverändert bleibt);
   // ein pi-Sitz liest „Pi“ statt „Claude“
-  agent?: string }
+  agent?: string;
+  // DER MOMENT (context-moment.ts, Register nachfolge-klug): der Abschnitt, den Fleet beim ersten Hinweis an diese Belegung mitgibt, als
+  // eine getippte Zeile — die Zahlen des Caches und was zuerst dauerhaft wird (Leser F1: der Hinweis wird erweitert, nicht neu gebaut)
+  moment?: string }
 export function hintText(f: HintFacts): string {
+  const t = hintTextOhneMoment(f);
+  return f.choice !== "compact" ? mitMoment(t, f.moment) : t;
+}
+/** Eine getippte Übergabe-Zeile (der Hinweis oder die ruhende Zeile) mit dem Moment dahinter, wenn es einen gibt. */
+export const mitMoment = (zeile: string, moment: string | undefined): string => moment ? `${zeile} ${moment}` : zeile;
+function hintTextOhneMoment(f: HintFacts): string {
   const lane = f.threshold.kind === "lane";
   const why = f.step !== "due" ? "" : f.fillPct >= f.threshold.capPct ? " The cap is reached."
     : f.cache === "kalt" ? " Your cache is cold: every further turn reads the whole context again."

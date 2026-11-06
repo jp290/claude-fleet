@@ -171,6 +171,39 @@ describe("der Lauf", () => {
   });
 });
 
+describe("der Moment in der Tür-Antwort (Bedingung T)", () => {
+  test("die Attrappe gibt die Antwort der Tür, die erste mit dem Moment, und zählt ihre Bytes", async () => {
+    const t = tuerAttrappe();
+    try {
+      t.antworte("L-T-1", { door: "POST /api/self/seats/open", status: 200, body: { ok: true, slot: 12 }, moment: { pack: "setting-up-agents", text: "x" } });
+      const eins = await (await fetch(`${t.url("L-T-1")}/api/self/seats/open`, { method: "POST", body: "{}" })).json() as Record<string, unknown>;
+      const zwei = await (await fetch(`${t.url("L-T-1")}/api/self/seats/open`, { method: "POST", body: "{}" })).json() as Record<string, unknown>;
+      expect(eins).toEqual({ ok: true, slot: 12, moment: { pack: "setting-up-agents", text: "x" } });
+      expect(zwei).toEqual({ ok: true, slot: 13 });
+      expect(t.lieferung("L-T-1")).toBe(Buffer.byteLength(JSON.stringify(eins)));
+      t.antworte("R-N-1", { door: "POST /api/self/branches/land", status: 409, body: { error: "nein" }, moment: null });
+      expect((await fetch(`${t.url("R-N-1")}/api/self/branches/land`, { method: "POST", body: "{}" })).status).toBe(409);
+    } finally { t.stop(); }
+  });
+  test("die Folgeantwort: die erste Modellantwort nach der Antwort der Tür, mit ihrer usage", () => {
+    const zeilen = [
+      { type: "assistant", message: { usage: { input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 9 },
+        content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: 'curl -X POST "$FLEET_SELF_URL/api/self/seats/open"' } }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "{}" }] } },
+      { type: "assistant", message: { usage: { input_tokens: 7, cache_creation_input_tokens: 300, cache_read_input_tokens: 1000, output_tokens: 40 }, content: [] } },
+      { type: "result", result: "", total_cost_usd: 0.001, is_error: false, subtype: "success" }].map((z) => JSON.stringify(z)).join("\n");
+    expect(liesStream(zeilen, "/api/self/seats/open").folge).toEqual({ input: 1307, output: 40 });
+    expect(liesStream(zeilen).folge).toEqual({ input: 105, output: 9 });
+  });
+  test("in T trägt der Schwellen-Hinweis den Moment, sonst nicht", () => {
+    const p = parseProbe(lage("muster: /x/\nbedingungen: N T", "{{fleet:schwellen-hinweis}}"));
+    const mit = aufbau(p.lagen[0]!, "T", null, [], ROOT, "0", () => 0, () => "From the pack nachfolge-klug (y): z").prompt;
+    const ohne = aufbau(p.lagen[0]!, "N", null, [], ROOT, "0", () => 0, () => "From the pack nachfolge-klug (y): z").prompt;
+    expect(mit.endsWith(" From the pack nachfolge-klug (y): z")).toBe(true);
+    expect(ohne).not.toContain("nachfolge-klug");
+  });
+});
+
 describe("das Tor einer Handlung", () => {
   const U = "http://127.0.0.1:4711/r/H-N-1";
   test("es lässt curl an die Attrappe durch, wie ein Sitz ihn schreibt", () => {

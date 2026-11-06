@@ -15,6 +15,8 @@ import {
   type ContextPackCapability,
   type ContextPackHarness,
 } from "./context-packs";
+import { momentIssues } from "./context-moment";
+import { sectionAt } from "./context-sections";
 
 export const CONTEXT_PACK_VALIDATION_CODES = [
   "AUDIENCE_UNKNOWN",
@@ -99,6 +101,8 @@ const PACK_KEYS = new Set([
   // context-manifest.ts#packAnatomyIssues, which a manifest pack meets after splitPackAnatomy took
   // these keys off before this validator ever saw it
   "zusaetze", "varianten", "fassung", "personal",
+  // the moment Fleet sees and brings a section in (context-moment.ts): a door's answer or an event's message
+  "moment",
 ]);
 const BASE_REQUIRED = [
   "id", "scope", "audience", "triggers", "hardness", "requiredCapabilities", "harnesses",
@@ -232,6 +236,18 @@ export function validateContextPacks(input: ContextPackValidationInput): Context
     else if ("statt" in raw && !(Array.isArray(raw.triggers) && raw.triggers.includes("seat-choice")))
       emit("PACK_FIELD_INVALID", "error", packId, "statt is for a pack chosen at a seat's start: it needs the trigger seat-choice");
 
+    // THE MOMENT (context-moment.ts): its anchor is a heading inside the pack's own sources, and its section is small enough to deliver
+    if ("moment" in raw) {
+      const sections = Array.isArray(raw.sources) && raw.sources.every((src) => isRecord(src) && typeof src.path === "string"
+        && typeof src.anchor === "string" && typeof input.repo.sourceBytes.get(src.path) === "string")
+        ? (raw.sources as UnknownRecord[]).flatMap((src) => {
+          let text: string | null = null;
+          try { text = sectionAt(input.repo.sourceBytes.get(src.path as string)!, src.path as string, src.anchor as string); } catch { text = null; }
+          return text === null ? [] : [{ path: src.path as string, text }];
+        })
+        : null;
+      for (const detail of momentIssues(raw.moment, sections)) emit("PACK_FIELD_INVALID", "error", packId, detail);
+    }
     const isPrivate = raw.audience === "private-ops";
     if (isPrivate) {
       if ("sources" in raw) emit("PRIVATE_SOURCE_LEAK", "error", packId, "private pack must not carry sources");

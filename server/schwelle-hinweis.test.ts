@@ -190,6 +190,11 @@ describe("der Hinweis an der Basis", () => {
       const zeile = await warte(() => getippt(f, row.slot)[0] ?? null, 3_000) ?? "";
       expect(zeile).toContain("[fleet] Your context is at 30 %, at or above the between-orders mark of 25 %");
       expect(zeile).toContain("POST /api/self/succeed");
+      // die ruhende Zeile verbraucht den einen Hinweis des Gesprächs (MAX_NUDGES 1), also trägt sie den Moment von nachfolge-klug
+      // (server/pack-moment.ts), denn sie verlangt die Übergabe, für die „make durable first“ geschrieben ist (Prüfer Bau 3, D2)
+      expect(zeile).toContain("From the pack nachfolge-klug (In the turn the hint arrives):");
+      expect(zeile).toContain("Make durable first");
+      expect(zeile).not.toMatch(/\n/);
       // unter der Basis handelt Fleet nicht selbst: kein Compact, keine neue Session
       expect(auditZeile(f, row.slot, "threshold_act")).toBeNull();
     } finally { await srv.stop(); }

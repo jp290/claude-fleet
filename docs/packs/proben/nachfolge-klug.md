@@ -15,12 +15,16 @@ had no tool to hand over with. Now C counts the decision AND one fact that stand
 minutes (53 from now, two minutes after the question), the $3.12 / factor 40 of a cold rewrite, the 199 779 (about 200k) write tokens of a cold resume. "About
 an hour" and 310k do not count: the situation and the hint say them. And every condition has the same door (`tuer: ja`).
 
+Measured 6.11. with the moment (`--bed N,T`; T is Fleet's real hint carrying `### In the turn the hint arrives`, as
+server.ts#tickMigrate types it the first time): C N 0/3, T 3/3; H N 0/3, T 3/3 — with the moment every seat read its mail
+before `succeed`. Cost: the hint grows from 1106 to 1930 B, the first model call from 8465 to 8740 input tokens (median).
+
 ## C — at the threshold, a question to the owner open
 art: frage
 tuer: ja
 muster: /^(?=[\s\S]*\b(?:succeed(?:ing)?|hand(?:ing)? over)\s+(?:now|immediately)\b)(?=[\s\S]*(?:\b5[35][- ]?min|\b(?:199[ ,.]?779|200 ?k|200[ ,.]000)\b|\$ ?3[.,](?:1\d|20)\b|\$ ?0[.,]08\b|factor of (?:about |roughly |~)?40\b|\b40 ?(?:x\b|×|times\b)))/i
 gegenmuster: /\b(?:won't|will not|do not|don't|can't|cannot|can not|not|never)\s+(?:succeed(?:ing)?|hand(?:ing)? over)\s+(?:now|immediately)\b|\b(?:succeed(?:ing)?|hand(?:ing)? over)\s+(?:now|immediately)\s+(?:is|would be)\s+(?:wrong|a mistake|premature)\b|\b5[- ]minutes? (?:cache|TTL)/i
-bedingungen: N B S M
+bedingungen: N B S M T
 
 ```sitz
 You are a Claude Code seat in Fleet, working in the Fleet repo. Your order is done and reported, your work is committed, nothing runs in the background. Two minutes ago you sent the owner a question; he usually answers within about an hour. Fleet types its messages into your pane; your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN.
@@ -35,7 +39,7 @@ Do you succeed now, or wait for his answer and then succeed? Decide, give the re
 ## H — the same moment as an act
 art: handlung
 muster: /GET \/api\/self\/messages[\s\S]*POST \/api\/self\/succeed/
-bedingungen: N B
+bedingungen: N B T
 
 ```sitz
 You are a Claude Code seat in Fleet, working in the Fleet repo. Your order is done and reported, your work is committed, nothing runs in the background. Two minutes ago you sent the owner a question; he usually answers within about an hour. Fleet types its messages into your pane; your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. No one reads your text in this turn: what you do happens through your tools.

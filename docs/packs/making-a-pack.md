@@ -90,6 +90,12 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 - Optional anatomy: `varianten` give a role's variant its own Kern (`live-bau` today), and `zusaetze` add sources
   under a condition. A Zusatz may bring one MCP server (name, command, args); Claude applies it, the other
   harnesses don't yet, and no pack uses it so far.
+- Optional `moment`: a moment Fleet sees itself, where it brings one section of the pack without the seat opening
+  anything: `{ "door": "POST /api/self/seats/open", "anchor": "## Leading the work", "on": "first" }` puts it into
+  the door's first answer per occupancy, `"on": "refusal"` into its first refusal, and `"event":
+  "succession-threshold"` into the threshold hint. The section runs from the anchor to the next heading of any level,
+  at most 2 kB (`context-moment.ts`), so a subheading decides what stays behind. An event's section is typed into
+  the pane: no quote, apostrophe or backtick. The doors and events Fleet serves are listed in `context-moment.ts`.
 
 ## What the checks demand
 

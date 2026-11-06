@@ -266,9 +266,10 @@ import { checkCmdProblem, confirmedCheck, OWN_MERGE_CHECK, proposeCheck, readRep
 import { endLandedBranches, endParkedInstances, heldBy, type BranchEnd, type EndDeps, type EndHolds, type Instance } from "./server/branch-ende";
 import { landedIn, tickRounds, type RoundDeps } from "./server/runde";
 import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-blick";
+import { ereignisMoment, MomentBuch, momentFeld } from "./server/pack-moment";
 import { actDecision, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
-  betweenOrdersLine, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
+  betweenOrdersLine, restingHandoverLine, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
@@ -305,6 +306,12 @@ import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechte
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
+
+// WAS EINE BELEGUNG SCHON BEKAM (server/pack-moment.ts): ein Moment kommt einmal je Platz und Öffnung; eine Nachfolgerin hat einen frischen Kontext
+// und eine neue openedAt, also bekommt sie ihn wieder
+const packMomente = new MomentBuch();
+const belegungOf = (s: Slot): string => `${s.id}:${s.openedAt}`;
+// (hier oben, nicht bei openSeatFromSelf: e2e/lanes-lifecycle.ts schneidet den Bereich um die Worktree-Einträge als Text heraus und führt ihn ohne diese Namen aus)
 
 auditActorScope.enterWith({ kind: "machine", why: "boot" });
 
@@ -8880,7 +8887,8 @@ async function branchesOfRepo(repo: string): Promise<BranchesRepoView> {
     return { branch: record.branch, name: record.name, base, head: ref.head, text: record.text, rev: record.rev,
       seen: record.seen, path, session: holder ? { slot: holder.slot, openedAt: holder.openedAt } : null,
       distance: m ? { ahead: Number(m[2]), behind: Number(m[1]) } : null,
-      lands: record.lands.map((l) => ({ sha: l.sha, at: l.at, subject: l.subject, points: l.points, passt: l.passt, zusage: l.zusage === true,
+      // `tip` ist der Branch-Stand, der landete, `sha` der Commit auf main: ein umgeschriebener Branch braucht den Tip zurück (chargeRewritten)
+      lands: record.lands.map((l) => ({ sha: l.sha, tip: l.tip, at: l.at, subject: l.subject, points: l.points, passt: l.passt, zusage: l.zusage === true,
         ...(l.passtVon ? { passtVon: l.passtVon } : {}), checked: l.checked, form: l.form ?? "squash" })),
       landForm: record.landForm ?? "squash", chargeBase: cb, chargeCommits: checked ? checked.length : charge?.code === 0 ? Number(charge.out) : null,
       check: await chargeCheckView(repo, record, ref.head, cb), ...(path && installStand(path) ? { install: installStand(path)! } : {}) };
@@ -9292,6 +9300,8 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
     ...roleConflictFor(s),
     ...(modelSupport ? { modelSupport } : {}),
     ...(packsResult ? packsResult : {}),
+    // DER MOMENT DER ÖFFNERIN (server/pack-moment.ts): ihre erste Öffnung je Belegung bringt den Abschnitt, der jetzt hilft (setting-up-agents)
+    ...(opener === "self" && by ? momentFeld(packMomente, REPO_DIR, belegungOf(by), "POST /api/self/seats/open", "first", by.harness) : {}),
     ...(adopted ? { successionDebt: { id: adopted.id, adopted: true,
       resend: `POST /api/succession-debts/${adopted.id}/resend` } } : {}) });
 }
@@ -30960,7 +30970,11 @@ async function tickMigrate(): Promise<void> {
       // way meanwhile (the previous tick's send) is not typed a second time
       const claim = hintLedger.claim(s.id, sessionId, facts.step, Date.now(), facts.cache);
       if (!claim) continue;
-      const text = ruhend ?? hintText(facts);
+      // der erste Hinweis an dieses Gespräch bringt den Moment von nachfolge-klug mit (server/pack-moment.ts); ein späterer nicht mehr. Auch die
+      // ruhende Zeile: sie verbraucht den einen Hinweis (MAX_NUDGES) und verlangt die Übergabe, für die „make durable first“ geschrieben ist.
+      // Nur an einen Harness, für den der Pack gilt (seine Zahlen sind Claudes Cache)
+      const moment = claim.attempt.nudges === 0 ? ereignisMoment(REPO_DIR, "succession-threshold", s.harness) : undefined;
+      const text = ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
       const beforeSend = async (current: Slot): Promise<void> => {
         if (current !== s || s.sessionId !== sessionId)
           throw new DeliveryCancelled(`migration target ${pendingKey} changed before paste`);
@@ -54898,6 +54912,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         return json({ error: `this session lands only its own branch ${own.branch}, not ${body.branch}` }, 403);
       const landed = await landCharge(branchLandDeps, { repo: own.repo, branch: own.branch, subject, unchecked: false,
         squash: typeof body.squash === "boolean" ? body.squash : undefined, own: true });
+      // die erste Verweigerung je Belegung bringt den Abschnitt aus running-fleet, der sagt, was jetzt zu tun ist (server/pack-moment.ts)
+      if (landed.status === 409) return json({ ...landed.body, ...momentFeld(packMomente, REPO_DIR, belegungOf(s), "POST /api/self/branches/land", "refusal", s.harness) }, 409);
       return json(landed.body, landed.status);
     }
     // A SESSION AND ITS REPO'S CHECK (server/pruefbefehl.ts): it reads its own branch as the board shows it, starts the check

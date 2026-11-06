@@ -130,7 +130,9 @@ export function packAnatomyIssues(core: Record<string, unknown>, anatomy: Record
   const packId = typeof core.id === "string" ? core.id : "";
   const sourcesIssues = (sources: unknown, where: string): void => {
     if (!Array.isArray(sources) || sources.length === 0) { issues.push(`${where}: sources must be a non-empty array`); return; }
-    for (const issue of validateContextPacks({ packs: [{ ...core, sources }], repo, capabilities: new Map() }).issues)
+    // the moment is judged once, against the Kern's sources (context-pack-validator.ts), never against an anatomy list
+    const { moment: _moment, ...ohneMoment } = core;
+    for (const issue of validateContextPacks({ packs: [{ ...ohneMoment, sources }], repo, capabilities: new Map() }).issues)
       if (issue.code !== "CAPABILITY_AVAILABILITY_UNKNOWN") issues.push(`${where}: ${issue.code} ${issue.detail}`);
   };
   if ("fassung" in anatomy && !(CONTEXT_PACK_FASSUNGEN as readonly unknown[]).includes(anatomy.fassung))

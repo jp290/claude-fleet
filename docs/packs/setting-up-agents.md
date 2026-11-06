@@ -93,12 +93,16 @@ things decide whether that work is excellent:
   your own context (`sharpen3`: why, goal with its done-when, what it needs to know, limit, back to). The owner wants
   agents to sharpen each other's orders; a vague order costs a round.
 
+### The doors of leading
+
 The mechanics: open the checker through `POST /api/self/seats/open` with the model and effort you chose, in a role you
 formed (`POST /api/self/roles`) when it needs rights or a start text of its own; write through the mailbox (the door names
 its cap and its rules itself; a message may be a short probe before the report: answer it, then report); when its work is done, tell it to end its seat (`POST /api/self/retire`) so your cap of live seats
 stays free. Everything you give a seat shows in the owner's start brief as a + line with you as its author. The bodies
 of these doors are in `fleet-doors`. A seat that shows as quiet while mail waits for it may be standing on a question
 in its pane: look at the pane before you wait longer.
+
+### Two texts from the trial
 
 A purpose for a lead, from the trial, four sentences: "You lead this task. You never call your own work done: you set
 up an independent checker through Fleet's seat and role doors, fix what it finds, and it looks again after each fix.

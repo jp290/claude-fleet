@@ -118,10 +118,11 @@
     "sources": [
       { "path": "docs/controller.md", "anchor": "## Succession without a cold resume" }
     ],
+    "moment": { "event": "succession-threshold", "anchor": "### In the turn the hint arrives", "on": "first" },
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude"],
     "modes": ["read-only", "mutating", "monitoring"],
-    "estimatedBytes": 7634,
+    "estimatedBytes": 8432,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -183,10 +184,11 @@
     "sources": [
       { "id": "setting-up-agents.text", "path": "docs/packs/setting-up-agents.md", "anchor": "# Setting up an agent", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "box" } }
     ],
+    "moment": { "door": "POST /api/self/seats/open", "anchor": "## Leading the work", "on": "first" },
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 10712,
+    "estimatedBytes": 10768,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -644,10 +646,11 @@
     "sources": [
       { "id": "running-fleet.text", "path": "docs/packs/running-fleet.md", "anchor": "# Running Fleet", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
+    "moment": { "door": "POST /api/self/branches/land", "anchor": "### When the land door refuses", "on": "refusal" },
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 23354,
+    "estimatedBytes": 28837,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -666,7 +669,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 11963,
+    "estimatedBytes": 12636,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

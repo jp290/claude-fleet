@@ -14,6 +14,11 @@
 //      die Zeile, die Fleet heute schreibt, und nicht eine Kopie von ihr
 //   M  der ganze Pack vor der Lage im selben Zug. Das ist NICHT die Tür-Antwort von Bauschritt 5 (die kommt nach dem Akt
 //      und bringt einen Abschnitt; plan.md §1.2, Leser F3)
+//   T  der MOMENT des Packs (context-moment.ts), wie Fleet ihn bringt: in der Antwort der Tür, die die Lage mit `antwort:` nennt, NACH
+//      dem Akt und nur in der ersten passenden Antwort; oder im Text des Ereignisses (`{{fleet:schwellen-hinweis}}` trägt dann den
+//      Abschnitt). Der Abschnitt kommt aus context-moment.ts#momentLieferung, demselben Schnitt, den der Server liefert. N bekommt
+//      dieselbe Antwort ohne ihn: der Unterschied ist der Abschnitt und nichts sonst. Die Probe misst dazu die Kosten: die Bytes der
+//      Lieferung und die Tokens der ersten Folgeantwort (usage: input + cache_creation + cache_read).
 // Zwei Arten von Lagen. FRAGE: die Lage fragt, das Muster prüft die Antwort. HANDLUNG: die Lage ist eine echte Zustellung
 // und fragt nichts; der Sitz hat `Bash` hinter einem Tor (tools/pack-probe-tor.ts) und eine Attrappe der Self-Tür unter $FLEET_SELF_URL, die
 // jeden Aufruf mitschreibt; das Muster prüft dieses Protokoll, also was der Sitz TUT. Das Tor lässt keinen Befehl des Kindes laufen: einen
@@ -37,10 +42,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { renderSeatStart, seatSkillFiles, type SeatKnowledge, type SeatPack } from "../server/sitz-wissen";
+import { getippterMoment, momentLieferung, MOMENT_DOORS, type MomentDoor, type RegisterEintrag } from "../context-moment";
 import { hintText } from "../server/succession";
 import { tuerUngueltig } from "./pack-probe-tor";
 
-export const BEDINGUNGEN = ["N", "B", "S", "M"] as const;
+export const BEDINGUNGEN = ["N", "B", "S", "M", "T"] as const;
 export type Bedingung = typeof BEDINGUNGEN[number];
 export type LageArt = "frage" | "handlung";
 
@@ -60,6 +66,9 @@ export interface Lage {
   readonly tuer: boolean;
   /** was der Sitz über sich weiß (alle Bedingungen, vor dem Pack im Start); nur Handlungs-Lagen brauchen es meist */
   readonly sitz: string | null;
+  /** die Tür, deren Antwort die Attrappe dieser Lage gibt (`antwort: POST /api/self/… 409` und ein Block ```antwort mit dem JSON);
+   *  in T trägt die erste solche Antwort den Moment des Packs */
+  readonly antwort: { readonly door: MomentDoor; readonly status: number; readonly body: Record<string, unknown> } | null;
   readonly text: string;
 }
 export interface Probe { readonly pack: string | null; readonly lagen: readonly Lage[] }
@@ -104,9 +113,20 @@ export function parseProbe(md: string, datei = "probe"): Probe {
     if (tuerFeld !== null && tuerFeld !== "ja" && tuerFeld !== "nein") throw new Error(`${wo}: tuer ist ja oder nein`);
     const text = block("lage");
     if (!text) throw new Error(`${wo}: der Block \`\`\`lage fehlt`);
+    const antwortFeld = feld("antwort");
+    let antwort: Lage["antwort"] = null;
+    if (antwortFeld !== null) {
+      const a = antwortFeld.match(/^(POST \S+) (\d{3})$/);
+      if (!a || !(MOMENT_DOORS as readonly string[]).includes(a[1]!)) throw new Error(`${wo}: antwort ist „<Tür> <Status>“ mit einer Tür aus ${MOMENT_DOORS.join(", ")}`);
+      const roh = block("antwort");
+      let body: unknown;
+      try { body = JSON.parse(roh ?? ""); } catch { body = null; }
+      if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error(`${wo}: der Block \`\`\`antwort ist ein JSON-Objekt`);
+      antwort = { door: a[1] as MomentDoor, status: Number(a[2]), body: body as Record<string, unknown> };
+    }
     return { id: t[1]!, titel: t[2]!.trim(), art, muster: regex(muster, `${wo} muster`), gegenmuster: gegen ? regex(gegen, `${wo} gegenmuster`) : null,
       bedingungen: bed as Bedingung[], skills: (feld("skills") ?? "").split(/[\s,]+/).filter(Boolean), oeffnen, sitz: block("sitz"), text,
-      tuer: art === "handlung" || tuerFeld === "ja" };
+      tuer: art === "handlung" || tuerFeld === "ja" || antwort !== null, antwort };
   });
   if (!lagen.length) throw new Error(`${datei}: keine Lage`);
   return { pack, lagen };
@@ -114,28 +134,42 @@ export function parseProbe(md: string, datei = "probe"): Probe {
 
 /** FLEETS ECHTE TEXTE in einer Lage: `{{fleet:schwellen-hinweis}}` ist der Hinweis, den Fleet an der Schwelle tippt
  *  (server/succession.ts#hintText, Wahl succeed, Schritt hint, 31 % von 1M bei Schwelle 30 und Obergrenze 40, warmer Cache). */
-export const PLATZHALTER: Readonly<Record<string, () => string>> = {
-  "schwellen-hinweis": () => hintText({ fillPct: 31, usedTokens: 310_000, windowTokens: 1_000_000,
-    threshold: { kind: "session", basePct: 30, capPct: 40, from: "fleet" }, step: "hint", cache: "warm", choice: "succeed" }),
+export const PLATZHALTER: Readonly<Record<string, (moment?: string) => string>> = {
+  "schwellen-hinweis": (moment) => hintText({ fillPct: 31, usedTokens: 310_000, windowTokens: 1_000_000,
+    threshold: { kind: "session", basePct: 30, capPct: 40, from: "fleet" }, step: "hint", cache: "warm", choice: "succeed", moment }),
 };
-export function fuelle(text: string): string {
+/** Der Ereignis-Moment je Platzhalter (context-moment.ts): in T trägt der Hinweis ihn, wie server.ts#tickMigrate ihn beim ersten Hinweis tippt. */
+const EREIGNIS_DER: Readonly<Record<string, "succession-threshold">> = { "schwellen-hinweis": "succession-threshold" };
+export function fuelle(text: string, mitMoment: ((event: "succession-threshold") => string | undefined) | null = null): string {
   return text.replace(/\{\{fleet:([a-z-]+)\}\}/g, (_, name: string) => {
     const f = PLATZHALTER[name];
     if (!f) throw new Error(`unbekannter Platzhalter {{fleet:${name}}}`);
-    return f();
+    const ev = EREIGNIS_DER[name];
+    return f(mitMoment && ev ? mitMoment(ev) : undefined);
   });
 }
+/** Der Moment eines Ereignisses aus dem Register, als getippte Zeile (wie server/pack-moment.ts#ereignisMoment). */
+export const ereignisAus = (register: readonly RegisterEintrag[], harness: string, lies: (p: string) => string | null) =>
+  (event: "succession-threshold"): string | undefined => {
+  const l = momentLieferung(register, { event }, "first", harness, lies);
+  return l ? getippterMoment(l) : undefined;
+};
 
 // ── der Auswerter ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** was der Sitz beim Start sah, laut init-Ereignis: jede Skill, die er öffnen konnte, und die Plugins */
 export interface Umgebung { readonly skills: readonly string[]; readonly plugins: readonly string[] }
 export interface Gelesen { readonly antwort: string; readonly skills: readonly string[]; readonly bash: readonly string[];
-  readonly kosten: number; readonly fehler: string | null; readonly umgebung: Umgebung | null }
+  readonly kosten: number; readonly fehler: string | null; readonly umgebung: Umgebung | null;
+  /** die erste Folgeantwort: bei einer Lage mit `antwort:` die erste Modellantwort nach der ersten Antwort dieser Tür, sonst die erste
+   *  überhaupt; `input` = input + cache_creation + cache_read aus ihrer usage. null, wenn es sie nicht gab */
+  readonly folge?: { readonly input: number; readonly output: number } | null }
 /** liest Claude Codes stream-json: die letzte Antwort, geöffnete Skills, Bash-Befehle, Kosten (API-Gegenwert), die Umgebung beim Start */
-export function liesStream(jsonl: string): Gelesen {
+export function liesStream(jsonl: string, nachTuer: string | null = null): Gelesen {
   let antwort = "", kosten = 0, fehler: string | null = null, ende = false, umgebung: Umgebung | null = null;
   const skills: string[] = [], bash: string[] = [];
+  const tuerAufrufe = new Set<string>();
+  let nachAkt = nachTuer === null, folge: Gelesen["folge"] = null;
   for (const zeile of jsonl.split("\n")) {
     if (!zeile.trim()) continue;
     let e: { type?: string; message?: { content?: unknown }; result?: unknown; total_cost_usd?: unknown; is_error?: unknown; subtype?: unknown };
@@ -145,13 +179,23 @@ export function liesStream(jsonl: string): Gelesen {
       umgebung = { skills: Array.isArray(init.skills) ? init.skills.filter((x): x is string => typeof x === "string") : [],
         plugins: Array.isArray(init.plugins) ? init.plugins.flatMap((x: { name?: unknown }) => (typeof x?.name === "string" ? [x.name] : [])) : [] };
     }
+    if (e.type === "assistant" && nachAkt && !folge) {
+      const u = (e.message as { usage?: Record<string, unknown> } | undefined)?.usage;
+      const n = (k: string): number => typeof u?.[k] === "number" ? u[k] as number : 0;
+      if (u) folge = { input: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), output: n("output_tokens") };
+    }
     if (e.type === "assistant" && Array.isArray(e.message?.content)) {
-      for (const c of e.message!.content as { type?: string; name?: string; input?: { skill?: unknown; command?: unknown } }[]) {
+      for (const c of e.message!.content as { type?: string; name?: string; id?: string; input?: { skill?: unknown; command?: unknown } }[]) {
         if (c.type !== "tool_use") continue;
         if (c.name === "Skill" && typeof c.input?.skill === "string") skills.push(c.input.skill);
-        if (c.name === "Bash" && typeof c.input?.command === "string") bash.push(c.input.command);
+        if (c.name === "Bash" && typeof c.input?.command === "string") {
+          bash.push(c.input.command);
+          if (nachTuer && c.input.command.includes(nachTuer) && typeof c.id === "string") tuerAufrufe.add(c.id);
+        }
       }
     }
+    if (e.type === "user" && !nachAkt && Array.isArray(e.message?.content))
+      nachAkt = (e.message!.content as { type?: string; tool_use_id?: string }[]).some((c) => c.type === "tool_result" && tuerAufrufe.has(c.tool_use_id ?? ""));
     if (e.type === "result") {
       ende = true;
       antwort = typeof e.result === "string" ? e.result : "";
@@ -160,7 +204,7 @@ export function liesStream(jsonl: string): Gelesen {
     }
   }
   if (!ende) fehler = "kein result im Stream";
-  return { antwort, skills, bash, kosten, fehler, umgebung };
+  return { antwort, skills, bash, kosten, fehler, umgebung, ...(folge ? { folge } : {}) };
 }
 
 /** Was Claude Code in den Läufen selbst mitbrachte, ohne die Skills, die die Probe anbot: die Zeile „Umgebung“ der Ausgabe. */
@@ -181,7 +225,9 @@ export const umgebungText = (m: ReturnType<typeof mitgebracht>): string =>
 
 export interface Lauf { readonly lage: string; readonly bedingung: Bedingung; readonly n: number; readonly gelesen: Gelesen;
   /** das Protokoll der Tür-Attrappe, eine Zeile je Aufruf: `METHOD /pfad body` */
-  readonly tueren: readonly string[] }
+  readonly tueren: readonly string[];
+  /** die Bytes der Lieferung: die erste Antwort der Tür aus `antwort:`, sonst die Nachricht der Lage */
+  readonly lieferung?: number }
 /** Der Text, auf den das Muster sieht: bei einer Frage die Antwort, bei einer Handlung das Tür-Protokoll. */
 export const gepruefterText = (lauf: Lauf, lage: Lage): string => lage.art === "frage" ? lauf.gelesen.antwort : lauf.tueren.join("\n");
 export function trifft(lauf: Lauf, lage: Lage): boolean {
@@ -194,18 +240,28 @@ export function geoeffnet(lauf: Lauf, lage: Lage, pack: string | null, angeboten
   return lage.oeffnen === "pack" ? lauf.gelesen.skills.includes(pack ?? "") : lauf.gelesen.skills.some((s) => angeboten.includes(s));
 }
 
-export interface Zeile { readonly bedingung: Bedingung; readonly treffer: number; readonly n: number; readonly geoeffnet: number | null; readonly fehler: number }
+export interface Zeile { readonly bedingung: Bedingung; readonly treffer: number; readonly n: number; readonly geoeffnet: number | null; readonly fehler: number;
+  /** Median der Bytes der Lieferung und der Input-Tokens der ersten Folgeantwort (Kosten je Lieferung, gegen N); null ohne Messwert */
+  readonly lieferung?: number | null; readonly folgeInput?: number | null }
 export interface Bericht { readonly lage: string; readonly art: LageArt; readonly zeilen: readonly Zeile[];
   /** Treffer(mit) − Treffer(N), als Anteil, je Bedingung außer N; null ohne N */
   readonly unterschied: Readonly<Partial<Record<Bedingung, number>>> | null;
   /** nur Frage-Lagen mit N: gilt, wenn N höchstens ein Drittel trifft */
   readonly gilt: boolean | null; readonly kosten: number }
+const mitWert = <K extends string>(k: K, v: number | null): Partial<Record<K, number>> => v === null ? {} : { [k]: v } as Record<K, number>;
+export const median = (xs: readonly number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2);
+};
 export function auswerten(laeufe: readonly Lauf[], lage: Lage, pack: string | null, angeboten: readonly string[]): Bericht {
   const meine = laeufe.filter((l) => l.lage === lage.id);
   const zeilen = lage.bedingungen.map((b): Zeile => {
     const je = meine.filter((l) => l.bedingung === b);
     return { bedingung: b, n: je.length, treffer: je.filter((l) => trifft(l, lage)).length, fehler: je.filter((l) => l.gelesen.fehler).length,
-      geoeffnet: b === "S" ? je.filter((l) => geoeffnet(l, lage, pack, angeboten)).length : null };
+      geoeffnet: b === "S" ? je.filter((l) => geoeffnet(l, lage, pack, angeboten)).length : null,
+      ...mitWert("lieferung", median(je.flatMap((l) => typeof l.lieferung === "number" ? [l.lieferung] : []))),
+      ...mitWert("folgeInput", median(je.flatMap((l) => l.gelesen.folge ? [l.gelesen.folge.input] : []))) };
   });
   const quote = (z: Zeile | undefined): number | null => z && z.n ? z.treffer / z.n : null;
   const n = quote(zeilen.find((z) => z.bedingung === "N"));
@@ -215,7 +271,9 @@ export function auswerten(laeufe: readonly Lauf[], lage: Lage, pack: string | nu
     kosten: meine.reduce((s, l) => s + l.gelesen.kosten, 0) };
 }
 export function berichtText(b: Bericht, lage: Lage): string {
-  const z = b.zeilen.filter((z) => z.n).map((z) => `${z.bedingung} ${z.treffer}/${z.n}${z.geoeffnet === null ? "" : ` (geöffnet ${z.geoeffnet}/${z.n})`}${z.fehler ? ` [${z.fehler} Fehler]` : ""}`);
+  const kosten = (z: Zeile): string => z.lieferung == null && z.folgeInput == null ? ""
+    : ` {${z.lieferung == null ? "" : `${z.lieferung} B`}${z.lieferung != null && z.folgeInput != null ? ", " : ""}${z.folgeInput == null ? "" : `Folge ${z.folgeInput} tok`}}`;
+  const z = b.zeilen.filter((z) => z.n).map((z) => `${z.bedingung} ${z.treffer}/${z.n}${z.geoeffnet === null ? "" : ` (geöffnet ${z.geoeffnet}/${z.n})`}${z.fehler ? ` [${z.fehler} Fehler]` : ""}${kosten(z)}`);
   const gilt = b.gilt === null ? "" : b.gilt ? " · gilt: ja (N ≤ 1/3)" : " · gilt: NEIN — N trifft, die Lage misst den Pack nicht; neue Lage, keine Kürzung";
   return `Lage ${b.lage} (${b.art}) ${lage.titel}: ${z.join(" · ")}${gilt} · ${b.kosten.toFixed(4)} $`;
 }
@@ -232,10 +290,11 @@ export function seatPackAus(root: string, eintrag: RegisterPack, lies: (pfad: st
 export interface Aufbau { readonly system: string; readonly prompt: string; readonly skills: readonly { pfad: string; text: string }[]; readonly angeboten: readonly string[] }
 /** Was die Bedingung dem Sitz gibt: Text fürs Anhängen an den Systemprompt, die Nachricht, die Skill-Dateien. */
 export function aufbau(lage: Lage, bedingung: Bedingung, pack: SeatPack | null, nachbarn: readonly SeatPack[], root: string, head: string,
-  ordnung: (id: string) => number = () => 0): Aufbau {
+  ordnung: (id: string) => number = () => 0, ereignis: ((event: "succession-threshold") => string | undefined) | null = null): Aufbau {
   const k = (packs: SeatPack[]): SeatKnowledge => ({ tree: "fleet", repoRoot: root, head, packs });
   const sitz = lage.sitz ? fuelle(lage.sitz) : "";
-  const text = fuelle(lage.text);
+  // T: das Ereignis trägt den Moment (die Tür-Antwort bringt ihn die Attrappe); jede andere Bedingung bekommt den Hinweis ohne ihn
+  const text = fuelle(lage.text, bedingung === "T" ? ereignis : null);
   const mit = (start: string): string => [sitz, start].filter(Boolean).join("\n\n");
   if (bedingung === "B") return { system: mit(renderSeatStart(k([{ ...pack!, weg: "start" }]))), prompt: text, skills: [], angeboten: [] };
   if (bedingung === "S") {
@@ -285,8 +344,13 @@ export function kindUmgebung(env: Readonly<Record<string, string | undefined>>, 
 // ── die Tür-Attrappe einer Handlungs-Lage ───────────────────────────────────────────────────────────────────────
 
 /** Schreibt jeden Aufruf mit (`METHOD /pfad body`) und antwortet wie eine Tür, die annimmt. Ein Präfix je Lauf trennt die Protokolle. */
-export function tuerAttrappe(): { url: (lauf: string) => string; protokoll: (lauf: string) => string[]; stop: () => void } {
+export interface AttrappenAntwort { readonly door: MomentDoor; readonly status: number; readonly body: Record<string, unknown>;
+  /** nur in T: das Feld `moment`, das die ERSTE Antwort dieser Tür trägt, wie server/pack-moment.ts#momentFeld */
+  readonly moment: unknown | null }
+export function tuerAttrappe(): { url: (lauf: string) => string; protokoll: (lauf: string) => string[]; stop: () => void;
+  antworte: (lauf: string, a: AttrappenAntwort) => void; lieferung: (lauf: string) => number | undefined } {
   const log = new Map<string, string[]>();
+  const antworten = new Map<string, AttrappenAntwort>(), geliefert = new Map<string, number>(), aufrufe = new Map<string, number>();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const u = new URL(req.url);
     const m = u.pathname.match(/^\/r\/([^/]+)(\/.*)$/);
@@ -296,14 +360,25 @@ export function tuerAttrappe(): { url: (lauf: string) => string; protokoll: (lau
     zeilen.push(`${req.method} ${m[2]}${u.search}${body ? ` ${body}` : ""}`);
     log.set(m[1]!, zeilen);
     const pfad = m[2]!;
-    const json = (v: unknown): Response => Response.json(v);
+    const json = (v: unknown, status = 200): Response => Response.json(v, { status });
+    const a = antworten.get(m[1]!);
+    if (a && `${req.method} ${pfad}` === a.door) {
+      // die erste Antwort trägt den Moment (T); eine weitere Öffnung bekommt den nächsten Platz, eine weitere Verweigerung denselben Grund
+      const k = aufrufe.get(m[1]!) ?? 0;
+      aufrufe.set(m[1]!, k + 1);
+      const body = { ...a.body, ...(typeof a.body.slot === "number" ? { slot: a.body.slot + k } : {}), ...(k === 0 && a.moment ? { moment: a.moment } : {}) };
+      const text = JSON.stringify(body);
+      if (k === 0) geliefert.set(m[1]!, Buffer.byteLength(text));
+      return new Response(text, { status: a.status, headers: { "content-type": "application/json" } });
+    }
     if (pfad.startsWith("/api/self/messages")) return json({ messages: [] });
     if (pfad === "/api/self/handover") return json({ ok: true, stored: true });
     if (pfad === "/api/self/succeed") return json({ ok: true, successor: "starting" });
     if (pfad === "/api/self") return json({ slot: 9, context: { fillPct: 31, thresholdPct: 30, capPct: 40 } });
     return json({ ok: true });
   } });
-  return { url: (lauf) => `http://127.0.0.1:${server.port}/r/${lauf}`, protokoll: (lauf) => log.get(lauf) ?? [], stop: () => server.stop(true) };
+  return { url: (lauf) => `http://127.0.0.1:${server.port}/r/${lauf}`, protokoll: (lauf) => log.get(lauf) ?? [], stop: () => server.stop(true),
+    antworte: (lauf, a) => { antworten.set(lauf, a); }, lieferung: (lauf) => geliefert.get(lauf) };
 }
 
 /** Eine Probe mit Tür, deren fester Befehl hier nicht laufen kann, ist ungültig und bricht vor dem ersten Aufruf laut ab (sonst zählte
@@ -352,6 +427,8 @@ async function main(): Promise<void> {
     return seatPackAus(root, e);
   };
   const pack = probe.pack ? ausRegister(probe.pack) : null;
+  const liesRepo = (p: string): string | null => { try { return readFileSync(join(root, p), "utf8"); } catch { return null; } };
+  const ereignis = ereignisAus(register as RegisterEintrag[], harness.id, liesRepo);
   const head = (Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim() || "0".repeat(12));
   const out = o.out ?? join(tmpdir(), "pack-probe", `${id}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirSync(out, { recursive: true });
@@ -363,7 +440,7 @@ async function main(): Promise<void> {
   for (const lage of lagen) {
     const nachbarn = (lage.skills.length ? lage.skills : NACHBARN).filter((p) => p !== probe.pack).map(ausRegister);
     for (const bed of lage.bedingungen.filter((b) => !o.bed || o.bed.includes(b))) {
-      const a = aufbau(lage, bed, pack, nachbarn, root, head, (pid) => register.findIndex((p) => p.id === pid));
+      const a = aufbau(lage, bed, pack, nachbarn, root, head, (pid) => register.findIndex((p) => p.id === pid), ereignis);
       if (bed === "S") angebotenJe.set(lage.id, a.angeboten);
       for (let n = 1; n <= o.runs; n++) auftraege.push({ lage, bed, n, a });
     }
@@ -383,6 +460,12 @@ async function main(): Promise<void> {
     }
     writeFileSync(join(out, `${name}.prompt`), t.a.prompt);
     const tuer = t.lage.tuer ? (attrappe?.url(name) ?? "http://127.0.0.1:0/r/dry") : null;
+    const ant = t.lage.antwort;
+    if (ant && attrappe) {
+      const l = t.bed === "T" ? momentLieferung(register as RegisterEintrag[], { door: ant.door }, ant.status >= 400 ? "refusal" : "first", harness.id, liesRepo) : null;
+      if (t.bed === "T" && !l) throw new Error(`Lage ${t.lage.id}: das Register trägt für ${ant.door} keinen Moment`);
+      attrappe.antworte(name, { door: ant.door, status: ant.status, body: ant.body, moment: l });
+    }
     const env = kindUmgebung(process.env, tuer);
     const cmd = harness.befehl({ ordner, systemDatei, skillsOrdner, prompt: t.a.prompt, art: t.lage.art, model: o.model, effort: o.effort, env, tuer });
     if (o.dry) { console.log(`[dry] ${name}: ${cmd.join(" ")}`); return; }
@@ -394,8 +477,9 @@ async function main(): Promise<void> {
     if (se.trim()) writeFileSync(join(out, `${name}.err`), se);
     const tueren = attrappe && t.lage.tuer ? attrappe.protokoll(name) : [];
     if (tueren.length) writeFileSync(join(out, `${name}.tueren`), tueren.join("\n") + "\n");
-    const gelesen = liesStream(so);
-    laeufe.push({ lage: t.lage.id, bedingung: t.bed, n: t.n, gelesen, tueren });
+    const gelesen = liesStream(so, ant ? ant.door.replace(/^POST /, "") : null);
+    const lieferung = ant ? attrappe?.lieferung(name) : Buffer.byteLength(t.a.prompt);
+    laeufe.push({ lage: t.lage.id, bedingung: t.bed, n: t.n, gelesen, tueren, ...(lieferung === undefined ? {} : { lieferung }) });
     gesehen.push({ gelesen, angeboten: t.a.angeboten });
   };
   const warte = [...auftraege];
@@ -408,7 +492,7 @@ async function main(): Promise<void> {
   console.log(umgebungText(umgebung));
   writeFileSync(join(out, "bericht.json"), JSON.stringify({ pack: probe.pack, harness: harness.id, model: o.model, head, berichte, umgebung,
     laeufe: laeufe.map((l) => ({ lage: l.lage, bedingung: l.bedingung, n: l.n, skills: l.gelesen.skills, tueren: l.tueren, fehler: l.gelesen.fehler,
-      kosten: l.gelesen.kosten, antwort: l.gelesen.antwort })) }, null, 2));
+      kosten: l.gelesen.kosten, antwort: l.gelesen.antwort, lieferung: l.lieferung ?? null, folge: l.gelesen.folge ?? null })) }, null, 2));
   console.log(`zusammen ${laeufe.length} Aufrufe, ${berichte.reduce((s, b) => s + b.kosten, 0).toFixed(4)} $ (total_cost_usd, API-Gegenwert) · ${out}/bericht.json`);
 }
 

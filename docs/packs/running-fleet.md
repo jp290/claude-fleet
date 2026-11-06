@@ -25,10 +25,10 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   the commit that caused it. Before its first land, rebase a branch onto main instead.
 - **After a land, the branch grows from the landed tip.** `chargeBase` becomes the tip that landed. A branch reset
   or rebased onto main since no longer holds that tip, and land and check answer 409 "Branch seit der letzten
-  Charge umgeschrieben" (`server/branch-land.ts#chargeRewritten`); no door resets the base. Merge main in or
-  commit on top. If the charge conflicts with main, merging main in does not help the check (it skips the merge):
-  rebuild the charge as a merge of the landed tip with main, plus one commit on top that carries the finished tree.
-  The land squashes anyway.
+  Charge umgeschrieben" (`server/branch-land.ts#chargeRewritten`); no door resets the base. Merge the landed tip
+  back in; a commit on top or a merge of main leaves the 409, because the squash put only its tree on main. If the
+  charge conflicts with main, merging main in does not help the check (it skips the merge): rebuild the charge as a
+  merge of the landed tip with main, plus one commit on top that carries the finished tree. The land squashes anyway.
 - **Main moves under a long branch.** A brief for a branch that will take more than an hour says it: rebase before
   the check, and renumber your rows in the defect list if main took those numbers. A brief's list of tests is what a builder
   runs, so it names `server/*.test.ts` whole; a list of neighbours let a false red through to a check that cost 24 minutes.
@@ -113,6 +113,31 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
      which answers 409.
 
   Its lands do not come back, so a restored branch ends again only after its next land.
+
+### When the land door refuses
+
+A 409 from `POST /api/self/branches/land` means nothing landed. Its `error` names the reason; act on it, then land
+again. Never retry the same land unchanged.
+
+- **No green check on this tip, a check against another base, or main moved since** (`kein Merge-Check`, `prüfte
+  gegen`, `weitergelaufen`, `neu prüfen`): check again (`POST /api/self/branches/check`), wait until
+  `GET /api/self/branch` shows a verdict for this very tip, then land.
+- **The check is not mergeable** (`nicht mergebar`): fix the failing checks it names in a new commit and check
+  again. While the last audit is red, only a proved repair lands.
+- **Nobody has seen this tip** (`noch kein „passt“`, `„passt“ gilt`): the owner, or the seat that opened you, says
+  „[Zitat entfernt]“ on a tip; every new commit needs a new one. Tell that seat (`POST /api/self/messages`) which tip waits,
+  and wait. No check was read yet: say of yours only what `GET /api/self/branch` shows.
+- **Rewritten since the last land** (`umgeschrieben`): the tip you last landed is not in your history. Read it as `tip`
+  of the last entry in `lands` (`GET /api/self/branch`), not `sha`, and merge it in: `git merge -s ours <tip>` if
+  main already gave you its changes. A commit on top or a merge of main leaves the 409.
+- **Nothing to merge** (`nichts zu mergen`): no commit since the last land. Commit your work, or report it is on main.
+- **Main did not move** (`main wurde nicht bewegt`): the fast-forward failed. Check again; if git names files in
+  main's checkout, report the error.
+- **A land check names `file:line:column`**: take that word or quotation out, commit, check again.
+- **Another land is running** (`gerade eine Charge`): wait a minute and land again.
+- **No check command** (`no check command`): propose one with `POST /api/self/repo-check { cmd }`.
+
+The same refusal twice means your act does not fix it: report the `error` and your tip to the seat that opened you.
 
 ## Deploying
 

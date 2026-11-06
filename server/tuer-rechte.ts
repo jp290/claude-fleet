@@ -1,6 +1,7 @@
 // DIE RECHTE AN FLEETS TÜREN, als eine Schicht (Richtung Schritt 2, Owner 2026-10-26: „[Zitat entfernt]“ und „[Zitat entfernt]“). Diese Datei hält die Ids' Bedeutung, die Rollenbundel
-// und die eine additive Regel: wirksam = Rollenbundel ∪ Zusagen des Sitzes. Die Türen selbst prüfen mit
-// server.ts#verlangeRecht, damit eine Abweisung immer dasselbe Feld und denselben Satz trägt.
+// und die eine additive Regel: wirksam = Rollenbundel ∪ Zusagen des Sitzes. Ein Sitz in einer Regal- oder gebildeten
+// Rolle hält statt des Bundels seiner Ansprüche das Bundel seiner Rolle (FALTE S5, bundelMitRolle). Die Türen selbst
+// prüfen mit server.ts#verlangeRecht, damit eine Abweisung immer dasselbe Feld und denselben Satz trägt.
 import { RECHTE_STANDARD, type RechtId, type Rechte } from "../session-rechte";
 import { rechteSatz } from "./rechte";
 
@@ -41,8 +42,8 @@ export const mitZusage = (vorher: Rechte | null, rechte: readonly RechtId[]): Re
 export const ohneMarke = (r: Rechte | null | undefined): Rechte | null => (r?.nurMarke ? null : r ?? null);
 /** Was ein Sitz über eine Self-Tür weitergeben darf: seine wirksamen Rechte ohne die, die nur der Owner gibt (RECHTE_NUR_DURCH_OWNER). Seine eigene Tür deckelt damit
  *  einen gespeicherten Agenten und eine Konstellation; die Tür des Owners nimmt sie weiter, mit seinem Schlüssel. */
-export const weitergebbareRechte = (rechte: Rechte | null | undefined, rollen: readonly RechtRolle[]): Set<RechtId> =>
-  new Set([...wirksameRechte(rechte, rollen)].filter((id) => !RECHTE_NUR_DURCH_OWNER.includes(id)));
+export const weitergebbareRechte = (rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null = null): Set<RechtId> =>
+  new Set([...wirksameMitRolle(rechte, rollen, rolle)].filter((id) => !RECHTE_NUR_DURCH_OWNER.includes(id)));
 /** Rechte ohne die, die nur der Owner gibt: was ein Kind von seiner Öffnerin erben kann. */
 export function ohneOwnerRechte(r: Rechte | null): Rechte | null {
   if (!r?.recht?.some((x) => RECHTE_NUR_DURCH_OWNER.includes(x))) return r;
@@ -78,20 +79,49 @@ export function wirksameRechte(rechte: Rechte | null | undefined, rollen: readon
   return new Set([...buendelFuer(rollen, rechte), ...(rechte?.recht ?? [])]);
 }
 
+/** Die Rolle eines Sitzes, wie die Türen sie lesen: Kennung und die Rechte ihres Steins auf dem Regal
+ *  (server.ts#rolleBundelVon — gebildet, eingebaut oder vom Owner bestätigt). */
+export interface RolleBundel { id: string; rechte: readonly RechtId[] }
+
+// DAS ÜBERGABERECHT TRÄGT JEDES ROLLENBUNDEL (FALTE S5; die Wahl war, ob text.handover in jedem
+// Rollenbündel steht oder die Tür es anders hält): es steht in jedem — ein Sitz, der sich nicht übergeben darf,
+// läuft voll. Fleets eigene Bundel tragen es ohnehin; ein Recht ist es trotzdem, der Owner vergibt es je Sitz weiter.
+export const UEBERGABE_RECHT: RechtId = "text.handover";
+
+// DAS BUNDEL EINES SITZES IN EINER REGAL- ODER GEBILDETEN ROLLE (FALTE S5: „die Rolle IST das Bundel des Kindes“):
+// die Rechte der Rolle und das Übergaberecht, daneben die Ansprüche aus Fleets eigenen Rollen, falls der Platz
+// so eine trägt (ein Worktree, das Steward-Label). Kein Bundel generic mehr: was die Rolle nicht trägt, ruht,
+// bis der Owner es zusagt. `buendel: „[Zitat entfernt]“` ersetzt auch dieses Bundel wie jedes andere. Ohne Rolle gilt das
+// Bundel der Ansprüche (buendelFuer), wie bisher.
+export function bundelMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): RechtId[] {
+  if (!rolle) return buendelFuer(rollen, rechte);
+  if (rechte?.buendel === "none") return [];
+  const ansprueche = rollen.filter((r) => r !== "generic");
+  return [...new Set([...rolle.rechte, UEBERGABE_RECHT, ...(ansprueche.length ? buendelFuer(ansprueche, rechte) : [])])];
+}
+
+// Die eine additive Regel, mit der Rolle des Sitzes: wirksam = Bundel (der Rolle oder der Ansprüche) ∪ Zusagen.
+export function wirksameMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): Set<RechtId> {
+  return new Set([...bundelMitRolle(rechte, rollen, rolle), ...(rechte?.recht ?? [])]);
+}
+
 // Was GET /api/self und der Startbrief lesen: dieselbe Rechnung, getrennt nach Herkunft, damit ein Sitz sieht,
 // was seine Rolle gibt und was der Owner ihm zusätzlich zugesagt hat.
-export function rechteAnsicht(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string) {
-  const bundle = buendelFuer(rollen, rechte);
-  const granted = [...(rechte?.recht ?? [])];
-  const effective = [...wirksameRechte(rechte, rollen)];
-  return { role: rollen.join("+") || "generic", bundle, granted, effective, noFence: harness !== "claude" };
+export function rechteAnsicht(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string, rolle: RolleBundel | null = null) {
+  const bundle = bundelMitRolle(rechte, rollen, rolle);
+  const zusagen = [...(rechte?.recht ?? [])];
+  // In einer Rolle reist ihr Bundel im Start als Zusage (server/selbst-sitze.ts#mitRolleRechten) — die Ansicht zählt
+  // es nicht doppelt: granted bleibt, was über das Bundel der Rolle hinaus zugesagt wurde.
+  const granted = rolle ? zusagen.filter((id) => !bundle.includes(id)) : zusagen;
+  const effective = [...new Set([...bundle, ...zusagen])];
+  return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" };
 }
 
 // Die Zeilen des Startbriefs. Die erste nennt jedes wirksame Recht mit seiner Bedeutung, nicht nur seine Id; setzt der Start die
 // vier Schalter, folgt ihre Stufe als eigener Satz; die letzte sagt, wo Fleet keinen Zaun setzt. Alles ist Text, keine Prüfung:
 // geprüft wird an der Tür.
-export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string): string[] {
-  const view = rechteAnsicht(rechte, rollen, harness);
+export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string, rolle: RolleBundel | null = null): string[] {
+  const view = rechteAnsicht(rechte, rollen, harness, rolle);
   // owner.bot steht nicht darin: die Marke ist die Seite des Owners, kein Recht, das der Sitz benutzt, und was er liest, ändert sie nicht
   const liest = view.effective.filter((id) => id !== "owner.bot");
   const rights = liest.length

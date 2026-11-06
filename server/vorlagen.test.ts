@@ -1,7 +1,11 @@
 // DIE VORLAGE ALS DATEI (server/vorlagen.ts): aus der Bibliothek gebaut, geht sie durch dieselbe Prüfung wie jede Setup-Datei; die Kanten sind
 // reports-to zur Leitung, jede Rolle liest ihren Pack mit dessen heutigem Hash, und ein fehlender Pack ist ein Satz statt einer halben Vorlage.
 import { describe, expect, test } from "bun:test";
-import { hashText, pruefeSetupDatei, type SetupDatei } from "./setup-datei";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hashText, importiereSetup, liesShelf, pruefeSetupDatei, roleStein, type SetupDatei } from "./setup-datei";
+import { SPEICHER_DATEI } from "../src/k15-speicher";
 import type { SeatKnowledge } from "./sitz-wissen";
 import { FLEETBOT_PACKS, FLEETBOT_PLATZ, LEAD_WITH_BUILDERS, LEITUNG_ERBITTET, SUPER_FLEETBOT, VORLAGEN, vorlageDatei } from "./vorlagen";
 
@@ -11,18 +15,35 @@ const bibliothek = (ids: readonly string[]): SeatKnowledge => ({ tree: "fleet", 
 const ALLE = ["leiten", "bauen", "clean-and-effective-code"];
 
 describe("vorlageDatei", () => {
-  test("lead-with-builders: drei Sitze, zwei reports-to-Kanten zur Leitung, jede Rolle liest ihren Pack mit seinem Hash, und die Datei besteht die Prüfung", () => {
+  test("lead-with-builders: drei Sitze, zwei reports-to-Kanten zur Leitung; die Team-Rollen kommen aus dem Regal, mit Stufe und Modus, und die Datei besteht die Prüfung", () => {
     const d = vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(ALLE)) as SetupDatei;
     expect(typeof d).toBe("object");
     expect(pruefeSetupDatei(JSON.parse(JSON.stringify(d)))).toEqual(d);
-    expect(d.seats.map((s) => [s.id, s.start.role, s.worksWith.reportsTo ?? null])).toEqual([["lead", "leitung", null], ["builder", "bauer", "lead"], ["checker", "pruefer", "lead"]]);
+    expect(d.seats.map((s) => [s.id, s.start.role, s.worksWith.reportsTo ?? null])).toEqual([["lead", "leitung", null], ["builder", "builder", "lead"], ["checker", "checker", "lead"]]);
     expect(d.edges).toEqual([{ from: "builder", to: "lead", kind: "reports-to" }, { from: "checker", to: "lead", kind: "reports-to" }]);
+    // die Leitung bleibt die eigene Rolle der Vorlage; Builder und Checker sind die Steine des Regals, wörtlich, mit ihren Packs
     expect(d.roles.map((r) => [r.id, r.packs.map((p) => [p.id, p.hash])])).toEqual([
-      ["leitung", [["leiten", hashText("# leiten\n\nText of leiten.\n")]]], ["bauer", [["bauen", hashText("# bauen\n\nText of bauen.\n")]]],
-      ["pruefer", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")]]]]);
-    // keine Rolle trägt ein Bundel; die Leitung erbittet die Rechte, die nur je Sitz vergeben werden — erbeten, nicht gewährt (der Import deckelt sie)
-    expect(d.roles.every((r) => r.rights.length === 0)).toBe(true);
+      ["leitung", [["leiten", hashText("# leiten\n\nText of leiten.\n")]]], ["builder", [["bauen", hashText("# bauen\n\nText of bauen.\n")]]],
+      ["checker", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")]]]]);
+    for (const rid of ["builder", "checker"]) {
+      const stein = roleStein(rid, null);
+      const rolle = d.roles.find((r) => r.id === rid);
+      expect(rolle?.start).toEqual(stein?.role.start);
+      expect(rolle).toMatchObject({ stufe: stein?.role.stufe, modus: stein?.role.modus, rights: stein?.role.rights });
+    }
+    // der Pack bauen geht im Builder auf (S5), und der Checker trägt „lesen“: ein Team-Sitz in ihm ändert keine Datei
+    expect(d.roles.find((r) => r.id === "builder")?.packs.map((p) => p.id)).toEqual(["bauen"]);
+    expect(d.roles.find((r) => r.id === "checker")).toMatchObject({ stufe: "lesen", modus: "auto" });
+    // die eigene Rolle der Vorlage trägt kein Bundel, und die Leitung erbittet die Rechte, die kein Rollenbundel trägt — erbeten, nicht gewährt
+    // (der Import deckelt sie); der Builder nennt, was er zum Bauen und Berichten braucht, Checker und Researcher lesen (FALTE S5)
+    expect(d.roles.find((r) => r.id === "leitung")?.rights).toEqual([]);
+    expect(d.roles.find((r) => r.id === "builder")?.rights).toEqual(["land.branch"]);
+    expect(d.roles.find((r) => r.id === "checker")?.rights).toEqual([]);
     expect((d.seats[0]!.may.rechte as { recht: string[] }).recht).toEqual([...LEITUNG_ERBITTET]);
+    // und sie erbittet genau das, was ihr Team braucht (FALTE S5): das Öffnen (seat.open) und das Landen des
+    // Builder-Zweigs (land.branch, nie weiter als sie — server/kind-weite.ts), die Rechte, die kein Rollenbundel
+    // trägt, und das „passt“ auf die Spitzen ihrer Kinder
+    expect([...LEITUNG_ERBITTET]).toEqual(["seat.open", "land.branch", "role.form", "setup.save", "setup.export", "setup.import", "branch.passt"]);
     expect(d.seats.slice(1).every((s) => s.may.rechte === null)).toBe(true);
     // jeder Ordner ist ein leerer Platz: wer die Vorlage startet, wählt ihn
     expect(d.seats.every((s) => s.start.folder?.personal === true && s.start.folder.hint === null)).toBe(true);
@@ -43,5 +64,25 @@ describe("vorlageDatei", () => {
   test("ein Pack, den die Bibliothek nicht hat, und eine unbekannte Vorlage sind ein Satz", () => {
     expect(vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(["leiten", "clean-and-effective-code"]))).toContain("needs the pack „bauen“");
     expect(vorlageDatei("keine", bibliothek(ALLE))).toContain(`Fleet's templates: ${VORLAGEN.map((v) => v.id).join(", ")}`);
+  });
+  test("der Import legt die Team-Rollen aus dem Regal auf das Regal des Empfängers — mit Stufe und Modus, ohne Freigabe (keine Rechte), und die Sitze bleiben wie sie waren", async () => {
+    const d = vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(ALLE)) as SetupDatei;
+    const dir = mkdtempSync(join(tmpdir(), "vorlage-import-"));
+    try {
+      const r = await importiereSetup(JSON.parse(JSON.stringify(d)), { dir, bibliothek: () => bibliothek([]) }, { schreiben: true, jetzt: 1 });
+      expect(r.status).toBe(201);
+      const regal = liesShelf(dir);
+      // dieselben Steine wie zu Hause, bytegleich, mit Stufe und Modus
+      for (const rid of ["builder", "checker"]) {
+        const daheim = roleStein(rid, null);
+        const dort = regal.roles?.find((x) => x.id === rid);
+        expect(dort?.start).toEqual(daheim?.role.start);
+        expect(dort).toMatchObject({ stufe: daheim?.role.stufe, modus: daheim?.role.modus, rights: daheim?.role.rights });
+      }
+      // das Team hat auto fest (server/setup-datei.ts#seatWissen): jede Position trägt den Modus auto, die Leitung erbittet weiter ihre Rechte
+      const state = JSON.parse(await Bun.file(join(dir, SPEICHER_DATEI)).text()) as { konstellationen?: { positionen?: { id?: string; sitz?: { darf?: { modus?: string | null } } }[] }[] };
+      const modi = (state.konstellationen?.[0]?.positionen ?? []).map((p) => [p.id, p.sitz?.darf?.modus ?? null]);
+      expect(modi).toEqual([["lead", "auto"], ["builder", "auto"], ["checker", "auto"]]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

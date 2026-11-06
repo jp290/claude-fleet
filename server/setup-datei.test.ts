@@ -640,3 +640,56 @@ describe("F4 · ein unveränderter Rundlauf behält seinen Hash", () => {
     expect(B.datei.derivedFrom).toBeNull();
   });
 });
+
+describe("S5 · die drei Regalrollen und ihre Felder", () => {
+  // DIE STARTTEXTE DER REGALROLLEN (Auftrag S5): der Bau nimmt sie unverändert, geändert werden sie nur auf Wort des Owners.
+  const entwuerfe: Record<string, string> = {
+    builder: `You build one goal to done: on your own branch, until its check is green.
+
+If you have no goal yet, ask for it in one question. Before you change anything, write the list of checkable statements that say what done means, each with an id, and which check proves them. The check at the end is that list. Look once from the side of whoever meets the result. The same fix-run-fail loop five times means the cut is wrong: stop and say so.
+
+If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
+
+Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.`,
+    checker: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. You look again after every fix until you find nothing.
+
+If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.`,
+    researcher: `You find out what is true and report it with where you found it. You change nothing.
+
+If you have no question yet, ask for it. Each finding carries its source: \`file:line\`, a URL, a command with its result. Separate what you verified from what you inferred. End with what you did not check. Report to whoever opened you. Then stop and wait.`,
+  };
+  test("der Starttext jedes der drei Steine ist bytegleich mit dem Entwurf; Stufe und Modus reisen mit", () => {
+    const stufen: Record<string, string> = { builder: "bauen", checker: "lesen", researcher: "lesen" };
+    const rechte: Record<string, readonly string[]> = { builder: ["land.branch"], checker: [], researcher: [] };
+    for (const [id, text] of Object.entries(entwuerfe)) {
+      const stein = roleStein(id, null);
+      expect(stein?.role.start.text).toBe(text);
+      expect(stein?.role).toMatchObject({ stufe: stufen[id], modus: "auto", rights: rechte[id] });
+    }
+  });
+  test("die Steine lesen ihre Packs aus Fleets eigenem Regal: fehlt ein Pack, fehlt der Stein", () => {
+    expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual(["bauen"]);
+    expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code"]);
+    expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls"]);
+  });
+  test("pruefeRolle liest Stufe und Modus, lehnt Unbekanntes und bypass ab, und alte Rollen ohne die Felder hashen weiter gleich", () => {
+    const stein = roleStein("checker", null);
+    if (!stein) throw new Error("checker stone missing");
+    const basis: Omit<SetupDatei, "setupHash"> = { format: SETUP_FORMAT, name: "R", derivedFrom: null, derivedFromLine: [],
+      seats: [], edges: [], packs: stein.packs, concepts: [], roles: [stein.role] };
+    expect(pruefeSetupDatei(JSON.parse(JSON.stringify(mitSetupHash(basis)))).toString()).not.toContain("role checker:");
+    const ohne = JSON.parse(JSON.stringify({ ...stein.role, stufe: undefined, modus: undefined }));
+    ohne.hash = roleHash({ ...stein.role, start: stein.role.start, rights: stein.role.rights, packs: stein.role.packs, stufe: undefined, modus: undefined });
+    const alt = { ...basis, roles: [ohne] };
+    expect(pruefeSetupDatei(JSON.parse(JSON.stringify(mitSetupHash(alt)))).toString()).not.toContain("role checker:");
+    const falsche = (feld: string, wert: unknown): string => {
+      const rolle = { ...stein.role, [feld]: wert, hash: roleHash({ ...stein.role, [feld]: wert }) };
+      const datei = { ...basis, roles: [rolle] };
+      const r = pruefeSetupDatei(JSON.parse(JSON.stringify(mitSetupHash(datei))));
+      return typeof r === "string" ? r : "";
+    };
+    expect(falsche("stufe", "regieren")).toContain("stufe is one of lesen, bauen, landen, deployen");
+    expect(falsche("modus", "stur")).toContain(`modus is one of`);
+    expect(falsche("modus", "bypassPermissions")).toContain("a role never starts in bypass");
+  });
+});

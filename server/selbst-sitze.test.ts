@@ -11,7 +11,7 @@ import type { SeatKnowledge } from "./sitz-wissen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 import { k15Freigabe } from "./k15-speicher";
 import { importiereSetup, liesShelf, pruefeSetupDatei, roleHash, roleStein, schreibShelf, setupAusRolle } from "./setup-datei";
-import { ROLLE_SCHLUESSEL, SITZ_SCHLUESSEL, geoeffnetVonZeile, geoeffneteKinder, gebildeteAufRegal, kindBeenden, unbekannteSchluessel, mitRolleRechten, neuesterInhaber, ordnerDerTuer, rolleAusName, rolleFormen, rolleSteinDerTuer,
+import { ROLLE_SCHLUESSEL, SITZ_SCHLUESSEL, geoeffnetVonZeile, geoeffneteKinder, gebildeteAufRegal, kindBeenden, unbekannteSchluessel, mitRolleRechten, neuesterInhaber, ordnerDerTuer, REGAL_ROLLEN_IDS, REGAL_ROLLEN_VON, regalRollen, rolleAusName, rolleFormen, rolleSteinDerTuer,
   seatCap, seatRoot, sitzGegenseite, type SitzTatsache } from "./selbst-sitze";
 
 const ordner: string[] = [];
@@ -155,7 +155,7 @@ describe("eine Rolle ist ein Datensatz auf dem Regal", () => {
     expect(neu.ok).toBe(true);
     expect(roleStein("prufer", dir)?.role.start.text).toBe("Zweiter Text.");
   });
-  test("die Tür öffnet nur Rollen, die hier gebildet wurden: Fleets Rollen, unbekannte und importierte nicht", async () => {
+  test("die Tür öffnet die Regalrollen und die hier gebildeten: Fleets Rollen, unbekannte und importierte nicht", async () => {
     const dir = frisch();
     expect(rolleSteinDerTuer("lane", dir)).toMatchObject({ ok: false, status: 409 });
     expect(rolleSteinDerTuer("orchestratorin", dir)).toMatchObject({ ok: false, status: 409 });
@@ -274,5 +274,65 @@ describe("Runde 2 · wer die Sitze öffnete, steht im ersten Satz", () => {
   test("der erste Satz nennt die Tür und die Öffnerin, auf Englisch, und nennt kein Owner-Tor", () => {
     expect(geoeffnetVonZeile(14, "POST /api/self/seats/open")).toBe(
       "[opened by the session in slot 14 through POST /api/self/seats/open — it is your counterpart in the mailbox]");
+  });
+});
+
+describe("S5 · die Regalrollen", () => {
+  test("die Tür öffnet die drei auf frischem Zustand, ohne dass jemand sie bildete oder bestätigte", () => {
+    const dir = frisch();
+    expect(REGAL_ROLLEN_IDS).toEqual(["builder", "checker", "researcher"]);
+    for (const id of REGAL_ROLLEN_IDS) {
+      const r = rolleSteinDerTuer(id, dir);
+      expect(r).toMatchObject({ ok: true, von: REGAL_ROLLEN_VON });
+      if (r.ok) expect([r.stein.role.rights, r.stein.role.stufe === undefined ? null : r.stein.role.stufe]).toEqual([id === "builder" ? ["land.branch"] : [], id === "builder" ? "bauen" : "lesen"]);
+    }
+    expect(rolleSteinDerTuer("gibt-es-nicht", dir)).toMatchObject({ ok: false, status: 404 });
+    expect(regalRollen().map((r) => [r.id, r.packs, r.von ?? null]))
+      .toEqual([["builder", ["bauen"], null], ["checker", ["clean-and-effective-code"], null], ["researcher", ["working-in-few-calls"], null]]);
+  });
+  test("ein Stein des Regals unter derselben Kennung zählt, wenn er anders ist: er wartet weiter auf die Freigabe", () => {
+    const dir = frisch();
+    const stein = roleStein("checker", null);
+    if (!stein) throw new Error("checker stone missing");
+    // derselbe Stein aus einem Import (gleicher Hash): die Tür öffnet ihn als Regalrolle
+    schreibShelf(dir, { version: 1, packs: stein.packs, concepts: [], roles: [stein.role] });
+    expect(rolleSteinDerTuer("checker", dir)).toMatchObject({ ok: true, von: REGAL_ROLLEN_VON });
+    // derselbe Name, anderer Inhalt: eine importierte Rolle — mit Rechten wartet sie auf die Freigabe des Owners
+    const start = { titel: "Checker", text: "Ein fremder Checker." };
+    const fremd = { ...stein.role, start, rights: ["text.pack" as const], stufe: undefined, modus: undefined,
+      hash: roleHash({ ...stein.role, start, rights: ["text.pack"], stufe: undefined, modus: undefined }) };
+    const shelf = liesShelf(dir);
+    schreibShelf(dir, { ...shelf, roles: [fremd] });
+    const r = rolleSteinDerTuer("checker", dir);
+    expect(r).toMatchObject({ ok: false, status: 409 });
+    expect(r.ok ? "" : r.error).toContain("owner's confirmation");
+  });
+  test("kein Sitz bildet eine Rolle unter dem Namen des Regals", () => {
+    const dir = frisch();
+    for (const name of ["Builder", "Checker", "Researcher", "checker"]) {
+      const r = rolleFormen({ name, text: "Mein eigener Text." }, WIRKSAM, dir, nie, VON);
+      expect(r).toMatchObject({ ok: false, status: 409 });
+      expect(r.ok ? "" : r.error).toContain("shelf roles");
+    }
+    expect(gebildeteAufRegal(dir)).toEqual([]);
+  });
+  test("die Stufe der Rolle faltet in die Rechte des Kindes, wo der Body keine nennt; eine eigene gilt weiter", () => {
+    const checker = roleStein("checker", null);
+    if (!checker) throw new Error("checker stone missing");
+    const o = { stufe: "bauen" as const, an: [], aus: [], recht: ["seat.open" as const] };
+    // ohne Rechte im Body: die Stufe der Rolle gilt; die Zusagen der Öffnerin gehen nur mit, wenn der Body sie nennt — die Rolle IST das Bundel
+    expect(mitRolleRechten({ cwd: "/x" }, checker.role, o).rechte).toEqual({ stufe: "lesen", an: [], aus: [], recht: [] });
+    // ein Rechte-Body ohne Stufe nennt keine: die Rolle gilt, die genannten Zusagen gehen mit
+    expect(mitRolleRechten({ cwd: "/x", rechte: { recht: ["text.pack"] } }, checker.role, o).rechte)
+      .toEqual({ stufe: "lesen", an: [], aus: [], recht: ["text.pack"] });
+    // ein Rechte-Body mit Stufe: die des Bodys gilt
+    expect(mitRolleRechten({ cwd: "/x", rechte: { stufe: "deployen" } }, checker.role, o).rechte)
+      .toEqual({ stufe: "deployen", an: [], aus: [], recht: [] });
+    // der Builder trägt „bauen“, und sein Bundel reist als Zusage im Start (an den Türen hält er es aus der Rolle, server/tuer-rechte.ts#bundelMitRolle)
+    const bauer = roleStein("builder", null);
+    if (!bauer) throw new Error("builder stone missing");
+    expect(mitRolleRechten({ cwd: "/x" }, bauer.role, o).rechte).toEqual({ stufe: "bauen", an: [], aus: [], recht: ["land.branch"] });
+    // der Modus geht als Rückgabe an die Tür, nie in die Rechte
+    expect(rolleSteinDerTuer("checker", frisch())).toMatchObject({ ok: true, stein: { role: { modus: "auto", stufe: "lesen" } } });
   });
 });

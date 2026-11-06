@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { RECHTE_STANDARD, istRechtId, rechteAus, type RechtId, type Rechte } from "../session-rechte";
+import type { PermissionModeWahl } from "./eigenes-setup";
 import { liesShelf, packAusBibliothek, roleHash, roleStein, schreibShelf, type RoleStein, type SetupPack, type SetupRole } from "./setup-datei";
 import { gleicheOeffnerin, istOeffnerin, LINIE_RE, type Opener } from "./opener";
 import { RECHTE_NUR_DURCH_OWNER } from "./tuer-rechte";
@@ -111,6 +112,11 @@ export function kindBeenden(oeffnerin: SitzTatsache, ziel: SitzTatsache | undefi
  *  die Tür mit ihrem Prädikat): Fleets Rollen bleiben, wie sie sind, und behalten jedes Recht. */
 export const FLEET_ROLLEN_IDS: readonly string[] = ["orchestrator", "orchestratorin", "program-main", "lane", "steward", "generic", "main",
   "owner", "controller", "supervisor"];
+/** DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT (Stück S5, server/setup-datei.ts#REGAL_ROLLEN): ein Sitz öffnet sie wie eine hier
+ *  gebildete (der Stein liegt im Code, nichts zu bestätigen), bildet aber keine unter ihrem Namen — sonst schlüge sie den Stein des Regals aus. */
+export const REGAL_ROLLEN_IDS: readonly string[] = ["builder", "checker", "researcher"];
+/** Woher der Stein einer Regalrolle kommt, wie Start und Antworten ihn nennen. */
+export const REGAL_ROLLEN_VON = "built into Fleet";
 const ROLLE_ID = /^[a-z][a-z0-9-]{0,79}$/;
 /** DIE RECHTE, DIE KEIN ROLLENBUNDEL TRÄGT (session-rechte.ts#RECHT_IDS, rechte-tueren.test.ts): der Owner vergibt sie je Sitz. Eine gebildete Rolle trägt sie ebenso wenig. */
 export const RECHTE_NUR_JE_SITZ: readonly RechtId[] = ["setup.save", "setup.export", "setup.import", "role.form", "branch.passt"];
@@ -161,6 +167,11 @@ export interface RolleAntwort { id: string; name: string; rights: RechtId[]; pac
 const rolleAntwort = (r: SetupRole, von?: string): RolleAntwort => ({ id: r.id, name: r.name, rights: [...r.rights], packs: r.packs.map((p) => p.id),
   address: { kind: "role", role: r.id }, hash: r.hash, ...(von ? { von } : {}) });
 export const gebildeteAntworten = (dir: string): RolleAntwort[] => gebildeteAufRegal(dir).map((g) => rolleAntwort(g.role, g.von));
+/** DIE REGALROLLEN (S5), wie GET /api/self/roles sie auf frischem Zustand nennt: die Steine aus Fleets eigenem Code, niemand bildete sie. */
+export const regalRollen = (): RolleAntwort[] => REGAL_ROLLEN_IDS.flatMap((id) => {
+  const stein = roleStein(id, null);
+  return stein ? [rolleAntwort(stein.role)] : [];
+});
 
 /** EINE ROLLE BILDEN (Recht `role.form`): Name, Starttext, Bundel (nie weiter als die wirksamen Rechte der Bildnerin) und die Packs,
  *  die sie liest — vom Regal oder aus der Bibliothek des Sitzes. Die Tür nennt jedes Recht, das weiter wäre, und jeden Namen, der als Fleets
@@ -183,6 +194,8 @@ export function rolleFormen(body: Record<string, unknown> | null, wirksame: Read
   if (!id) return { ok: false, status: 400, error: "the name yields no role id of lowercase letters, digits and dashes — choose another" };
   if (FLEET_ROLLEN_IDS.includes(id) || istRollenLabel(id))
     return { ok: false, status: 409, error: `„${id}“ is one of Fleet's own roles — a formed role never takes one of their names` };
+  if (REGAL_ROLLEN_IDS.includes(id))
+    return { ok: false, status: 409, error: `„${id}“ is one of Fleet's shelf roles (${REGAL_ROLLEN_IDS.join(", ")}) — open it with "role": "${id}" instead of forming it anew` };
   const rohRechte = body.rights === undefined || body.rights === null ? [] : body.rights;
   if (!Array.isArray(rohRechte) || rohRechte.some((x) => !istRechtId(x)))
     return { ok: false, status: 400, error: "rights is a list of right ids" };
@@ -259,6 +272,10 @@ export function rolleSteinDerTuer(v: unknown, dir: string): { ok: true; stein: R
   if (!stein) return { ok: false, status: 404, error: `no formed role „${v}“ on this shelf (POST /api/self/roles forms one)` };
   const g = gebildeteAufRegal(dir).find((x) => x.role.id === v);
   if (g) return { ok: true, stein, von: g.von };
+  // EINE REGALROLLE (S5): der Stein liegt in Fleets eigenem Code (dieselbe Kennung auf dem Regal wäre nur derselbe Stein
+  // aus einem Import) — es gibt nichts zu bestätigen und niemanden, der sie bildete.
+  const eingebaut = roleStein(v, null);
+  if (eingebaut?.role.hash === stein.role.hash) return { ok: true, stein, von: REGAL_ROLLEN_VON };
   if (!rolleBestaetigt(dir, stein.role))
     return { ok: false, status: 409, error: `the role „${v}“ came with an imported setup — its rights wait for the owner's confirmation (POST /api/k15/freigabe); a session opens roles formed here and imported roles the owner confirmed` };
   // nichts zu bestätigen heißt nicht „bestätigt“: die Herkunft sagt, was wahr ist
@@ -279,14 +296,16 @@ export function rolleDerPosition(id: string | undefined, dir: string): RolleBezu
 }
 
 /** `role` AN DER OWNER-TÜR (POST /api/slots/N/open): dieselbe Rolle wie an der Selbst-Tür (gebildet hier oder vom Owner bestätigt), ihr Bundel als Zusagen
- *  in den Rechten des Bodys. Der Owner hat keine Öffnerin, die deckelt; die Rolle ist, was er will. Ohne `role` bleibt der Body, wie er ist. */
+ *  in den Rechten des Bodys (der Transport des Starts — an den Türen hält der Sitz das Bundel der Rolle, server/tuer-rechte.ts#bundelMitRolle), ihre Stufe, wo der Body keine nennt (mitRolleRechten), und ihr Modus als Rückgabe — die Tür legt ihn dem Start neben den Modus der
+ *  Position (server.ts#modusDerOeffnung). Der Owner hat keine Öffnerin, die deckelt; die Rolle ist, was er will. Ohne `role` bleibt der Body, wie er ist. */
 export function rolleAnDerOwnerTuer(body: Record<string, unknown>, dir: string):
-  { ok: true; body: Record<string, unknown>; rolle: RolleBezug | null } | { ok: false; status: number; error: string } {
-  if (body.role === undefined || body.role === null) return { ok: true, body, rolle: null };
+  { ok: true; body: Record<string, unknown>; rolle: RolleBezug | null; modus: PermissionModeWahl | null } | { ok: false; status: number; error: string } {
+  if (body.role === undefined || body.role === null) return { ok: true, body, rolle: null, modus: null };
   const r = rolleSteinDerTuer(body.role, dir);
   if (!r.ok) return r;
   const { role: _role, ...ohne } = body;
-  return { ok: true, body: r.stein.role.rights.length ? mitRolleRechten(ohne, r.stein.role.rights, null) : ohne, rolle: rolleBezug(r.stein, r.von) };
+  return { ok: true, body: r.stein.role.rights.length || r.stein.role.stufe ? mitRolleRechten(ohne, r.stein.role, null) : ohne,
+    rolle: rolleBezug(r.stein, r.von), modus: r.stein.role.modus ?? null };
 }
 
 /** DER ZWECK IM START, WENN DER ROLLENSTEIN IHN SCHON TRÄGT: ein Sitz aus einer Position mit bestätigter Rolle hat den Starttext der Rolle zweimal — als Purpose
@@ -305,15 +324,22 @@ export function rolleImBrief(bezug: RolleBezug | null | undefined, block: string
     ? `YOUR ROLE (${bezug.id}) stays with the succession: the address {kind:"role", role:"${bezug.id}"} is still yours, and its start text follows.\n${block}` : null;
 }
 
-/** Die Rechte, mit denen ein Kind in der Rolle startet: das Bundel der Rolle als Zusagen (additiv, wie jede Rolle). Die vier Schalter,
- *  die Stufe und ein ersetztes Rollenbundel (`buendel: none`) bleiben die des Bodys, sonst die der Öffnerin; ihre eigenen Zusagen gehen nur mit, wenn der Body sie nennt — die Rolle
- *  IST das Bundel des Kindes. Rein; kindNieWeiter deckelt das Ergebnis danach an den Rechten der Öffnerin. */
-export function mitRolleRechten(body: Record<string, unknown>, rolle: readonly RechtId[], oeffnerin: Rechte | null): Record<string, unknown> {
+/** Die Rechte, mit denen ein Kind in der Rolle startet: das Bundel der Rolle als Zusagen (additiv, wie jede Rolle — die Falt trägt sie in den Start
+ *  und an den Deckel gegen die Öffnerin; an den Türen selbst hält der Sitz das Bundel seiner Rolle, server/tuer-rechte.ts#bundelMitRolle), und die
+ *  Stufe der Rolle, wo der Body keine nennt (S5) — der Checker trägt „lesen“ und ändert mit seinen Werkzeugen keine Datei. Nennt der Body selbst eine
+ *  Stufe, gilt seine. Die vier Schalter, ein ersetztes Rollenbundel (`buendel: none`) und der Modus bleiben die des Bodys, sonst die der Öffnerin; ihre
+ *  eigenen Zusagen gehen nur mit, wenn der Body sie nennt — die Rolle IST das Bundel des Kindes. Rein; kindNieWeiter deckelt das Ergebnis danach an den Rechten der Öffnerin. */
+export function mitRolleRechten(body: Record<string, unknown>, rolle: SetupRole | readonly RechtId[], oeffnerin: Rechte | null): Record<string, unknown> {
+  const istBundel = (r: SetupRole | readonly RechtId[]): r is readonly RechtId[] => Array.isArray(r);
+  const rollenRechte = istBundel(rolle) ? rolle : rolle.rights;
+  // die Stufe der Rolle gilt, wo der Body keine nennt: ein `rechte` ohne `stufe` nennt keine (nur ein Rechte-Body mit Schaltern tut es)
+  const stufeDerRolle = istBundel(rolle) ? undefined : rolle.stufe ?? undefined;
+  const nenntStufe = !!body.rechte && typeof body.rechte === "object" && "stufe" in body.rechte;
   const gegeben = body.rechte === undefined ? null : body.rechte === null ? null : rechteAus(body.rechte);
   if (body.rechte !== undefined && body.rechte !== null && !gegeben) return body; // unlesbar: die Tür antwortet mit ihrem eigenen Satz
   const basis = body.rechte === undefined ? oeffnerin : gegeben;
-  const recht = [...new Set([...(body.rechte === undefined ? [] : gegeben?.recht ?? []), ...rolle])];
-  return { ...body, rechte: { stufe: basis?.stufe ?? RECHTE_STANDARD, an: [...(basis?.an ?? [])], aus: [...(basis?.aus ?? [])], recht,
+  const recht = [...new Set([...(body.rechte === undefined ? [] : gegeben?.recht ?? []), ...rollenRechte])];
+  return { ...body, rechte: { stufe: !nenntStufe && stufeDerRolle ? stufeDerRolle : basis?.stufe ?? RECHTE_STANDARD, an: [...(basis?.an ?? [])], aus: [...(basis?.aus ?? [])], recht,
     ...(basis?.buendel ? { buendel: basis.buendel } : {}) } };
 }
 

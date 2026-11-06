@@ -35,7 +35,7 @@ import { andererSlot, beendeteKante, type Kante, kanteAbgelaufen, kanteBeruehrt,
 import { VORLAGEN, VORLAGE_STANDARD, erlaubtDurch, regelnSatz, gegenseiten, gegenseitenZeilen, istFremdeSessionHuelle, ringAnhaengen, ringFuerPlatte,
   droppedUnreadVonPlatte, geschichteLuecke, MESSAGES_DROPPED_UNREAD_KEY, type RegelArt, type Zeugen } from "./server/postfach-vertrag";
 import { istRechtId, rechteFuerHarness, RECHT_IDS, RECHTE_STANDARD, type RechtId, type Rechte } from "./session-rechte";
-import { mitZusage, ohneMarke, RECHT_WAS, rechteAnsicht, rechteZeilen, weitergebbareRechte, wirksameRechte, type RechtRolle } from "./server/tuer-rechte";
+import { bundelMitRolle, mitZusage, ohneMarke, RECHT_WAS, rechteAnsicht, rechteZeilen, weitergebbareRechte, wirksameMitRolle, wirksameRechte, type RechtRolle, type RolleBundel } from "./server/tuer-rechte";
 import { anatomieFuerRolle, claudeNamen, kandidatenAus, repoMcp, waehleQuelle } from "./server/claude-code-anatomie";
 import type { CcAnatomie } from "./src/k15-anatomie";
 import { startZahlVon, type StartZahlEingang } from "./src/k15-startzahl";
@@ -302,7 +302,7 @@ import { selfAgentenTuer, selfSetupTuer } from "./server/setup-tueren";
 import { konstellationDerTuer, type SitzBild } from "./server/konstellation-aus-sitzen";
 import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/konstellation-sicht";
 import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type ZweigFakt } from "./server/lagebild";
-import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechten, neuesterInhaber, ordnerDerTuer, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
+import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
@@ -9036,7 +9036,7 @@ function lastConversationIn(cwd: string): string | null {
  * zeichnet sie als Öffnerin auf und nennt sie im Kopf der ersten Nachricht. `rolleStein`: die gebildete Rolle, in der der Sitz startet
  * (server/selbst-sitze.ts). */
 async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self", by: Slot | null,
-  rolleStein: RolleBezug | null, vorab: { body: Record<string, unknown>; tuer: AgentAnDerTuer } | null = null): Promise<Response> {
+  rolleStein: RolleBezug | null, vorab: { body: Record<string, unknown>; tuer: AgentAnDerTuer; rolleModus?: PermissionModeWahl | null } | null = null): Promise<Response> {
   const guard = slotOpeningGuard(s);
   // mit `vorab` ist der Body schon der gefaltete, wie die Selbst-Tür ihn gegen die Öffnerin gerichtet hat (kindNieWeiter erbt Harness, Sandbox,
   // Rechte; die Rolle faltet ihr Bundel in die Rechte): er gilt, nicht der von vor dieser Prüfung
@@ -9048,6 +9048,8 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   if (ownerRolle && !ownerRolle.ok) return json({ error: ownerRolle.error }, ownerRolle.status);
   const roh = ownerRolle?.body ?? rohGelesen;
   if (ownerRolle?.rolle) rolleStein = ownerRolle.rolle;
+  // DER MODUS DER ROLLE (S5): wo der Body keinen nennt, gilt er wie der einer Position — die engere Wahl aus ihm und der Öffnerin (modusAnDerTuer).
+  const rolleModus = vorab?.rolleModus ?? ownerRolle?.modus ?? null;
   // ein Agent bringt seine Wahlen ganz mit (server/agenten.ts#agentAnDerTuer); daneben setzt der Body keine
   const ag = vorab ? { ok: true as const, tuer: { ...vorab.tuer, body: roh } } : await agentDerTuer(roh, AGENT_TUER_SLOT);
   guard();
@@ -9179,7 +9181,7 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   const kindImFleetBaum = opener === "self" && (await fleetBaumVon(resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")))) !== null;
   guard();
   const oeffnerinModus = opener === "self" && by ? by.permissionMode ?? oeffnerinOf(by).modus : undefined;
-  const modus = modusDerOeffnung({ wahl: pm.wahl, position: sd.modus, oeffnerin: oeffnerinModus,
+  const modus = modusDerOeffnung({ wahl: pm.wahl, position: sd.modus ?? rolleModus, oeffnerin: oeffnerinModus,
     fremd: fremdeHerkunft, fragtErst: ag.tuer.fragtErst === true, harness: ho.harness, ordner: resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), modell: mo.model, fleetRepo: kindImFleetBaum });
   const wg = weglassenDerTuer(body.weglassen);
   if (!wg.ok) return json({ error: wg.error }, 400);
@@ -9341,15 +9343,16 @@ async function openSeatFromSelf(s: Slot, req: Request): Promise<Response> {
     if (!ag.ok) return json({ error: ag.error }, 400);
     const mitSitz = await mitSitzWerten(ag.tuer.body, STATE_DIR, s.sitz?.konst ?? null, true, ohneMarke(s.rechte));
     if (!mitSitz.ok) return json({ error: mitSitz.error }, 400);
-    const kind = kindNieWeiter(oeffnerinOf(s), rolle ? mitRolleRechten(mitSitz.body, rolle.stein.role.rights, ohneMarke(s.rechte)) : mitSitz.body);
+    const kind = kindNieWeiter(oeffnerinOf(s), rolle ? mitRolleRechten(mitSitz.body, rolle.stein.role, ohneMarke(s.rechte)) : mitSitz.body);
     if (!kind.ok) return json({ error: kind.error }, 409);
     const free = freeSessionSlot("main");
     if (!free) return json({ error: sessionLimitError() ?? "no free slot — open it again when a place is free" }, 409);
     meine.slot = free.id; // ab hier zählt das Kind im Platz selbst, sobald openSeatInFolder es einträgt — nicht doppelt
     laneSpawn.add(free.id); // reserve before the first await — the same reservation /api/lanes takes
+    const rolleModus = rolle ? rolle.stein.role.modus ?? null : null;
     try {
       return await openSeatInFolder(free, req, "self", s, rolle ? { id: rolle.stein.role.id, name: rolle.stein.role.name, hash: rolle.stein.role.hash, von: rolle.von } : null,
-        { body: kind.body, tuer: ag.tuer });
+        { body: kind.body, tuer: ag.tuer, rolleModus });
     } finally { laneSpawn.delete(free.id); }
   } finally {
     pending.delete(meine);
@@ -9478,7 +9481,7 @@ async function selfKonstellationTuer(s: Slot, req: Request): Promise<Response> {
   const kinder = geoeffneteKinder(slots.map(sitzTatsache), { slot: s.id, cwd: s.cwd!, linie: s.linie }).map((k) => slots[k.slot - 1]!);
   const r = await konstellationDerTuer(await readJson(req), { oeffnerin: sitzBild(s), kinder: kinder.map(sitzBild), root: seatRoot(), dir: STATE_DIR,
     // dieselbe Hand wie an der Agenten-Tür (selfAgentenTuer: vonSitzFremd): ein Kind und ein Sitz aus einer fremden Datei speichern mit der Marke
-    fremd: !!s.openedBy || await sitzIstFremd(s), behalten: weitergebbareRechte(s.rechte, rechteRollen(s)),
+    fremd: !!s.openedBy || await sitzIstFremd(s), behalten: weitergebbareRechte(s.rechte, rechteRollen(s), rolleBundelVon(s)),
     wissen: async () => (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge, historie: () => liesHistorie(STATE_DIR, 5000) });
   return json(r.body, r.status);
 }
@@ -9551,7 +9554,7 @@ async function selfLagebildTuer(s: Slot): Promise<Response> {
   const alle = lebende.map(lageFaktenVon);
   const orchestratorin = deliveryRecipient({ kind: "orchestrator" }) === s;
   // jeden Sitz sieht, wer das Recht overview.fleet hält (ihr Bundel trägt es; der Owner gibt es einem Sitz dazu) — die Orchestratorin immer, wie bisher
-  const flotte = orchestratorin || wirksameRechte(s.rechte, rechteRollen(s)).has("overview.fleet");
+  const flotte = orchestratorin || wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)).has("overview.fleet");
   const ich = alle.find((f) => f.slot === s.id)!;
   const imBild = new Set(sicht.seats.flatMap((x) => x.slot === null ? [] : [x.slot]));
   const naeher = lebende.filter((x) => x === s || ((flotte || imBild.has(x.id)) && naeherFuer(ich, alle.find((f) => f.slot === x.id)!, flotte)));
@@ -9572,11 +9575,11 @@ async function selfRollenTuer(s: Slot, openedAt: number, req: Request, rolleId: 
     const stein = g ? roleStein(g.role.id, STATE_DIR) : null;
     return stein ? json(setupAusRolle(stein)) : json({ error: `no role „${rolleId}“ formed here (GET /api/self/roles)` }, 404);
   }
-  if (req.method === "GET") return json({ roles: gebildeteAntworten(STATE_DIR) });
+  if (req.method === "GET") return json({ roles: [...regalRollen(), ...gebildeteAntworten(STATE_DIR)] });
   const body = await readJson(req);
   if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
   const bibliothek = (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge;
-  const gebildet = rolleFormen(body, wirksameRechte(s.rechte, rechteRollen(s)), STATE_DIR, roleLabelOf, { text: `the session in slot ${s.id}`, slot: s.id, cwd: s.cwd!, linie: s.linie }, bibliothek);
+  const gebildet = rolleFormen(body, wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)), STATE_DIR, roleLabelOf, { text: `the session in slot ${s.id}`, slot: s.id, cwd: s.cwd!, linie: s.linie }, bibliothek);
   return gebildet.ok ? json({ ok: true, role: gebildet.rolle }, 201)
     : json({ error: gebildet.error, ...(gebildet.missingRight ? { missingRight: gebildet.missingRight, door: `POST ${pfad}` } : {}) }, gebildet.status);
 }
@@ -11609,7 +11612,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       }
       // ...and the line naming its server rights: Claude Code on the appended system prompt beside the four-switch sentence (agentCmd), pi in its start file
       // ...the plain Claude Code the owner starts in his own folder gets no appended text either (tuerenZeile): the line names doors it has no pack for
-      const serverRechte = isSeat(s) && (h.id === "claude" && listRole === "generic" || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), h.id) : null;
+      const serverRechte = isSeat(s) && (h.id === "claude" && listRole === "generic" || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), h.id, rolleBundelVon(s)) : null;
       if (serverRechte && h.id === "claude") seat = { text: seat?.text ?? "", skillsDir: seat?.skillsDir ?? null, rechte: serverRechte };
       // EIN EIGENER AGENT, DER EINE ROLLE UND KONZEPTE WÄHLT, trägt sie als Steine in seinen Start — auch außerhalb von
       // Fleets Repo. Fleet's eigener Orchestratorin-Start bleibt unberührt: in Fleet's Repo und für ihre eingebaute Rolle
@@ -11999,7 +12002,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   s.modusGrenze = modusGrenze; // ...nor the limit its door remembered
   s.selbst = selbst; // ...nor what the previous occupant gave itself (a non-Claude successor reads it in its brief)
   s.agent = agent; // ...nor the agent it was opened from
-  s.rolleStein = rolleStein; // ...nor the formed role it was opened in (its rights came as grants, additive like every role)
+  s.rolleStein = rolleStein; // ...nor the formed role it was opened in: the doors hold its bundle (server/tuer-rechte.ts#bundelMitRolle); its rights ride along as grants in the start
   s.zustellung = zustellung; // ...nor how its Postfach arrived (the door or a successor names it)
   s.openedBy = getragen && getragen.cwd === cwd ? getragen.openedBy : oeffner; // ...nor its opener: the door that opened THIS one stamps it right after
   s.lauf = null; // ...nor its run: the window binds THIS one after the start (server/laeufe.ts)
@@ -23666,7 +23669,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
       rechte: ohneMarke(s.rechte)?.stufe ?? null, profil: s.agentMd?.profil || null, purpose: s.agentMd?.getippt === true, bibliothek: s.bibliothek ?? false, notizbuch: s.notizbuchWahl,
       remote: !!s.remote, packMcp: s.packMcp.map((m) => m.name), autoModeEnvironment: s.autoModeEnvironment === true, tools: s.tools }), s.permissionMode,
     s.weglassen, s.autoModeEnvironment === true, s.tools, fassungImFleetCheckout(cwd, s.worktree), spawnPick.harness,
-    isSeat(s) && (spawnRolle === "generic" && !pi || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), spawnPick.harness) : null, cwd,
+    isSeat(s) && (spawnRolle === "generic" && !pi || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), spawnPick.harness, rolleBundelVon(s)) : null, cwd,
     spawnPick.model ?? null, modusVorab ?? (s.spawn?.openedAt === s.openedAt ? s.spawn.startModus ?? null : null));
   const liest: FassungAbschnittEingang[] = [
     ...(steine?.role ? [textAbschnitt("rolle", "server/setup-datei.ts#steineFuerAgentWahl (role stone)", steine.block ?? "", false),
@@ -23728,7 +23731,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
     // jedes wirksamen Rechts mit seiner Bedeutung, darunter wo Fleet keinen Zaun setzt. Auf JEDEM Harness,
     // denn Server-Rechte sind keine Claude-Regeln; die vier Schalter bleiben daneben Claude Codes.
     darf: [textAbschnitt("darf", "server/tuer-rechte.ts#rechteZeilen (Server-Rechte und Zaun)",
-        rechteZeilen(s.rechte, rechteRollen(s), harnessOf(spawnPick.harness).id).join("\n"), true), ...fleet.darf, ...umfeld.darf,
+        rechteZeilen(s.rechte, rechteRollen(s), harnessOf(spawnPick.harness).id, rolleBundelVon(s)).join("\n"), true), ...fleet.darf, ...umfeld.darf,
       // WHAT FLEET SETS BEFORE CLAUDE CODE STARTS (plan W2): the folder's trust, named here so the start brief shows it as a + line
       ...(s.cwd ? await vertrauenAbschnitt(s.cwd, spawnPick.harness, spawnPick.model ?? null) : [])],
     arbeitet: [...await fassungArbeitet(s, rolle, repoRoot), ...fassungLaufwerteFuer(s, eigen), ...umfeld.arbeitet],
@@ -45195,7 +45198,7 @@ interface SeatStart { readonly text: string; readonly skillsDir: string | null;
   readonly rechte?: string | null }
 // WHAT THE SEAT'S OWN START SAYS ABOUT ITS SERVER RIGHTS (F3 goal 2): the doors check them, and a seat that is not told cannot know what its
 // token opens. The first line of rechteZeilen, the same text the start brief shows under „Darf“; the fence line stays the brief's own.
-const serverRechteZeile = (rechte: Rechte | null, rollen: readonly RechtRolle[], harness: string): string => rechteZeilen(rechte, rollen, harness)[0]!;
+const serverRechteZeile = (rechte: Rechte | null, rollen: readonly RechtRolle[], harness: string, rolle: RolleBundel | null = null): string => rechteZeilen(rechte, rollen, harness, rolle)[0]!;
 // a seat without a standing role: no lane, no bound MAIN, not the Orchestratorin (positionRole) and not the steward
 const isSeat = (s: Slot): boolean => positionRole(s) === "generic" && s.label !== STEWARD_LABEL;
 // WER WIE EIN SITZ AUSLEIHT (plan packs-wirken Bauschritt 3, Leser F7): ein Sitz ohne Rolle und die Orchestratorin. Sie hat keine Karte und
@@ -45227,14 +45230,27 @@ function rechteRollen(s: Slot): RechtRolle[] {
 // Recht immer zuerst antwortet und sich selbst nennt. Ein Recht ist ein Schlüssel zur Tür, kein Ersatz für ihre
 // harten Grenzen (eigener Branch, Binding, grünes Gate): die bleiben darunter bestehen.
 function verlangeRecht(s: Slot, id: RechtId, door: string, was: string = RECHT_WAS[id]): Response | null {
+  const rolle = rolleBundelVon(s);
   const rollen = rechteRollen(s);
-  if (wirksameRechte(s.rechte, rollen).has(id)) return null;
-  const role = rollen.join("+");
+  if (wirksameMitRolle(s.rechte, rollen, rolle).has(id)) return null;
+  const role = rolle?.id ?? rollen.join("+");
   return json({ error: `missing right \`${id}\`: this seat may not ${was} — its role ${role} does not carry it and no grant adds it; the owner grants it at POST /api/slots/${s.id}/rechte`,
     missingRight: id, door, role }, 409);
 }
+
+// DAS ROLLENBUNDEL EINES SITZES (FALTE S5): die Rechte des Steins seiner Rolle auf dem Regal — gebildet, eingebaut
+// oder vom Owner bestätigt. Die Türen halten ihn genau dieses Bundel und seine Zusagen (server/tuer-rechte.ts#bundelMitRolle);
+// dasselbe Bundel zeigen Startbrief und GET /api/self (rechteFuerStart), damit sein Rechte-Satz wahr ist. FEHL IM REGAL,
+// NICHT OFFEN (Befund des Checkers): liest das Regal den Stein des Platzes nicht mehr, hält der Sitz das leere Bundel
+// seiner Rolle und das Übergaberecht — nie das Bundel generic.
+function rolleBundelVon(s: Slot): RolleBundel | null {
+  if (!s.rolleStein) return null;
+  const stein = roleStein(s.rolleStein.id, STATE_DIR);
+  return { id: s.rolleStein.id, rechte: stein?.role.rights ?? [] };
+}
+
 // Der Startbrief und GET /api/self lesen dieselbe Rechnung (server/tuer-rechte.ts#rechteAnsicht).
-const rechteFuerStart = (s: Slot) => rechteAnsicht(s.rechte, rechteRollen(s), harnessOf(s.harness).id);
+const rechteFuerStart = (s: Slot) => rechteAnsicht(s.rechte, rechteRollen(s), harnessOf(s.harness).id, rolleBundelVon(s));
 
 // THE HARNESS CATALOGUE: what this machine runs, read by the board (GET /api/harnesses) and by a seat that picks harness and model for the seats it
 // opens (GET /api/self/harnesses, the pack setting-up-agents sends it there). One body for both doors, so a seat reads what the owner's picker reads.
@@ -54755,7 +54771,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // DIE MARKE VON SITZ (server/agenten.ts#vonSitz): nur diese Tür schreibt mit der Marke des Sitzes, der speichert — das
       // Owner-Tor darunter ruft denselben agentenServer ohne sie, und alles bleibt dort, wie es war.
       if (url.pathname === "/api/self/konstellationen") return await selfKonstellationTuer(s, req);
-      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, vonSitzFremd: !!s.openedBy || await sitzIstFremd(s), sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s)) }, s.id));
+      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, vonSitzFremd: !!s.openedBy || await sitzIstFremd(s), sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s), rolleBundelVon(s)) }, s.id));
     }
     // WHAT A SEAT GIVES ITS SUCCESSOR ON TOP (Slot.selbst, server/selbst-einrichten.ts; owner 24.10. über Slot 6: without his click, as long
     // as it shows afterwards): packs and a purpose, only text. Set for its own slot, in force with its succession; a restart keeps the
@@ -59101,7 +59117,13 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         const fremdeIds = weg.filter((id) => !istRechtId(id));
         if (fremdeIds.length)
           return json({ error: `unknown right(s): ${fremdeIds.map(String).join(", ")} — valid right ids: ${RECHT_IDS.join(", ")}`, rights: RECHT_IDS }, 400);
-        const rollenR = rechteRollen(s);
+        const rollenR = rechteRollen(s), rolleR = rolleBundelVon(s);
+        // EINE ROLLE IST EIN BUNDEL, KEINE LISTE VON ZUSAGEN (Befund des Checkers, Wort der Orchestratorin): dieses Tor
+        // gibt Rechte dazu und nimmt nie eines, das die Rolle des Sitzes trägt — solch ein Zurücknehmen antwortet 409
+        // mit Recht und Rolle. Was nur eine Zusage gab, nimmt es weiter (200); ohne Rolle gilt der alte Weg.
+        const rollenAnteil = rolleR ? (weg as RechtId[]).filter((x) => bundelMitRolle(s.rechte, rollenR, rolleR).includes(x)).sort() : [];
+        if (rollenAnteil.length)
+          return json({ error: `this door cannot take ${rollenAnteil.map((x) => `\`${x}\``).join(", ")} from the seat — its role ${rolleR?.id ?? rollenR.join("+")} carries it, and rights add to a role, never take from it; nothing was taken` }, 409);
         const vorher = rechteFuerHarness(s.rechte, harnessOf(s.harness).id);
         const nimm = new Set(weg as RechtId[]);
         const genommen = (vorher?.recht ?? []).filter((x) => nimm.has(x));
@@ -59109,11 +59131,11 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           const recht = vorher.recht!.filter((x) => !nimm.has(x));
           // ohne die Marke steht der Sitz wieder, wie er vorher stand: ohne Rechte (tuer-rechte.ts#mitZusage)
           s.rechte = vorher.nurMarke && !recht.length ? null : { stufe: vorher.stufe, an: vorher.an, aus: vorher.aus, ...(recht.length ? { recht } : {}), ...(vorher.buendel ? { buendel: vorher.buendel } : {}) };
-          audit("rechte_revoke", s.id, `revoke=${genommen.join(",")} effective=${[...wirksameRechte(s.rechte, rollenR)].join(",")}`);
+          audit("rechte_revoke", s.id, `revoke=${genommen.join(",")} effective=${[...wirksameMitRolle(s.rechte, rollenR, rolleR)].join(",")}`);
           await saveStateNow();
         }
         return json({ ok: true, slot: s.id, revoked: genommen, ...(genommen.length < nimm.size ? { notGranted: [...nimm].filter((x) => !genommen.includes(x)) } : {}),
-          rechte: s.rechte, ...rechteAnsicht(s.rechte, rollenR, harnessOf(s.harness).id) });
+          rechte: s.rechte, ...rechteAnsicht(s.rechte, rollenR, harnessOf(s.harness).id, rolleR) });
       }
       const asked = (body as { grant?: unknown }).grant;
       if (!Array.isArray(asked) || asked.length === 0)
@@ -59122,14 +59144,14 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (unbekannt.length)
         return json({ error: `unknown right(s): ${unbekannt.map(String).join(", ")} — valid right ids: ${RECHT_IDS.join(", ")}`, rights: RECHT_IDS }, 400);
       const rights = [...new Set(asked as RechtId[])];
-      const rollen = rechteRollen(s);
+      const rollen = rechteRollen(s), rolle = rolleBundelVon(s);
       if (rights.includes("fleet.deploy") && !rollen.includes("steward"))
         return json({ error: "fleet.deploy opens the steward's existing deploy door in this cut — there is no self deploy door, so the owner grants it only to a steward-labelled seat" }, 409);
       const before = rechteFuerHarness(s.rechte, harnessOf(s.harness).id);
       s.rechte = mitZusage(before, rights);
-      audit("rechte_grant", s.id, `grant=${rights.join(",")} effective=${[...wirksameRechte(s.rechte, rollen)].join(",")}`);
+      audit("rechte_grant", s.id, `grant=${rights.join(",")} effective=${[...wirksameMitRolle(s.rechte, rollen, rolle)].join(",")}`);
       await saveStateNow();
-      return json({ ok: true, slot: s.id, rechte: s.rechte, ...rechteAnsicht(s.rechte, rollen, harnessOf(s.harness).id) });
+      return json({ ok: true, slot: s.id, rechte: s.rechte, ...rechteAnsicht(s.rechte, rollen, harnessOf(s.harness).id, rolle) });
     }
     const slotMatch = /^\/api\/slots\/(\d+)\/(open|open-worktree|kill|rename|mission|zustellung|remote|model|lane-harness|share|unshare|land|shelve|restart|sleep|wake|succeed)$/.exec(url.pathname);
     if (req.method === "POST" && slotMatch) {

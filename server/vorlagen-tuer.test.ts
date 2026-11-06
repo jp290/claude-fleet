@@ -1,7 +1,8 @@
-// DIE VORLAGE „LEAD WITH BUILDERS“ AN DEN TÜREN (W3a): der Owner importiert sie mit einem Schritt und öffnet die Leitung; die Leitung öffnet
-// Bauer und Prüfer über POST /api/self/seats/open {sitz}, GET /api/self/constellation zeigt den Baum, der Bericht eines Kindes liegt in ihrem
-// Postfach. Eine Leitung in einem Projekt mit eigenem Register liest dessen Pack unter „Liest“, wie eine Lane. Die vier Rechte, die nur je Sitz
-// vergeben werden, erbittet die Leitung; eine Freigabe des Owners gibt sie alle. Die Panes starten keinen Agenten (server/branches-testkit.ts).
+// DIE VORLAGE „LEAD WITH BUILDERS“ AN DEN TÜREN (W3a): der Owner importiert sie mit einem Schritt, gibt mit EINER Freigabe die erbetenen Rechte
+// der Leitung (POST /api/k15/freigabe) und öffnet sie; die Leitung öffnet Bauer und Prüfer über POST /api/self/seats/open {sitz}, GET
+// /api/self/constellation zeigt den Baum, der Bericht eines Kindes liegt in ihrem Postfach. Eine Leitung in einem Projekt mit eigenem Register liest
+// dessen Pack unter „Liest“, wie eine Lane. Die Rechte, die nur je Sitz vergeben werden (und seit FALTE S5 seat.open und land.branch, die ihr
+// Rollenbundel nicht mehr tragen), erbittet die Leitung; eine Freigabe des Owners gibt sie alle. Die Panes starten keinen Agenten (server/branches-testkit.ts).
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -29,6 +30,9 @@ describe("die Vorlage lead-with-builders", () => {
     expect((liste?.body.vorlagen as { id: string }[]).map((v) => v.id)).toContain(LEAD_WITH_BUILDERS);
     expect(imp?.status).toBe(201);
     const konst = (imp?.body.konstellation as { id: string }).id;
+    // die eine Freigabe des Owners (W3a) gilt dem nächsten Start: die Leitung trägt ihre erbetenen Rechte und öffnet ihr Team
+    const [frei] = await life(f, [post("/api/k15/freigabe", { konst, pos: "lead" })], env);
+    expect(frei?.status).toBe(200);
     const [lead] = await life(f, [post("/api/slots/1/open", { sitz: `${konst}/lead`, cwd: ordner(f, "lead") })], env);
     expect(lead?.status).toBe(200);
     const leadTok = tokenOf(f, 1);
@@ -45,8 +49,8 @@ describe("die Vorlage lead-with-builders", () => {
     expect(me.position?.pos).toBe("lead");
     const seats = baum?.body.seats as { slot: number | null; position: string | null; relations: string[]; role: { id: string } | null; state: string }[];
     const kind = (slot: number) => seats.find((s) => s.slot === slot);
-    expect([kind(bauSlot)?.position, kind(bauSlot)?.role?.id, kind(bauSlot)?.state]).toEqual(["builder", "bauer", "live"]);
-    expect([kind(pruefSlot)?.position, kind(pruefSlot)?.role?.id, kind(pruefSlot)?.state]).toEqual(["checker", "pruefer", "live"]);
+    expect([kind(bauSlot)?.position, kind(bauSlot)?.role?.id, kind(bauSlot)?.state]).toEqual(["builder", "builder", "live"]);
+    expect([kind(pruefSlot)?.position, kind(pruefSlot)?.role?.id, kind(pruefSlot)?.state]).toEqual(["checker", "checker", "live"]);
     expect(kind(bauSlot)?.relations).toEqual(["child", "position"]);
     expect((vonUnten?.body.me as { reportsTo: { slot: number } | null }).reportsTo?.slot).toBe(1);
 
@@ -68,7 +72,7 @@ describe("die Vorlage lead-with-builders", () => {
     expect(ohne?.status).toBe(401);
   }, LIFE_DEADLINE_MS * 4);
 
-  test("die Leitung erbittet die vier Rechte je Sitz: ohne Freigabe trägt sie keins, nach der einen Freigabe des Owners alle", async () => {
+  test("die Leitung erbittet die Rechte je Sitz: ohne Freigabe trägt sie keins, nach der einen Freigabe des Owners alle", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
     const [imp] = await life(f, [post("/api/setups/import", { vorlage: LEAD_WITH_BUILDERS, schreiben: true })], env);
@@ -79,7 +83,7 @@ describe("die Vorlage lead-with-builders", () => {
       return ((selbst?.body.rechte as { effective?: string[] } | undefined)?.effective ?? []);
     };
     const vorher = await effektiv();
-    expect(vorher).toContain("seat.open");
+    // FALTE S5: ein Sitz in einer Rolle hält kein Bundel generic mehr — vor der Freigabe trägt die Leitung nichts von dem, was sie erbittet
     for (const id of LEITUNG_ERBITTET) expect(vorher).not.toContain(id);
     const [frei] = await life(f, [post("/api/k15/freigabe", { konst, pos: "lead" })], env);
     expect(frei?.status).toBe(200);

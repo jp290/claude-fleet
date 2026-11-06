@@ -21,7 +21,8 @@ import { PROFILE0, exportObjekt, type Konst, type Profil, type Quelle } from "..
 import { importKonst } from "../src/k15-import";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { frontMatterFlag, istPersoenlich, notizIstPersoenlich, persoenlichIn, rechteGedeckelt } from "../src/sitz";
-import { istRechtId, RECHTE_STANDARD, rechteAus, type Rechte, type RechtId } from "../session-rechte";
+import { istRechtId, istStufe, RECHTE_STANDARD, rechteAus, type Rechte, type RechteStufe, type RechtId } from "../session-rechte";
+import { PERMISSION_MODES, type PermissionModeWahl } from "./eigenes-setup";
 import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
   liesAgenten, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
 import { agentMdText } from "./agentmd";
@@ -75,6 +76,9 @@ export interface SetupRole {
   start: { titel: string; text: string };
   rights: RechtId[];
   packs: SetupKnowledgeRef[];
+  /** STUFE UND MODUS, DIE EIN TRÄGER DER ROLLE STARTET (Stück S5), wo die Tür keine nennt — null/fehlt: die Tür entscheidet wie bisher. */
+  stufe?: RechteStufe | null;
+  modus?: PermissionModeWahl | null;
 }
 export interface SetupSeat {
   id: string; name: string;
@@ -157,9 +161,12 @@ export function mitSetupHash(d: Omit<SetupDatei, "setupHash"> & { setupHash?: st
   const ohne = { ...d, setupHash: "" } as SetupDatei;
   return { ...ohne, setupHash: setupHashVon(ohne) };
 }
-/** Der Hash eines Rollensteins: Starttext, Rechte und die Pack-Verweise (jeder Pack durch seinen Hash). */
+/** Der Hash eines Rollensteins: Starttext, Rechte und die Pack-Verweise (jeder Pack durch seinen Hash) — und Stufe und Modus, wo die Rolle sie trägt
+ *  (S5; alte Rollen ohne die Felder hashen weiter wie bisher, JSON.stringify lässt undefined fallen). */
 export function roleHash(r: Omit<SetupRole, "hash">): string {
-  return sha(JSON.stringify(kanon({ id: r.id, name: r.name, start: r.start, rights: r.rights, packs: r.packs })));
+  return sha(JSON.stringify(kanon({ id: r.id, name: r.name, start: r.start, rights: r.rights, packs: r.packs,
+    ...(r.stufe !== undefined && r.stufe !== null ? { stufe: r.stufe } : {}),
+    ...(r.modus !== undefined && r.modus !== null ? { modus: r.modus } : {}) })));
 }
 
 // ---- validate a setup read from someone else ----------------------------------------------------
@@ -220,9 +227,18 @@ function pruefeRolle(raw: unknown, packs: Map<string, SetupPack>): SetupRole | s
     if (hash === null && block.personal !== true) return `role ${id}: a null hash needs a personal pack`;
     rolePacks.push({ kind: "pack", id: rid, hash });
   }
+  // STUFE UND MODUS EINER ROLLE (S5): fehlen sie, startet der Träger, wie die Tür es heute entscheidet; nennt die Rolle sie, gelten sie.
+  // Nie bypass: eine Rolle startet ihren Träger nie in bypass — bypassPermissions nennt der Owner selbst an seiner Tür.
+  const stufe = r?.stufe === undefined || r?.stufe === null ? null : istStufe(r.stufe) ? r.stufe : null;
+  if (r?.stufe !== undefined && r?.stufe !== null && stufe === null) return `role ${id}: stufe is one of lesen, bauen, landen, deployen`;
+  const modus = r?.modus === undefined || r?.modus === null ? null : typeof r.modus === "string" && (PERMISSION_MODES as readonly string[]).includes(r.modus)
+    ? r.modus as PermissionModeWahl : null;
+  if (r?.modus !== undefined && r?.modus !== null && modus === null) return `role ${id}: modus is one of ${PERMISSION_MODES.join(", ")}`;
+  if (modus === "bypassPermissions") return `role ${id}: a role never starts in bypass — the owner names bypassPermissions at his own door`;
   const hash = typeof r.hash === "string" && HEX64.test(r.hash) ? r.hash : null;
   if (!hash) return `role ${id}: hash is a sha256`;
-  const role: SetupRole = { id, name, hash, start: { titel: start.titel.slice(0, 120), text: start.text.slice(0, 200_000) }, rights, packs: rolePacks };
+  const role: SetupRole = { id, name, hash, start: { titel: start.titel.slice(0, 120), text: start.text.slice(0, 200_000) }, rights, packs: rolePacks,
+    ...(stufe ? { stufe } : {}), ...(modus ? { modus } : {}) };
   if (roleHash(role) !== hash) return `role ${id}: hash does not match its block`;
   return role;
 }
@@ -427,8 +443,50 @@ function packBlockAusFleet(root: string, path: string): SetupPack | null {
     ...(personal ? { personal: true as const } : {}), useWhen: seed?.useWhen ?? null,
     sources: [seed?.source ?? { path, anchor: `# ${basename(path, ".md")}` }], way: "start" };
 }
+
+// DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT (Stück S5): ein fremder Agent öffnet „den Checker“,
+// statt einen Zweck neu zu erfinden. Die drei Texte sind die Starttexte der Regalrollen; der Bau nimmt sie wörtlich, geändert
+// werden sie nur durch sein Wort. Jede Rolle trägt Stufe und Modus: wo die Tür keine nennt, startet der Träger so.
+// Ihre Rechte nennt jede (FALTE S5): der Builder das, was er zum Bauen und Berichten braucht — seinen eigenen Zweig
+// landen; das Übergaberecht trägt jedes Rollenbundel an den Türen (server/tuer-rechte.ts#bundelMitRolle). Checker
+// und Researcher lesen nur: ihr Zaun ist ihre Stufe, und die Türen geben ihnen nichts. Ihre Packs liest sie aus
+// Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der Orchestratorin).
+const REGAL_ROLLEN: readonly { id: string; name: string; stufe: RechteStufe; modus: PermissionModeWahl; packs: readonly string[]; rights: readonly RechtId[]; text: string }[] = [
+  { id: "builder", name: "Builder", stufe: "bauen", modus: "auto", packs: ["bauen"], rights: ["land.branch"],
+    text: `You build one goal to done: on your own branch, until its check is green.
+
+If you have no goal yet, ask for it in one question. Before you change anything, write the list of checkable statements that say what done means, each with an id, and which check proves them. The check at the end is that list. Look once from the side of whoever meets the result. The same fix-run-fail loop five times means the cut is wrong: stop and say so.
+
+If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
+
+Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.` },
+  { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code"], rights: [],
+    text: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. You look again after every fix until you find nothing.
+
+If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.` },
+  { id: "researcher", name: "Researcher", stufe: "lesen", modus: "auto", packs: ["working-in-few-calls"], rights: [],
+    text: `You find out what is true and report it with where you found it. You change nothing.
+
+If you have no question yet, ask for it. Each finding carries its source: \`file:line\`, a URL, a command with its result. Separate what you verified from what you inferred. End with what you did not check. Report to whoever opened you. Then stop and wait.` },
+];
 function builtinRolle(id: string, root: string): RoleStein | null {
   const rolle = id === "orchestratorin" || id === "orchestrator" ? "orchestratorin" : id;
+  // DIE REGALROLLEN (S5): der Stein liegt im Code, seine Packs liest er aus Fleets eigenem Regal — auf frischem
+  // Zustand liegt er damit im Regal, ohne dass jemand ihn bildete oder bestätigte.
+  const regal = REGAL_ROLLEN.find((r) => r.id === rolle);
+  if (regal) {
+    const blocks = regal.packs.flatMap((p): SetupPack[] => {
+      const block = packBlockAusFleet(root, `docs/packs/${p}.md`);
+      return block ? [block] : [];
+    });
+    if (blocks.length !== regal.packs.length) return null;
+    const refs = blocks.map((p) => ({ kind: "pack" as const, id: p.id, hash: p.hash }));
+    const start = { titel: regal.name, text: regal.text };
+    const role: SetupRole = { id: regal.id, name: regal.name, stufe: regal.stufe, modus: regal.modus,
+      hash: roleHash({ id: regal.id, name: regal.name, start, rights: [...regal.rights], packs: refs, stufe: regal.stufe, modus: regal.modus }),
+      start, rights: [...regal.rights], packs: refs };
+    return { role, packs: blocks };
+  }
   if (rolle === "orchestratorin") {
     let text: string;
     try { text = readFileSync(join(root, ORCHESTRATOR_ROLE_PATH), "utf8"); } catch { return null; }
@@ -451,6 +509,8 @@ function builtinRolle(id: string, root: string): RoleStein | null {
   }
   return null;
 }
+/** Fleet's eigene Rollen als Steine, ohne Regal (server/selbst-sitze.ts#rolleSteinDerTuer): die S5-Regalrollen, lane, main, Orchestratorin. */
+export { builtinRolle };
 /** Ein Rollenstein, den ein Sitz hier wählen darf: erst das importierte Regal, dann Fleet's eigene Rollen. */
 export function roleStein(id: string, dir: string | null | undefined, root = FLEET_ROOT): RoleStein | null {
   if (!ROLE_ID.test(id)) return null;

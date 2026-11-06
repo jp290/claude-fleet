@@ -52,8 +52,11 @@ change of the agent (`PUT /api/agenten/<id>`, his door) takes the mark away.
 
 Opening a seat in any folder (`POST /api/self/seats/open`) and forming a role of your own (`POST /api/self/roles`) are the
 last two doors that used to stop an agent: it can now set up a constellation itself, without the owner's key. A role is a saved
-object on the shelf (`SetupRole`, the same format a setup carries); a seat opened with `role` (a role id) gets its bundle as
-grants (additive, like every role, and still capped by yours) and its start text, shows both in its start brief, and
+object on the shelf (`SetupRole`, the same format a setup carries); a seat opened with `role` (a role id) starts under its
+bundle: the doors hold exactly the role's rights, the handover right every role bundle carries (a seat that may not
+hand over runs full), and whatever was granted to it — never wider than its opener (a `buendel: "none"` in the start
+leaves it only those grants, so without a granted handover it cannot hand over) — and its start text; the brief
+names the bundle as the role's. It
 reads mail sent to `{kind:"role", role:"<id>"}` when it is the newest live holder. A purpose you give through this door
 (or the branch door) reaches the child as "written for you by the session in slot N", never as the owner's word. Only a
 role formed here opens at this door, and an imported role once the owner has confirmed its rights (`POST /api/k15/freigabe`
@@ -102,7 +105,7 @@ the reason, never a silent drop.
 | `POST /api/self/testinstanz` | Bring up (`{"action": "up"}`) or take down (`"down"`) a test instance to accept a visible change, built from your own worktree or with `slot` from a seat you opened or a sibling (the checker from the builder's). It ends by itself when "Looks good" comes on that branch or when your line ends; your successions keep it. | self token; yourself, a seat your line opened or a sibling |
 | `POST /api/self/seats/<slot>/end` | End a live seat you opened yourself, through the folder door or the branch door; the body may name `openedAt` (the answer of the open) so a place taken over since is refused. The pane gets the same end as `retire`, and the place no longer counts against the cap. | right `seat.open`; self token; never your own opener, a sibling, a stranger or a seat in one of Fleet's own roles (409 names the reason) |
 | `POST /api/self/roles` | Form a role of your own — a name, an address `{kind:"role", role:<id>}`, a bundle of rights and a start text with the packs it reads. | right `role.form` (no role bundle carries it; the owner grants it to your seat); self token; the bundle is never wider than your effective rights, and the refusal names the right; Fleet's own role names are refused; a role someone formed is formed anew only by the seat that formed it (slot and folder) |
-| `GET /api/self/roles` | List the roles formed here, to find one to open a seat in. | right `seat.open` (generic, bound MAIN, Orchestratorin); self token |
+| `GET /api/self/roles` | List the roles a seat can open in: the three shelf roles built into Fleet (builder, checker, researcher) and the roles formed here. | right `seat.open` (generic, bound MAIN, Orchestratorin); self token |
 | `GET /api/self/roles/<id>/datei` | Export a formed role as one setup file. | right `setup.export` (no role bundle); self token; the owner's import asks for the role's rights again |
 | `POST /api/self/packs` | Write a private context pack of your own, valid at once. | right `text.pack` (every role bundle); self token; an id from Fleet's register is refused, with one exception: `working-with-the-owner` is the person's own place, and what you write under it replaces the neutral text in the start of every seat of theirs (always personal, never in a shared file); only a seat of the person writes it, a child or a seat from a foreign file gets a 409; the owner's private pack is the Orchestratorin's |
 | `POST /api/self/agenten` · `POST /api/self/agenten/<id>/kopie` | Save an agent of your own — the same body `POST /api/agenten` takes, `vonSlot` included, or a copy of an existing agent that carries "derived from". | right `setup.save` (no role bundle carries it; the owner grants it to your seat); self token; at this door `vonSlot` names only your own slot; what you save carries your seat's mark — it never starts in bypass or a role and its rights are stored capped, until the owner changes it |

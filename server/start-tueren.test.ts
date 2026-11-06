@@ -132,6 +132,9 @@ describe("ein Kind ohne Modus ist nie weiter als seine Öffnerin", () => {
       const v = await call("/api/setups/import", { body: { vorlage: "lead-with-builders", schreiben: true } });
       expect([v.status, v.body.error]).toEqual([201, undefined]);
       const konst = (v.body as { konstellation: { id: string } }).konstellation.id;
+      // die eine Freigabe des Owners (W3a): die Leitung trägt ihre erbetenen Rechte und kann ihr Team öffnen (FALTE S5 —
+      // kein Bundel generic mehr, das seat.open getragen hätte)
+      await call("/api/k15/freigabe", { body: { konst, pos: "lead" } });
       const lead = ordner("b5w-pos"), slot = frei();
       const o = await call(`/api/slots/${slot}/open`, { body: { cwd: lead, sitz: `${konst}/lead`, permissionMode: "manual" } });
       expect([o.status, o.body.error]).toEqual([200, undefined]);

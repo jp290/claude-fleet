@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, branchTestkit, commitIn, type Fixture, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { LEAD_WITH_BUILDERS } from "./vorlagen";
+import { LEAD_WITH_BUILDERS, LEITUNG_ERBITTET } from "./vorlagen";
 
 const { fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -143,12 +143,12 @@ describe("W3b · das „passt“ der Öffnerin auf die Spitze ihres Kindes", () 
     expect(String(fremd?.body.error)).toContain("did not open");
   }, LIFE_DEADLINE_MS * 10);
 
-  test("die Vorlage „lead with builders“ erbittet branch.passt für die Leitung in derselben einen Freigabe wie ihre vier Rechte; nach ihr trägt die Leitung es, ein Bauer nicht", async () => {
+  test("die Vorlage „lead with builders“ erbittet branch.passt für die Leitung in derselben einen Freigabe wie ihre übrigen erbetenen Rechte; nach ihr trägt die Leitung es, ein Bauer nicht", async () => {
     const f = fixture();
     const [vorschau, imp] = await life(f, [post("/api/setups/import", { vorlage: LEAD_WITH_BUILDERS }), post("/api/setups/import", { vorlage: LEAD_WITH_BUILDERS, schreiben: true })]);
     const erbeten = (vorschau?.body.vorschau as { requestedRights: { recht?: string[] }[] }).requestedRights;
     expect(erbeten.filter((r) => r.recht?.includes("branch.passt")).length).toBe(1);
-    expect(erbeten.find((r) => r.recht?.includes("branch.passt"))?.recht).toEqual(["role.form", "setup.save", "setup.export", "setup.import", "branch.passt"]);
+    expect(erbeten.find((r) => r.recht?.includes("branch.passt"))?.recht).toEqual([...LEITUNG_ERBITTET]);
     const konst = (imp?.body.konstellation as { id: string }).id;
     const [frei, lead] = await life(f, [post("/api/k15/freigabe", { konst, pos: "lead" }), post("/api/slots/1/open", { sitz: `${konst}/lead`, cwd: f.repo })]);
     expect([frei?.status, lead?.status]).toEqual([200, 200]);

@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { RECHT_IDS, type RechtId } from "../session-rechte";
 import { branchTestkit, commitIn, get, LIFE_DEADLINE_MS, persisted, post, sh, type Answer, type Fixture } from "./branches-testkit";
-import { ROLLEN_BUENDEL, buendelFuer, RECHT_WAS, rechteZeilen, wirksameRechte, type RechtRolle } from "./tuer-rechte";
+import { ROLLEN_BUENDEL, bundelMitRolle, buendelFuer, RECHT_WAS, rechteAnsicht, rechteZeilen, wirksameMitRolle, wirksameRechte, type RechtRolle } from "./tuer-rechte";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 
 const { fixture, life, cleanup } = branchTestkit();
@@ -84,6 +84,27 @@ describe("die Rollen als benannte Bundel", () => {
     for (const id of ROLLEN_BUENDEL.generic) expect(brief[0]).toContain(`${id} — ${RECHT_WAS[id]}`);
     expect(brief[1]).toContain("FLEET'S FENCE: the four start switches are Claude Code permission rules");
     expect(rechteZeilen(null, ["generic"], "codex")[1]).toStartWith("FLEET SETS NO HARNESS FENCE for this seat: codex");
+  });
+
+  // FALTE S5: ein Sitz in einer Regal- oder gebildeten Rolle hält an den Türen genau das Bundel der Rolle
+  // und was ihm zugesagt ist — kein Bundel generic mehr; das Übergaberecht trägt jedes Rollenbundel.
+  test("ein Sitz in einer Rolle hält ihr Bundel und das Übergaberecht, nicht generic; Ansprüche daneben addieren, none ersetzt", () => {
+    // der Checker liest: nur das Übergaberecht; der Builder trägt land.branch; eine Zusage addiert
+    expect(bundelMitRolle(null, ["generic"], { id: "checker", rechte: [] })).toEqual(["text.handover"]);
+    expect([...wirksameMitRolle(null, ["generic"], { id: "builder", rechte: ["land.branch"] })].sort()).toEqual(["land.branch", "text.handover"]);
+    expect([...wirksameMitRolle({ stufe: "lesen", an: [], aus: [], recht: ["edge.grant"] }, ["generic"], { id: "kantenwart", rechte: ["edge.grant"] })].sort())
+      .toEqual(["edge.grant", "text.handover"]);
+    // kein Recht aus dem Bundel generic ruht weiter in der Rolle: was sie nicht trägt, gibt der Owner je Sitz
+    expect(wirksameMitRolle(null, ["generic"], { id: "checker", rechte: [] }).has("seat.open")).toBe(false);
+    // Fleets eigene Ansprüche daneben (ein Platz mit Worktree und Rolle) addieren; `none` ersetzt auch dieses Bundel;
+    // ohne Rolle gilt das Bundel der Ansprüche, wie bisher
+    expect([...bundelMitRolle(null, ["lane"], { id: "checker", rechte: [] })].sort())
+      .toEqual([...new Set<RechtId>(["text.handover", ...ROLLEN_BUENDEL.lane])].sort());
+    expect(bundelMitRolle({ stufe: "lesen", an: [], aus: [], buendel: "none" }, ["generic"], { id: "checker", rechte: [] })).toEqual([]);
+    expect(bundelMitRolle(null, ["generic"], null)).toEqual([...ROLLEN_BUENDEL.generic]);
+    // die Ansicht zählt das Bundel der Rolle nicht doppelt: granted bleibt, was darüber hinaus zugesagt wurde
+    expect(rechteAnsicht({ stufe: "lesen", an: [], aus: [], recht: ["land.branch", "edge.grant"] }, ["generic"], "claude", { id: "builder", rechte: ["land.branch"] }))
+      .toMatchObject({ role: "builder", bundle: ["land.branch", "text.handover"], granted: ["edge.grant"] });
   });
   test("auch eine Öffnerin ohne Schranke gibt kein Server-Recht weiter, das sie selbst nicht hat", () => {
     const orch: Oeffnerin = { harness: "claude", modus: "bypassPermissions", permissions: null,

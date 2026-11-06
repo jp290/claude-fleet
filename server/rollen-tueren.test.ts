@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { liesShelf, schreibShelf } from "./setup-datei";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
 
 const { fixture, life, cleanup } = branchTestkit();
@@ -51,7 +52,8 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
     expect(neu?.body.role).toMatchObject({ id: "prufer", name: "Prüfer", rights: ["text.pack"], address: { kind: "role", role: "prufer" },
       von: "the session in slot 1" });
     expect(leer?.status).toBe(200);
-    expect((nachher?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["prufer"]);
+    // die Liste nennt das Regal (S5) und daneben die hier gebildete Rolle
+    expect((nachher?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "prufer"]);
     // die Rolle reist als Setup (Schritt 4): eine Datei mit dem Rollenblock, den der Import beim neuen Owner zur Freigabe erbittet
     expect(export_?.status).toBe(200);
     expect(export_?.body).toMatchObject({ format: "fleet-setup/1", roles: [{ id: "prufer", rights: ["text.pack"] }], seats: [{ start: { role: "prufer" } }] });
@@ -67,7 +69,7 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
       as(tokenOf(f, 2), post(ROLES, PRUEFER_OHNE_RECHTE)), as(tokenOf(f, 1), get(ROLES))]);
     expect(neu?.status).toBe(201);
     expect(liste?.status).toBe(200);
-    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["prufer"]);
+    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "prufer"]);
     missing(bilden, "role.form");
     // wer nur role.form hat, bildet, aber liest nicht: die Liste ist die der Öffnenden
     missing(listeBilder, "seat.open");
@@ -160,7 +162,7 @@ describe("ein Sitz in der gebildeten Rolle", () => {
       as(eins, get(ROLES))]);
     expect([erst?.status, fremd?.status, nochmal?.status]).toEqual([201, 409, 201]);
     expect(String(fremd?.body.error)).toContain("only the seat that formed it");
-    expect((danach?.body.roles as { von: string }[]).map((r) => r.von)).toEqual(["the session in slot 1"]);
+    expect((danach?.body.roles as { von?: string }[]).map((r) => r.von ?? null)).toEqual([null, null, null, "the session in slot 1"]);
   }, LIFE_DEADLINE_MS * 3);
 
   test("ein Sitz in der Rolle bekommt nie mehr, als seine Öffnerin hat; eine Rolle, die nicht hier gebildet wurde, öffnet die Tür nicht", async () => {
@@ -200,7 +202,8 @@ describe("Runde 2 · die Türen sagen, was sie nicht kennen, und wer eine Rolle 
     const [bundle, liste, ort, ok] = await life(f, [as(self, post(ROLES, { name: "Prüfer", text: "Du prüfst.", bundle: ["text.pack"] })), as(self, get(ROLES)),
       as(self, post(OPEN, { cwd: ordner(f, "ort"), bogus: true })), as(self, post(ROLES, PRUEFER))], env);
     expect([bundle?.status, bundle?.body.error]).toEqual([400, 'unknown key "bundle" — this door reads name, text, rights, packs']);
-    expect(liste?.body.roles).toEqual([]);
+    // nichts gebildet: die Liste zeigt nur das Regal (S5)
+    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher"]);
     expect(ort?.status).toBe(400);
     expect(String(ort?.body.error)).toContain('unknown key "bogus" — this door reads cwd, label, harness');
     expect(ok?.status).toBe(201);
@@ -266,4 +269,124 @@ describe("Runde 2 · eine Öffnerin beendet ein Kind, das sie öffnete", () => {
     const [r] = await life(f, [as(tokenOf(f, 1), post("/api/self/seats/2/end", {}))]);
     missing(r, "seat.open");
   }, LIFE_DEADLINE_MS * 2);
+});
+
+// FALTE S5: eine Rolle ist ein benanntes Bündel von Rechten — ein Sitz in einer Regal- oder gebildeten Rolle
+// hält an den Türen genau das Bundel der Rolle und was ihm zugesagt ist, nicht mehr das Bundel generic
+// (server/tuer-rechte.ts#bundelMitRolle); das Übergaberecht trägt jedes Rollenbundel, denn ein Sitz, der sich
+// nicht übergeben darf, läuft voll.
+describe("FALTE S5 · die Rolle ist das Bundel des Sitzes", () => {
+  test("ein Sitz in der Regalrolle Checker hält genau ihr Bundel: öffnen und landen weist die Tür ihm ab, jedes mit dem fehlenden Recht, und sein Brief sagt es ihm", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const pruef = ordner(f, "pruef"), weiter = ordner(f, "weiter");
+    const [oeffnerin] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })], env);
+    expect(oeffnerin?.status).toBe(200);
+    const [prueft] = await life(f, [as(tokenOf(f, 1), post(OPEN, { cwd: pruef, goal: "Prüfe, was gebaut wurde.", role: "checker" }))], env);
+    expect(prueft?.status).toBe(200);
+    const pruefer = tokenOf(f, Number(prueft?.body.slot));
+    // ohne Rechte im Body: genau das Bundel der Rolle — nur das Übergaberecht — und keine Zusage darüber
+    const [selbst] = await life(f, [as(pruefer, get("/api/self"))], env);
+    expect(selbst?.body.rechte).toEqual({ role: "checker", bundle: ["text.handover"], granted: [], effective: ["text.handover"], noFence: false });
+    // die Türen: öffnen und landen fehlen ihm, jedes nennt sein Recht und die Rolle, die es nicht trägt
+    const [oeffnet, landet] = await life(f, [as(pruefer, post(OPEN, { cwd: weiter })), as(pruefer, post("/api/self/branches/land", { subject: "x" }))], env);
+    missing(oeffnet, "seat.open");
+    missing(landet, "land.branch");
+    expect(String(oeffnet?.body.error)).toContain("its role checker does not carry it");
+    expect(String(landet?.body.error)).toContain("its role checker does not carry it");
+  }, LIFE_DEADLINE_MS * 5);
+
+  test("jede Rolle kann sich übergeben: der Checker und eine gebildete Rolle ohne Rechte schreiben ihre Übergabe — mit genau dem einen Recht", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const pruef = ordner(f, "pruef"), beob = ordner(f, "beob");
+    const [oeffnerin] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })], env);
+    expect(oeffnerin?.status).toBe(200);
+    const self = tokenOf(f, 1);
+    await life(f, [post("/api/slots/1/rechte", { grant: ["role.form"] })], env);
+    const [rolle, inChecker, inBeobachter] = await life(f, [
+      as(self, post(ROLES, { name: "Beobachter", text: "Du siehst zu und berichtest.", rights: [] })),
+      as(self, post(OPEN, { cwd: pruef, goal: "Prüfe.", role: "checker" })),
+      as(self, post(OPEN, { cwd: beob, goal: "Sieh zu.", role: "beobachter" }))], env);
+    expect([rolle?.status, inChecker?.status, inBeobachter?.status]).toEqual([201, 200, 200]);
+    const pruefer = tokenOf(f, Number(inChecker?.body.slot)), beobachter = tokenOf(f, Number(inBeobachter?.body.slot));
+    // beide tragen genau das Übergaberecht — auch die gebildete Rolle mit rights: []
+    const [selbstP, selbstB] = await life(f, [as(pruefer, get("/api/self")), as(beobachter, get("/api/self"))], env);
+    expect(selbstP?.body.rechte).toMatchObject({ role: "checker", bundle: ["text.handover"], granted: [] });
+    expect(selbstB?.body.rechte).toMatchObject({ role: "beobachter", bundle: ["text.handover"], granted: [] });
+    const [uebergibtP, uebergibtB] = await life(f, [as(pruefer, post("/api/self/handover", { intent: "Geprüft: zwei Befunde, berichtet." })),
+      as(beobachter, post("/api/self/handover", { intent: "Beobachtet: der Bauer wartet." }))], env);
+    expect([uebergibtP?.status, uebergibtB?.status]).toEqual([200, 200]);
+  }, LIFE_DEADLINE_MS * 5);
+
+  // BEFUND DES CHECKERS, WORT DER ORCHESTRATORIN: dieses Tor gibt Rechte dazu und nimmt nie eines, das die Rolle des
+  // Sitzes trägt — solch ein Zurücknehmen antwortet 409 mit Recht und Rolle. Was nur eine Zusage gab, nimmt es (200).
+  test("das Zurücknehmen des Owners: was die Rolle trägt, nimmt die Tür nicht (409 mit Recht und Rolle); was nur eine Zusage gab, nimmt sie (200)", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const bau = ordner(f, "bau");
+    const [oeffnerin] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })], env);
+    expect(oeffnerin?.status).toBe(200);
+    await life(f, [post("/api/slots/1/rechte", { grant: ["land.branch"] })], env);
+    const [baut] = await life(f, [as(tokenOf(f, 1), post(OPEN, { cwd: bau, goal: "Baue.", role: "builder" }))], env);
+    expect(baut?.status).toBe(200);
+    const bauer = Number(baut?.body.slot);
+    const [zurueck] = await life(f, [post(`/api/slots/${bauer}/rechte`, { revoke: ["land.branch"] })], env);
+    expect(zurueck?.status).toBe(409);
+    expect(String(zurueck?.body.error)).toContain("`land.branch`");
+    expect(String(zurueck?.body.error)).toContain("builder");
+    expect(String(zurueck?.body.error)).toContain("never take from it");
+    // eine Zusage, die nur eine Zusage war: die nimmt das Tor, und sie ist danach weg
+    const [zusage, weg] = await life(f, [post(`/api/slots/${bauer}/rechte`, { grant: ["text.pack"] }),
+      post(`/api/slots/${bauer}/rechte`, { revoke: ["text.pack"] })], env);
+    expect([zusage?.status, weg?.status]).toEqual([200, 200]);
+    expect(weg?.body.revoked).toEqual(["text.pack"]);
+    const [selbst] = await life(f, [as(tokenOf(f, bauer), get("/api/self"))], env);
+    expect(selbst?.body.rechte).toEqual({ role: "builder", bundle: ["land.branch", "text.handover"], granted: [],
+      effective: ["land.branch", "text.handover"], noFence: false });
+  }, LIFE_DEADLINE_MS * 6);
+
+  // EINE GEMISCHTE ZURÜCKNAHME (Befund des zweiten Blicks): sie bleibt ganz draußen — der Satz sagt dem Owner,
+  // dass nichts genommen wurde, und die reine Zusage bleibt auf dem Sitz.
+  test("eine gemischte Zurücknahme bleibt ganz draußen: 409 mit „nothing was taken“, die reine Zusage bleibt", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const bau = ordner(f, "bau");
+    const [oeffnerin] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })], env);
+    expect(oeffnerin?.status).toBe(200);
+    await life(f, [post("/api/slots/1/rechte", { grant: ["land.branch"] })], env);
+    const [baut] = await life(f, [as(tokenOf(f, 1), post(OPEN, { cwd: bau, goal: "Baue.", role: "builder" }))], env);
+    expect(baut?.status).toBe(200);
+    const bauer = Number(baut?.body.slot);
+    await life(f, [post(`/api/slots/${bauer}/rechte`, { grant: ["text.pack"] })], env);
+    const [gemischt] = await life(f, [post(`/api/slots/${bauer}/rechte`, { revoke: ["land.branch", "text.pack"] })], env);
+    expect(gemischt?.status).toBe(409);
+    expect(String(gemischt?.body.error)).toContain("`land.branch`");
+    expect(String(gemischt?.body.error)).toContain("nothing was taken");
+    const [selbst] = await life(f, [as(tokenOf(f, bauer), get("/api/self"))], env);
+    expect((selbst?.body.rechte as { granted: string[] }).granted).toEqual(["text.pack"]);
+  }, LIFE_DEADLINE_MS * 6);
+
+  // FEHL IM REGAL, NICHT OFFEN (Befund des Checkers): trägt der Platz eine Rolle, die das Regal nicht mehr liest,
+  // hält der Sitz das leere Bundel seiner Rolle und das Übergaberecht — nie das Bundel generic.
+  test("ist der Stein der Rolle vom Regal, hält der Sitz nur das Übergaberecht und seine Zusagen — nie generic", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const ort = ordner(f, "ort");
+    const [oeffnerin] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })], env);
+    expect(oeffnerin?.status).toBe(200);
+    const self = tokenOf(f, 1);
+    await life(f, [post("/api/slots/1/rechte", { grant: ["role.form", "seat.open"] })], env);
+    const [rolle, kind] = await life(f, [as(self, post(ROLES, { name: "Beobachter", text: "Du siehst zu.", rights: [] })),
+      as(self, post(OPEN, { cwd: ort, goal: "Sieh zu.", role: "beobachter" }))], env);
+    expect([rolle?.status, kind?.status]).toEqual([201, 200]);
+    const sitz = Number(kind?.body.slot);
+    const regal = liesShelf(f.state);
+    schreibShelf(f.state, { version: 1, packs: regal.packs, concepts: regal.concepts, roles: [] });
+    const [selbst, oeffnet] = await life(f, [as(tokenOf(f, sitz), get("/api/self")),
+      as(tokenOf(f, sitz), post(OPEN, { cwd: ordner(f, "weiter") }))], env);
+    expect(selbst?.body.rechte).toEqual({ role: "beobachter", bundle: ["text.handover"], granted: [],
+      effective: ["text.handover"], noFence: false });
+    missing(oeffnet, "seat.open");
+  }, LIFE_DEADLINE_MS * 6);
 });

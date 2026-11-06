@@ -104,8 +104,16 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
       return (s?.body.rechte as { effective: string[] }).effective;
     };
     const lead = await wirksam(1), b = await wirksam(Number(bauer?.body.slot)), k = await wirksam(Number(frei?.body.slot));
-    for (const id of LEITUNG_ERBITTET) { expect(lead).toContain(id); expect(b).not.toContain(id); expect(k).toContain(id); }
-    expect(b).toContain("seat.open");
+    for (const id of LEITUNG_ERBITTET) {
+      expect(lead).toContain(id);
+      // was die Rolle des Kindes selbst nennt, trägt es aus ihrer Rolle, nicht aus den Zusagen der Leitung (FALTE S5 —
+      // der Builder nennt land.branch): die Zusagen der Leitung bleiben bei ihr
+      if (id !== "land.branch") expect(b).not.toContain(id);
+      expect(k).toContain(id);
+    }
+    // der Bauer trägt genau das Bundel seiner Rolle (server/tuer-rechte.ts#bundelMitRolle), kein seat.open mehr
+    expect(b).toEqual(expect.arrayContaining(["land.branch", "text.handover"]));
+    expect(b).not.toContain("seat.open");
   }, LIFE_DEADLINE_MS * 10);
 
   test("4 · eine zweite Datei mit derselben Rollen-Kennung ist in der Vorschau eine Kollision und tauscht die Rolle der laufenden Leitung nicht", async () => {
@@ -130,7 +138,7 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
   test("5 · eine Leitung in einem fremden Repo startet im Modus ihrer Position (auto), nicht im Standard des Nutzers", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
-    await vorlageMitLeitung(f, env, f.repo);
+    await vorlageMitLeitung(f, env, f.repo, true);
     expect((persisted(f).slots as Record<string, { permissionMode?: string | null }>)["1"]?.permissionMode).toBe("auto");
     const leadTok = tokenOf(f, 1);
     const [bauer] = await life(f, [as(leadTok, post(OPEN, { sitz: "builder", cwd: ordner(f, "bau"), goal: "Build." }))], env);
@@ -165,7 +173,7 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
   test("R2-1 A · eine Leitung in bypass öffnet einen Bauer aus seiner Position: er startet in auto, nicht in bypass", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
-    await vorlageMitLeitung(f, env, ordner(f, "lead"), false, { permissionMode: "bypassPermissions" });
+    await vorlageMitLeitung(f, env, ordner(f, "lead"), true, { permissionMode: "bypassPermissions" });
     expect(modusVon(f, 1)).toBe("bypassPermissions");
     const [bauer] = await life(f, [as(tokenOf(f, 1), post(OPEN, { sitz: "builder", cwd: ordner(f, "bau"), goal: "Build." }))], env);
     expect(bauer?.status).toBe(200);
@@ -181,6 +189,9 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
     const [imp] = await life(f, [post("/api/setups/import", { datei: eng, schreiben: true })], env);
     expect(imp?.status).toBe(201);
     const konst = (imp?.body.konstellation as { id: string }).id;
+    // die eine Freigabe des Owners gilt dem nächsten Start: die Leitung trägt ihre erbetenen Rechte und öffnet ihr Team
+    const [frei] = await life(f, [post("/api/k15/freigabe", { konst, pos: "lead" })], env);
+    expect(frei?.status).toBe(200);
     const [lead] = await life(f, [post("/api/slots/1/open", { sitz: `${konst}/lead`, cwd: ordner(f, "lead") })], env);
     expect(lead?.status).toBe(200);
     // eine fremde Datei (hier ein umgeschriebenes Team) fragt zuerst: die Leitung startet in manual, und der Bauer ist nie weiter als sie (dontAsk wäre weiter)
@@ -250,7 +261,7 @@ describe("W3a, Befunde der Prüfung Runde 1", () => {
   test("O-1 · eine Leitung in bypass öffnet eine Position mit bypass im Body: 409 an beiden Selbst-Türen; ohne `sitz` wie bisher", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
-    await vorlageMitLeitung(f, env, f.repo, false, { permissionMode: "bypassPermissions" });
+    await vorlageMitLeitung(f, env, f.repo, true, { permissionMode: "bypassPermissions" });
     expect(modusVon(f, 1)).toBe("bypassPermissions");
     const lead = tokenOf(f, 1);
     const [b] = await life(f, [post("/api/branches", { repo: f.repo, name: "Checker branch" })], env);

@@ -118,7 +118,7 @@ describe("Ziel 3: ein Sitz in einer importierten Rolle trägt sie", () => {
     expect(nachher.rolle?.id).toBe("prufer");
     // ohne `role` bleibt alles, wie es war
     const ohne = rolleAnDerOwnerTuer({ cwd: "/x" }, b);
-    expect(ohne).toEqual({ ok: true, body: { cwd: "/x" }, rolle: null });
+    expect(ohne).toEqual({ ok: true, body: { cwd: "/x" }, rolle: null, modus: null });
     expect(rolleAnDerOwnerTuer({ role: "lane" }, b)).toMatchObject({ ok: false, status: 409 });
   });
 });

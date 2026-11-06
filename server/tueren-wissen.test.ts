@@ -253,3 +253,71 @@ describe("ein Sitz mit seat.open öffnet ein Kind und gibt ihm genau ein Pack un
     } finally { rmSync(einstellung, { force: true }); }
   }, LIFE_DEADLINE_MS * 4);
 });
+
+// DIE ÖFFNERIN SIEHT, WAS DAS KIND LIEST (Packs Teil 2, T4; Systemkonzept: „What you see is what starts“): die Antwort von seats/open nennt neben `plan`
+// je Pack, den der Spawn in den Start des Kindes schrieb, eine + Zeile mit seinem Weg. Geprüft gegen die Zeile, die tmux wirklich ausführte.
+describe("seats/open meldet den Start des Kindes neben plan", () => {
+  const imStart = (appended: string): string[] => [...appended.matchAll(/^--- ([a-z0-9-]+)(?: \(| ---)/gm)].map((m) => m[1]!);
+  const zeilenAus = async (slot: number): Promise<string[]> => {
+    const start = await startOf(slot);
+    return [...imStart(start.appended).map((id) => `+ pack ${id} · in the start`), ...[...skillsIn(start.addDirs).keys()].map((id) => `+ pack ${id} · as a skill`)].sort();
+  };
+  test("bibliothek: [setting-up-agents, system-concept] in einem fremden Ordner: beide im Start, fleet-doors als Skill; plan bleibt, wie er ohne Wahl ist", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: join(f.repo, "..") };
+    const kind = (name: string): string => { const d = join(f.repo, "..", name); mkdirSync(d, { recursive: true }); sh(d, "init", "-q", "-b", "main"); return d; };
+    const [eltern] = await life(f, [post("/api/slots/1/open", { cwd: fremd("t4-eltern") }), "save"], env);
+    expect(eltern?.status).toBe(200);
+    const self = tokenOf(f, 1);
+    const [zwei, ohne, aus] = await life(f, [
+      { ...post("/api/self/seats/open", { cwd: kind("t4-kind"), bibliothek: ["setting-up-agents", "system-concept"] }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-kind-ohne") }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-kind-aus"), bibliothek: false }), token: null, self }, "save"], env);
+    expect([zwei?.status, zwei?.body.error, ohne?.status, aus?.status]).toEqual([200, undefined, 200, 200]);
+    expect(zwei?.body.start).toEqual(["+ pack setting-up-agents · in the start", "+ pack system-concept · in the start", "+ pack fleet-doors · as a skill"]);
+    // die Zeilen sind die des Starts, den das Kind wirklich bekam — auch ohne Wahl und mit der Bibliothek aus (dann bleiben die Tür-Zeilen)
+    for (const a of [zwei, ohne, aus]) expect([...(a?.body.start as string[])].sort()).toEqual(await zeilenAus(Number(a?.body.slot)));
+    expect(aus?.body.start).toEqual(["+ pack fleet-doors · as a skill", "+ pack setting-up-agents · as a skill"]);
+    // `plan` ist derselbe wie ohne Wahl: die Wahl der Bibliothek ist kein Gründungsplan, und es gibt keine zweite Liste daneben
+    expect(zwei?.body.plan).toBe("none");
+    expect(zwei?.body.plan).toEqual(ohne?.body.plan);
+  }, LIFE_DEADLINE_MS * 4);
+  test("eine gebildete Rolle mit Packs: ihre Packs stehen im Rollenblock des Starts und in `start`, auch neben einer Liste oder bibliothek: false (Prüfung Bau 2, D1)", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: join(f.repo, "..") };
+    const kind = (name: string): string => { const d = join(f.repo, "..", name); mkdirSync(d, { recursive: true }); sh(d, "init", "-q", "-b", "main"); return d; };
+    const [eltern] = await life(f, [post("/api/slots/1/open", { cwd: fremd("t4-rolle-eltern"), rechte: { recht: ["role.form"] } }), "save"], env);
+    expect(eltern?.status).toBe(200);
+    const self = tokenOf(f, 1);
+    const [rolle] = await life(f, [{ ...post("/api/self/roles", { name: "Leserin", text: "Du liest.", packs: ["setting-up-agents", "system-concept"] }), token: null, self }, "save"], env);
+    expect(rolle?.status).toBe(201);
+    const [nur, liste, aus] = await life(f, [
+      { ...post("/api/self/seats/open", { cwd: kind("t4-rolle"), role: "leserin" }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-rolle-liste"), role: "leserin", bibliothek: ["system-concept", "who-it-is-for"] }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-rolle-aus"), role: "leserin", bibliothek: false }), token: null, self }, "save"], env);
+    expect([nur?.status, nur?.body.error, liste?.status, liste?.body.error, aus?.status, aus?.body.error]).toEqual([200, undefined, 200, undefined, 200, undefined]);
+    for (const a of [nur, liste, aus]) {
+      const startDatei = await startOf(Number(a?.body.slot));
+      // der Rollenblock trägt seine Packs als „+ pack <id> (author: …)“ mit ihrem Text; die Bibliothek lässt denselben Text weg
+      const rollenPacks = [...startDatei.appended.matchAll(/^\+ pack ([a-z0-9@-]+) \(author: /gm)].map((m) => m[1]!);
+      expect(rollenPacks).toEqual(["setting-up-agents", "system-concept"]);
+      const erwartet = [...rollenPacks.map((id) => `+ pack ${id} · in the start · from the role Leserin`), ...await zeilenAus(Number(a?.body.slot))].sort();
+      expect([...(a?.body.start as string[])].sort()).toEqual(erwartet);
+      for (const id of rollenPacks) expect(a?.body.start).toContain(`+ pack ${id} · in the start · from the role Leserin`);
+    }
+    // die gewählte Liste: who-it-is-for kommt aus der Bibliothek, system-concept steht schon im Rollenblock
+    expect(liste?.body.start).toContain("+ pack who-it-is-for · in the start");
+  }, LIFE_DEADLINE_MS * 4);
+  test("in Fleets Baum ohne Wahl: die Box-Packs stehen als „in the start“, die übrigen als Skill, genau wie im Start", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: join(FLEET_WT, "..") };
+    const [eltern] = await life(f, [post("/api/slots/1/open", { cwd: fremd("t4-fleet-eltern") }), "save"], env);
+    expect(eltern?.status).toBe(200);
+    const [kind] = await life(f, [{ ...post("/api/self/seats/open", { cwd: FLEET_WT }), token: null, self: tokenOf(f, 1) }, "save"], env);
+    expect([kind?.status, kind?.body.error]).toEqual([200, undefined]);
+    const start = kind?.body.start as string[];
+    for (const id of ["who-it-is-for", "working-with-the-owner", "working-in-few-calls", "building-an-agent"]) expect(start).toContain(`+ pack ${id} · in the start`);
+    expect(start.some((z) => z.endsWith("· as a skill"))).toBe(true);
+    expect([...start].sort()).toEqual(await zeilenAus(Number(kind?.body.slot)));
+  }, LIFE_DEADLINE_MS * 4);
+});

@@ -181,6 +181,17 @@ export function seatPacks(k: SeatKnowledge, withSkills = true): { box: string[];
     skillListe: withSkills ? skillsOf(k).map(skillZeile).join("\n") : "" };
 }
 
+/** WAS DER START EINES KINDES TRÄGT, als + Zeilen gegen ein einfaches `claude` (Systemkonzept: „What you see is what starts“): je Pack,
+ *  den der Spawn in den Start schrieb, sein Weg — wörtlich im Start oder als Skill — und, wo ihn nicht die Bibliothek gab, woher er kommt
+ *  (eine Rolle, das Register des Projekts, ein Autor). Die Antwort von POST /api/self/seats/open trägt sie. Rein. */
+export function startZeilen(k: SeatKnowledge | null, rolle: { readonly name: string; readonly packs: readonly string[] } | null = null, withSkills = true): string[] {
+  const woher = (pack: SeatPack): string => pack.projekt ? " · from the project's register" : pack.autor ? ` · author: ${pack.autor}` : "";
+  // die Packs einer Rolle stehen in ihrem Block vor der Bibliothek (server.ts#rolleSteinBlock), und die Bibliothek lässt sie dann weg
+  return [...(rolle?.packs ?? []).map((id) => `+ pack ${id} · in the start · from the role ${rolle!.name}`),
+    ...(k ? boxOf(k).map((pack) => `+ pack ${pack.id} · in the start${woher(pack)}`) : []),
+    ...(k && withSkills ? skillsOf(k).map((pack) => `+ pack ${pack.id} · as a skill${woher(pack)}`) : [])];
+}
+
 /** DER KATALOG FÜRS STARTFENSTER (Owner 25.10.: „[Zitat entfernt]“): je Pack, den
  *  die Bibliothek diesem Sitz geben kann, sein Titel (die erste Überschrift seines Texts), wann er passt, seine Größe, sein Weg —
  *  wörtlich im Start oder als Skill — und ob er ein Konzept ist (seine Quelle liegt unter docs/start/, wie Systemkonzept und Richtung)

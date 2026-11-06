@@ -62,10 +62,21 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 - `id`: lowercase and hyphens, the file's name.
 - `useWhen`: one line of at most 120 characters, written as the moment to read, because it is the line a seat
   sees in its reading hints.
-- `triggers`: when the plan selects the pack. `always` rides every lane and MAIN founding; `orchestration` comes
-  with the founding of a MAIN; `landing` is the borrow before a land; `visible-surface` is read off a card whose
-  surface names `src/` or `public/`; `measurement`, `rulebook-edit`, `jev-use` and `harness-selection` come from a
-  card's text. `orchestrator-start` is reserved for the five packs of her start, which carries no other trigger.
+- `triggers`: when the plan selects the pack. `always` and `verification` ride every lane and MAIN founding;
+  `orchestration` comes with the founding of a MAIN; `visible-surface` is read off a card whose surface names `src/`
+  or `public/`; `measurement`, `jev-use` and `harness-selection` come from a card's text
+  (`context-manifest.ts#taskContextTriggers`). `landing` goes only to the anchor block of the merge resolver and its
+  repair round (`server.ts#landingAnchorBlock`), which takes no pack of the register: a register pack with `landing`
+  reaches a seat only through a borrow in Fleet's repository, which opens every trigger. The borrow before a land is
+  `verify-e2e`'s addition `vor-dem-land`, through `verification`. Five triggers already bring built-in packs of
+  `context-packs.ts`: `always` brings `portable-core` and `konzept-claude-fleet`, `verification` `verify-e2e`,
+  `landing` `land-mechanics`, `jev-use` `jev-use`, `harness-selection` `harness-adapter`. `seat-start` (in Fleet's
+  repository) and `seat-start-any-repo` (in any folder) come with the start of a seat without a standing role;
+  `seat-choice` puts the pack in a seat's catalogue, where it comes only when someone picks it, unless it also
+  carries a seat trigger of that folder: with `seat-start` it comes unpicked in Fleet's repository
+  (`server/sitz-wissen.ts#nurAufWahl`). `fleet-doors` and `setting-up-agents` also come unpicked as skills to a seat
+  outside Fleet's repository that a session, a file or an agent opened, or that runs on another harness than Claude (`server/sitz-wissen.ts#mitTuerenSkill`).
+  `orchestrator-start` is reserved for the five packs of her start, which carries no other trigger.
 - `sources`: `path` and `anchor` (the heading line; `context-sections.ts#sectionSpan` takes the line equal to it,
   else the line that starts with it, and refuses more than one as `source-anchor-ambiguous`, so write the whole
   line), an `id`, a `sorte` (`anleitung` for how-to, `wissen` for background) and `positions` per role: `box`

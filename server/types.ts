@@ -15,6 +15,7 @@ import { LANE_SUITE_EVENT_FAILS_MAX, LANE_SUITE_EVENT_FAIL_NAME_MAX, LANE_SUITE_
   LANE_REVIEW_NOTES_MAX, type LaneReviewEventPayload } from "../lane-signals";
 import type { TitleCarry } from "../titlebytes";
 import type { SlotSpawn } from "./session-start";
+import type { SeatKnowledge } from "./sitz-wissen";
 import { FLEET_REPORT_STATUSES, INSTANCE_NAME_RE, HELPER_ARTIFACT_PATH_MAX, helperArtifactPathOk, type FleetReportEventPayload,
   type FleetReportStatus, type LaneAnchor } from "../src/protocol";
 import type { TaskCluster, TaskFilesOrigin, TaskSurface } from "../task-metadata";
@@ -2264,6 +2265,10 @@ interface Slot {
   compaction: SlotCompaction | null;
   // the role of the occupation's last claude spawn (session-start.ts#SlotSpawn); null = none recorded
   spawn: SlotSpawn | null;
+  // the library knowledge the newest spawn of this occupation wrote into its start (server.ts#ensureSlot → seatStartFor); not persisted.
+  // The answer of POST /api/self/seats/open reads it, so the opener sees what the child's start carries, not a second computation of it.
+  // `rolle`: the packs the block of its role carries word for word (server.ts#rolleSteinBlock), which the library then leaves out.
+  startWissen?: { openedAt: number; knowledge: SeatKnowledge | null; rolle: { name: string; packs: string[] } | null } | null;
   // what Claude Code's own compaction was told at the newest spawn (SlotStartCompact above); null = not recorded
   startCompact: SlotStartCompact | null;
   // the stand reminder's once-per-stand memory (LaneStandNudged above); null = nothing fired yet

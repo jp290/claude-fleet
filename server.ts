@@ -288,7 +288,7 @@ import { ORCHESTRATOR_DIRECTION_PATH, ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_ROLE
   orchestratorRoleSentence, orchestratorStartDateien, orchestratorWorkEnds, readOrchestratorStartParts,
   renderOrchestratorStartParts, type OrchestratorStartDatei, type OrchestratorStartTeile } from "./server/orchestrator-start";
 import { bibliothekBeimSpawn, bibliothekDerTuer, bibliothekNichtWirksam, packBlock, renderSeatStart, seatContextFacts, seatFassungAbschnitte, seatKatalog, seatPacks, seatSkillFiles, seatSkillsDir,
-  seatSkillsVerwaist, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, bibliothekGewaehlt, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
+  seatSkillsVerwaist, startZeilen, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, bibliothekGewaehlt, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
 // die Skill-Ordner selbst: Claude Codes einer je Belegung, pi's `skills/` im Agent-Verzeichnis seines Adapters
 import { piSkillsWrite, seatSkillsRemove, seatSkillsWrite } from "./server/sitz-skills";
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
@@ -9284,7 +9284,10 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
       await geschwister(STATE_DIR, s.sitz.konst, s.sitz.pos)) : selfZiel, "start-ziel").then((d) => {
     if (!d.delivered) logError("start-ziel", new Error(`slot ${s.id}: ${d.reason ?? "not delivered"}`));
   });
-  return json({ ok: true, ...(opener === "self" ? { slot: s.id, openedAt: s.openedAt } : {}), cwd: s.cwd, label: s.label, plan: planBlock, ...(auftrag ? { auftrag: "follows" } : zi.ziel ? { goal: "follows" } : {}), ...(sd.sitz?.ziel ? { goalFromFile: zp.ersetzt ? "replaced" : "used" } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), ...(s.remote ? { remote: true } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, sha256: s.agentMd.sha256 } } : {}),
+  // THE CHILD'S START (Systemkonzept: „What you see is what starts“): `packs` are sent after the spawn and `packsDelivered` says whether that went through;
+  // `start` names the packs the spawn wrote into the start itself — its role's, the `bibliothek` choice, the door lines, the project's own — as + lines, read from that spawn
+  const startDesKindes = opener === "self" ? { start: s.startWissen?.openedAt === s.openedAt ? startZeilen(s.startWissen.knowledge, s.startWissen.rolle) : [] } : {};
+  return json({ ok: true, ...(opener === "self" ? { slot: s.id, openedAt: s.openedAt } : {}), cwd: s.cwd, label: s.label, plan: planBlock, ...startDesKindes, ...(auftrag ? { auftrag: "follows" } : zi.ziel ? { goal: "follows" } : {}), ...(sd.sitz?.ziel ? { goalFromFile: zp.ersetzt ? "replaced" : "used" } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), ...(s.remote ? { remote: true } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, sha256: s.agentMd.sha256 } } : {}),
     ...(s.rolleStein ? { rolle: { id: s.rolleStein.id, name: s.rolleStein.name, address: { kind: "role", role: s.rolleStein.id } } } : {}), ...(roleCard ? { roleCard } : {}),
     ...roleConflictFor(s),
     ...(modelSupport ? { modelSupport } : {}),
@@ -11576,6 +11579,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // FLEETS BIBLIOTHEK FÜR EINEN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts), auf jedem Spawn neu am Kopf gelesen.
       // Ist sie nicht zu haben, startet der Sitz ohne sie, wie vorher; der Grund steht im Log.
       let seat: SeatStart | null = null;
+      s.startWissen = null; // a spawn without the library carries none of it, whatever an earlier spawn carried
       // In every repo unless it was switched off for this session (seatLibraryOn); the skills in this occupancy's own folder.
       if (isSeat(s) && (listRole === "generic" || pi)) {
         try {
@@ -11587,6 +11591,8 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           if (an || dazu.length || pi || eigen) {
             const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), occupant.selbst?.geerbt);
             seat = { text: start.text, skillsDir: start.skillsDir };
+            // ...and kept for the answer of the door that opened it: what this start carries, as the spawn wrote it (openSeatInFolder)
+            s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null };
           }
         } catch (e) { logError("ensureSlot:seat-library", e); }
         if (!current()) return;
@@ -11617,6 +11623,9 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       const fleetStart = listRole === "orchestrator" && IS_CLAUDE && !(steine?.role && !fleetRepo);
       const startDatei = fleetStart ? orchestratorStartDatei(occupant.cwd)
         : seatStart ? (pi ? piStartDatei(h.id, seatStart) : seatStartDatei(seatStart)) : null;
+      // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
+      const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
+      if (rolleImStart.length) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart } };
       // A SEAT IN ITS OWN SETUP gets its user's login environment (server/login-umgebung.ts, Mangel 136): a file the pane reads and deletes
       const paneEnv = eigen && PANE_LOGIN_ENV ? await paneEnvFile(s.id, occupant.openedAt, occupant.cwd) : null;
       if (!current()) { if (paneEnv) removeEnvFile(paneEnv.file); return; }

@@ -165,7 +165,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "the start carries no fassungsHash", claim: C.start, file: "src/start-fenster.ts",
     needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {})", with: "...({})" },
   { name: "rights go neither into the preview nor the start", claim: C.rechte, file: "src/start-wahl.ts",
-    needle: "...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [] } } : {})", with: "...({})" },
+    needle: "...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [], ...(w.recht.length ? { recht: [...w.recht] } : {}) } } : {})", with: "...({})" },
   { name: "a saved agent never starts by its id", claim: C.agent, file: "src/start-fenster.ts",
     needle: "const alsAgent = (z: FensterStand): boolean => !!z.agent && z.agent.id !== \"repo\" && (z.fremd.length > 0 || gleich(z.wahl, z.basis));",
     with: "const alsAgent = (z: FensterStand): boolean => !!z.agent && z.fremd.length > 0;" },

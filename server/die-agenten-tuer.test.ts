@@ -61,7 +61,7 @@ describe("das Menü, der Standard agent und der Super FleetBot", () => {
     expect(agent.agentMd.text.startsWith("You are this person's own agent in Fleet: the one they talk to, who keeps watch over the system and keeps a good understanding of it.")).toBe(true);
     expect(agent.agentMd.text.endsWith("If they don't want it now, note that in your notebook, tell them they can ask for it at any time, and don't start it again on your own.")).toBe(true);
     expect(agent.agentMd.text.split("\n\n").length).toBe(9);
-    expect(agent.ziel?.startsWith("Read the state and say in one or two lines what you saw. If the person brings a task, the task comes first.")).toBe(true);
+    expect(agent.ziel?.startsWith("Read the state and say in one or two lines what you saw. This first answer comes before anything else")).toBe(true);
     expect(agent.ziel?.endsWith("then set your wake-up (`POST /api/self/autos`).")).toBe(true);
     const [offen] = await life(f, [post("/api/slots/1/open", { cwd: ordner(f, "bot"), agent: agent.id })]);
     ok(offen);

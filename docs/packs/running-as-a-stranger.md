@@ -14,6 +14,8 @@ exactly what the stranger lacks, so it falsifies the run unless you keep it out.
   `AGENTS.md`, not your start.
 - When you use a fact you know from elsewhere, write it down as "known from my start". That is a finding: the
   stranger lacks it.
+- Stop only what you started: end your server by the PID you started it with, never by a pattern. `pkill -f 'bun server.ts'`
+  matches every Fleet on the machine, the one you were opened from too.
 
 ## What you measure
 

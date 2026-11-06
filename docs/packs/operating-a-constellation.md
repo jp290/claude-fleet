@@ -75,6 +75,12 @@ it does and on which model, so they can change it before it costs much.
   predecessor, a seat that ended without one never will, so write to the address the constellation gives now.
 - **Mark the owner's own data.** A message with `personal: true` reaches only an Anthropic seat and is refused for any
   other, because personal data never goes to another provider. Set it on everything about the owner's own life.
+- **A seat from another provider reads every file of its tree.** Files reach it without any door, so no server
+  check holds them back: what is personal stays out of its folder. Fleet opens one as a fenced pi seat
+  (`pi-zai`, `pi-deepseek`) on a board branch, where the fence lets it write only that worktree
+  (`docs/self-api.md`, owner 2026-10-29). A worktree still lets it read the repository's tracked files and its
+  history, handovers such as `HANDOFF.md` and `docs/handoffs/` included; a clone with `--depth 1` drops the history,
+  not those files.
 
 ## While it runs
 
@@ -92,6 +98,7 @@ it does and on which model, so they can change it before it costs much.
   behind each claim the result rests on, in one tool call.
 - **The checker says "done", not the builder.** Give the builder's fix back to the checker; the loop ends when the
   checker finds nothing. When the same defect comes back, the brief is wrong: rewrite it.
+- **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
 - **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end`.
 - **Keep what was missing.** Each report ends with what was missing from its start. Put it into the next brief you
   write; when it comes back a second time, propose it as a pack (`docs/packs/making-a-pack.md` says how).

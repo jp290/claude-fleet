@@ -266,7 +266,7 @@ import { checkCmdProblem, confirmedCheck, OWN_MERGE_CHECK, proposeCheck, readRep
 import { endLandedBranches, endParkedInstances, heldBy, type BranchEnd, type EndDeps, type EndHolds, type Instance } from "./server/branch-ende";
 import { landedIn, tickRounds, type RoundDeps } from "./server/runde";
 import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-blick";
-import { ereignisMoment, MomentBuch, momentFeld } from "./server/pack-moment";
+import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
 import { actDecision, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
   betweenOrdersLine, restingHandoverLine, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
@@ -311,6 +311,24 @@ import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, S
 // und eine neue openedAt, also bekommt sie ihn wieder
 const packMomente = new MomentBuch();
 const belegungOf = (s: Slot): string => `${s.id}:${s.openedAt}`;
+// ein Sitz, den ein Sitz ohne Ziel öffnete: die erste Postfach-Nachricht seiner Öffnerin (ihrer Linie) bringt den Moment, einmal je Belegung
+// (server/pack-moment.ts#OeffnungsMomente); `getippt` ruft postfachHandlers#delivered, sobald der Text in der Pane stand
+const oeffnungsMomente = new OeffnungsMomente();
+function mitOffenemMoment(s: Slot, plan: PostfachPlan): PostfachPlan {
+  const offen = oeffnungsMomente.von(s.id, s.openedAt);
+  if (!offen) return plan;
+  const vonIhr = (m: Message): boolean => {
+    if (m.from.kind !== "session") return false;
+    const { slot, openedAt } = m.from;
+    const sitz = slots.find((x) => x.id === slot && x.openedAt === openedAt && x.cwd);
+    return vonDerOeffnerin(offen, m.from, sitz ? { slot, cwd: sitz.cwd, linie: sitz.linie } : undefined);
+  };
+  if (messages.entries.some((m) => m.readBy !== null && vonIhr(m) && messageInboundFor(s, m))) { oeffnungsMomente.erledigt(s.id, s.openedAt); return plan; }
+  if (!plan.entries.some((e) => messages.entries.some((m) => m.id === e.id && vonIhr(m)))) return plan;
+  const notiz = oeffnungsNotiz(REPO_DIR, offen.harness);
+  const openedAt = s.openedAt;
+  return notiz ? { ...plan, text: `${notiz}\n\n${plan.text}`, getippt: () => oeffnungsMomente.erledigt(s.id, openedAt) } : plan;
+}
 // (hier oben, nicht bei openSeatFromSelf: e2e/lanes-lifecycle.ts schneidet den Bereich um die Worktree-Einträge als Text heraus und führt ihn ohne diese Namen aus)
 
 auditActorScope.enterWith({ kind: "machine", why: "boot" });
@@ -9210,8 +9228,9 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   if (gezeigt) return json(gezeigt.body, gezeigt.status);
   if (fassungTestHaken.nachPruefung) await fassungTestHaken.nachPruefung();
   // an der Selbst-Tür sagt das Ziel, wer öffnete — dieselbe Zeile wie an der Branch-Tür (openBoardBranch)
-  const selfZiel = opener === "self" && by && zi.ziel
-    ? `${geoeffnetVonZeile(by.id, "POST /api/self/seats/open")} ${zi.ziel}` : zi.ziel;
+  // und davor, als Fleets Notiz, der Moment für den Sitz, der für eine andere Session arbeitet (context-moment.ts, opened-by-seat)
+  const vornSelbst = opener === "self" && by ? oeffnungsVorspann(REPO_DIR, geoeffnetVonZeile(by.id, "POST /api/self/seats/open"), ho.harness ?? null) : null;
+  const selfZiel = opener === "self" && by && zi.ziel ? oeffnungsNachricht(REPO_DIR, geoeffnetVonZeile(by.id, "POST /api/self/seats/open"), zi.ziel, ho.harness ?? null) : zi.ziel;
   let modelSupport: CodexModelSupport | null = null;
   try {
     if (sd.notizbuch) await saeSitzNotizbuch(resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), agentMd, sd.notizbuch);
@@ -9284,16 +9303,18 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
     }
   }
   // die eigene Datei eines Sitzes aus einer Datei folgt als erste Nachricht, sobald die Pane bereit ist (wie das Ziel einer Branch-Session)
-  const auftrag = s.sitz?.auftrag ? await sitzAuftragNachricht(s.sitz, null) : null;
+  const auftrag = s.sitz?.auftrag ? await sitzAuftragNachricht(s.sitz, vornSelbst) : null;
   if (auftrag) void deliverBranchGoal(s, auftrag, "sitz-auftrag").then((d) => {
     if (!d.delivered) logError("sitz-auftrag", new Error(`slot ${s.id}: ${d.reason ?? "not delivered"}`));
   });
   // ...und das Ziel der Tür genauso, mit seinem eigenen Kopf: es ist kein Branch-Ziel, die Session sitzt in dem Ordner, den die Tür nennt
   else if (zi.ziel) void deliverBranchGoal(s, zp.aus === "datei" && s.sitz
-    ? zielNachricht(s.sitz, opener === "self" && by ? `[geöffnet von der Session in Slot ${by.id} über ihren Self-Token — sie ist dein Gegenüber im Postfach]` : null,
+    ? zielNachricht(s.sitz, opener === "self" && by ? oeffnungsVorspann(REPO_DIR, `[geöffnet von der Session in Slot ${by.id} über ihren Self-Token — sie ist dein Gegenüber im Postfach]`, ho.harness ?? null) : null,
       await geschwister(STATE_DIR, s.sitz.konst, s.sitz.pos)) : selfZiel, "start-ziel").then((d) => {
     if (!d.delivered) logError("start-ziel", new Error(`slot ${s.id}: ${d.reason ?? "not delivered"}`));
   });
+  // ohne Ziel bringt die erste Nachricht der Öffnerin den Moment (server/pack-moment.ts#OeffnungsMomente)
+  else if (vornSelbst && by) oeffnungsMomente.merke(s.id, s.openedAt, { von: { slot: by.id, openedAt: by.openedAt, cwd: by.cwd, linie: by.linie }, harness: ho.harness ?? null });
   // THE CHILD'S START (Systemkonzept: „What you see is what starts“): `packs` are sent after the spawn and `packsDelivered` says whether that went through;
   // `start` names the packs the spawn wrote into the start itself — its role's, the `bibliothek` choice, the door lines, the project's own — as + lines, read from that spawn
   const startDesKindes = opener === "self" ? { start: s.startWissen?.openedAt === s.openedAt ? startZeilen(s.startWissen.knowledge, s.startWissen.rolle) : [] } : {};
@@ -10037,9 +10058,10 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
       // the goal follows once the pane is ready — the board has its slot at once; a goal that is
       // held or uncertain is a server error the owner sees, never a silent loss
       // a session's goal says who opened the branch: the head names the path, not a credential
-      const vorn = by && opener === "self" ? geoeffnetVonZeile(by.id, "POST /api/self/branches/open") : null;
+      const vorn = by && opener === "self" ? oeffnungsVorspann(REPO_DIR, geoeffnetVonZeile(by.id, "POST /api/self/branches/open"), ho.harness ?? null) : null;
       const said = auftrag && sd.sitz ? await sitzAuftragNachricht(sd.sitz, vorn)
-        : zp.aus === "datei" && sd.sitz ? zielNachricht(sd.sitz, vorn, await geschwister(STATE_DIR, sd.sitz.konst, sd.sitz.pos)) : goal && vorn ? `${vorn} ${goal}` : goal;
+        : zp.aus === "datei" && sd.sitz ? zielNachricht(sd.sitz, vorn, await geschwister(STATE_DIR, sd.sitz.konst, sd.sitz.pos)) : goal && by && opener === "self" ? oeffnungsNachricht(REPO_DIR, geoeffnetVonZeile(by.id, "POST /api/self/branches/open"), goal, ho.harness ?? null) : goal;
+      if (!said && vorn && by) oeffnungsMomente.merke(free.id, free.openedAt, { von: { slot: by.id, openedAt: by.openedAt, cwd: by.cwd, linie: by.linie }, harness: ho.harness ?? null });
       if (said) void deliverBranchGoal(free, said, auftrag ? "sitz-auftrag" : "branch-goal").then((d) => {
         if (!d.delivered) logError("branch-goal", new Error(`slot ${free.id} (${record.name}): ${d.reason ?? "not delivered"}`));
       });
@@ -30055,6 +30077,7 @@ function postfachHandlers(s: Slot, plan: PostfachPlan, session: string, openedAt
     postfachVersuche.vergessen(current.id);
     forgetPostfachQueued(current, ids);
     rememberPostfachAttempt(current, ids, true);
+    plan.getippt?.();
     const receipted = holdReceiptDuringBrief(current, plan.entries, acceptance) ? false : acknowledgePostfach(current, plan.entries, acceptance);
     const cleared = vergissPostfachHindernisse(ids);
     current.history = [...current.history, { text, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
@@ -30172,9 +30195,10 @@ async function tickPostfachZustellung(): Promise<void> {
       // Besetzung räumt die Zeile des Vorgängers weg (die Grenze je Zeile hält remember schon).
       const offen = new Set(entries.map((entry) => entry.id));
       prunePostfachVersuch(postfachAttempted, s.id, session, (id) => offen.has(id));
-      const plan = planPostfachDelivery(entries, now, { windowMs: art.fensterMs,
+      const roh = planPostfachDelivery(entries, now, { windowMs: art.fensterMs,
         maxChars: POSTFACH_MAX_CHARS, skip: postfachSkipped(s) });
-      if (!plan) continue;
+      if (!roh) continue;
+      const plan = mitOffenemMoment(s, roh);
       const openedAt = s.openedAt;
       const ids = plan.entries.map((entry) => entry.id);
       // Derselbe Versuch, der zuletzt nichts getippt hat, wartet: kein sendText, kein Audit, kein

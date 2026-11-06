@@ -150,7 +150,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 4690,
+    "estimatedBytes": 4905,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -206,7 +206,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2811,
+    "estimatedBytes": 2785,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -335,7 +335,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 4635,
+    "estimatedBytes": 5060,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -415,7 +415,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 5177,
+    "estimatedBytes": 5871,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -452,7 +452,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 7667,
+    "estimatedBytes": 9368,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -564,6 +564,188 @@
     "status": "active"
   },
   {
+    "id": "security-review-of-doors",
+    "useWhen": "When you check Fleet's doors, tokens, rights or shares for what someone can make the server do.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-start",
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "security-review-of-doors.text",
+        "path": "docs/packs/security-review-of-doors.md",
+        "anchor": "# Security review of doors",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 3522,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "running-as-a-stranger",
+    "useWhen": "When you play the first run of someone who has never seen Fleet: fresh copy, empty folder.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "running-as-a-stranger.text",
+        "path": "docs/packs/running-as-a-stranger.md",
+        "anchor": "# Running as a stranger",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 1603,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "researching-for-a-seat",
+    "useWhen": "When a seat sent you to find something out and it will act on your answer.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "researching-for-a-seat.text",
+        "path": "docs/packs/researching-for-a-seat.md",
+        "anchor": "# Researching for a seat",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 518,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "working-for-another-seat",
+    "useWhen": "When another seat opened you and gave you an order: scope, questions, the one report, then wait.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "moment": {
+      "event": "opened-by-seat",
+      "anchor": "## The first message from the seat that opened you",
+      "on": "first"
+    },
+    "triggers": [
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "working-for-another-seat.text",
+        "path": "docs/packs/working-for-another-seat.md",
+        "anchor": "# Working for another seat",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 2098,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
     "id": "finishing-desktop-work",
     "useWhen": "When work ends outside the repo, in a browser, mail, calendar, file or app: who does it, what done means there.",
     "scope": "repo-contract",
@@ -650,7 +832,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 28837,
+    "estimatedBytes": 29050,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -741,7 +923,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 34395,
+    "estimatedBytes": 34938,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

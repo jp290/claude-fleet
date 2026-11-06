@@ -10,6 +10,7 @@ import { contextWindowFor } from "../src/protocol";
 import { branchTestkit, commitIn, get, LIFE_DEADLINE_MS, persisted, post, sh, type Answer, type Fixture } from "./branches-testkit";
 import { ereignisMoment, momentAus, MomentBuch, momentFeld } from "./pack-moment";
 import { hintText } from "./succession";
+import { mitSetupHash } from "./setup-datei";
 
 const ROOT = join(import.meta.dir, "..");
 const { PROJECTS, BIN, fixture, life, serve, cleanup } = branchTestkit();
@@ -17,7 +18,8 @@ const SITZ_ORDNER: string[] = [];
 afterAll(() => { for (const d of SITZ_ORDNER) rmSync(d, { recursive: true, force: true }); cleanup(); });
 // wie server/schwelle-hinweis.test.ts: ein Ersatz-claude, den Fleets Lebensprobe für einen Agenten hält, damit der Hinweis hinausgeht
 symlinkSync("/bin/sleep", join(BIN, "claude-wartet"));
-writeFileSync(join(BIN, "claude"), `#!/bin/sh\necho bereit\nexec "${join(BIN, "claude-wartet")}" 600\n`, { mode: 0o755 });
+// das Zeichen ❯ ist Claudes Eingabezeile (server.ts#CLAUDE_READY_FRAME): erst dann tippt Fleet das Ziel eines neuen Sitzes hinein
+writeFileSync(join(BIN, "claude"), `#!/bin/sh\necho bereit\necho "❯ "\nexec "${join(BIN, "claude-wartet")}" 600\n`, { mode: 0o755 });
 
 const tokenOf = (f: Fixture, slot: number): string => {
   const t = (persisted(f).slots as Record<string, { selfToken?: string }>)[String(slot)]?.selfToken;
@@ -229,6 +231,156 @@ describe("der Schwellen-Hinweis", () => {
       expect(hinweis).toContain("Be done before 55 minutes");
       expect(hinweis).toContain("Make durable first");
       expect(hinweis).not.toMatch(/\n/);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+});
+
+describe("der Moment für einen Sitz, den ein Sitz öffnete (opened-by-seat)", () => {
+  const NOTIZ = "[Fleet, not part of your order: From the pack working-for-another-seat (The first message from the seat that opened you):";
+  const SHARPEN = "Run /sharpen3 on this whole message, word for word, show your refined order, then do it.";
+  // was in die Pane eines Platzes getippt wurde und `wort` trägt (der Verlauf des Platzes), oder null nach `ms`
+  const getippt = async (f: Fixture, slot: number, wort: string, ms = 15_000): Promise<string | null> => {
+    const verlauf = join(f.state, "streams", `s${slot}.history.json`);
+    for (let t = 0; t < ms; t += 100, await Bun.sleep(100)) {
+      const x = existsSync(verlauf) ? (JSON.parse(readFileSync(verlauf, "utf8")) as { text: string }[]).find((h) => h.text.includes(wort))?.text : undefined;
+      if (x) return x;
+    }
+    return null;
+  };
+  const leitung = async (f: Fixture, srv: Awaited<ReturnType<typeof serve>>, body: Record<string, unknown>): Promise<string> => {
+    expect((await srv.call("/api/slots/1/open", { body })).status).toBe(200);
+    expect((await srv.call("/api/slots/1/rechte", { body: { grant: ["seat.open"] } })).status).toBe(200);
+    return tokenOf(f, 1);
+  };
+
+  test("mit Ziel: die Notiz steht vor dem Auftrag, die sharpen3-Zeile bleibt die letzte; ein Sitz der Owner-Tür bekommt sie nicht (D3)", async () => {
+    const f = fixture();
+    const wurzel = dirname(f.repo);
+    const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
+    const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel });
+    try {
+      const lead = await leitung(f, srv, { cwd: f.repo });
+      const auftrag = `Zähle die Zeilen.\n${SHARPEN}`;
+      const kind = await srv.call("/api/self/seats/open", { self: lead, body: { cwd: ordner("fuer-dich"), goal: auftrag } });
+      expect(kind.status).toBe(200);
+      expect((await srv.call("/api/slots/9/open", { body: { cwd: ordner("owner-sitz"), goal: "Zähle die Wörter." } })).status).toBe(200);
+      const zumKind = await getippt(f, kind.body.slot as number, "Zähle die Zeilen.");
+      expect(zumKind).not.toBeNull();
+      const [vorspann, ...rest] = zumKind!.split("\n\n");
+      expect(vorspann!.startsWith("[opened by the session in slot 1 through POST /api/self/seats/open")).toBe(true);
+      expect(vorspann).toContain(NOTIZ);
+      expect(vorspann).toContain("End every report with the line Missing in my start:");
+      expect(vorspann).not.toMatch(/\n/);
+      // der Auftrag folgt wörtlich, und nichts steht hinter seiner letzten Zeile
+      expect(rest.join("\n\n")).toBe(auftrag);
+      expect(zumKind!.endsWith(SHARPEN)).toBe(true);
+      const zumOwnerSitz = await getippt(f, 9, "Zähle die Wörter.");
+      expect(zumOwnerSitz).not.toBeNull();
+      expect(zumOwnerSitz).not.toContain("working-for-another-seat");
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("ohne Ziel: die erste Postfach-Nachricht der Öffnerin bringt die Notiz vorn (D2)", async () => {
+    const f = fixture();
+    const wurzel = dirname(f.repo);
+    const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
+    const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel, FLEET_POSTFACH_MS: "300" });
+    try {
+      const lead = await leitung(f, srv, { cwd: f.repo });
+      const kind = await srv.call("/api/self/seats/open", { self: lead, body: { cwd: ordner("ohne-ziel") } });
+      expect(kind.status).toBe(200);
+      const slot = kind.body.slot as number;
+      // die Pane steht, bevor die Nachricht kommt (wie eine Leitung, die erst nach dem Start schreibt)
+      for (let i = 0; i < 100 && !((persisted(f).slots ?? {}) as Record<string, { sessionId?: string }>)[String(slot)]?.sessionId; i++) await Bun.sleep(100);
+      const m = await srv.call("/api/self/messages", { self: lead, body: { to: { kind: "session", slot }, payload: { kind: "text", text: "Dein Auftrag: zähle die Dateien." },
+        idempotencyKey: `moment-${process.pid}` } });
+      expect(m.status).toBeLessThan(300);
+      const zumKind = await getippt(f, slot, "zähle die Dateien.");
+      expect(zumKind).not.toBeNull();
+      expect(zumKind).toContain(NOTIZ);
+      expect(zumKind!.indexOf(NOTIZ)).toBeLessThan(zumKind!.indexOf("[fleet message]"));
+      expect(zumKind!.trimEnd().endsWith("Dein Auftrag: zähle die Dateien.")).toBe(true);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
+  // die Pane sitzt (wie eine Leitung, die erst nach dem Start schreibt), dann eine Nachricht der Session `von` an `slot`, wie sie getippt wurde
+  const sitzt = async (f: Fixture, slot: number): Promise<void> => {
+    for (let i = 0; i < 100 && !((persisted(f).slots ?? {}) as Record<string, { sessionId?: string }>)[String(slot)]?.sessionId; i++) await Bun.sleep(100);
+  };
+  const schreibe = async (f: Fixture, srv: Awaited<ReturnType<typeof serve>>, von: string, slot: number, text: string): Promise<string | null> => {
+    const m = await srv.call("/api/self/messages", { self: von, body: { to: { kind: "session", slot }, payload: { kind: "text", text },
+      idempotencyKey: `moment-${process.pid}-${text}` } });
+    expect(m.status).toBeLessThan(300);
+    return getippt(f, slot, text);
+  };
+
+  test("ohne Ziel auf einer Pane, deren Annahme niemand sieht: die Notiz kommt einmal, die zweite Nachricht der Öffnerin kommt ohne sie (D11)", async () => {
+    const f = fixture();
+    const wurzel = dirname(f.repo);
+    const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
+    const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel, FLEET_POSTFACH_MS: "300" });
+    try {
+      const lead = await leitung(f, srv, { cwd: f.repo });
+      const kind = await srv.call("/api/self/seats/open", { self: lead, body: { cwd: ordner("einmal") } });
+      expect(kind.status).toBe(200);
+      const slot = kind.body.slot as number;
+      await sitzt(f, slot);
+      // das Ersatz-claude zeichnet keine Eingabezeile: die Annahme ist „unobservable“ wie bei pi, Codex und einem Container, nichts wird gelesen
+      const erste = await schreibe(f, srv, lead, slot, "Erstens: zähle die Dateien.");
+      expect(erste).toContain(NOTIZ);
+      const zweite = await schreibe(f, srv, lead, slot, "Zweitens: zähle die Ordner.");
+      expect(zweite).not.toBeNull();
+      expect(zweite).not.toContain("working-for-another-seat");
+      const ungelesen = (persisted(f).messages as { entries: { payload: { text?: string }; readBy: unknown }[] }).entries
+        .filter((m) => m.payload.text?.startsWith("Erstens") && m.readBy === null).length;
+      expect(ungelesen).toBe(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("ohne Ziel, und die Öffnerin übergibt, bevor sie schreibt: die erste Nachricht ihrer Nachfolgerin bringt die Notiz (D2)", async () => {
+    const f = fixture();
+    const wurzel = dirname(f.repo);
+    const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
+    const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel, FLEET_POSTFACH_MS: "300", FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500" });
+    try {
+      const lead = await leitung(f, srv, { cwd: f.repo });
+      expect((await srv.call("/api/slots/1/rechte", { body: { grant: ["seat.open", "text.handover"] } })).status).toBe(200);
+      const kind = await srv.call("/api/self/seats/open", { self: lead, body: { cwd: ordner("nach-der-nachfolge") } });
+      expect(kind.status).toBe(200);
+      const slot = kind.body.slot as number;
+      await sitzt(f, slot);
+      const vorher = (persisted(f).slots as Record<string, { openedAt: number }>)["1"]!.openedAt;
+      expect((await srv.call("/api/self/succeed", { self: lead, body: {} })).status).toBeLessThan(300);
+      for (let i = 0; i < 100 && (persisted(f).slots as Record<string, { openedAt: number }>)["1"]?.openedAt === vorher; i++) await Bun.sleep(100);
+      const erbin = tokenOf(f, 1);
+      expect(erbin).not.toBe(lead);
+      const zumKind = await schreibe(f, srv, erbin, slot, "Von der Nachfolgerin: zähle die Zeilen.");
+      expect(zumKind).toContain(NOTIZ);
+      expect(zumKind!.indexOf(NOTIZ)).toBeLessThan(zumKind!.indexOf("[fleet message]"));
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 6);
+
+  test("eine Position aus einem Setup ohne goal: ihr Ziel aus der Datei kommt mit der Notiz davor (D1)", async () => {
+    const f = fixture();
+    const wurzel = dirname(f.repo);
+    const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
+    const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel });
+    try {
+      const datei = JSON.parse(readFileSync(join(ROOT, "docs/setups/sicherheitspruefung-team.json"), "utf8")) as { seats: { id: string; who: unknown }[]; setupHash: string };
+      // nur im Test: der Finder läuft auf dem Ersatz-claude statt auf GLM
+      for (const p of datei.seats) if (p.id === "finder") p.who = { harness: null, model: "claude-haiku-5-5", effort: "low" };
+      datei.setupHash = mitSetupHash(datei as never).setupHash;
+      const imp = await srv.call("/api/setups/import", { body: { datei, schreiben: true } });
+      expect(imp.status).toBeLessThan(300);
+      const konst = (imp.body.konstellation as { id: string }).id;
+      const lead = await leitung(f, srv, { sitz: `${konst}/lead`, cwd: ordner("lead") });
+      const finder = await srv.call("/api/self/seats/open", { self: lead, body: { sitz: "finder", cwd: ordner("finder") } });
+      expect(finder.status).toBe(200);
+      const zumFinder = await getippt(f, finder.body.slot as number, "you are the seat „finder“");
+      expect(zumFinder).not.toBeNull();
+      expect(zumFinder).toContain(NOTIZ);
+      expect(zumFinder!.indexOf(NOTIZ)).toBeLessThan(zumFinder!.indexOf("[Fleet: you are the seat „finder“"));
+      expect(zumFinder!.split("\n\n")[0]).not.toMatch(/\n/);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 });

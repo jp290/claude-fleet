@@ -77,6 +77,8 @@ acceptance. The report of visible work carries the lines of "The check that ends
   it stays as strict as before.
 - **No token in any text.** The instance link with `?token=` goes into no report, message, plan file, commit or
   note. Name port and slot ("test instance :8903, slot 9"); the owner's link is built by whoever talks to him.
+- **Real seats in a test instance** (a model in the seat, not a stand-in) only on explicit request:
+  `FLEET_TI_MODEL=claude-haiku-5-5 ./testinstanz.sh up mixed --real-seats`; the rules are in "Echte Sitze", below.
 
 ## Eine Instanz je Runde
 

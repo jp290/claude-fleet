@@ -43,6 +43,8 @@ export interface PostfachPlan {
   text: string;
   // oldest entry + window; what a test and the audit row can compare against
   dueAt: number;
+  // the text carries a one-time note (server.ts#mitOffenemMoment): called once the paste stood in the pane, whatever the acceptance
+  getippt?: () => void;
 }
 
 export const POSTFACH_BODY_PREFIX = "[fleet message]";

@@ -83,6 +83,8 @@ function welt(weg: "direkt" | "gebuendelt", opts: { geparkt?: boolean; sessionId
     backlogSessionKey: (s: Occupant) => s.sessionId ?? `unbound:${s.selfToken ?? ""}`,
     messageInboundFor: () => true,
     POSTFACH_WINDOW_MS: 0, POSTFACH_MAX_CHARS: 8_000, POSTFACH_TICK_MS: 10_000,
+    // kein von einem Sitz ohne Ziel geöffneter Platz wartet hier auf den Moment (server.ts#mitOffenemMoment)
+    mitOffenemMoment: (_s: unknown, plan: unknown) => plan,
     REPORT_DECISION_IDLE_MS: 3_000,
     canDeliver: async () => ({ ok: true as const }),
     sendText: async (_s: Occupant, _text: string, _submit: boolean, options: Send) => {

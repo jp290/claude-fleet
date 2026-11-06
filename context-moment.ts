@@ -3,6 +3,7 @@
 // eine Skill öffnen muss. Das Register sagt es je Pack im Feld `moment`:
 //   { "door": "POST /api/self/seats/open", "anchor": "## Leading the work", "on": "first" }
 //   { "event": "succession-threshold", "anchor": "### In the turn the hint arrives", "on": "first" }
+//   { "event": "opened-by-seat", "anchor": "## The first message from the seat that opened you", "on": "first" }
 // `on: first` bringt den Abschnitt mit der ersten Antwort dieser Tür (bzw. dem ersten Ereignis) je Belegung, `on: refusal` mit der ersten
 // Verweigerung je Belegung, und das ist heute nur ein 409 der Land-Tür (server.ts: ein 400, 403 oder 404 ist ein falscher Aufruf, kein
 // Zustand, auf den ein Akt antwortet). Die Antwort kommt NACH dem Akt: sie lehrt die folgenden Akte derselben Art. Ein Moment geht nur an
@@ -18,7 +19,9 @@ import { sectionAt } from "./context-sections";
 
 export const MOMENT_DOORS = ["POST /api/self/seats/open", "POST /api/self/branches/land"] as const;
 export type MomentDoor = typeof MOMENT_DOORS[number];
-export const MOMENT_EVENTS = ["succession-threshold"] as const;
+// `opened-by-seat`: die erste Nachricht an einen Sitz, den ein anderer Sitz öffnete (POST /api/self/seats/open oder /branches/open); sie
+// kommt einmal je Belegung, weil ein Sitz einmal geöffnet wird, und trägt den Abschnitt nach seinem Ziel.
+export const MOMENT_EVENTS = ["succession-threshold", "opened-by-seat"] as const;
 export type MomentEvent = typeof MOMENT_EVENTS[number];
 export const MOMENT_ON = ["first", "refusal"] as const;
 export type MomentOn = typeof MOMENT_ON[number];

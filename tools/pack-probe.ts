@@ -42,7 +42,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { renderSeatStart, seatSkillFiles, type SeatKnowledge, type SeatPack } from "../server/sitz-wissen";
-import { getippterMoment, momentLieferung, MOMENT_DOORS, type MomentDoor, type RegisterEintrag } from "../context-moment";
+import { getippterMoment, momentLieferung, MOMENT_DOORS, type MomentDoor, type MomentEvent, type RegisterEintrag } from "../context-moment";
 import { hintText } from "../server/succession";
 import { tuerUngueltig } from "./pack-probe-tor";
 
@@ -137,10 +137,12 @@ export function parseProbe(md: string, datei = "probe"): Probe {
 export const PLATZHALTER: Readonly<Record<string, (moment?: string) => string>> = {
   "schwellen-hinweis": (moment) => hintText({ fillPct: 31, usedTokens: 310_000, windowTokens: 1_000_000,
     threshold: { kind: "session", basePct: 30, capPct: 40, from: "fleet" }, step: "hint", cache: "warm", choice: "succeed", moment }),
+  // am Ende der ersten Nachricht an einen Sitz, den ein Sitz öffnete: N nichts, T der Moment, wie server/pack-moment.ts#oeffnungsMoment ihn anhängt
+  "oeffnungs-moment": (moment) => moment ? `\n\n${moment}` : "",
 };
 /** Der Ereignis-Moment je Platzhalter (context-moment.ts): in T trägt der Hinweis ihn, wie server.ts#tickMigrate ihn beim ersten Hinweis tippt. */
-const EREIGNIS_DER: Readonly<Record<string, "succession-threshold">> = { "schwellen-hinweis": "succession-threshold" };
-export function fuelle(text: string, mitMoment: ((event: "succession-threshold") => string | undefined) | null = null): string {
+const EREIGNIS_DER: Readonly<Record<string, MomentEvent>> = { "schwellen-hinweis": "succession-threshold", "oeffnungs-moment": "opened-by-seat" };
+export function fuelle(text: string, mitMoment: ((event: MomentEvent) => string | undefined) | null = null): string {
   return text.replace(/\{\{fleet:([a-z-]+)\}\}/g, (_, name: string) => {
     const f = PLATZHALTER[name];
     if (!f) throw new Error(`unbekannter Platzhalter {{fleet:${name}}}`);
@@ -150,7 +152,7 @@ export function fuelle(text: string, mitMoment: ((event: "succession-threshold")
 }
 /** Der Moment eines Ereignisses aus dem Register, als getippte Zeile (wie server/pack-moment.ts#ereignisMoment). */
 export const ereignisAus = (register: readonly RegisterEintrag[], harness: string, lies: (p: string) => string | null) =>
-  (event: "succession-threshold"): string | undefined => {
+  (event: MomentEvent): string | undefined => {
   const l = momentLieferung(register, { event }, "first", harness, lies);
   return l ? getippterMoment(l) : undefined;
 };
@@ -290,7 +292,7 @@ export function seatPackAus(root: string, eintrag: RegisterPack, lies: (pfad: st
 export interface Aufbau { readonly system: string; readonly prompt: string; readonly skills: readonly { pfad: string; text: string }[]; readonly angeboten: readonly string[] }
 /** Was die Bedingung dem Sitz gibt: Text fürs Anhängen an den Systemprompt, die Nachricht, die Skill-Dateien. */
 export function aufbau(lage: Lage, bedingung: Bedingung, pack: SeatPack | null, nachbarn: readonly SeatPack[], root: string, head: string,
-  ordnung: (id: string) => number = () => 0, ereignis: ((event: "succession-threshold") => string | undefined) | null = null): Aufbau {
+  ordnung: (id: string) => number = () => 0, ereignis: ((event: MomentEvent) => string | undefined) | null = null): Aufbau {
   const k = (packs: SeatPack[]): SeatKnowledge => ({ tree: "fleet", repoRoot: root, head, packs });
   const sitz = lage.sitz ? fuelle(lage.sitz) : "";
   // T: das Ereignis trägt den Moment (die Tür-Antwort bringt ihn die Attrappe); jede andere Bedingung bekommt den Hinweis ohne ihn

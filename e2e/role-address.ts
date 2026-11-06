@@ -103,6 +103,8 @@ export async function messageDeliveryChecks(): Promise<void> {
       BACKLOG_IDLE_MS: 300_000, REPORT_DECISION_IDLE_MS: 3000, INBOX_NUDGE_COOLDOWN_MS: 600_000,
       // the fixture types at once: no window, one paste bounded like production
       POSTFACH_WINDOW_MS: 0, POSTFACH_MAX_CHARS: 8_000, POSTFACH_TICK_MS: 10_000,
+      // kein von einem Sitz ohne Ziel geöffneter Platz wartet hier auf den Moment (server.ts#mitOffenemMoment)
+      mitOffenemMoment: (_s: unknown, plan: unknown) => plan,
       stampMessageRead: (entry: MessageRow, current: Occupant) => {
         if (entry.readBy !== null) return false;
         entry.readBy = { slot: current.id, openedAt: current.openedAt, sessionId: current.sessionId };

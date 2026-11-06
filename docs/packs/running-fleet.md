@@ -54,6 +54,8 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   behaviour (a door that now answers 409) can pass its check and turn the audit red where another module pins the
   old answer. Before a land that changes a door, grep `e2e/` for the old answer. One module runs locally with
   `FLEET_E2E_MODULES=<a,b> ./e2e-isolated.sh` (the module names are in `e2e/ctx.ts#SHARD_UNITS`).
+  `./e2e-isolated.sh` takes no arguments: `--modules` is ignored and the whole suite runs; only `FLEET_E2E_MODULES`
+  selects.
 - **A weight in the shard table reshuffles the whole plan.** `e2e/ctx.ts#SHARD_UNITS` is split greedily by
   `seconds`, so one changed weight can move a dozen units to another shard and run modules in a new order in the
   same instance. Before you commit a weight, diff `shardPlan` old against new and name the modules that now run
@@ -172,6 +174,7 @@ The same refusal twice means your act does not fix it: report the `error` and yo
 
 ## Judging red audits
 
+- **The same failure in two audits in a row gets a repair now, not another verdict.**
 - **Check a green audit by its `ms` and its PASS lines, not by the word.** `checks.ran: 0` with `result: green`
   measured nothing, and zero PASS lines mean it crashed or never started; only `ms` tells the two apart.
 - **An audit runs under a longer path than a merge check.** On the helper an audit shard works under

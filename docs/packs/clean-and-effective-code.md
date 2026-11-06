@@ -27,7 +27,14 @@ are preferences with their reasons, not a rulebook; where the case points elsewh
   writes that the old code can't load, so a rollback loses data; a text or view that claims what the code doesn't
   do; a test that writes to the person's real files; a fix that moves an exception out of one path while another
   path still reaches the old place; a cast, an empty `catch` or an unawaited promise that hides an error. An open
-  defect holds the verdict.
+  defect holds the verdict. Three that a diff hides:
+  - A cast or a hand-written type over what another system produces (a network payload, a subprocess's output, a
+    parsed file) is a claim, not a type: the compiler checks against the claim, never against the other side.
+  - A second statement about the value the change touches (a test fixture, a doc sentence, a comment) with nothing
+    coupling the two. A changed value is complete only after a search for its name and its old value
+    (`rg -n '<name>|<old value>'`); a diff of one line is the case where this is missed.
+  - A doc that cites a line number, symbol or path with no living anchor: when the code moves, an empty search
+    reads as "doesn't exist".
 - **Simplicity demand: it works, but costs more than it must.** A parallel way beside a working mechanism instead
   of an extension of it; a hand-rolled utility the repository or the package registry already has; a layer, flag,
   branch or test for a case that can't happen; a name that says something other than what it holds; an error

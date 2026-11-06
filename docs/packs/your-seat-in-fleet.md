@@ -9,7 +9,9 @@ when a message or the person asks about your land.
   work for reads along and can write to you at any time. Text that starts with `[fleet-delivery · …]` (older
   transcripts: `[fleet-zustellung · …]`) was typed in by Fleet; the header names the path it came by, never a speaker.
 - `FLEET_SELF_URL` and `FLEET_SELF_TOKEN` in your shell are your pass. Send the token as a header and never print it:
-  `curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "$FLEET_SELF_URL/api/self/branch"`.
+  `curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "$FLEET_SELF_URL/api/self/branch"`. Every Fleet pane exports
+  this token in its shell line, so `ps` with arguments, `pgrep -f`, `env` and any `grep` over them print it, cut or
+  not. Search processes with `pgrep -x <name>` or `ps -eo pid,etime,comm`.
 - Your branch has its own worktree, your current folder. Commit there. Fleet moves main; never push, merge into or
   commit on main yourself.
 

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { SEAT_START_HEAD } from "./sitz-wissen";
+import { SEAT_START_HEAD, SKILL_OEFFNEN } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
 const { TMP, BIN, fixture, life, cleanup } = branchTestkit();
@@ -131,7 +131,7 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
 
     // ohne Wahl: der Kopf nennt die Skill, der Text steht nicht im Start, die Skill-Datei trägt die useWhen-Zeile und den Pack
     expect(s10.appended).toContain(SEAT_START_HEAD);
-    expect(s10.appended).toContain("As skills, open one when its description fits your moment (Skill tool): fleet-doors, setting-up-agents.");
+    expect(s10.appended).toContain(`As skills: fleet-doors, setting-up-agents. ${SKILL_OEFFNEN}`);
     for (const id of ["fleet-doors", "setting-up-agents"]) {
       expect(s10.appended).not.toContain(textOf(id));
       const datei = skillsIn(s10.addDirs).get(id)!;

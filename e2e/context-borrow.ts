@@ -166,7 +166,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       gitReadRaw: gitRaw, appendEventStrict, readLedger, CONTEXT_BORROW_FILE: borrowFile, CONTEXT_RECEIPT_FILE: receiptFile,
       MEMORY_RECEIPTS_MAX: 20, SERVER_BOOT_AT: 1, privatePackResolutions: new WeakMap(), KONZEPT_ROOT: null,
       // the probe's occupant is a lane: never a seat without a standing role (server.ts#isSeat, server/sitz-wissen.ts)
-      isSeat: () => false,
+      isSeat: () => false, borgtWieSitz: () => false,
       // the pi fallback in contextBorrowRoute reads Fleet's seat sheet; this fixture has no Fleet library, so it stays
       // on the lane's own catalogue (the fallback catches this and continues, exactly as on a machine without the library)
       harnessFamilie, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },

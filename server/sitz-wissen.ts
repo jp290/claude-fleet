@@ -71,11 +71,13 @@ const SEAT_MODE: ContextPackMode = "mutating";
 // what a seat honestly has: it reads tracked text through the borrow door, and git where it works
 const SEAT_CAPABILITIES: readonly ContextPackCapability[] = ["tracked-source-read", "git-inspect"];
 
-/** Die Fakten für Fleets Register. Beim Ausleihen öffnet ein Sitz im Fleet-Repo jeden Auslöser, wie eine Lane;
- *  ein Sitz in einem anderen Repo bleibt beim Ausleihen bei dem, was überall gilt. */
+/** Die Fakten für Fleets Register. Beim Ausleihen öffnet ein Sitz jeden Auslöser, in jedem Ordner: wer einen Pack beim Namen
+ *  verlangt, bekommt ihn (Ziehen ist nicht Schieben; plan packs-wirken §1.2 und Bauschritt 3: 9 Ausleihen am 5.11. verweigert
+ *  `trigger-not-matched`, making-a-pack 6, how-fleet-remembers 3). Was ein Sitz von selbst bekommt, bleibt beim Baum (SEAT_TRIGGERS);
+ *  Harness und persönliche Grenze gelten weiter (server.ts#contextBorrowRoute, server/datengrenze.ts). */
 export function seatContextFacts(tree: SeatTree, harness: string | null, borrow = false): Omit<ContextPlanInput, "sourceTree"> {
   return { harness, mode: SEAT_MODE, capabilities: SEAT_CAPABILITIES,
-    triggers: borrow && tree === "fleet" ? CONTEXT_PACK_TRIGGERS : SEAT_TRIGGERS[tree] };
+    triggers: borrow ? CONTEXT_PACK_TRIGGERS : SEAT_TRIGGERS[tree] };
 }
 
 export interface SeatPack {
@@ -129,11 +131,18 @@ const quellPfad = (k: SeatKnowledge, path: string): string => path.startsWith("/
 const groesse = (bytes: number): string => bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(1).replace(".", ",")} kB`;
 
 export const SEAT_START_HEAD = "FLEET LIBRARY (server/sitz-wissen.ts): Fleet's knowledge for your seat.";
+// WANN EIN SITZ EINE SKILL ÖFFNET (plan packs-wirken §1.3, Bauschritt 2): eine Skill wird geöffnet, wenn das Modell zweifelt, nicht wenn
+// ihre Beschreibung passt. Gemessen 5.11. mit Haiku 5.5 (tools/pack-probe.ts, Fleets echter Schwellen-Hinweis, nachfolge-klug unter sechs
+// Nachbarn): mit der alten Zeile „As skills, open one when its description fits your moment (Skill tool)“ 2 von 3 geöffnet, mit diesem
+// Satz 6 von 6; eine Lage ohne passenden Moment öffnete mit ihm 0 von 6. Nachmessen: bun tools/pack-probe.ts nachfolge-klug --lage C --bed S
+// und bun tools/pack-probe.ts kontrolle.
+export const SKILL_OEFFNEN = "When your moment matches one of their descriptions, open that skill before you act or answer, even if you think "
+  + "you know: it holds what this Fleet does that a model cannot infer.";
 const headOf = (k: SeatKnowledge, withSkills = true): string => {
   const box = boxOf(k), skills = withSkills ? skillsOf(k) : [];
   return [SEAT_START_HEAD,
     box.length ? `In full below: ${box.map((pack) => pack.id).join(", ")}.` : "",
-    skills.length ? `As skills, open one when its description fits your moment (Skill tool): ${skills.map((pack) => pack.id).join(", ")}.` : ""]
+    skills.length ? `As skills: ${skills.map((pack) => pack.id).join(", ")}. ${SKILL_OEFFNEN}` : ""]
     .filter(Boolean).join(" ");
 };
 /** Ein Pack für `packBlock`: Kennung, Quellen, Text und wer ihn diesem Start gab. */

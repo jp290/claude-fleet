@@ -7,7 +7,7 @@
     "triggers": ["always"],
     "hardness": "guidance",
     "sources": [
-      { "path": "docs/haltung-worker.md", "anchor": "## What we prefer, and why" }
+      { "path": "docs/haltung-worker.md", "anchor": "## What we prefer, and why", "sorte": "anleitung", "positions": { "lane": "box", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
@@ -159,11 +159,11 @@
     "useWhen": "Before you report done or accept a report: read the evidence, the diff and the test instance yourself.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["landing"],
+    "triggers": ["always", "landing"],
     "hardness": "hard",
     "group": "pruefen-landen",
     "sources": [
-      { "path": "docs/pruefpraxis.md", "anchor": "## Checking practice — a report is a claim until it is backed" }
+      { "path": "docs/pruefpraxis.md", "anchor": "## Checking practice — a report is a claim until it is backed", "sorte": "anleitung", "positions": { "lane": "box", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
@@ -679,7 +679,7 @@
     "triggers": ["always", "seat-start"],
     "hardness": "guidance",
     "sources": [
-      { "id": "working-in-few-calls.text", "path": "docs/packs/working-in-few-calls.md", "anchor": "# Working in few calls", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+      { "id": "working-in-few-calls.text", "path": "docs/packs/working-in-few-calls.md", "anchor": "# Working in few calls", "sorte": "anleitung", "positions": { "lane": "box", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],

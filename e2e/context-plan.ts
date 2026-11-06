@@ -1261,6 +1261,16 @@ function orchestrationTriggerChecks(check: ContextPlanCheck): void {
     CONTEXT_PACK_HARNESSES.every((harness) =>
       planRepoContext({ manifest, repo, facts: { ...laneFacts, harness } }).selected.some((pack) => pack.id === "haltung-worker")),
     JSON.stringify(CONTEXT_PACK_HARNESSES));
+  // BOX FÜR LANES (plan packs-wirken Bauschritt 4): was in jedem Zug einer Lane gilt, steht in ihrem Start wörtlich, nicht als Zeiger —
+  // Claude-Lanes öffneten den Zeiger auf haltung-worker 0 von 13 Mal (docs/messungen/2026-10-08-pack-zeiger-gelesen.md)
+  const laneBox = ["haltung-worker", "pruefpraxis", "working-in-few-calls"];
+  const gruendung = (position: "lane" | "main") => renderSessionAgents({ role: { text: "role", path: "server.ts", anchor: "role" }, position,
+    harness: "claude", plan: lanePlan, sourceBytes: tree.sourceBytes, footer: "" }).parts.filter((part) => part.packId !== null && laneBox.includes(part.packId));
+  check("lane box: a lane's founding plan carries haltung-worker, pruefpraxis and working-in-few-calls word for word, a MAIN's as pointers",
+    laneBox.every((id) => gruendung("lane").some((part) => part.packId === id && part.ort === "box" && part.content !== null && part.bytes
+      === lanePlan.selected.find((pack) => pack.id === id)?.estimatedBytes))
+      && gruendung("main").length === laneBox.length && gruendung("main").every((part) => part.ort === "ausleihe"),
+    JSON.stringify({ lane: gruendung("lane").map((part) => `${part.packId}:${part.ort}:${part.bytes}`), main: gruendung("main").map((part) => `${part.packId}:${part.ort}`) }));
   const laneSeeds = planContext({ sourceTree: "fleet", ...laneFacts });
   const deliveryPlan = { selected: [...laneSeeds.selected, ...lanePlan.selected],
     omitted: [...laneSeeds.omitted, ...lanePlan.omitted] };

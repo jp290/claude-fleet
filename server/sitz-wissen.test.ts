@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
+import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
 import { SEAT_BOX, SEAT_START_HEAD, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
   seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, type SeatKnowledge } from "./sitz-wissen";
@@ -85,13 +86,15 @@ const wissenOf = (a: Answer | undefined): Abschnitt[] =>
     .find((t) => t.id === "liest")?.abschnitte.filter((x) => x.id === "wissen") ?? [];
 
 describe("Die Regel: welche Packs zu welchem Sitz kommen, und wie", () => {
-  test("im anderen Repo nur, was überall gilt — auch beim Ausleihen; im Fleet-Repo dazu Fleets eigene Arbeit und das Systemkonzept", () => {
+  test("im anderen Repo von selbst nur, was überall gilt, ausgeliehen jeder Pack; im Fleet-Repo dazu Fleets eigene Arbeit und das Systemkonzept", () => {
     for (const id of ["running-fleet", "testinstanz-abnahme", "setting-up-agents", "system-concept"]) expect(erwartet(false)).not.toContain(id);
     expect(erwartet(true)).toEqual(expect.arrayContaining([...erwartet(false), "running-fleet", "system-concept"]));
     // das Systemkonzept ist der ganze Text, als Wissen (runde4 §3)
     expect(pack("system-concept").sources).toEqual([expect.objectContaining({ path: "docs/start/system-concept.md", sorte: "wissen" })]);
     expect(textOf("system-concept")).toBe(atHead("docs/start/system-concept.md"));
-    expect(seatContextFacts("foreign", "claude", true).triggers).toEqual(["seat-start-any-repo", "seat-choice"]);
+    // ausleihen beim Namen geht in jedem Ordner: Ziehen ist nicht Schieben (plan packs-wirken Bauschritt 3)
+    expect(seatContextFacts("foreign", "claude", true).triggers).toEqual(CONTEXT_PACK_TRIGGERS);
+    expect(seatContextFacts("foreign", "claude").triggers).toEqual(["seat-start-any-repo", "seat-choice"]);
     expect(seatContextFacts("fleet", "claude").triggers).toEqual(["seat-start", "seat-start-any-repo", "seat-choice"]);
   });
   test("was wörtlich im Start steht, erreicht jeden Sitz seines Baums und hat einen Grund: für wen, mit dem Owner, in wenigen Aufrufen, seine Nachfolgerin bauen", () => {
@@ -274,11 +277,12 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     expect(wissenOf(fassung16)).toEqual([expect.objectContaining({ text: null,
       grund: expect.stringContaining("Fleets Bibliothek ist für diese Session ausgeschaltet") })]);
 
-    // DIE AUSLEIHE: der Abschnitt aus Fleets Baum am HEAD; im anderen Repo bleibt Fleets Land-Wissen verwehrt
+    // DIE AUSLEIHE: der Abschnitt aus Fleets Baum am HEAD; beim Namen verlangt auch im anderen Repo Fleets Land-Wissen (Ziehen ist nicht
+    // Schieben, plan packs-wirken Bauschritt 3): von selbst bekommt der Sitz dort weiter nur, was überall gilt
     expect(leiheB).toMatchObject({ status: 200, body: { id: "who-it-is-for", origin: "fleet-manifest", repo: ROOT,
       head: sh(ROOT, "rev-parse", "HEAD") } });
     expect((leiheB?.body.sources as { content: string }[]).map((s) => s.content).join("\n")).toBe(textOf("who-it-is-for"));
-    expect(verwehrtB).toMatchObject({ status: 409, body: { refusal: "trigger-not-matched" } });
+    expect(verwehrtB).toMatchObject({ status: 200, body: { id: "running-fleet", origin: "fleet-manifest" } });
     expect(leihe12).toMatchObject({ status: 200, body: { id: "who-it-is-for", origin: "fleet-manifest" } });
     expect(leihe15).toMatchObject({ status: 200, body: { id: "system-concept", origin: "fleet-manifest" } });
     // der Weg der anderen Harnesses (und jedes Sitzes ohne Skill, hier einer im fremden Repo ohne Bibliothek): sharpen3 über die Leih-Tür

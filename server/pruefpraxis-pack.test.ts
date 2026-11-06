@@ -3,8 +3,8 @@
 //  Geprüft wird
 // das echte Manifest am Commit dieses Baums (HEAD, per git gelesen wie server.ts#repoManifestContextPlan, nie
 // aus dem Arbeitsbaum) mit derselben Leiter, die jede Pack-Naht fährt: Das Pack ist gültig, sein
-// Abschnitt lässt sich schneiden, und die alte Zustellung (Lane-Karte, Gründung) plant es nicht, also liefert
-// sie byte-gleich. Nur auf Abruf mit `landing` ist es gewählt.
+// Abschnitt lässt sich schneiden. Seit plan packs-wirken Bauschritt 4 trägt es `always`: eine Lane hat es wörtlich im Start,
+// eine MAIN als Zeiger; mit `landing` bleibt es auf Abruf.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CONTEXT_MANIFEST_PATH, planRepoContext, readContextManifest, taskContextTriggers } from "../context-manifest";
@@ -48,13 +48,14 @@ describe("ContextPack pruefpraxis im echten Manifest", () => {
     expect(chosen!.estimatedBytes).toBe(section!.bytes);
   });
 
-  test("die alte Zustellung plant es nicht: Lane-Karte mit Code oder Messung, Gründung einer MAIN", () => {
+  test("jede Lane-Karte und jede MAIN-Gründung plant es (Auslöser always), die Lane wörtlich, die MAIN als Zeiger", () => {
+    // plan packs-wirken Bauschritt 4: „hard“ wirkt nur, wenn der Text im Kontext steht; mit nur `landing` erreichte es keine Lane
     const lane = (texts: string[]) => plan(taskContextTriggers(texts, ["always", "verification", "jev-use"]), "lane");
     const founding = plan(["always", "verification", "orchestration"], "main");
     for (const p of [lane(["ZIEL: Queue-Ansicht korrigieren", "FLAECHE: src/client.ts"]),
-      lane(["ZIEL: Zustellungsdauer messen", "FLAECHE: docs/messungen/latenz.md"]), founding]) {
-      expect(p.selected.map((pack) => pack.id)).not.toContain(PACK);
-      expect(p.omitted).toContainEqual({ id: PACK, why: "trigger-not-matched" });
-    }
+      lane(["ZIEL: Zustellungsdauer messen", "FLAECHE: docs/messungen/latenz.md"]), founding])
+      expect(p.selected.map((pack) => pack.id)).toContain(PACK);
+    const quelle = lane(["ZIEL: x"]).selected.find((pack) => pack.id === PACK)!.sources as readonly { positions?: Record<string, string> }[];
+    expect(quelle[0]!.positions).toEqual({ lane: "box", main: "ausleihe", orchestratorin: "ausleihe" });
   });
 });

@@ -4458,7 +4458,7 @@ async function contextBorrowRoute(req: Request, url: URL, id: string): Promise<R
     const catalogs: BorrowCatalog[] = [];
     // the packs of Fleet's library that carry the personal mark: a seat that is not Anthropic borrows none of them (server/datengrenze.ts)
     const personalIds = new Set<string>();
-    if (isSeat(s)) {
+    if (borgtWieSitz(s)) {
       if (!s.cwd) throw new Error("this session names no folder");
       const seat = await seatKnowledgeFor(s.cwd, s.harness ?? null, true);
       for (const pack of seat.knowledge.packs) if (pack.personal === true) personalIds.add(pack.id);
@@ -4492,7 +4492,7 @@ async function contextBorrowRoute(req: Request, url: URL, id: string): Promise<R
     if (!selected) {
       // A PACK OF ONE'S OWN (server/eigene-packs.ts) is no entry of any plan: a seat without a standing role borrows it by its id, and
       // one that Fleet's register also names stays the register's (the door refuses that id, but a file by hand may carry it).
-      const eigen = isSeat(s) && !registerIds().has(id) ? liesEigenePacks(STATE_DIR).find((pack) => pack.id === id) : undefined;
+      const eigen = borgtWieSitz(s) && !registerIds().has(id) ? liesEigenePacks(STATE_DIR).find((pack) => pack.id === id) : undefined;
       if (eigen) {
         if (eigen.personal === true && !istAnthropic(s.harness, s.model))
           return refused("personal-text", persoenlichAbgelehnt(`pack ${id}`, s.harness, s.model));
@@ -45175,6 +45175,13 @@ interface SeatStart { readonly text: string; readonly skillsDir: string | null;
 const serverRechteZeile = (rechte: Rechte | null, rollen: readonly RechtRolle[], harness: string): string => rechteZeilen(rechte, rollen, harness)[0]!;
 // a seat without a standing role: no lane, no bound MAIN, not the Orchestratorin (positionRole) and not the steward
 const isSeat = (s: Slot): boolean => positionRole(s) === "generic" && s.label !== STEWARD_LABEL;
+// WER WIE EIN SITZ AUSLEIHT (plan packs-wirken Bauschritt 3, Leser F7): ein Sitz ohne Rolle und die Orchestratorin. Sie hat keine Karte und
+// kein Programm, und memoryScopeFor gab ihr darum jede Ausleihe als `no-scope` (27 von 51 am 5.11., alle von ihr); Packs aus Fleets Register
+// und ihre eigenen leiht sie jetzt auf dem Weg eines Sitzes. Erkannt wird sie an ihrer Rolle (positionRole → isOrchestratorLabel), wie an
+// jeder anderen Tür: live heißt ihr Slot „Orchestratorin“ oder „Orchestrator (Opus)“. Der Steward ist eine andere Rolle und bleibt, wie er war.
+// memoryScopeFor bleibt, wie es ist: das Gedächtnis über Programme hinweg ist ein eigener Schnitt, den der Owner gibt (GET /api/self/memory
+// sagt ihr weiter no-scope).
+const borgtWieSitz = (s: Slot): boolean => isSeat(s) || positionRole(s) === "orchestrator";
 
 // DIE ROLLEN, DIE EIN SITZ GLEICHZEITIG TRÄGT (Richtung Schritt 2, Owner 2026-10-26). Gelesen aus denselben
 // Prädikaten wie die Türen: das Steward-Label, die Program-Bindung, der Worktree und die AUFGELÖSTE

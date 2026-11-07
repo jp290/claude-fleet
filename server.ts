@@ -18,7 +18,8 @@ import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergiss
 import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
 import { agentMdBlock, agentMdDerTuer, agentMdGeladen, type AgentMd } from "./server/agentmd";
 import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein } from "./server/korrektur-stein";
-import { einrichtenDerTuer, einrichtenZeilen, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
+import { JETZT_GILT, JETZT_WARTE_MS, jetztAenderung, jetztGescheitert, jetztGescheitertZeile, jetztMarke, jetztZeile, nachDerRunde, warumNichtAmPrompt, type JetztAenderung } from "./server/einrichten-jetzt";
+import { einrichtenDerTuer, einrichtenZeilen, laufenderStart, mitJetzt, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, zweckVonDir, autorenDesStarts, ohneVonDir, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
 import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { fernpostAbgelehnt, istAnthropic, persoenlichAbgelehnt, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
@@ -242,7 +243,7 @@ import { createTranscriptPush } from "./server/transcript-push";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
-import { POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
+import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
   type PostfachEntry, type PostfachPlan } from "./server/postfach-zustellen";
 import { PostfachFehlerbremse, PostfachVersuche, postfachFehlerSignatur, postfachFehlerVergleich,
   postfachNichtsGetippt, postfachVersuchSignatur,
@@ -252,7 +253,7 @@ import { beendeteVersuche, postfachVersuchRow, prunePostfachVersuch, rememberPos
 import { dieselbeSperre, loescheSperre, postfachHindernis,
   type PostfachGate, type PostfachHindernis } from "./server/postfach-befund";
 import { RECALL_KINDS, deliveredInField, recall, type RecallKind, type RecallResult } from "./server/recall";
-import { answerStep, checkAnswer, goStep, keyShownIn, pressArgs, PRESSED, readStep, typeArgs, type AskResult, type AskStep, type FragePane } from "./server/frage";
+import { answerStep, checkAnswer, goStep, keyShownIn, parseAskScreen, pressArgs, PRESSED, readStep, typeArgs, type AskResult, type AskStep, type FragePane } from "./server/frage";
 import { lineTail, switchCommand, watchSwitch, type ModelSwitch, type SwitchField } from "./server/model-switch";
 import { adoptNotes, BRANCH_TEXT_MAX, type BranchBook, type BranchPlace, type BranchRecord, type BranchRef, chargeBase,
   checkVerdictOf, checkAusLedger,
@@ -582,8 +583,8 @@ function slotCmd(sessionId: string | null, resume: boolean, model: string | null
   packMcp: readonly ContextPackMcpServer[] = [], listRole: SessionSpawnRole | null = null, handoverOn = false,
   remoteName: string | null = null, rechte: Rechte | null = null, agentMd: AgentMd | null = null, notizbuch: Notizbuch | null = null,
   seat: SeatStart | null = null, bau = false, startDatei: string | null = null, fleetRepo = false, permissionMode: PermissionModeWahl | null = null,
-  weglassen: Weglassen | null = null, autoModeEnvironment: boolean | null = null, tools: readonly string[] | null = null): string {
-  return `${PATH_EXPORT}${agentCmd(sessionId, resume, model, effort, browserMcp, fleetCheckout, packMcp, listRole, remoteName, handoverOn, rechte, agentMd, notizbuch, seat, bau, startDatei, fleetRepo, permissionMode, weglassen, autoModeEnvironment, tools)}; exec ${SHELL}`;
+  weglassen: Weglassen | null = null, autoModeEnvironment: boolean | null = null, tools: readonly string[] | null = null, snapshotOff = false): string {
+  return `${PATH_EXPORT}${agentCmd(sessionId, resume, model, effort, browserMcp, fleetCheckout, packMcp, listRole, remoteName, handoverOn, rechte, agentMd, notizbuch, seat, bau, startDatei, fleetRepo, permissionMode, weglassen, autoModeEnvironment, tools, snapshotOff)}; exec ${SHELL}`;
 }
 // the AGENT invocation alone — no PATH export, no `; exec $SHELL` fallback. Split out of slotCmd
 // for exactly one caller: the container adapter wraps THIS line in a `docker exec`.
@@ -636,7 +637,7 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
   handoverOn = false, rechte: Rechte | null = null, agentMd: AgentMd | null = null, notizbuch: Notizbuch | null = null,
   seat: SeatStart | null = null, bau = false, startDatei: string | null = null, fleetRepo = false,
   permissionMode: PermissionModeWahl | null = null, weglassen: Weglassen | null = null, autoModeEnvironment: boolean | null = null,
-  toolsWahl: readonly string[] | null = null): string {
+  toolsWahl: readonly string[] | null = null, snapshotOff = false): string {
   const claude = /^claude(\s|$)/.test(BASE_CMD);
   // A SEAT IN ITS OWN SETUP (server/eigenes-setup.ts): the line of a hand-started `claude` plus Fleet's minimum — no list cut, no
   // permission mode, no role tools, nothing of Fleet's on the system prompt; model, effort and every door choice only when chosen
@@ -661,6 +662,9 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // Single-quoted for the same discipline as the model; the real boundary is upstream (effortOf
     // admits only effortLevels). Both halves pinned in e2e/pins.ts. Narrativ: server-narrativ-archiv.md#agentcmd
     if (effort) cmd += ` --effort '${effort}'`;
+    // A START SET FOR THIS CONVERSATION (POST /api/self/einrichten with wann jetzt, server/einrichten-jetzt.ts): a resumed conversation renders
+    // its system prompt fresh on every request instead of the record of its first start, so the new block holds in the same conversation
+    if (resume && snapshotOff) cmd += " --system-prompt-snapshot off";
     // ...not in its own setup: the flag keeps suggestion text out of a pane a supervisor reads as authority (3c2eb9449); delivery and
     // readiness do without it (probe 23.10., test instance, real Haiku seat: two /send answered acceptance "observed")
     if (!eigen) cmd += " --prompt-suggestions false";
@@ -878,6 +882,8 @@ interface Harness {
     listRole?: SessionSpawnRole | null;
     // the session's handover is on at this spawn (thresholdFor); claude alone reads it (server/session-start.ts)
     handoverOn?: boolean;
+    // this occupancy set its start for the running conversation (SlotSelbst.frisch, server/einrichten-jetzt.ts); claude alone reads it, on a resume
+    snapshotOff?: boolean;
     // what this session may do (Slot.rechte, server/rechte.ts); claude alone reads it, null = no rules
     rechte?: Rechte | null;
     // the Agent-MD of the profile it started from (Slot.agentMd, server/agentmd.ts); claude alone reads this member (a pi seat's purpose rides in startDatei)
@@ -1151,7 +1157,7 @@ const CLAUDE_READY_FRAME = /^❯|^ {2}⏵⏵ |^ {2}[^\n|]+ {2}\| {2}ctx \[[#-]+\
 // and ensureSlot must not record one it never passed.
 const CLAUDE_HARNESS: Harness = {
   id: "claude",
-  spawnCmd: (o) => slotCmd(o.sessionId, o.resume, o.model, o.effort, o.browserMcp, o.fleetCheckout, o.packMcp ?? [], o.listRole ?? null, o.handoverOn ?? false, o.remoteName, o.rechte ?? null, o.agentMd ?? null, o.notizbuch ?? null, o.seat ?? null, o.bau ?? false, o.startDatei ?? null, o.fleetRepo ?? false, o.permissionMode ?? null, o.weglassen ?? null, o.autoModeEnvironment ?? null, o.tools ?? null),
+  spawnCmd: (o) => slotCmd(o.sessionId, o.resume, o.model, o.effort, o.browserMcp, o.fleetCheckout, o.packMcp ?? [], o.listRole ?? null, o.handoverOn ?? false, o.remoteName, o.rechte ?? null, o.agentMd ?? null, o.notizbuch ?? null, o.seat ?? null, o.bau ?? false, o.startDatei ?? null, o.fleetRepo ?? false, o.permissionMode ?? null, o.weglassen ?? null, o.autoModeEnvironment ?? null, o.tools ?? null, o.snapshotOff ?? false),
   // The worker line, verbatim what summaryViaSession built for itself before this member existed —
   // this is the whole of the byte-equality claim, and it is checkable by reading two strings rather
   // than by trusting a refactor. `claude` LITERAL, not BASE_CMD and not agentCmd: the worker tier
@@ -3357,6 +3363,8 @@ function appendProgramInbox(program: Program, kind: ProgramInboxKind, ref: strin
 }
 
 // === THE ADDRESSED MESSAGE RAIL — the one writer (ACP-18) =======================================
+// FLEET'S OWN SENDER: a note Fleet writes on its own account (einrichten jetzt, a failed restart), sender-only like the owner's role
+const FLEET_ABSENDER = { kind: "role", role: "fleet" } as const satisfies MessageAddress;
 const addressLabel = (a: MessageAddress): string =>
   a.kind === "program" ? `program:${a.id}` : a.kind === "role" ? `role:${a.role}`
     : a.kind === "remote" ? `remote:${a.fleet}:${a.slot}` : `${a.kind}:${a.slot}:${a.openedAt}`;
@@ -11546,6 +11554,13 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     // spawn block REASSIGNS s.sessionId to the always-truthy candidate — reading it there collapsed
     // no-session into a broken-promise reading (b7d449a0). Narrativ: server-narrativ-archiv.md#ensureslot
     const healDetail = resume ? "resumed" : priorSessionId ? "created:no-transcript" : "created:no-session";
+    // A NEW CONVERSATION (D10): the stones this occupancy wrote itself with wann jetzt were written in the conversation that ends here;
+    // whoever reads the new start did not write them, so its start names them as after a succession (server/selbst-einrichten.ts#ohneVonDir)
+    if (!resume && occupant.selbst?.vonDir) {
+      s.selbst = ohneVonDir(occupant.selbst);
+      occupant = { ...occupant, selbst: s.selbst };
+      saveState();
+    }
     const candidate = resume ? priorSessionId! : crypto.randomUUID();
     const fleetCheckout = h.id === "claude" && /^claude(\s|$)/.test(BASE_CMD) && fleetCheckoutForSpawn(s, occupant);
     // self-scheduling credential: EVERY session with a cwd gets it, lane or not, ⚙ steward
@@ -11663,7 +11678,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           // ...and a seat in its own setup gets the doors lines, whatever it chose, when a session or a file or an agent opened it (tuerenZeile)
           // ...and the roles it gets as subagents (Slot.selbst.jetzt.unteragenten; none named = Fleet's default where the library is on, server/unteragenten.ts)
           if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
-            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), occupant.selbst?.geerbt, occupant.selbst?.jetzt.unteragenten ?? null);
+            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(occupant.selbst), occupant.selbst?.jetzt.unteragenten ?? null);
             seat = { text: start.text, skillsDir: start.skillsDir };
             // ...and kept for the answer of the door that opened it: what this start carries, as the spawn wrote it (openSeatInFolder)
             s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null, unteragenten: start.unteragenten };
@@ -11693,7 +11708,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       const korrekturen = await freierSitzKorrekturStein(positionRole(s), occupant.cwd, h.id, { slot: s.id, openedAt: occupant.openedAt });
       if (!current()) return;
       const seatStart = [pi ? (zweckStart ? agentMdBlock(zweckStart) : null) : null,
-        seatZweck ? zweckBlock(seatZweck) : null, agentSteine, richtung, pi ? serverRechte : null, seat?.text || null, korrekturen].filter(Boolean).join("\n\n");
+        seatZweck ? zweckBlock(seatZweck, zweckVonDir(occupant.selbst)) : null, agentSteine, richtung, pi ? serverRechte : null, seat?.text || null, korrekturen].filter(Boolean).join("\n\n");
       const fleetStart = listRole === "orchestrator" && IS_CLAUDE && !(steine?.role && !fleetRepo);
       const startDatei = fleetStart ? orchestratorStartDatei(occupant.cwd)
         : seatStart ? (pi ? piStartDatei(h.id, seatStart) : seatStartDatei(seatStart)) : null;
@@ -11745,7 +11760,8 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
             ? remoteControlName(occupant.label, occupant.cwd, occupant.slot) : null,
           handoverOn, rechte: h.id === "claude" ? occupant.rechte : null, agentMd: h.id === "claude" ? zweckStart : null, notizbuch,
           seat: seat ? { ...seat, text: "" } : null, bau, startDatei, fleetRepo, permissionMode: occupant.permissionMode,
-          weglassen: occupant.weglassen, autoModeEnvironment: occupant.autoModeEnvironment, tools: occupant.tools }))}`))(startBesetzer);
+          weglassen: occupant.weglassen, autoModeEnvironment: occupant.autoModeEnvironment, tools: occupant.tools,
+          snapshotOff: h.id === "claude" && resume && !!occupant.selbst?.frisch }))}`))(startBesetzer);
       // A SESSION THAT EXITS writes ~/.claude.json without the lock and can drop the entry just set (server/claude-vertrauen.ts): Fleet looks
       // again right before the pane starts and once shortly after, and sets it again when it is gone
       const created = claudeTrust && claudeTrustSchluessel
@@ -11780,8 +11796,13 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // the mode an own-setup seat without a chosen one starts in, read once here (W3 Auftrag 22 E2): the files may change later, the seat doesn't
       const startModus = eigen && listRole === "generic" && !occupant.permissionMode && !NO_BYPASS
         ? eigenerStartModus(occupant.cwd, claudeConfigDir(), VERWALTETE_EINSTELLUNGEN, occupant.model ?? null) : null;
+      // ...and whether this spawn read a start this occupancy set for its running conversation (SlotSelbst.frisch, server/einrichten-jetzt.ts)
+      const frisch = h.id === "claude" ? occupant.selbst?.frisch ?? null : null;
       s.spawn = listRole && s.openedAt ? { role: listRole, openedAt: s.openedAt, ...(bau ? { bau: true as const } : {}), ...(eigen ? { eigen: true as const } : {}), ...(startModus ? { startModus } : {}), ...(seat?.text
-        ? { bibliothek: bibliothekBeimSpawn(priorBib, resume, sha256Of(seat.text), s.compaction?.at ?? null, Date.now()) } : {}) } : null;
+        ? { bibliothek: bibliothekBeimSpawn(priorBib, resume, sha256Of(seat.text), s.compaction?.at ?? null, Date.now(), frisch !== null) } : {}),
+        ...(frisch !== null ? { frisch } : {}) } : null;
+      // a new spawn ends what a failed jetzt restart left (D7), and the held Fassung, which said so, is held again; a failure of this very spawn is set after it
+      if (jetztFehlgeschlagen.delete(s.id)) void halteStart(s, "laufend");
       // record the pin only if the adapter actually PASSED it (pinsSession). A discovered Codex id
       // is preserved across the heal although pinsSession stays false; only openSlot's recycle clears it.
       s.sessionId = h.pinsSession ? candidate : codex && priorSessionId ? priorSessionId : null;
@@ -16558,6 +16579,130 @@ async function ownerSucceedBusy(s: Slot): Promise<OwnerSucceedNo | null> {
   return idle.ok ? null : ownerSucceedNo(409, "busy",
     `pane is mid-turn (output within ${MERGE_IDLE_MS}ms) — no successor opened, the running session keeps its turn`);
 }
+// EINRICHTEN „JETZT“ (server/einrichten-jetzt.ts): the start this occupancy set for its running conversation waits for its restart while
+// no spawn of this occupancy has read it (SlotSpawn.frisch differs from SlotSelbst.frisch)
+const jetztAusstehend = (s: Slot): boolean => !!s.selbst?.frisch && !(s.spawn?.openedAt === s.openedAt && s.spawn.frisch === s.selbst.frisch);
+// ...and the restart itself, once the running turn has ended: the owner's restart (POST /api/slots/:id/restart) with the same guards, then the
+// line that says what holds now. Bound to the occupancy and to this door: a newer einrichten with wann jetzt takes over.
+// The restart planned for a slot (its door's `frisch`, and why it still waits), and the reason one ended without a restart: the Fassung promises
+// a restart only while one is planned (D3), and says what it waits for (D1). In memory; a server restart re-arms from the state (armeEinrichtenJetzt).
+const jetztGeplant = new Map<number, { frisch: number; warum: string | null }>();
+const jetztOhneNeustart = new Map<number, { frisch: number; grund: string }>();
+// ...and a restart that failed after Fleet had stopped the pane (D7): no agent runs there until the next spawn of this slot, which clears it
+const jetztFehlgeschlagen = new Map<number, { frisch: number; openedAt: number; grund: string }>();
+function jetztMarkeFuer(s: Slot): string {
+  const frisch = s.selbst?.frisch ?? 0, plan = jetztGeplant.get(s.id), aus = jetztOhneNeustart.get(s.id);
+  return jetztMarke({ geplant: plan?.frisch === frisch, warum: plan?.frisch === frisch ? plan.warum : null, grund: aus?.frisch === frisch ? aus.grund : null });
+}
+// WHAT THE FASSUNG SAYS WHILE THE RESTART IS PENDING (D2): the marker, which blocks change, and the packs the conversation still reads
+interface JetztFassung { marke: string; aenderung: JetztAenderung; entfernt: { id: string; text: string }[] }
+const JETZT_GILT_NOCH = "das laufende Gespräch liest ihn bis zum Neustart, den POST /api/self/einrichten (wann jetzt) ausgelöst hat; danach nicht mehr";
+async function jetztFassung(s: Slot): Promise<JetztFassung | null> {
+  const fehl = jetztFehlgeschlagen.get(s.id);
+  // a failed restart (D7): the blocks it was for read as failed, and nothing "still holds", because no agent reads anything now
+  if (s.selbst && fehl && fehl.frisch === s.selbst.frisch && fehl.openedAt === s.openedAt)
+    return { marke: jetztGescheitert(fehl.grund), aenderung: jetztAenderung(laufenderStart(s.selbst, true), s.selbst.jetzt, await unteragentenStandardVon(s)), entfernt: [] };
+  if (!s.selbst || !jetztAusstehend(s)) return null;
+  const aenderung = jetztAenderung(laufenderStart(s.selbst, true), s.selbst.jetzt, await unteragentenStandardVon(s));
+  const eigene = aenderung.entfernt.length ? liesEigenePacks(STATE_DIR) : [];
+  return { marke: jetztMarkeFuer(s), aenderung,
+    entfernt: aenderung.entfernt.map((id) => ({ id, text: eigene.find((p) => p.id === id)?.text ?? `Pack ${id}` })) };
+}
+// WHY THE PANE IS NOT AT ITS EMPTY PROMPT (D1): the same blocked-screen probe the delivery paths use (paneReadiness), an AskUserQuestion dialog,
+// which that probe lets through because its mark stands at column 0, and text in the composer; a restart would lose each of them
+async function jetztNichtAmPrompt(s: Slot): Promise<string | null> {
+  const rd = await paneReadiness(s);
+  const cap = await tmux("capture-pane", "-p", "-e", "-t", paneTarget(sess(s.id)));
+  const form = harnessOf(s.harness).composer ?? null;
+  return warumNichtAmPrompt({ blocked: rd?.state === "blocked" ? rd.why ?? "a blocking screen" : null,
+    frage: cap.code === 0 && parseAskScreen(cap.out) !== null, eingabe: cap.code === 0 && form ? composerBuffer(form, cap.out) : null });
+}
+async function einrichtenJetztNachDerRunde(s: Slot, openedAt: number, frisch: number, zeilen: readonly string[], warteMs = JETZT_WARTE_MS): Promise<void> {
+  const aktuell = (): boolean => !!s.cwd && s.openedAt === openedAt && s.selbst?.frisch === frisch && !s.sleeping;
+  jetztGeplant.set(s.id, { frisch, warum: null });
+  const r = await nachDerRunde({
+    aktuell,
+    jetzt: () => Date.now(),
+    schlafe: (ms) => Bun.sleep(ms),
+    wartet: (warum) => { if (jetztGeplant.get(s.id)?.frisch === frisch) jetztGeplant.set(s.id, { frisch, warum }); },
+    ruht: async () => {
+      if (restarting.has(s.id) || slotSpawnInflight.has(s.id) || slotTeardownInflight.has(s.id)) return "a restart or spawn of this slot is in flight";
+      const idle = await canDeliver(s, { now: Date.now(), killSwitch: false, harness: false, alive: false, quietHours: false, idleMs: MERGE_IDLE_MS });
+      if (!idle.ok) return idle.gate === "busy" ? "the turn is still running" : `the pane is not ready (${idle.gate})`;
+      return jetztNichtAmPrompt(s);
+    },
+    neustart: async () => {
+      if (restarting.has(s.id)) return { ok: false, grund: "a restart is already in flight" };
+      restarting.add(s.id);
+      let gestoppt = false; // after kill-pane, a failure leaves the slot without an agent (D7)
+      try {
+        await waitForSlotSpawn(s.id);
+        const occupant = slotSpawnOccupant(s);
+        if (!occupant || !aktuell()) return { ok: false, grund: "the slot changed before the restart" };
+        const target = await existingTmuxTarget(sess(occupant.slot));
+        if (!target || !sameSlotSpawnOccupant(s, occupant)) return { ok: false, grund: "the pane is gone or changed" };
+        const stopped = await tmux("kill-pane", "-t", target.paneId);
+        gestoppt = stopped.code === 0;
+        if (stopped.code !== 0 || !sameSlotSpawnOccupant(s, occupant)) return { ok: false, grund: "the pane could not be stopped", gestoppt };
+        await ensureSlot(s, "restart");
+        if (s.openedAt !== openedAt || s.spawn?.frisch !== frisch) return { ok: false, grund: "the new pane did not read the start (no resumed Claude Code line)", gestoppt };
+        // the start this conversation reads now is the one Info → Setup shows as held (server/start-fassung.ts)
+        await halteStart(s, "laufend");
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, grund: e instanceof Error ? e.message : String(e), gestoppt };
+      } finally {
+        restarting.delete(s.id);
+      }
+    },
+    zustellen: async () => {
+      await Bun.sleep(FOUNDING_BOOT_GRACE_MS);
+      const bereit = await waitForFoundingReadiness(s, aktuell);
+      // no ready mark in time: no agent came up in the new pane (D7); a blocking screen or a changed slot is something else
+      if (!bereit.ok) return { ok: false, grund: bereit.reason, ...(bereit.kind === "timeout" ? { lebt: false } : {}) };
+      const text = jetztZeile(zeilen);
+      try { await sendText(s, text, true, { path: "fleet-event" }); } catch (e) { return { ok: false, grund: e instanceof Error ? e.message : String(e) }; }
+      logPrompt(s, text, "auto", Date.now());
+      return { ok: true };
+    },
+  }, { gnadeMs: 2 * MERGE_IDLE_MS, taktMs: 1_000, warteMs });
+  if (jetztGeplant.get(s.id)?.frisch === frisch) jetztGeplant.delete(s.id);
+  if (r.art === "nicht") jetztOhneNeustart.set(s.id, { frisch, grund: r.grund });
+  if (r.art === "gescheitert") {
+    jetztFehlgeschlagen.set(s.id, { frisch, openedAt, grund: r.grund });
+    // the restart held the new start as running (halteStart in neustart); no agent reads it, so the held Fassung says the restart failed
+    if (s.openedAt === openedAt) await halteStart(s, "laufend");
+  }
+  audit("einrichten_jetzt", s.id, r.art === "neu" ? `restarted${r.zugestellt ? "" : ` · line not delivered: ${r.grund}`}`
+    : r.art === "gescheitert" ? `restart failed: ${r.grund}` : `no restart: ${r.grund}`);
+  if (r.art === "gescheitert") meldeJetztGescheitert(s, openedAt, frisch, r.grund);
+}
+// ONE LINE ABOUT A FAILED UNATTENDED RESTART (D7): to the seat's living opener; a seat nobody opened (or whose opener is gone) tells the owner,
+// the way the wait notice does (tickWarteHinweis): the role address, which the rail escalates, and a row in his inbox
+// FROM FLEET, not from the seat whose pane is dead: a reply to that seat would go to a pane where no agent runs
+function meldeJetztGescheitert(s: Slot, openedAt: number, frisch: number, grund: string): void {
+  const opener = warteEmpfaenger(s);
+  const to: MessageAddress = opener ? messageAddressesFor(opener)[0] ?? { kind: "session", slot: opener.id, openedAt: opener.openedAt } : { kind: "role", role: "orchestrator" };
+  // the line names only doors its receiver has (D9): an opener is a seat, the restart is the owner's
+  const entry = appendMessage(FLEET_ABSENDER, to, { kind: "text", text: jetztGescheitertZeile({ slot: s.id, label: s.label, grund, an: opener ? "oeffnerin" : "owner" }) },
+    `einrichten-jetzt-gescheitert:${s.id}:${openedAt}:${frisch}`, null);
+  if (!opener) mintOwnerMessageEvent(entry, to, s.id);
+  saveState();
+  audit("einrichten_jetzt", s.id, `told ${opener ? `the opener (slot ${opener.id})` : "the owner"}: ${entry.id}`);
+}
+// BOOT (D3): a restart the door planned is in the state (Slot.selbst.frisch and .laeuft, saved with the slot) and is armed again here with
+// what is left of its wait. One past its wait, or on a harness that can't take it, is not armed, and its Fassung says so instead of promising it.
+async function armeEinrichtenJetzt(): Promise<void> {
+  for (const s of slots) {
+    if (!s.cwd || !s.selbst?.frisch || !jetztAusstehend(s)) continue;
+    const frisch = s.selbst.frisch, rest = frisch + JETZT_WARTE_MS - Date.now();
+    if (harnessOf(s.harness).id !== "claude" || !IS_CLAUDE) { jetztOhneNeustart.set(s.id, { frisch, grund: "this harness can't take it" }); continue; }
+    if (rest <= 0) { jetztOhneNeustart.set(s.id, { frisch, grund: `the turn did not end within ${Math.round(JETZT_WARTE_MS / 60_000)} min` }); continue; }
+    const zeilen = einrichtenZeilen(laufenderStart(s.selbst, true), s.selbst.jetzt, await unteragentenStandardVon(s));
+    audit("einrichten_jetzt", s.id, "armed again after a Fleet server restart");
+    void einrichtenJetztNachDerRunde(s, s.openedAt, frisch, zeilen, rest);
+  }
+}
 const liveStandingHandover = (s: Slot): StandingHandover | null =>
   s.cwd && s.standingHandover?.openedAt === s.openedAt ? s.standingHandover : null;
 
@@ -19484,6 +19629,8 @@ function resolveMessageAddress(a: MessageAddress): AddressResolution {
   if (a.kind === "role") {
     if (a.role === "owner")
       return { ok: false, error: 'role "owner" is sender-only, never a message destination — questions to the Owner use the clarification chain' };
+    if (a.role === "fleet")
+      return { ok: false, error: 'role "fleet" is sender-only: Fleet\'s own notes take no answer — what they ask for names its own way' };
     if (a.role === "supervisor")
       return escalateMessage("retired Supervisor address — the historical recipient is preserved and the message is escalated");
     // The one named-but-unresolvable member. It documents the dead end instead of hiding it, and a
@@ -23221,8 +23368,8 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen = 
   }
   if (s.label === STEWARD_LABEL) return [unknownAbschnitt("wissen", "der Steward hat keinen Kontextplan")];
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
-    spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null }, s.sitz, eigen,
-    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), s.selbst?.geerbt, s.selbst?.jetzt.unteragenten ?? null);
+    spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null, jetzt: await jetztFassung(s) }, s.sitz, eigen,
+    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(s.selbst), s.selbst?.jetzt.unteragenten ?? null);
 }
 // WHO GETS THE DOOR LINES OUTSIDE FLEET'S REPO (server/sitz-wissen.ts#mitTuerenSkill): a seat a session opened (it holds a pass), a seat from a file and one of the
 // owner's agents. The plain Claude Code the owner starts from his window or the board gets nothing from Fleet's library until it is switched on (owner 1.11.: the own repo agent gets nothing from Fleet by default).
@@ -23241,10 +23388,13 @@ function packHashesDesAgenten(agent: AgentBezug | null | undefined): Readonly<Re
 // Belegung einer laufenden Session und ihr Spawn-Beleg (session-start.ts#SpawnBibliothek) — ohne sie ist es der Start einer neuen.
 // `dazu`: the packs the seat gave itself (Slot.selbst), read as the spawn reads them
 async function fassungSeatWissen(cwd: string, harness: string | null, wahl: BibliothekWahl | null,
-  laufend?: { slot: number; openedAt: number; spawn: SpawnBibliothek | null; compactionAt: number | null }, sitz: SitzStart | null = null,
+  laufend?: { slot: number; openedAt: number; spawn: SpawnBibliothek | null; compactionAt: number | null; jetzt?: JetztFassung | null }, sitz: SitzStart | null = null,
   eigen = false, dazu: readonly string[] = [], model: string | null = null, hashes: Readonly<Record<string, string>> | null = null,
   rollenPacks: readonly { id: string; text: string }[] = [], tueren = true, autoren: Readonly<Record<string, string>> = {},
   unteragenten: readonly string[] | null = null): Promise<FassungAbschnittEingang[]> {
+  // a pack the new start drops still holds in the running conversation until the restart (D2), whatever else the start carries
+  const nochGilt = laufend?.jetzt && harnessFamilie(harness ?? "claude") === "claude" ? laufend.jetzt.entfernt.map((pack) =>
+    textAbschnitt("wissen", `Slot.selbst · ${pack.id}`, pack.text, true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)) : [];
   try {
     const claude = harnessFamilie(harness ?? "claude") === "claude";
     const pi = harnessFamilie(harness ?? "claude") === "pi";
@@ -23255,24 +23405,30 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
     const aus = !an && !dazu.length && !unteragenten?.length;
     if (aus && !((claude || pi) && eigen))
       return [unknownAbschnitt("wissen", eigen ? "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"
-        : "Fleets Bibliothek ist für diese Session ausgeschaltet (beim Öffnen gewählt)")];
+        : "Fleets Bibliothek ist für diese Session ausgeschaltet (beim Öffnen gewählt)"), ...nochGilt];
     const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren, autoren, unteragenten);
     if (aus && !start.knowledge.packs.length)
-      return [unknownAbschnitt("wissen", "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst")];
+      return [unknownAbschnitt("wissen", "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"), ...nochGilt];
     // the block the conversation reads: the one of its first request until a compaction after the newest spawn (Claude Code);
     // pi appends the file on every spawn, so its block is effective as spawned.
+    // ...and a start set for the running conversation waits for its restart (server/einrichten-jetzt.ts): then only the blocks that change
+    // carry it (D2), the head when the packs change, and what the conversation reads already holds
+    const j = laufend && claude && start.text ? laufend.jetzt ?? null : null;
     const nichtWirksam = !laufend || !claude || !start.text ? undefined
+      : j ? (id: string | null) => (id === null ? j.aenderung.neu.length || j.aenderung.entfernt.length : j.aenderung.neu.includes(id)) ? j.marke : undefined
       : bibliothekNichtWirksam(laufend.spawn, sha256Of(start.text), laufend.compactionAt);
+    const uaNichtWirksam = j ? (j.aenderung.unteragenten ? j.marke : undefined) : typeof nichtWirksam === "string" ? nichtWirksam : undefined;
     return [...seatFassungAbschnitte(start.knowledge, claude, start.skillsDir, nichtWirksam, start.skillOrt),
+      ...nochGilt,
       // the subagents: their block stands in the start, each agent's text loads only when the seat calls it (server/unteragenten.ts)
       ...(start.unteragenten.length ? [textAbschnitt("wissen", "server/unteragenten.ts#unteragentenBlock", unteragentenBlock(start.unteragenten), false, undefined, undefined,
-        nichtWirksam ? `nicht wirksam: ${nichtWirksam}` : "wörtlich im Start: welche Subagenten der Sitz hat und wofür"),
+        uaNichtWirksam ? `nicht wirksam: ${uaNichtWirksam}` : "wörtlich im Start: welche Subagenten der Sitz hat und wofür"),
       ...start.unteragenten.map((a) => textAbschnitt("wissen", `${start.skillsDir ?? BELEGUNGSORDNER_PLATZ}/${agentPfad(a.id)}`, unteragentZeile(a), true, undefined, undefined,
         `Subagent: Claude Code liest die Datei beim Start; ihr Text (${Buffer.byteLength(a.text)} B) steht im Kontext des Subagenten, wenn der Sitz ihn ruft, nicht in seinem`))] : []),
       ...(start.leer.length ? [textAbschnitt("wissen", "server/sitz-reise.ts#leererPlatzZeilen", start.leer.join("\n"), false)] : []),
       ...(start.weggelassen.length ? [textAbschnitt("wissen", "server/datengrenze.ts#weggelassenZeile", start.weggelassen.join("\n"), false)] : [])];
   } catch (e) {
-    return [unknownAbschnitt("wissen", `seatKnowledgeFor: ${e instanceof Error ? e.message : String(e)}`)];
+    return [unknownAbschnitt("wissen", `seatKnowledgeFor: ${e instanceof Error ? e.message : String(e)}`), ...nochGilt];
   }
 }
 
@@ -23729,6 +23885,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
   // ROLE-RIGHTS-Zeile — die Rechte selbst kamen als Zusagen dazu und stehen unter „Darf“ wie jede Zusage.
   const gebildeteRolle = s.rolleStein ? rolleSteinBlock(s.rolleStein) : null;
   const zweckStart = zweckOhneRollentext(s.agentMd, s.rolleStein, STATE_DIR); // der Rollenstein trägt denselben Text schon
+  const jetztF = await jetztFassung(s); // a restart for einrichten wann jetzt is pending: which blocks change (D2)
   // DIE ROLLE EINES MITGEREISTEN SITZES (Slot.sitz.rolle): „Liest › Rolle“ nennt sie als Verweis — Kennung, Autor und ob
   // ihr Rechtebundel nur erbeten oder schon freigegeben ist. Erst nach einem eigenen Agenten mit Rolle, der seinen Stein ganz zeigt.
   const sitzRolleRef = !steine?.role && s.sitz?.rolle ? await sitzRolleDerDatei(STATE_DIR, s.sitz.konst, s.sitz.pos) : null;
@@ -23773,11 +23930,17 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
         : harnessFamilie(spawnPick.harness) !== "claude"
           ? `dieser Harness liest keine Agent-MD (nur Claude Code)`
           : "kein eigenes Profil gesetzt — die Session startet ohne Agent-MD"),
-    // the purpose its predecessor wrote (Slot.selbst): in Claude Code's and pi's appended start, on every other harness in the succession brief
+    // the purpose its predecessor wrote (Slot.selbst): in Claude Code's and pi's appended start, on every other harness in the succession brief;
+    // ...one this session wrote itself with wann jetzt names it as its author (D8)
     ...(s.selbst?.jetzt.zweck
-      ? [textAbschnitt("zweck", harnessFamilie(spawnPick.harness) === "claude" || pi
+      ? [textAbschnitt("zweck", zweckVonDir(s.selbst) ? "Slot.selbst (von dieser Session selbst geschrieben, POST /api/self/einrichten wann jetzt)"
+        : harnessFamilie(spawnPick.harness) === "claude" || pi
         ? "Slot.selbst (von der Vorgängerin geschrieben, POST /api/self/einrichten)"
-        : "Slot.selbst (von der Vorgängerin geschrieben, im Übergabebrief)", zweckBlock(s.selbst.jetzt.zweck), true)] : []),
+        : "Slot.selbst (von der Vorgängerin geschrieben, im Übergabebrief)", zweckBlock(s.selbst.jetzt.zweck, zweckVonDir(s.selbst)), true, undefined, undefined,
+        jetztF?.aenderung.zweck ? `nicht wirksam: ${jetztF.marke}` : undefined)] : []),
+    // ...and the purpose the new start drops still holds in the running conversation until the restart (D2)
+    ...(jetztF?.aenderung.zweck && !s.selbst?.jetzt.zweck && s.selbst?.laeuft?.zweck
+      ? [textAbschnitt("zweck", "Slot.selbst (das laufende Gespräch)", zweckBlock(s.selbst.laeuft.zweck), true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)] : []),
   ];
   const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null);
   const claudeCode = harnessFamilie(spawnPick.harness) === "claude" && s.cwd
@@ -29948,7 +30111,7 @@ const postfachVersuche = new PostfachVersuche(POSTFACH_TICK_MS);
 
 function postfachSenderLabel(a: MessageAddress): string {
   if (a.kind === "program") return `Program ${a.id}`;
-  if (a.kind === "role") return a.role === "owner" ? POSTFACH_OWNER_LABEL
+  if (a.kind === "role") return a.role === "owner" ? POSTFACH_OWNER_LABEL : a.role === "fleet" ? POSTFACH_FLEET_LABEL
     : a.role === "orchestrator" ? "Orchestrator" : `Role ${a.role}`;
   if (a.kind === "remote") return `Fleet ${a.fleet} Slot ${a.slot}`;
   return `${a.kind === "lane" ? "Lane" : "Session"} Slot ${a.slot}`;
@@ -50056,6 +50219,8 @@ pruneClarifications();
 // back is refused at boot rather than left pointing at a slot number someone else may now hold.
 reconcileAttention();
 pruneAttention();
+// a restart for einrichten wann jetzt that this server's predecessor still owed (D3)
+await armeEinrichtenJetzt();
 // a task dispatched just before shutdown is persisted as `sent` pointing at a slot; if that
 // slot didn't come back as a live lane (worktree removed out-of-band, pane gone), requeue it
 // instead of leaving it "sent" forever with nothing running
@@ -54910,6 +55075,20 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         }
       }
       if (s.openedAt !== p.openedAt) return json({ error: "this slot has another occupant now" }, 409);
+      // NOW (server/einrichten-jetzt.ts): the new start holds for this occupancy after a restart in the same conversation, which Fleet makes
+      // when the running turn ends. Claude Code alone renders a resumed prompt fresh (--system-prompt-snapshot off).
+      if (er.jetzt) {
+        if (harnessOf(s.harness).id !== "claude" || !IS_CLAUDE)
+          return json({ error: "wann jetzt needs Claude Code, which can read a new start block in the same conversation — on this harness it holds from your succession (leave wann out)" }, 409);
+        // against the start the conversation reads: a restart still pending means it reads the start before that door (D2)
+        const ausstehend = jetztAusstehend(s);
+        const zeilen = einrichtenZeilen(laufenderStart(s.selbst, ausstehend), er.naechster, standard);
+        if (!zeilen.length && !ausstehend) return json({ ok: true, ...ansicht(s.selbst), gilt: "now: nothing differs from the start this conversation reads — no restart" });
+        s.selbst = mitJetzt(s.selbst, er.naechster, Date.now(), ausstehend);
+        await saveStateNow();
+        void einrichtenJetztNachDerRunde(s, p.openedAt, s.selbst.frisch!, zeilen);
+        return json({ ok: true, ...ansicht(s.selbst), zeilen, gilt: JETZT_GILT });
+      }
       s.selbst = mitNaechstem(s.selbst, er.naechster);
       await saveStateNow();
       return json({ ok: true, ...ansicht(s.selbst) });
@@ -56872,7 +57051,9 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // (`selbst`): Info → Setup compares the two as the start window compares a start with normal (src/start-brief.ts#gegenVorgaengerin)
       const vorgaengerin = anlass === "laufend" && s.openedAt && s.selbst ? holeVorgaengerin(STATE_DIR, s.id, s.openedAt) : null;
       const selbstTeil = { ...(vorgaengerin ? { vorgaengerin } : {}), ...(s.selbst ? { selbst: s.selbst } : {}) };
-      if (anlass === "laufend" && s.openedAt) {
+      // ...except while a start set for the running conversation waits for its restart (server/einrichten-jetzt.ts): then the new start is
+      // reckoned, and each block it changes says it does not hold yet; the restart holds it
+      if (anlass === "laufend" && s.openedAt && !jetztAusstehend(s)) {
         const gehalten = holeFassung(STATE_DIR, s.id, s.openedAt);
         // Schwelle und Warmhalten gehören dem Slot und dürfen sich nach dem Start ändern: sie stehen, wie sie jetzt gelten, und
         // `nachgefuehrt` nennt, was sich seit dem Start bewegt hat (dann ist der Hash ein anderer als der des Starts)
@@ -59934,7 +60115,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { armeEinrichtenJetzt, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

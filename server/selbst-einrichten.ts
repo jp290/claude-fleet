@@ -27,6 +27,14 @@ export interface SlotSelbst {
   readonly neu: readonly string[];
   /** Packs, die diese Belegung von der Session erbte, die sie öffnete: Pack-Id → ihr wahrer Autor („the session in slot N“); nur der Start des Kindes liest es */
   readonly geerbt?: Readonly<Record<string, string>>;
+  /** die Zeit der letzten Tür mit `wann: "jetzt"`: diese Belegung liest ihren Start nach jedem Neustart frisch (server/einrichten-jetzt.ts) */
+  readonly frisch?: number;
+  /** der Start, den das laufende Gespräch liest, solange ein Neustart für `frisch` aussteht: gesetzt bei der ersten Tür mit `wann: "jetzt"`,
+   *  behalten bei einer weiteren vor dem Neustart. Er steht im Zustand, damit ein Neustart des Fleet-Servers weiß, was sich ändert (D2, D3). */
+  readonly laeuft?: SelbstStart;
+  /** die Steine, die diese Belegung sich selbst mit `wann: "jetzt"` schrieb, je Stein ein Wort („purpose“, Pack-Ids): ihr Start nennt sie als
+   *  Autorin, nicht die Vorgängerin (D8). Die Nachfolgerin erbt es nicht: für sie schrieb sie die Vorgängerin. */
+  readonly vonDir?: readonly string[];
 }
 
 export const ZWECK_MAX_BYTES = MAX_AGENTMD_BYTES;
@@ -35,8 +43,28 @@ const leer = (x: SelbstStart): boolean => !x.packs.length && x.zweck === null &&
 const mitWahl = (x: SelbstStart, u: readonly string[] | undefined): SelbstStart =>
   u === undefined ? { packs: x.packs, zweck: x.zweck } : { packs: x.packs, zweck: x.zweck, unteragenten: [...u] };
 
-/** Der Block im Systemzusatz. Er sagt, wer ihn schrieb: nicht der Owner, sondern die Vorgängerin. */
-export const zweckBlock = (zweck: string): string => `PURPOSE (written for you by your predecessor in this slot):\n${zweck}`;
+/** Der Block im Systemzusatz. Er sagt, wer ihn schrieb: nicht der Owner, sondern die Vorgängerin, oder die Session selbst in diesem Gespräch
+ *  (`vonDir`, nach `wann: "jetzt"`). */
+export const zweckBlock = (zweck: string, vonDir = false): string =>
+  `PURPOSE (${vonDir ? "written by you in this conversation, POST /api/self/einrichten wann jetzt" : "written for you by your predecessor in this slot"}):\n${zweck}`;
+/** Der Autor eines Packs, den sich die Session selbst mit `wann: "jetzt"` gab, in ihrem eigenen Start. */
+export const SELBST_AUTOR = "you, in this conversation (POST /api/self/einrichten, wann jetzt)";
+/** Schrieb diese Belegung ihren Zweck selbst? */
+export const zweckVonDir = (s: SlotSelbst | null | undefined): boolean => !!s?.vonDir?.includes("purpose");
+/** Die Autoren der Packs im Start dieser Belegung, die nicht aus der Bibliothek kommen: geerbte nennen ihre Öffnerin, selbst geschriebene die
+ *  Session; was fehlt, nennt der Start „your predecessor in this slot“. */
+export function autorenDesStarts(s: SlotSelbst | null | undefined): Readonly<Record<string, string>> {
+  const eigene = (s?.vonDir ?? []).filter((w) => w !== "purpose" && s!.jetzt.packs.includes(w));
+  return { ...(s?.geerbt ?? {}), ...Object.fromEntries(eigene.map((id) => [id, SELBST_AUTOR])) };
+}
+
+/** Der Slot, wenn ein Neustart dieser Belegung ein NEUES Gespräch beginnt (kein Transkript, D10): wer dann liest, schrieb die Steine nicht in
+ *  diesem Gespräch, also nennt sein Start sie wie nach einer Nachfolge („your predecessor“). Alles andere bleibt. Rein. */
+export function ohneVonDir(s: SlotSelbst): SlotSelbst {
+  if (!s.vonDir) return s;
+  const { vonDir: _weg, ...rest } = s;
+  return rest;
+}
 
 /** Der Autor jeder + Zeile, die eine Vorgängerin ihrem Nachfolger gibt (Owner 2026-10-26: „[Zitat entfernt]“). */
 export const NACHFOLGE_AUTOR = "your predecessor in this slot";
@@ -59,11 +87,14 @@ export function nachfolgeSteineBlock(steine: readonly NachfolgeStein[]): string 
  *  Feld bleibt, wie es für die Nachfolgerin steht. Ob jede Id ein Pack ist, den dieser Sitz bekommen kann, prüft der Server (packAuswahlFehlt),
  *  ob jede Rolle eine ist, die er öffnen dürfte, ebenso (rolleSteinDerTuer). */
 export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null):
-  { ok: true; naechster: SelbstStart } | { ok: false; error: string } {
+  { ok: true; naechster: SelbstStart; jetzt: boolean } | { ok: false; error: string } {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
-  const fremd = b ? Object.keys(b).filter((k) => k !== "purpose" && k !== "packs" && k !== "subagents") : [];
+  const fremd = b ? Object.keys(b).filter((k) => k !== "purpose" && k !== "packs" && k !== "subagents" && k !== "wann") : [];
   if (fremd.length) return { ok: false, error: `this door only adds text — it reads purpose, packs and subagents, never ${fremd.join(", ")} (rights, model, hooks and MCP are the owner's)` };
-  if (!b || !("purpose" in b || "packs" in b || "subagents" in b)) return { ok: false, error: 'expected { "purpose": text | null, "packs": [pack ids], "subagents": [role ids] | null } — one of them at least' };
+  if (b && b.wann !== undefined && b.wann !== "jetzt" && b.wann !== "naechster")
+    return { ok: false, error: 'wann is "jetzt" (this conversation, after a restart when this turn ends) or "naechster" (your successor, the default)' };
+  const jetzt = b?.wann === "jetzt";
+  if (!b || !("purpose" in b || "packs" in b || "subagents" in b) && !jetzt) return { ok: false, error: 'expected { "purpose": text | null, "packs": [pack ids], "subagents": [role ids] | null } — one of them at least' };
   const bisher = s ? s.naechster ?? s.jetzt : LEER;
   let zweck = bisher.zweck;
   if ("purpose" in b) {
@@ -87,7 +118,7 @@ export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null):
       unteragenten = u.wahl;
     }
   }
-  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck }, unteragenten) };
+  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck }, unteragenten), jetzt };
 }
 
 /** Der Slot nach der Tür: `naechster` steht, solange er sich von `jetzt` unterscheidet; null, wenn nichts mehr gesetzt ist. */
@@ -95,8 +126,24 @@ export function mitNaechstem(s: SlotSelbst | null, naechster: SelbstStart): Slot
   const jetzt = s?.jetzt ?? LEER;
   const gleich = gleicherStart(jetzt, naechster);
   if (leer(jetzt) && gleich) return null;
-  return { jetzt, naechster: gleich ? null : naechster, neu: s?.neu ?? [], ...(s?.geerbt ? { geerbt: s.geerbt } : {}) };
+  return { jetzt, naechster: gleich ? null : naechster, neu: s?.neu ?? [], ...(s?.geerbt ? { geerbt: s.geerbt } : {}), ...(s?.frisch ? { frisch: s.frisch } : {}),
+    ...(s?.laeuft ? { laeuft: s.laeuft } : {}), ...(s?.vonDir ? { vonDir: s.vonDir } : {}) };
 }
+/** Der Slot nach der Tür mit `wann: "jetzt"`: der neue Start gilt für diese Belegung (und bleibt der nächste), `neu` zählt dazu, was sie sich
+ *  gab, und `frisch` ist die Zeit der Tür. Ein geerbter Pack, den der neue Start nicht mehr trägt, verliert seinen Autor. Rein. */
+export function mitJetzt(s: SlotSelbst | null, start: SelbstStart, am: number, ausstehend = false): SlotSelbst {
+  const vorher = s?.jetzt ?? LEER;
+  const neu = [...new Set([...(s?.neu ?? []), ...neuGegenueber(start, vorher)])];
+  const geerbt = s?.geerbt ? Object.fromEntries(Object.entries(s.geerbt).filter(([id]) => start.packs.includes(id))) : {};
+  // `ausstehend`: ein früherer Neustart wartet noch, das Gespräch liest also weiter den Start vor jener Tür
+  const laeuft = ausstehend && s?.laeuft ? s.laeuft : vorher;
+  // die Steine, die sie sich selbst schrieb (D8): die neuen dieser Tür und die früheren, die der Start noch trägt
+  const vonDir = [...new Set([...(s?.vonDir ?? []).filter((w) => w === "purpose" ? start.zweck !== null : start.packs.includes(w)),
+    ...neuGegenueber(start, vorher).filter((w) => !w.startsWith("subagent:"))])];
+  return { jetzt: start, naechster: null, neu, ...(Object.keys(geerbt).length ? { geerbt } : {}), frisch: am, laeuft, ...(vonDir.length ? { vonDir } : {}) };
+}
+/** Der Start, den das laufende Gespräch liest: bei einem ausstehenden Neustart `laeuft`, sonst `jetzt`. Rein. */
+export const laufenderStart = (s: SlotSelbst | null, ausstehend: boolean): SelbstStart => (ausstehend ? s?.laeuft : undefined) ?? s?.jetzt ?? LEER;
 const gleicherStart = (a: SelbstStart, b: SelbstStart): boolean => a.zweck === b.zweck && a.packs.join("\n") === b.packs.join("\n")
   && (a.unteragenten === undefined) === (b.unteragenten === undefined) && (a.unteragenten ?? []).join("\n") === (b.unteragenten ?? []).join("\n");
 
@@ -189,5 +236,10 @@ export function slotSelbstGeladen(raw: unknown): SlotSelbst | null {
   const neu = Array.isArray(r.neu) && r.neu.every((w) => typeof w === "string") ? r.neu as string[] : [];
   const g = r.geerbt && typeof r.geerbt === "object" && !Array.isArray(r.geerbt) ? Object.entries(r.geerbt as Record<string, unknown>)
     .filter(([id, von]) => jetzt.packs.includes(id) && typeof von === "string") as [string, string][] : [];
-  return { jetzt, naechster, neu, ...(g.length ? { geerbt: Object.fromEntries(g) } : {}) };
+  const frisch = typeof r.frisch === "number" && Number.isFinite(r.frisch) && r.frisch > 0 ? r.frisch : null;
+  const laeuft = frisch && r.laeuft !== undefined ? start(r.laeuft) : null;
+  const vonDir = Array.isArray(r.vonDir) ? (r.vonDir as unknown[]).filter((w): w is string => typeof w === "string"
+    && (w === "purpose" ? jetzt.zweck !== null : jetzt.packs.includes(w))) : [];
+  return { jetzt, naechster, neu, ...(g.length ? { geerbt: Object.fromEntries(g) } : {}), ...(frisch ? { frisch } : {}), ...(laeuft ? { laeuft } : {}),
+    ...(vonDir.length ? { vonDir } : {}) };
 }

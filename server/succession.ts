@@ -558,7 +558,8 @@ function hintTextOhneMoment(f: HintFacts): string {
 }
 // DIE KORREKTUR GEHÖRT IN DEN PACK (Owner 5.11. ~10:45: „[Zitat entfernt]“). Zwischen
 // Korrektur und Pack fällt sie durch (Probe 5.11.: 0 von 3 Sitzen schrieben im selben Zug, mit dem Satz im Start wie ohne); die Übergabe kommt von selbst
-// und braucht keine Erkennung. Getippt: kein Anführungszeichen, kein Apostroph.
+// und braucht keine Erkennung. Gemessen 6.11. (docs/packs/proben/korrektur-satz.md, Haiku low, je 5): ein Sitz, zweimal korrigiert und nur im
+// Notizbuch, schreibt am Schwellen-Hinweis mit dem Halbsatz 5/5 einen Pack vor succeed, ohne ihn 0/5. Getippt: kein Anführungszeichen, kein Apostroph.
 export const CORRECTED_IN_A_PACK = "Before you do: is everything you were corrected on in a pack, not only in your notebook?";
 // DER NATÜRLICHE PUNKT (Owner 01.11.: „[Zitat entfernt]“): früh und an einer Pause, nie durch Weiterlaufen bis zur Obergrenze.
 const NATURAL_BREAK = "at your next natural break (when your current order is reported, or at a finished, committed step inside the work)";

@@ -350,8 +350,10 @@ export function mitTuerenSkill(gewaehlt: SeatKnowledge, register: SeatKnowledge)
  *  laufenden Unterhaltung (noch) nicht gilt — dann sagt die Fassung nicht „wörtlich im Start“. `skillOrt`: wo die Skills
  *  dieses Harness liegen (server/sitz-wissen.ts#SkillOrt) — für Claude Code im --add-dir-Ordner, für pi in `skills/`
  *  seines Agent-Verzeichnisses oder, ohne eins (pi, pi-unfenced), im Ordner der Belegung (`pi --skill`); null = ein Harness, der weder Start-Block noch Skills liest (codex). */
-export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsDir: string | null, nichtWirksam?: string,
-  skillOrt: SkillOrt | null = null): FassungAbschnittEingang[] {
+export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsDir: string | null,
+  nichtWirksamFuer?: string | ((packId: string | null) => string | undefined), skillOrt: SkillOrt | null = null): FassungAbschnittEingang[] {
+  // one reason for the whole block, or one per block (null = the head): a restart for einrichten wann jetzt marks only what changes
+  const nw = (id: string | null): string | undefined => typeof nichtWirksamFuer === "function" ? nichtWirksamFuer(id) : nichtWirksamFuer;
   if (!claude && skillOrt === null) {
     // Ein Harness ohne Fleets Systemprompt bekommt die Steine seiner Vorgängerin im Übergabebrief, nicht als Start-Block
     // (Owner 2026-10-26: „[Zitat entfernt]“).
@@ -375,9 +377,9 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
     : piBasis ?? BELEGUNGSORDNER_PLATZ;
   return [
     textAbschnitt("wissen", "server/sitz-wissen.ts#renderSeatStart", headOf(k, claude), false, undefined, undefined,
-      nichtWirksam ? `nicht wirksam: ${nichtWirksam}` : undefined),
+      nw(null) ? `nicht wirksam: ${nw(null)}` : undefined),
     ...box.map((pack) => textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
-      boxBlock(pack), true, undefined, undefined, nichtWirksam ? `nicht wirksam: ${nichtWirksam}`
+      boxBlock(pack), true, undefined, undefined, nw(pack.id) ? `nicht wirksam: ${nw(pack.id)}`
         : `wörtlich im Start: ${SEAT_BOX[pack.id] ?? (pack.privat ? `ein eigener Pack, gewählt${geaendertZeile(pack)}` : pack.mitgereist ? "ein Pack aus einer importierten Setup-Datei, gewählt" : pack.zurWahl ? "ein Pack zur Wahl, gewählt" : pack.projekt ? "aus dem Register dieses Repos (.fleet/context-packs.json), wie eine Lane es liest" : "so mitgereist")}`)),
     ...skills.map((pack) => textAbschnitt("wissen", `${skillsPfad}/${pack.id}/SKILL.md\n`
       + pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
@@ -390,8 +392,10 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
  *  Unterhaltung fest und behält ihn nach --resume, bis sie kompaktiert wird (code.claude.com/docs/en/cli-reference, „System
  *  prompt flags in resumed conversations“). Ein frischer Start liest seinen Block; ein fortgesetzter den des ersten Starts,
  *  oder — nach einer Kompaktierung seit dem letzten Spawn — den, den dieser angehängt hat. */
-export function bibliothekBeimSpawn(prior: SpawnBibliothek | null, resume: boolean, sha: string, compactionAt: number | null, am: number): SpawnBibliothek {
-  const wirksam = !resume ? sha : prior && compactionAt !== null && compactionAt > prior.am ? prior.zuletzt : prior?.wirksam ?? null;
+export function bibliothekBeimSpawn(prior: SpawnBibliothek | null, resume: boolean, sha: string, compactionAt: number | null, am: number,
+  frisch = false): SpawnBibliothek {
+  // `frisch`: the line carries --system-prompt-snapshot off (server/einrichten-jetzt.ts), so a resumed conversation reads this block too
+  const wirksam = !resume || frisch ? sha : prior && compactionAt !== null && compactionAt > prior.am ? prior.zuletzt : prior?.wirksam ?? null;
   return { wirksam, zuletzt: sha, am };
 }
 /** Warum der Block `sha` in der laufenden Unterhaltung nicht gilt; undefined, wenn er gilt. */

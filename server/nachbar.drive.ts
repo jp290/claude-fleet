@@ -8,10 +8,12 @@ import { stirbMitEltern } from "./eltern-wache";
 const eltern = Number(process.env.FLEET_NACHBAR_ELTERN) || process.ppid;
 const stateDir = process.env.FLEET_STATE_DIR;
 if (!stateDir || !process.env.FLEET_PORT || !process.env.FLEET_TOKEN) throw new Error("FLEET_STATE_DIR, FLEET_PORT und FLEET_TOKEN fehlen");
-const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, tickPostfachZustellung, slotFrom, meldeNachbarProbleme, abnahmeTick, tickGit, GIT_TICK_MS, tickMigrate, tickParkedSends, pollStreams } = await import("../server");
+const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, armeEinrichtenJetzt, tickPostfachZustellung, slotFrom, meldeNachbarProbleme, abnahmeTick, tickGit, GIT_TICK_MS, tickMigrate, tickParkedSends, pollStreams } = await import("../server");
 await loadStateAndReap(join(stateDir, "fleet.json"));
 await settleBranchBook();
 adoptTokens();
+// wie der echte Start: ein Neustart für einrichten wann jetzt, den der Server davor noch schuldete (server.ts#armeEinrichtenJetzt)
+await armeEinrichtenJetzt();
 const server = Bun.serve(serveOptions as Parameters<typeof Bun.serve>[0]);
 // stirbt der Testlauf, ohne zu räumen (Zeitgrenze, SIGKILL), geht der Nachbar mit, statt als Waise weiterzulauschen
 stirbMitEltern(eltern);

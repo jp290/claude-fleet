@@ -1,4 +1,5 @@
-// DER START DER ORCHESTRATORIN — Richtung, Rolle, Systemkonzept und fünf Packs, mehr nicht.
+// DER START DER ORCHESTRATORIN — Richtung, Rolle, Systemkonzept und ihre Packs, mehr nicht: fünf ganz oder bis auf zwei Abschnitte, von
+// einem sechsten nur der Abschnitt, den sie bei jeder Bitte braucht, und der Instanzweg als Abschnitt seiner Quelle (ORCHESTRATOR_PACK_QUELLEN).
 //
 // Der Owner will, dass sie mit einem kleinen, lesbaren Setup startet statt mit Rollenkarte, Box und
 // Rollen-Render (TASK.md, Runde 1; vierte Fassung, Runde 4). Die acht Texte liegen im Repo und
@@ -6,22 +7,36 @@
 // Fassung rufen dieselbe Lesefunktion, damit „was du siehst“ und „was startet“ dieselben Bytes sind.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { sectionAt } from "../context-sections";
 import { liesEigenePacks, PRIVATER_OWNER_PACK_ID } from "./eigene-packs";
 
 /** Der erste Startteil: die Richtung, in der die Orchestratorin arbeitet. */
 export const ORCHESTRATOR_DIRECTION_PATH = "docs/start/direction.md";
 export const ORCHESTRATOR_ROLE_PATH = "docs/start/orchestrator.md";
 export const ORCHESTRATOR_START_PATH = "docs/start/system-concept.md";
-/** die fünf allgemeinen Packs aus dem Repo; `writing-for-agents` bleibt ein Verweis der Rolle. Der private Teil des Owners
+/** die allgemeinen Packs aus dem Repo, je mit dem Teil, den ihr Start liest; `writing-for-agents` bleibt ein Verweis der Rolle. Der private Teil des Owners
  *  (working-with-this-owner) liegt NICHT hier: die Orchestratorin schreibt ihn selbst durch POST /api/self/packs in Fleet's
  *  Zustandsordner, und ihr Start liest ihn dort, wenn er existiert (owner 26.10.). */
-export const ORCHESTRATOR_PACK_PATHS = [
-  "docs/packs/setting-up-agents.md",
-  "docs/packs/working-with-the-owner.md",
-  "docs/packs/how-fleet-remembers.md",
-  "docs/packs/who-it-is-for.md",
-  "docs/packs/sharpening-an-order.md",
-] as const;
+/** Je Pack, was ihr Start von ihm liest (Entscheid der Orchestratorin 6.11. zu Frage 3, Bau 7): `nur` = dieser eine Abschnitt, unter dem
+ *  Titel seines Packs; `ohne` = der Pack ohne diese Abschnitte. Der Wortlaut bleibt der der Datei, geschnitten wird nur an Überschriften.
+ *  „Where a request goes“ fällt bei jeder Bitte des Owners an und gehört darum in den Start; „[Zitat entfernt]“ und „[Zitat entfernt]“
+ *   braucht sie nur beim Messen und Öffnen, und andere Sitze tragen setting-up-agents weiter ganz. */
+/** `anker` = nur dieser Abschnitt einer Datei, die kein Pack ist, so wie das Register (.fleet/context-packs.json) ihn schneidet
+ *  (`sectionAt`), ohne fremden Titel: so liest sie den Instanzweg (`owner-instanzweg`), den ihre Probe als tragend gemessen hat. */
+export interface OrchestratorPackQuelle { readonly pfad: string; readonly nur?: string; readonly ohne?: readonly string[]; readonly anker?: string;
+  /** die Kennung im Register (.fleet/context-packs.json), unter der ein Abschnitt reist, dessen Datei kein Pack ist (server/setup-datei.ts) */
+  readonly register?: string }
+export const ORCHESTRATOR_PACK_QUELLEN: readonly OrchestratorPackQuelle[] = [
+  { pfad: "docs/packs/setting-up-agents.md", ohne: ["## Seeing what a start costs", "## Two examples"] },
+  { pfad: "docs/packs/operating-a-constellation.md", nur: "## Where a request goes" },
+  { pfad: "docs/messungen/2026-10-04-pruefung-owner-gespraech-r1-r5.md", anker: "### Source section for the pack: working on another instance",
+    register: "owner-instanzweg" },
+  { pfad: "docs/packs/working-with-the-owner.md" },
+  { pfad: "docs/packs/how-fleet-remembers.md" },
+  { pfad: "docs/packs/who-it-is-for.md" },
+  { pfad: "docs/packs/sharpening-an-order.md" },
+];
+export const ORCHESTRATOR_PACK_PATHS: readonly string[] = ORCHESTRATOR_PACK_QUELLEN.map((quelle) => quelle.pfad);
 
 export interface OrchestratorStartDatei {
   readonly id: string;
@@ -43,7 +58,7 @@ export interface OrchestratorStartTeile {
   readonly direction: OrchestratorStartDatei | null;
   readonly rolle: OrchestratorStartDatei | null;
   readonly start: OrchestratorStartDatei | null;
-  /** the five general packs, then the owner's private pack when it exists (never null for the private one) */
+  /** the general packs (each as its start reads it), then the owner's private pack when it exists (never null for the private one) */
   readonly packs: readonly (OrchestratorStartDatei | null)[];
   /** warum eine Datei fehlt; leer = direction, role, system concept and the five general packs are read. A missing private pack is
    *  not a gap: without it the start is complete and says nothing is missing (owner 26.10.). */
@@ -57,6 +72,27 @@ function lese(repoRoot: string, id: string, pfad: string): OrchestratorStartDate
   } catch {
     return null;
   }
+}
+
+/** Der Teil eines Packs, den ihr Start liest: ganz, ein Abschnitt unter dem Titel des Packs, oder ohne genannte Abschnitte. Ein `nur`, dessen
+ *  Überschrift fehlt, ist eine Lücke (null), nie der ganze Pack; ein `ohne`, dessen Überschrift fehlt, schneidet nichts. Rein. */
+export function orchestratorPackTeil(text: string, quelle: OrchestratorPackQuelle): string | null {
+  if (quelle.anker) {
+    const abschnitt = sectionAt(text, quelle.pfad, quelle.anker);
+    return abschnitt ? `${abschnitt.trimEnd()}\n` : null;
+  }
+  if (quelle.nur) {
+    const abschnitt = orchestratorRoleSection(text, quelle.nur);
+    if (!abschnitt) return null;
+    const titel = text.split("\n").find((zeile) => /^# /.test(zeile));
+    return `${titel ? `${titel}\n\n` : ""}${abschnitt}\n`;
+  }
+  let rest = text;
+  for (const ueberschrift of quelle.ohne ?? []) {
+    const abschnitt = orchestratorRoleSection(rest, ueberschrift);
+    if (abschnitt) rest = rest.replace(abschnitt, "");
+  }
+  return rest === text ? text : `${rest.replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 
 /** Die Texte in ihrer Ordnung, die fehlenden ausgelassen (für Fassung und Beleg). */
@@ -79,13 +115,21 @@ export function readOrchestratorStartParts(repoRoot: string, stateDir: string | 
   const direction = lese(repoRoot, "direction", ORCHESTRATOR_DIRECTION_PATH);
   const rolle = lese(repoRoot, "rolle", ORCHESTRATOR_ROLE_PATH);
   const start = lese(repoRoot, "start", ORCHESTRATOR_START_PATH);
-  const allgemein = ORCHESTRATOR_PACK_PATHS.map((pfad, index) => lese(repoRoot, `pack-${index + 1}`, pfad));
+  const allgemein = ORCHESTRATOR_PACK_QUELLEN.map((quelle, index) => {
+    const datei = lese(repoRoot, `pack-${index + 1}`, quelle.pfad);
+    const teil = datei ? orchestratorPackTeil(datei.text, quelle) : null;
+    return datei && teil !== null ? { ...datei, text: teil, bytes: Buffer.byteLength(teil) } : null;
+  });
   const privat = privaterOwnerPack(stateDir), packs = [...allgemein, ...(privat ? [privat] : [])];
   const fehlt: string[] = [];
   if (!direction) fehlt.push(ORCHESTRATOR_DIRECTION_PATH);
   if (!rolle) fehlt.push(ORCHESTRATOR_ROLE_PATH);
   if (!start) fehlt.push(ORCHESTRATOR_START_PATH);
-  for (const [index, pack] of allgemein.entries()) if (!pack) fehlt.push(ORCHESTRATOR_PACK_PATHS[index]!);
+  for (const [index, pack] of allgemein.entries()) if (!pack) {
+    const quelle = ORCHESTRATOR_PACK_QUELLEN[index]!;
+    const teil = quelle.nur ?? quelle.anker;
+    fehlt.push(teil ? `${quelle.pfad} ${teil}` : quelle.pfad);
+  }
   return { direction, rolle, start, packs, fehlt };
 }
 

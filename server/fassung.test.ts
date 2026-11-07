@@ -7,6 +7,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { anatomieAusTranskript } from "./claude-code-anatomie";
+import { ORCHESTRATOR_DIRECTION_PATH, ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_PACK_QUELLEN, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH,
+  orchestratorPackTeil, readOrchestratorStartParts } from "./orchestrator-start";
 import { baueFassung, fuehreNach, LIEST_REIHENFOLGE, textAbschnitt, unknownAbschnitt, type FassungEingang } from "./fassung";
 
 const ROOT = join(import.meta.dir, "..");
@@ -206,12 +208,11 @@ describe("die Startbytes der übrigen Rollen bleiben", () => {
     }
   }, 75_000);
 
-  test("die Orchestratorin bekommt Richtung, Rolle, Systemkonzept und fünf Packs — nicht mehr die Rollenkarte", async () => {
+  test("die Orchestratorin bekommt Richtung, Rolle, Systemkonzept und ihre Packs, je wie ihr Start sie liest — nicht mehr die Rollenkarte", async () => {
     const dir = mkdtempSync(join(tmpdir(), "orchestrator-start-"));
     const out = join(dir, "out.json");
-    const pfade = ["docs/start/direction.md", "docs/start/orchestrator.md", "docs/start/system-concept.md",
-      "docs/packs/setting-up-agents.md", "docs/packs/working-with-the-owner.md", "docs/packs/how-fleet-remembers.md",
-      "docs/packs/who-it-is-for.md", "docs/packs/sharpening-an-order.md"];
+    // die Pfade nennt das Modul (ein Pack kann nur zum Teil gelesen werden, der Instanzweg steht in einer Messnotiz)
+    const pfade = [ORCHESTRATOR_DIRECTION_PATH, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH, ...ORCHESTRATOR_PACK_PATHS];
     // DER PLAN BRAUCHT EINEN EIGENEN BAUM MIT EINEM ZWEIG: der Merge-Check prüft einen Checkout,
     // dem der Integrationszweig fehlen darf. Die acht Texte (und das Manifest, das die fünf Packs
     // registriert) werden aus dem Checkout in ein kleines Repo kopiert und dort committet; so fragt
@@ -272,7 +273,10 @@ describe("die Startbytes der übrigen Rollen bleiben", () => {
         plan: { fassungsHash: string; sessionAgents: { text: string; bytes: number; parts: { path: string | null }[] } };
         receipts: { hash: string }[];
       };
-      const texte = pfade.map((pfad) => readFileSync(join(ROOT, pfad), "utf8"));
+      const texte = pfade.map((pfad) => {
+        const text = readFileSync(join(ROOT, pfad), "utf8"), quelle = ORCHESTRATOR_PACK_QUELLEN.find((q) => q.pfad === pfad);
+        return quelle ? orchestratorPackTeil(text, quelle)! : text;
+      });
       // Die acht Startteile zuerst, dann der an die Position gebundene Leser-Zeiger der Owner-Korrekturen.
       expect(got.brief.startsWith(`${texte.join("\n\n")}\n\nOWNER-KORREKTUREN:`)).toBe(true);
       expect(got.brief).toContain("vor deinem ersten Akt");
@@ -574,11 +578,11 @@ describe("Liest stimmt mit dem Transkript überein", () => {
       // DIE ORCHESTRATORIN LÄDT IHREN NEUEN START: Richtung, Rolle, Systemkonzept und fünf Packs,
       // dazu die globalen Regeln und ihr Gedächtnis. Kein Rollen-Render und kein Projekt-Monolith.
       const startRolle = ["docs/start/direction.md", "docs/start/orchestrator.md"].map((pfad) => ({ pfad: join(ROOT, pfad) }));
-      const startWissen = ["docs/start/system-concept.md", "docs/packs/setting-up-agents.md",
-        "docs/packs/working-with-the-owner.md", "docs/packs/how-fleet-remembers.md",
-        "docs/packs/who-it-is-for.md", "docs/packs/sharpening-an-order.md"].map((pfad) => ({ pfad: join(ROOT, pfad) }));
+      // Systemkonzept und Packs mit dem Teil, den ihr Start liest (server/orchestrator-start.ts#ORCHESTRATOR_PACK_QUELLEN)
+      const teile = readOrchestratorStartParts(ROOT);
+      const startWissen = [teile.start!, ...teile.packs.map((pack) => pack!)].map((d) => ({ path: join(ROOT, d.pfad), content: d.text }));
       expect(got.orch!.dateien).toEqual(transkript([...mitInhalt(startRolle), ...mitInhalt(geladen.orch),
-        ...mitInhalt(startWissen), datei(memOrch)]));
+        ...startWissen, datei(memOrch)]));
       expect(got.lane!.dateien).toEqual(transkript(mitInhalt(geladen.lane)));
       expect(got.free!.dateien).toEqual(transkript([...mitInhalt(geladen.free), datei(memFree)]));
       // die Session im Server-Checkout lädt nie das CLAUDE.md, das dort liegt (ob die AGENTS.md lädt, hängt am Home: s. o.)

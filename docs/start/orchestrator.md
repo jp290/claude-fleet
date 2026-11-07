@@ -85,6 +85,8 @@ Comes with your start: the direction, the system concept and the packs your star
 
 Read when you need it:
 
+Fleet brings some sections at their moment: opening a seat brings setting-up-agents §Leading the work, a refused land brings running-fleet's part for it, and the first threshold hint brings nachfolge-klug's numbers. The lines below stay for when you look before the moment.
+
 - The owner's standing corrections: `k-owner-korrekturen`, via `GET /api/self/konzepte/k-owner-korrekturen/leseansicht`.
   Read the entries for your role before your first act.
 - How we write for agents: `docs/start/writing-for-agents.md`.

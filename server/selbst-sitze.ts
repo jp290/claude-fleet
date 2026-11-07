@@ -111,7 +111,10 @@ export function kindBeenden(oeffnerin: SitzTatsache, ziel: SitzTatsache | undefi
 /** DIE NAMEN, DIE FLEETS EIGENE ROLLEN TRAGEN — eine gebildete Rolle nimmt keinen von ihnen (und kein lesbares Rollen-Label, das prüft
  *  die Tür mit ihrem Prädikat): Fleets Rollen bleiben, wie sie sind, und behalten jedes Recht. */
 export const FLEET_ROLLEN_IDS: readonly string[] = ["orchestrator", "orchestratorin", "program-main", "lane", "steward", "generic", "main",
-  "owner", "controller", "supervisor"];
+  "owner", "controller", "supervisor",
+  // ...und Fleets eigener Absender im Postfach (server.ts#FLEET_ABSENDER, {kind:"role", role:"fleet"}): eine gebildete Rolle „fleet“ sähe
+  // aus wie Fleet selbst, und die Postfach-Tür nimmt die Anschrift nie als Ziel
+  "fleet"];
 /** DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT (Stück S5, server/setup-datei.ts#REGAL_ROLLEN): ein Sitz öffnet sie wie eine hier
  *  gebildete (der Stein liegt im Code, nichts zu bestätigen), bildet aber keine unter ihrem Namen — sonst schlüge sie den Stein des Regals aus. */
 export const REGAL_ROLLEN_IDS: readonly string[] = ["builder", "checker", "researcher"];

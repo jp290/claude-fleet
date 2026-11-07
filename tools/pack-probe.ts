@@ -43,7 +43,8 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { renderSeatStart, seatSkillFiles, type SeatKnowledge, type SeatPack } from "../server/sitz-wissen";
 import { getippterMoment, momentLieferung, MOMENT_DOORS, type MomentDoor, type MomentEvent, type RegisterEintrag } from "../context-moment";
-import { hintText } from "../server/succession";
+import { CORRECTED_IN_A_PACK, hintText } from "../server/succession";
+import { orchestratorPackTeil, ORCHESTRATOR_PACK_QUELLEN } from "../server/orchestrator-start";
 import { tuerUngueltig } from "./pack-probe-tor";
 
 export const BEDINGUNGEN = ["N", "B", "S", "M", "T"] as const;
@@ -137,6 +138,26 @@ export function parseProbe(md: string, datei = "probe"): Probe {
 export const PLATZHALTER: Readonly<Record<string, (moment?: string) => string>> = {
   "schwellen-hinweis": (moment) => hintText({ fillPct: 31, usedTokens: 310_000, windowTokens: 1_000_000,
     threshold: { kind: "session", basePct: 30, capPct: 40, from: "fleet" }, step: "hint", cache: "warm", choice: "succeed", moment }),
+  // derselbe Hinweis ohne den Halbsatz, der nach Korrekturen im Pack fragt (server/succession.ts#CORRECTED_IN_A_PACK): seine Gegenprobe
+  "schwellen-hinweis-ohne-korrektursatz": () => {
+    const mit = PLATZHALTER["schwellen-hinweis"]!();
+    if (!mit.includes(`${CORRECTED_IN_A_PACK} `)) throw new Error("der Hinweis trägt den Korrektur-Halbsatz nicht mehr");
+    return mit.replace(`${CORRECTED_IN_A_PACK} `, "");
+  },
+  // was der Start der Orchestratorin von operating-a-constellation liest (server/orchestrator-start.ts#ORCHESTRATOR_PACK_QUELLEN), mit demselben Schnitt
+  "orchestrator-wohin": () => {
+    const quelle = ORCHESTRATOR_PACK_QUELLEN.find((q) => q.nur === "## Where a request goes");
+    const teil = quelle ? orchestratorPackTeil(readFileSync(join(import.meta.dir, "..", quelle.pfad), "utf8"), quelle) : null;
+    if (!teil) throw new Error("der Start der Orchestratorin trägt „Where a request goes“ nicht");
+    return teil;
+  },
+  // der Instanzweg (owner-instanzweg), wie der Start der Orchestratorin ihn trägt: sein Abschnitt am Anker des Registers, mit demselben Schnitt
+  "owner-instanzweg": () => {
+    const quelle = ORCHESTRATOR_PACK_QUELLEN.find((q) => q.anker === "### Source section for the pack: working on another instance");
+    const teil = quelle ? orchestratorPackTeil(readFileSync(join(import.meta.dir, "..", quelle.pfad), "utf8"), quelle) : null;
+    if (!teil) throw new Error("der Start der Orchestratorin trägt den Instanzweg nicht");
+    return teil;
+  },
   // am Ende der ersten Nachricht an einen Sitz, den ein Sitz öffnete: N nichts, T der Moment, wie server/pack-moment.ts#oeffnungsMoment ihn anhängt
   "oeffnungs-moment": (moment) => moment ? `\n\n${moment}` : "",
 };

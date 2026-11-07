@@ -114,7 +114,8 @@ export function spawnListRole(f: { claude: boolean; lane: boolean; orchestrator:
 // own setup (server/eigenes-setup.ts#eigenesSetup); the succession tick reads it (server.ts#thresholdFor).
 // `startModus`: an own-setup seat whose line carries no --permission-mode starts in the mode Claude Code picks, read once at this spawn
 // (server/fassung-umfeld.ts#eigenerStartModus, W3 Auftrag 22 E2); the self door and the brief use it instead of reading the files again.
-export interface SlotSpawn { role: ClaudeStartRole; openedAt: number; bau?: true; eigen?: true; bibliothek?: SpawnBibliothek; startModus?: StartModus }
+// `frisch`: the time of the einrichten door with wann jetzt this spawn read its start for (server/einrichten-jetzt.ts); absent = none.
+export interface SlotSpawn { role: ClaudeStartRole; openedAt: number; bau?: true; eigen?: true; bibliothek?: SpawnBibliothek; startModus?: StartModus; frisch?: number }
 export interface StartModus { modus: string; quelle: string }
 // FLEETS BIBLIOTHEK AT THAT SPAWN (server/sitz-wissen.ts): which start block the conversation reads. Claude Code records
 // the system prompt on a conversation's first request and keeps it after --resume until the conversation is compacted
@@ -135,5 +136,6 @@ export function slotSpawnFrom(raw: unknown, openedAt: number): SlotSpawn | null 
   const startModus = m && typeof m.modus === "string" && m.modus && typeof m.quelle === "string" ? { modus: m.modus, quelle: m.quelle } : null;
   return { role: r.role as ClaudeStartRole, openedAt, ...(r.role === "generic" && r.bau === true ? { bau: true as const } : {}),
     ...(r.role === "generic" && r.eigen === true ? { eigen: true as const } : {}), ...(bibliothek ? { bibliothek } : {}),
-    ...(r.role === "generic" && r.eigen === true && startModus ? { startModus } : {}) };
+    ...(r.role === "generic" && r.eigen === true && startModus ? { startModus } : {}),
+    ...(typeof r.frisch === "number" && Number.isFinite(r.frisch) && r.frisch > 0 ? { frisch: r.frisch } : {}) };
 }

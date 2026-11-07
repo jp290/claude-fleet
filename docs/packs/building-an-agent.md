@@ -76,7 +76,10 @@ fact about this repository in the repository's rules.
 
    Only text goes through this door: a purpose and context packs. Rights, hooks and MCP servers are never yours to
    give yourself (model and effort you choose at `POST /api/self/succeed`, which takes both); when the agent needs one of them, the person sets it in the start window. Only a seat without a
-   standing role uses this door, on any harness. A restart keeps your start; only the succession brings the new one.
+   standing role uses this door, on any harness. A restart keeps your start, and the succession brings the new one. On
+   Claude Code, `"wann": "jetzt"` gives it to this conversation now, and your successor gets it too: when your turn has
+   ended and your pane stands at its empty prompt (no open question, nothing typed), Fleet restarts your pane in the
+   same conversation, and the block holds from your next request.
    Claude Code reads the blocks in its system prompt addition; a harness without one reads them in its succession
    brief, each as one + line that names its author.
 5. **The successor is the new agent.** It reads the blocks you gave it, and its brief names them. On the board it
@@ -92,7 +95,8 @@ the sentence, not the person's patience.
 If a block contradicts the person's own rules, ask them which one should win and change one of the two. Two texts
 that disagree make the agent guess.
 
-You can't become the agent you are building, because your own start is fixed once you run. Your successor can. That
+You can't become the agent you are building: even a start you set for this conversation sits beside everything it
+already holds. Your successor can. That
 is why building and trying are one loop: each handover is the next version of the agent, and the person judges it by
 working with it, not by reading it.
 

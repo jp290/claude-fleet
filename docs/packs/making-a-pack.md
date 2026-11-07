@@ -126,7 +126,8 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   description Claude matches, so write it as the moment. Give a pack `seat-start-any-repo` only if it holds in any
   repository: a seat working on someone's recipe collection pays for every line about landing Fleet. Whether seats
   open the skills: `bun server/bibliothek-messung.ts <transcripts>`.
-  The orchestrator's start loads exactly five packs (`server/orchestrator-start.ts`); any other pack reaches her
+  The orchestrator's start loads exactly the parts `ORCHESTRATOR_PACK_QUELLEN` lists (`server/orchestrator-start.ts`: a pack
+  whole, without some sections, one section, or a section at a register anchor); any other pack reaches her
   only through a line under "Read when you need it" in her role, which is the owner's text. Propose that line in
   your report, as one sentence that names the moment and the path.
 - **Her start is listed twice.** `e2e/programs.ts` keeps its own list of her start texts (`ORCH_START_FILES`), and

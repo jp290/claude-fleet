@@ -50,6 +50,8 @@ export interface PostfachPlan {
 export const POSTFACH_BODY_PREFIX = "[fleet message]";
 // The label postfachEntryText writes for the owner's own word (server.ts#postfachSenderLabel); every other label is a seat, a role or a Program.
 export const POSTFACH_OWNER_LABEL = "Owner";
+// ...and the label of a note Fleet itself sends ({kind:"role", role:"fleet"}, sender-only like the owner): no seat wrote it
+export const POSTFACH_FLEET_LABEL = "Fleet";
 
 // Fleet's own notes in the mailbox, the ones that carry no work, by the idempotency key Fleet writes them under: the edge sentences the granter
 // speaks to both ends (server.ts#kantenTuer, `kante:<edge>:<tag>:<slot>`, from the Orchestratorin's role address or the granting seat) and the
@@ -64,7 +66,7 @@ export const postfachFleetNoteKey = (key: string): boolean => /^kante:[^:]+:[^:]
 // mailbox message).
 export function postfachFromSeat(text: string, isNote: (id: string) => boolean = () => false): boolean {
   const heads = [...text.matchAll(/^\[fleet message\] (\S+) from (.+)$/gm)].map((m) => ({ id: m[1]!, label: m[2]!.trim() }));
-  return heads.length === 0 || heads.some((h) => h.label !== POSTFACH_OWNER_LABEL && !isNote(h.id));
+  return heads.length === 0 || heads.some((h) => h.label !== POSTFACH_OWNER_LABEL && h.label !== POSTFACH_FLEET_LABEL && !isNote(h.id));
 }
 
 // A role is a session-side principal (the Orchestratorin) just as a session and a lane are. A Program

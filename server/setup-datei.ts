@@ -28,7 +28,7 @@ import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDa
 import { agentMdText } from "./agentmd";
 import { PRIVATER_OWNER_PACK_ID, setzePackMarke, type EigenerPack } from "./eigene-packs";
 import { merkeFassungen } from "./konst-fassungen";
-import { ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH } from "./orchestrator-start";
+import { ORCHESTRATOR_PACK_QUELLEN, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH, readOrchestratorStartParts } from "./orchestrator-start";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD } from "./rollenkarten";
 import { RECHT_WAS, ROLLEN_BUENDEL } from "./tuer-rechte";
 import { VORLAGEN, vorlageDatei } from "./vorlagen";
@@ -423,6 +423,13 @@ export function schreibShelf(dir: string, shelf: SetupShelf): void {
 // ---- role stones ----------------------------------------------------------------------------------
 const FLEET_ROOT = join(import.meta.dir, "..");
 const ROLE_ID = /^[a-z][a-z0-9-]{0,79}$/;
+// the useWhen line of a register entry (.fleet/context-packs.json), or null when the register can't be read
+function registerUseWhen(root: string, id: string): string | null {
+  try {
+    const register = JSON.parse(readFileSync(join(root, ".fleet/context-packs.json"), "utf8")) as { id?: string; useWhen?: string }[];
+    return register.find((p) => p.id === id)?.useWhen ?? null;
+  } catch { return null; }
+}
 const seedFuerPfad = (path: string): { id: string; useWhen: string; personal: boolean; source: { path: string; anchor: string } } | null => {
   for (const pack of CONTEXT_PACKS) {
     if (!("sources" in pack) || !Array.isArray(pack.sources)) continue;
@@ -432,10 +439,13 @@ const seedFuerPfad = (path: string): { id: string; useWhen: string; personal: bo
   }
   return null;
 };
-function packBlockAusFleet(root: string, path: string): SetupPack | null {
+/** `teil` = the text as a start reads it (a section or a pack without some sections), when it is not the whole file; `register` = the id and
+ *  anchor of a section that travels under its register entry, because its file is no pack (the instance way stands in a measurement note). */
+function packBlockAusFleet(root: string, path: string, teil?: string, register?: { id: string; anchor: string }): SetupPack | null {
   let text: string;
-  try { text = readFileSync(join(root, path), "utf8"); } catch { return null; }
-  const seed = seedFuerPfad(path);
+  if (teil !== undefined) text = teil;
+  else try { text = readFileSync(join(root, path), "utf8"); } catch { return null; }
+  const seed = register ? { id: register.id, useWhen: registerUseWhen(root, register.id), personal: false, source: { path, anchor: register.anchor } } : seedFuerPfad(path);
   const id = seed?.id ?? basename(path, ".md");
   // the mark lives on the knowledge: the register (.fleet/context-packs.json) or the legacy reading shim for old stock
   const personal = seed?.personal === true || istPersoenlich(id);
@@ -491,7 +501,13 @@ function builtinRolle(id: string, root: string): RoleStein | null {
   if (rolle === "orchestratorin") {
     let text: string;
     try { text = readFileSync(join(root, ORCHESTRATOR_ROLE_PATH), "utf8"); } catch { return null; }
-    const packs = [ORCHESTRATOR_START_PATH, ...ORCHESTRATOR_PACK_PATHS].map((p) => packBlockAusFleet(root, p));
+    // her packs as her start reads them (server/orchestrator-start.ts#ORCHESTRATOR_PACK_QUELLEN): a cut pack is shared as cut, and the
+    // instance way as its section, never as the whole measurement note it stands in; the owner's private pack is not read here
+    const packs = [packBlockAusFleet(root, ORCHESTRATOR_START_PATH),
+      ...readOrchestratorStartParts(root).packs.map((p, i) => {
+        const q = ORCHESTRATOR_PACK_QUELLEN[i];
+        return p ? packBlockAusFleet(root, p.pfad, p.text, q?.register && q.anker ? { id: q.register, anchor: q.anker } : undefined) : null;
+      })];
     if (packs.some((p) => p === null)) return null;
     const blocks = packs as SetupPack[];
     const refs = blocks.map((p) => ({ kind: "pack" as const, id: p.id, hash: p.hash }));

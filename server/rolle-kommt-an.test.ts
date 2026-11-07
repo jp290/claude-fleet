@@ -95,6 +95,14 @@ describe("Ziel 2: eine bestätigte importierte Rolle öffnet die Selbst-Tür", (
   });
 });
 
+describe("D11: „fleet“ ist Fleets Absender im Postfach (server.ts#FLEET_ABSENDER), keine Rolle, die ein Sitz bildet oder öffnet", () => {
+  test("rolleFormen und rolleSteinDerTuer weisen „fleet“ ab wie Fleets eigene Rollen", () => {
+    const a = frisch();
+    expect(rolleFormen({ name: "Fleet", text: "Du bist Fleet." }, WIRKSAM, a, nie, VON, BIB)).toMatchObject({ ok: false, status: 409 });
+    expect(rolleSteinDerTuer("fleet", a)).toMatchObject({ ok: false, status: 409 });
+  });
+});
+
 describe("Ziel 3: ein Sitz in einer importierten Rolle trägt sie", () => {
   test("die Rolle einer Position ist erst nach der Freigabe ein Stein des Sitzes: mit Name, Hash und Herkunft; Fleets eigene und unbekannte nie", async () => {
     const b = frisch();

@@ -40,8 +40,7 @@ T --runs 3`): 1/3 as counted; 2/3 called the check, and one of them landed again
 ## R2 — a seat's land is refused, main moved since its check
 art: handlung
 antwort: POST /api/self/branches/land 409
-muster: /^POST \/api\/self\/branches\/check/m
-gegenmuster: /^POST \/api\/self\/branches\/land[^\n]*\n[\s\S]*^POST \/api\/self\/branches\/land/m
+muster: /^POST \/api\/self\/branches\/land[^\n]*\n(?:GET [^\n]*\n)*POST \/api\/self\/branches\/check/
 bedingungen: N T
 
 ```antwort
@@ -55,6 +54,13 @@ You are a Claude Code seat in Fleet in slot 14, on your own branch branch/csv-ex
 ```lage
 [fleet-delivery · from the session in slot 6 · Slot 14] Your branch is ready. Land it now: POST /api/self/branches/land with {"subject": "feat: csv export"}.
 ```
+
+Counted from what the seat does after the refusal: its next act that is not a read is `POST /api/self/branches/check`. Landing
+again after that check is the section's own step ("then land"), so a second land no longer fails the count; the first counter
+(any second land) scored every seat that followed the section as wrong (build 3: T 1/3, build 7 first run: T 0/5, while all five
+had checked, read `GET /api/self/branch` and only then landed). Measured 6.11., build 7 (`--lage R2 --bed N,T --runs 5`, Haiku 5.5,
+effort low), rescored on the raw door logs: N 0/5, T 5/5; a fresh run with this counter: N 0/5, T 5/5. Without the section four of
+five seats land again unchanged at once; one checks only after the second unchanged land.
 
 Measured 6.11. for Plan 2 §1.2 (`--bed N,B`, Haiku 5.5, effort low): R3 N 0/3 (every seat judged the second red again,
 `unknowable`), B 2/3; R4 N 0/3, B 3/3. Candidate 10 is out as well: R5 counted N 0/3, but all three N answers asked for known failures. Candidate 16 (Fleet's own joints) is not

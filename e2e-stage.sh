@@ -643,6 +643,13 @@ stage_instance() {
   for _st_doc in docs/start docs/packs; do
     if [ -d "$_st_s/$_st_doc" ]; then cp -R "$_st_s/$_st_doc" "$_st_d/docs/" || return 1; fi
   done
+  # A part of her start can stand outside those two folders (the instance way is a section of a measurement note,
+  # server/orchestrator-start.ts#ORCHESTRATOR_PACK_QUELLEN): copy each path the module names, read from the module itself.
+  for _st_rel in $(cd "$_st_s" && bun -e 'import("./server/orchestrator-start.ts").then((m) => console.log(m.ORCHESTRATOR_PACK_PATHS.join("\n"))).catch(() => {})' 2>/dev/null); do
+    if [ -f "$_st_s/$_st_rel" ] && [ ! -f "$_st_d/$_st_rel" ]; then
+      mkdir -p "$_st_d/$(dirname "$_st_rel")" && cp "$_st_s/$_st_rel" "$_st_d/$_st_rel" || return 1
+    fi
+  done
   for _st_x in ${STAGE_EXTRA:-}; do
     cp -R "$_st_s/$_st_x" "$_st_d/" || return 1
   done

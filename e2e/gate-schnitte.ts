@@ -900,6 +900,7 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const parkMergeVerdict=()=>{},dropWatchesFor=()=>{},reapLaneSuiteOffersFor=()=>{},MAX_RECENTS=10;
       const merkeStart=async()=>{},STATE_DIR="/fixture-state",REAL_SEAT_GATE=null;
       const slotOpenHold=new Map(),fassungTestHaken={},halteStart=async()=>null,vergissFassung=()=>{};class FassungBewegt extends Error{}
+      const jetztFehlgeschlagen=new Map(); // server.ts: a failed einrichten-jetzt restart (D7), cleared at each spawn
       ${open}
       let error=null; try {
         if(scenario.startsWith("open-")) await openSlot(s,"/fixture",null,null,null,"codex",null,{},null,false,null,false,

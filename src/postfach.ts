@@ -73,7 +73,7 @@ function who(a: Address): { name: string; hint: string } {
       hint: `Slot ${a.slot}${now && s?.cwd ? ` · ${s.cwd}` : ""}${now ? "" : " · the session there is a different one now"}` };
   }
   if (a.kind === "program") return { name: `Program ${(a.id ?? "").slice(0, 8)}`, hint: `Program ${a.id ?? ""}` };
-  const name = a.role === "orchestrator" ? "Orchestrator" : a.role === "owner" ? "Owner" : a.role ?? a.kind;
+  const name = a.role === "orchestrator" ? "Orchestrator" : a.role === "owner" ? "Owner" : a.role === "fleet" ? "Fleet" : a.role ?? a.kind;
   return { name, hint: name };
 }
 

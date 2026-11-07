@@ -107,6 +107,8 @@ describe("Postfach-Zustellung: von einem Sitz, nicht vom Owner und nicht von Fle
       { fall: "Orchestratorin", an: postfachFromSeat(text("a1", "Orchestrator"), istNote), soll: true },
       { fall: "Program", an: postfachFromSeat(text("a1", "Program abc"), istNote), soll: true },
       { fall: "Owner", an: postfachFromSeat(text("a1", "Owner"), istNote), soll: false },
+      { fall: "Fleet selbst", an: postfachFromSeat(text("a1", "Fleet"), istNote), soll: false },
+      { fall: "Sitz einer anderen Fleet", an: postfachFromSeat(text("a1", "Fleet nachbar Slot 2"), istNote), soll: true },
       { fall: "Notiz der Orchestratorin", an: postfachFromSeat(text("note1", "Orchestrator"), istNote), soll: false },
       { fall: "Notiz eines Sitzes", an: postfachFromSeat(text("note2", "Session Slot 5"), istNote), soll: false },
       { fall: "Owner und Notiz", an: postfachFromSeat(`${text("a1", "Owner")}\n\n${text("note1", "Orchestrator")}`, istNote), soll: false },

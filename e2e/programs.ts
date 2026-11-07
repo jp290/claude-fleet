@@ -12,6 +12,7 @@ import { observedSourceHash } from "../context-manifest";
 import { fleetEventFrom, loadMessageAddress, loadMessages } from "../server/types";
 import type { SessionAgentsPart } from "../session-agents";
 import { CONTEXT_PACKS } from "../context-packs";
+import { orchestratorPackTeil, ORCHESTRATOR_PACK_QUELLEN } from "../server/orchestrator-start";
 import { AUTO_REVIEW_IDLE_MS, MERGE_IDLE_MS, landedAsOne, setMergeMode, settleForMerge } from "./lane-helpers";
 import type { Ctx } from "./ctx";
 import { projectLandWaves, LAND_WAVE_COSTS_2026_09 } from "../task-land-waves";
@@ -5408,7 +5409,9 @@ export async function run(ctx: Ctx): Promise<void> {
   await post(`/api/slots/${unboundFreeSlot}/kill`, {});
   rmSync(unboundRepo, { recursive: true, force: true });
 
-  // DER START DER ORCHESTRATORIN: acht Texte, in dieser Ordnung. Der Test listet die Pfade
+  // DER START DER ORCHESTRATORIN: neun Texte, in dieser Ordnung; drei liest ihr Start nur zum Teil (setting-up-agents ohne zwei
+  // Abschnitte, operating-a-constellation §Where a request goes, der Instanzweg als Abschnitt seiner Messnotiz), und den
+  // erwarteten Block schneidet dieselbe Funktion wie der Server (orchestratorPackTeil). Der Test listet die Pfade
   // selbst statt die Server-Konstanten zu importieren — eine Datei, die der Server aus seiner
   // Liste verliert, soll hier rot werden und nicht still mitverschwinden. Die Texte gehören ihrem
   // Autor und werden nicht umgeschrieben: der Test kopiert sie aus der gestagten Instanz (ROOT)
@@ -5421,6 +5424,8 @@ export async function run(ctx: Ctx): Promise<void> {
     "docs/start/orchestrator.md",
     "docs/start/system-concept.md",
     "docs/packs/setting-up-agents.md",
+    "docs/packs/operating-a-constellation.md",
+    "docs/messungen/2026-10-04-pruefung-owner-gespraech-r1-r5.md",
     "docs/packs/working-with-the-owner.md",
     "docs/packs/how-fleet-remembers.md",
     "docs/packs/who-it-is-for.md",
@@ -5440,7 +5445,12 @@ export async function run(ctx: Ctx): Promise<void> {
     try { return readFileSync(resolve(REPO, pfad), "utf8"); } catch { return ""; }
   });
   const orchStartFehlt = ORCH_START_FILES.filter((pfad, i) => !orchStartTexte[i]);
-  const orchStartBlock = orchStartFehlt.length === 0 ? orchStartTexte.join("\n\n") : "";
+  const orchStartSchnitt = (pfad: string, text: string): string => {
+    const quelle = ORCHESTRATOR_PACK_QUELLEN.find((q) => q.pfad === pfad);
+    return quelle ? orchestratorPackTeil(text, quelle) ?? "" : text;
+  };
+  const orchStartBlock = orchStartFehlt.length === 0
+    ? ORCH_START_FILES.map((pfad, i) => orchStartSchnitt(pfad, orchStartTexte[i]!)).join("\n\n") : "";
   const orchStartAt = (prompt: string): number => orchStartBlock === "" ? -1 : prompt.indexOf(orchStartBlock);
   const orchStartDetail = (prompt: string): string =>
     `repo=${REPO} missingFiles=[${orchStartFehlt.join(", ")}] startAt=${orchStartAt(prompt)} `

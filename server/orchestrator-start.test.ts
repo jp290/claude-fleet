@@ -5,8 +5,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sectionAt } from "../context-sections";
 import { PRIVATER_OWNER_PACK_ID, schreibEigenenPack } from "./eigene-packs";
-import { readOrchestratorStart, readOrchestratorStartParts, renderOrchestratorStartParts } from "./orchestrator-start";
+import { roleStein } from "./setup-datei";
+import { ORCHESTRATOR_PACK_QUELLEN, orchestratorPackTeil, readOrchestratorStart, readOrchestratorStartParts, renderOrchestratorStartParts } from "./orchestrator-start";
 
 const ROOT = join(import.meta.dir, "..");
 const GENERAL_PACK = join(ROOT, "docs/packs/working-with-the-owner.md");
@@ -50,4 +52,67 @@ describe("the Orchestratorin's start", () => {
     expect(mitText).toContain("Read the whole conversation, not only the last message.");
     expect(mitText).toContain(PRIVAT);
   }));
+});
+
+// WHAT HER START READS OF EACH PACK (the orchestrator's decision of 6.11. on question 3, build 7): the one section she needs at every request
+// of the owner goes in, two sections she needs only when she measures or opens a seat go out; the wording stays the file's, and every other
+// seat keeps setting-up-agents whole (the file is not touched).
+describe("the Orchestratorin's start, per section", () => {
+  test("carries Where a request goes under its pack title, setting-up-agents without its two sections, and nothing else of either", () => mitZustand((dir) => {
+    const text = renderOrchestratorStartParts(readOrchestratorStartParts(ROOT, dir));
+    const datei = (p: string) => readFileSync(join(ROOT, p), "utf8");
+    expect(text).toContain("# Operating a constellation\n\n## Where a request goes\n\nAsk in this order and take the first that fits.");
+    expect(text).not.toContain("## Which seat for which request");
+    for (const weg of ["## Seeing what a start costs", "## Two examples"]) {
+      expect(datei("docs/packs/setting-up-agents.md")).toContain(weg);
+      expect(text).not.toContain(weg);
+    }
+    for (const bleibt of ["## The five parts", "## Leading the work", "### The doors of leading", "## How seats start today"]) expect(text).toContain(bleibt);
+    // the role carries the sentence that names what Fleet brings at its moment
+    expect(text).toContain("Fleet brings some sections at their moment: opening a seat brings setting-up-agents §Leading the work");
+  }));
+  test("carries the instance way as the register cuts owner-instanzweg, and nothing else of the note it stands in", () => mitZustand((dir) => {
+    const text = renderOrchestratorStartParts(readOrchestratorStartParts(ROOT, dir));
+    const register = JSON.parse(readFileSync(join(ROOT, ".fleet/context-packs.json"), "utf8")) as { id: string; sources: { path: string; anchor: string }[] }[];
+    const quelle = register.find((p) => p.id === "owner-instanzweg")!.sources[0]!;
+    const abschnitt = sectionAt(readFileSync(join(ROOT, quelle.path), "utf8"), quelle.path, quelle.anchor)!;
+    expect(abschnitt).toContain("A self token\nor the owner login of the starting instance grants no rights on the target.");
+    expect(text).toContain(abschnitt.trimEnd());
+    // ...and it reads cold: no line number into code that moves, no report or finding id her start doesn't carry (check of build 7, D5)
+    expect(abschnitt).not.toMatch(/\bline \d+|\bthe report\b|\bR\d\b/);
+    // the note around it (its German findings, the next card) stays out
+    expect(text).not.toContain("### Karte R4");
+    expect(text).not.toContain("# Pruefung");
+  }));
+  test("a shared orchestrator setup carries her packs as her start reads them, the instance way as its section", () => {
+    const stein = roleStein("orchestratorin", null)!;
+    // a pack the register marks personal travels without its text, as before; every other one as her start reads it
+    const texte = stein.packs.filter((p) => p.text !== null).map((p) => p.text!);
+    const start = readOrchestratorStartParts(ROOT).packs.map((p) => p!.text);
+    expect(texte.length).toBeGreaterThanOrEqual(start.length - 1);
+    for (const teil of texte.slice(1)) expect(start).toContain(teil);
+    expect(texte).toContain(start[2]!);
+    expect(texte.some((t) => t.includes("### Karte R4"))).toBe(false);
+    expect(texte.some((t) => t.includes("## Two examples"))).toBe(false);
+    // the instance way travels under its register id at its anchor, not under the file name of the note it stands in (check of build 7, D4)
+    const weg = stein.packs.find((p) => (p.text ?? "").startsWith("### Source section for the pack: working on another instance"));
+    expect(weg?.id).toBe("owner-instanzweg");
+    expect(weg?.sources).toEqual([{ path: "docs/messungen/2026-10-04-pruefung-owner-gespraech-r1-r5.md",
+      anchor: "### Source section for the pack: working on another instance" }]);
+    expect(weg?.useWhen).toContain("another Fleet instance");
+  });
+  test("the start's source of the instance way is the register's entry owner-instanzweg", () => {
+    const register = JSON.parse(readFileSync(join(ROOT, ".fleet/context-packs.json"), "utf8")) as { id: string; sources: { path: string; anchor: string }[] }[];
+    const quelle = ORCHESTRATOR_PACK_QUELLEN.find((q) => q.register === "owner-instanzweg")!;
+    expect(register.find((p) => p.id === quelle.register)?.sources).toEqual([{ path: quelle.pfad, anchor: quelle.anker! }]);
+  });
+  test("a section that is gone is a gap the start names, never the whole pack; a cut that finds nothing leaves the pack whole", () => {
+    const pack = "# P\n\n## A\n\na.\n\n## B\n\nb.\n";
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", nur: "## B" })).toBe("# P\n\n## B\n\nb.\n");
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", nur: "## C" })).toBeNull();
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", ohne: ["## A"] })).toBe("# P\n\n## B\n\nb.\n");
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", ohne: ["## C"] })).toBe(pack);
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", anker: "## A" })).toBe("## A\n\na.\n");
+    expect(orchestratorPackTeil(pack, { pfad: "p.md", anker: "## C" })).toBeNull();
+  });
 });

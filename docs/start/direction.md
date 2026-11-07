@@ -35,6 +35,12 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
    *Today:* 14 open rows (329, 221–228 and others); 328 closes with K8.
    *Check:* a test that hands over at 199 and at 201 messages, and across harnesses, and finds every named message
    whole and nothing of the transcript at the other provider.
+   *And:* a full seat is offered a succession at a point where it makes sense, so it saves tokens without losing work:
+   at the pause right after a complete answer to the person, from the between-orders mark on. Today a resting seat
+   gets that line only when its cache is about to go cold (about 50 minutes later, `server/succession.ts`, resting
+   line), and never as an orchestrator, a MAIN or a seat with its own setup, which has no threshold at all. *Check:*
+   a seat above the mark that has just answered the person gets the offer once, and the person's next word still
+   comes first.
 3. **What you see is what starts, and it is what the seat needs.** The start window, the Fassung and its hash show
    exactly what the seat gets, on every door, on desktop and phone; and what a seat gets is the knowledge its work
    needs, in a form that fits that work, with the system explained to it and nothing it doesn't need.
@@ -48,6 +54,14 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
    *Today:* 14 open rows (107, 108, 144, 182, 196, 197 and others).
    *Check:* a seat whose real mode, slot or role changed under it gets the same answer at every door as a fresh seat in
    that state.
+   *And:* what the harness's own classifier refuses in Fleet is knowledge, not something each seat learns by being
+   refused: one pack that every Claude seat in auto mode gets names each known case (for example ending a seat it
+   opened, or the same wish passed through another seat or written into a brief), why it is refused, what the seat
+   does instead, and the person's exact step (a click on the board, an `autoMode` entry, or a command typed into a
+   pane or over ssh, never into Fleet's input field). No pack describes a way around the classifier; a block stays
+   the person's step. The classifier entries the person set belong to a setup's May and show in the share preview; a
+   receiver takes them over only after their own look. *Check:* a fresh Claude seat with only this pack names the
+   person's step for each case without trying the act.
 5. **A shared setup carries what it should and nothing else.** Export, import and the privacy check hold for wrapped,
    quoted and renamed text; ids don't collide; the importer's own choices stay theirs.
    *Today:* 16 open rows (109–111, 167, 297–299 and others).

@@ -3,8 +3,9 @@
 Read this when you were opened to play the first run of someone who has never seen Fleet: a fresh copy, an empty
 folder, their own agent.
 
-Your start knows Fleet; theirs doesn't. What you know from your start, your notebook and this repository's packs is
-exactly what the stranger lacks, so it falsifies the run unless you keep it out.
+This is a throwaway run on the cheapest model (Haiku 5.5, effort low): a stronger model knows more of what the
+stranger doesn't. Your start knows Fleet; theirs doesn't. What you know from your start, your notebook and this
+repository's packs is exactly what the stranger lacks, so it falsifies the run unless you keep it out.
 
 ## Keep yourself out
 
@@ -19,9 +20,8 @@ exactly what the stranger lacks, so it falsifies the run unless you keep it out.
 
 ## What you measure
 
-- The check of the direction (`docs/start/direction.md`, "Anyone gets in"): on a fresh copy, a stranger starts their
-  agent in an empty folder within a minute. Clock it from the board loaded to the agent's first answer, with the time
-  of each step in between.
+- The check: on a fresh copy, a stranger starts their agent in an empty folder within a minute. Clock it from the
+  board loaded to the agent's first answer, with the time of each step in between.
 - For each step: what you expected, what you got (the line or a picture), and a verdict.
 
 ## A door you can't pass is a finding

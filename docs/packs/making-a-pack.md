@@ -152,6 +152,15 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   overtaken are named and not carried.
 - A note that holds a host, an account or a demo goes into the local binding, not the pack.
 
+## Changing a pack that already exists
+
+- Read its earlier versions first (`git log --follow -p <file>`): a later edit may have lost a rule without a reason.
+  What an edit loses without a reason is brought back; what it drops with a reason stays out, and the commit says
+  that reason.
+- Two packs that disagree are not a defect: the model decides what fits its work. Only at a limit (a person's data,
+  anything public, anything that can't be undone) is the conflict resolved in the text, because there a model easily
+  takes the weaker rule.
+
 ## Before you hand it back
 
 Branch tip, merge-check exit code, the pack's size in bytes, the registry entry's roles and triggers with one

@@ -147,7 +147,8 @@ Bodies as the doors read them. Keys the door does not know are ignored today, so
 
 ## Opening a second seat (a checker)
 
-Two doors, by where the seat works.
+Two doors, by where the seat works. Open a seat through one of them, never by launching an agent yourself: it would
+escape your cap, "never wider than you" and the mailbox line.
 
 **In a folder** (any folder under your seat root, a git repository or not): `POST /api/self/seats/open`, body above. The
 child gets that folder, your `goal` as its first message, the model and effort you pass, and the knowledge you choose

@@ -206,7 +206,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2785,
+    "estimatedBytes": 3173,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -225,7 +225,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2892,
+    "estimatedBytes": 2919,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -244,7 +244,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 1901,
+    "estimatedBytes": 2204,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -335,7 +335,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 5060,
+    "estimatedBytes": 5149,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -609,6 +609,50 @@
     "status": "active"
   },
   {
+    "id": "reading-transcripts",
+    "useWhen": "When you read transcripts or notebooks to find what the owner said or how a seat acted.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "reading-transcripts.text",
+        "path": "docs/packs/reading-transcripts.md",
+        "anchor": "# Reading transcripts",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 1830,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
     "id": "running-as-a-stranger",
     "useWhen": "When you play the first run of someone who has never seen Fleet: fresh copy, empty folder.",
     "scope": "repo-contract",
@@ -647,7 +691,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 1800,
+    "estimatedBytes": 1864,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -851,7 +895,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 12756,
+    "estimatedBytes": 13302,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -887,7 +931,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 7150,
+    "estimatedBytes": 7251,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -923,7 +967,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 38746,
+    "estimatedBytes": 38888,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

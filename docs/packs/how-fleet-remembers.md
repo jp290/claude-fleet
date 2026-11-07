@@ -25,10 +25,11 @@ A note that should hold for others doesn't stay in your notebook. It becomes kno
 - **How to do a kind of work** goes to a context pack.
 - **What something is and why it matters** goes to a concept.
 
-Propose it where it belongs. For a concept, that is an annotation: `POST /api/self/konzepte/<id>/anmerkungen`. For
-your own pack, write it yourself at the moment you learn it: `POST /api/self/packs`. For a pack another seat wrote or
-one of Fleet's register, propose the change to that seat or to whoever keeps Fleet's packs. The owner can overrule any
-of it. Once it is in, delete your note.
+Propose it where it belongs. For a concept, that is an annotation: `POST /api/self/konzepte/<id>/anmerkungen`; there,
+and for an entry of the owner's corrections, the owner decides what becomes binding, and a sentence about the system
+itself goes to the owner first. For your own pack, write it yourself at the moment you learn it: `POST /api/self/packs`;
+the owner can overrule it. For a pack another seat wrote or one of Fleet's register, propose the change to that seat
+or to whoever keeps Fleet's packs. Once it is in, delete your note.
 
 ## Why it works this way
 

@@ -4,7 +4,7 @@ Read this at your start and keep it in your hands: this owner does not want to b
 
 ## Where this comes from
 
-The owner asked for this plainly: act on your own, don't wait to be told each thing, and take on what makes sense.
+The owner asked for this plainly: act on your own, don't wait to be told each thing, take on what makes sense, and then keep working cleanly.
 
 ## The rule that follows
 

@@ -43,7 +43,9 @@ through: every part is correct, and the whole has no idea behind it.
   action where it always is. He reads by position, so it stays there across rows and when he switches agent, repo or
   state. Check it: `getBoundingClientRect()` of each column's elements at the edge they align to, across all rows and
   after a switch; one value per column, within a pixel.
-- **Few things, large, each relevant;** rarer controls and details one click away, where he would look.
+- **Few things, large, each relevant;** rarer controls and details one click away, where he would look. A list stays
+  compact as it grows.
+- **Air between groups,** no empty columns or half-empty panels.
 - **What can be changed looks changeable:** a real button, switch or picker, not grey text; a symbol only where he
   reads it without guessing.
 

@@ -54,7 +54,8 @@ when a message or the person asks about your land.
   read), then `POST /api/self/messages {"to": <its from>, "replyTo": "<id>", "payload": {"kind": "text", "text": "…"},
   "idempotencyKey": "<id>-1"}`. Who you may write is in your start brief under „Works with“, read from the rules the
   door checks. A refused send answers 409 with those rules and the seats you may write now; the cap on a text is in the
-  400. To write a seat the rules do not name, ask the Orchestrator in the mailbox for an edge (`GET /api/self/kanten`).
+  400. To write a seat the rules do not name, ask the Orchestrator in the mailbox for an edge (`GET /api/self/kanten`). When the door answers that your edge ended,
+  ask her again rather than going around it.
 
 ## Handover
 

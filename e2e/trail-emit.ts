@@ -22,7 +22,7 @@
 // This module writes nothing on import: the file is opened lazily on the first row, so a run
 // that emits no checks leaves no empty file behind.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, openSync, readlinkSync, writeSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, openSync, readdirSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -202,6 +202,96 @@ export const TRAIL_DIR = envDir === "" ? null : (envDir ?? defaultDir());
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 export const TRAIL_RUN = `${TRAIL_SUITE}-${stamp}-${process.pid}`;
 export const trailFile = TRAIL_DIR ? join(TRAIL_DIR, `${TRAIL_RUN}.jsonl`) : null;
+
+// --- THE TRAIL'S LIFETIME (direction step 11: every kind of file has a keeper and a lifetime) ---
+// One file per run and no keeper: `e2e-trail/` grew without end (1.6 GB on the Mac). Pruned here, at
+// the moment Fleet opens the next run's file: a trail file stays while it is within the retention
+// (FLEET_E2E_TRAIL_RETENTION_H, default 336 = 14 days) OR among the newest KEEP runs by mtime
+// (FLEET_E2E_TRAIL_KEEP, default 300) — the age bound is the rule for how long a trail stays, the
+// count bound protects a machine that wakes rarely from losing its whole trail at once. A file is
+// removed only when NO active bound keeps it; a bound set to 0 is taken OUT entirely — it neither
+// keeps nor removes, and the other bound still governs on its own. Both off means the keeper
+// rests: 0 = off, never "keep nothing" (Prüfung 1, D3: KEEP=0 and RETENTION_H=0 removed all 50
+// young files — an operator switching a bound off must never get the most aggressive pruning
+// instead). A FRACTION of hours counts — 0.5 h is 30 minutes, never a silent floor to 0, which
+// would read as "off". An UNREADABLE value ("14d", "soon", whitespace) is not a setting any
+// more either (Prüfung 2, D3): silently counting it as off hides the operator's typo. The keeper
+// REFUSES to judge — that removes strictly less than taking the default would, the safer of the
+// two choices the checker gives — and one line names the value it could not read. A refused
+// prune never fails the run.
+//
+// ONLY files with the run-name shape this module itself writes (<suite>-YYYYMMDDTHHMMSSZ-<pid>.jsonl)
+// are ever removed: the name is the proof that Fleet wrote the path, so nothing else in the
+// directory is touched. Every removal is logged as one line in <trail-dir>/reap.jsonl (0600). A
+// failed prune never fails the run — the trail must not change a run's outcome.
+export const TRAIL_RETENTION_H_DEFAULT = 336;
+export const TRAIL_KEEP_DEFAULT = 300;
+const TRAIL_RUN_FILE = /^[a-z0-9-]+-\d{8}T\d{6}Z-\d+\.jsonl$/;
+// Schwellen zur LAUFZEIT: unset/leer → Standard; ein positiver Wert zählt, wie er dasteht
+// (Bruchteile eingeschlossen); 0 und Negatives schalten die Grenze AUS (Infinity) — eine
+// absichtliche Setzung. Ein UNLESBARER Wert („14d“, „soon“, nur Leerzeichen) ist keine:
+// { unreadable } trägt ihn zum Rufer, der verweigert und ihn nennt (Prüfung 2, D3).
+const trailNumEnv = (k: string, d: number): { n: number } | { unreadable: string } => {
+  const raw = process.env[k];
+  if (raw === undefined || raw === "") return { n: d };
+  if (raw.trim() === "") return { unreadable: raw }; // keine Zahl drin, nicht still Standard
+  const v = Number(raw);
+  if (!Number.isFinite(v)) return { unreadable: raw };
+  return { n: v > 0 ? v : Infinity }; // 0 und Negatives: aus, wie der Bediener es setzt
+};
+export interface TrailPruneOut { removed: string[]; bytes: number }
+export function trailPrune(dir: string, now = Date.now()): TrailPruneOut {
+  const r = trailNumEnv("FLEET_E2E_TRAIL_RETENTION_H", TRAIL_RETENTION_H_DEFAULT);
+  const k = trailNumEnv("FLEET_E2E_TRAIL_KEEP", TRAIL_KEEP_DEFAULT);
+  if ("unreadable" in r) {
+    console.error(`[trail-prune] cannot read FLEET_E2E_TRAIL_RETENTION_H='${r.unreadable}' — the keeper refuses to judge, nothing removed`);
+    return { removed: [], bytes: 0 }; // nie läuft ein Lauf über eine Verweigerung
+  }
+  if ("unreadable" in k) {
+    console.error(`[trail-prune] cannot read FLEET_E2E_TRAIL_KEEP='${k.unreadable}' — the keeper refuses to judge, nothing removed`);
+    return { removed: [], bytes: 0 };
+  }
+  const retentionMs = r.n * 3600_000;
+  const keep = k.n;
+  let entries: { path: string; mtime: number; size: number }[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && TRAIL_RUN_FILE.test(e.name))
+      .map((e) => {
+        const st = statSync(join(dir, e.name), { throwIfNoEntry: false });
+        return st ? { path: join(dir, e.name), mtime: st.mtimeMs, size: st.size } : null;
+      })
+      .filter((x): x is { path: string; mtime: number; size: number } => x !== null);
+  } catch { return { removed: [], bytes: 0 }; } // a missing dir is nothing to prune
+  // youngest first; EQUAL mtimes (a restored directory, four files written within one
+  // millisecond) break the tie on the run name's own UTC stamp, not on readdir order —
+  // which run survives the count bound must not depend on directory enumeration (Prüfung 1,
+  // D4: the same fixture kept different runs on macOS and Linux, 6 of 6 fails on the Mac).
+  // The stamp is zero-padded ISO, so byte order is time order; the full name is the last
+  // tiebreak and keeps the sort total.
+  const stampOf = (p: string): string => /-(\d{8}T\d{6}Z)-\d+\.jsonl$/.exec(p)?.[1] ?? "";
+  entries.sort((a, b) => (b.mtime - a.mtime)
+    || (stampOf(b.path) > stampOf(a.path) ? 1 : stampOf(b.path) < stampOf(a.path) ? -1 : 0)
+    || (b.path > a.path ? 1 : b.path < a.path ? -1 : 0));
+  const ageOn = Number.isFinite(retentionMs); // Infinity = the age bound is out
+  const keepOn = Number.isFinite(keep);
+  const out: TrailPruneOut = { removed: [], bytes: 0 };
+  for (const [i, e] of entries.entries()) {
+    if (ageOn && now - e.mtime <= retentionMs) continue; // young enough
+    if (keepOn && i < keep) continue; // among the newest KEEP — the count protects old evidence
+    if (!ageOn && !keepOn) continue; // both bounds out — the keeper rests, nothing is judged
+    try {
+      rmSync(e.path);
+      out.removed.push(e.path);
+      out.bytes += e.size;
+      appendFileSync(join(dir, "reap.jsonl"),
+        `${JSON.stringify({ ts: Date.now(), path: e.path, bytes: e.size, kind: "trail-prune", who: "fleet" })}\n`,
+        { mode: 0o600 });
+      chmodSync(join(dir, "reap.jsonl"), 0o600);
+    } catch { /* a concurrent pruner or a read-only dir: never fail the run over a prune */ }
+  }
+  return out;
+}
 
 // --- WHERE msSincePrev GOES -------------------------------------------------------------------
 // msSincePrev says HOW LONG the way from the previous check was, never WHAT it spent it on
@@ -424,6 +514,7 @@ export const trailRow = (check: string, ok: boolean, detail: string, msSincePrev
 
 let fd: number | null = null;
 let stopped = false;
+let pruned = false;
 
 // The trail is an observation sink hanging off the suite's choke point: it must never change a
 // run's outcome. A write that fails stops the trail for the rest of the run instead of throwing
@@ -436,6 +527,11 @@ export function writeTrailRow(check: string, ok: boolean, detail: string, msSinc
   try {
     if (fd === null) {
       mkdirSync(dirname(trailFile), { recursive: true });
+      // the keeper runs once per process, before the new file opens: prune first, write second
+      if (!pruned) {
+        pruned = true;
+        try { trailPrune(dirname(trailFile)); } catch { /* never fail the run over a prune */ }
+      }
       fd = openSync(trailFile, "a");
     }
     const row = trailRow(check, ok, detail, msSincePrev, ts, quarantined);

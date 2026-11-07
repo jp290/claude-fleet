@@ -810,6 +810,24 @@ describe("der Brief sagt in Worten, was scharf ist und was als Nächstes kommt",
     expect(carried.endsWith("\n\nThe first thing your predecessor would do next:\nErst den Audit lesen.")).toBe(true);
     expect(carried).not.toContain("did not write down");
   });
+  test("das Ende eines Sitzes sagt, was mit seinem Ordner geschieht — und nur, was für jeden Entfernungs-Weg stimmt (Schritt 11, Prüfung 1 D5)", () => {
+    // ohne Ordner-Wissen keine Behauptung — die Tests der direkten Aufrufe bleiben, wie sie sind
+    const ohne = successionBriefText(STEPS, null, facts([]));
+    expect(ohne).not.toContain("Arbeitsordner");
+    const mit = successionBriefText(STEPS, null, facts([]), { path: "/home/jemand/repo", testInstance: false });
+    expect(mit).toContain("/home/jemand/repo");
+    // NUR die Wahrheit, die jeder Weg trägt: /api/worktrees/discard entfernt auch einen Ordner,
+    // den Fleet nicht selbst angelegt hat (server.ts, git worktree remove --force), und
+    // scratch-reap.sh wie das Schließen einer Lane loggen ihren Abgang NICHT in einem reap.jsonl.
+    // Der Brief verspricht beides nicht mehr — weniger sagen, statt zu viel zu versprechen.
+    expect(mit).not.toContain("Fleet entfernt nie einen Ordner");
+    expect(mit).not.toContain("reap.jsonl");
+    expect(mit.indexOf("Arbeitsordner")).toBeLessThan(mit.indexOf("Begin exactly"));
+    expect(mit).not.toContain("läuft in einer Testinstanz");
+    const ti = successionBriefText(STEPS, null, facts([]), { path: "/tmp/fleet-testinstanz-x/home/w", testInstance: true });
+    expect(ti).toContain("Testinstanz");
+    expect(ti).toContain("down/reap");
+  });
   test("was nicht wieder scharf wird, steht mit Grund drin; eine abgelaufene Erinnerung nicht", () => {
     const lines = handoverLines(facts([laneWatch, auto("s1", beat({ text: "ABGELAUFEN", runsLeft: 0, enabled: false })),
       auto("h1", beat({ text: "Angehalten", enabled: false }))]));

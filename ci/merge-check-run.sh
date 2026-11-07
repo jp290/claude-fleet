@@ -40,6 +40,10 @@ JOB_TIMEOUT_S="${MERGE_CHECK_JOB_TIMEOUT_S:-900}"
 BIG_JOB_TIMEOUT_S="${MERGE_CHECK_BIG_JOB_TIMEOUT_S:-1800}"
 LOCAL_JOB_TIMEOUT_S="${MERGE_CHECK_LOCAL_JOB_TIMEOUT_S:-2700}"
 KEEP_RUNS=20
+# die Logs der letzten KEEP_RUNS Läufe bleiben, aber tree/ und der Scratch-Ordner nur der letzten
+# KEEP_TREES (Mangel 186, Richtung Schritt 11) — die Aufräumarbeit liegt in ci/keep-runs.sh, das jeden
+# Abgang nach $CI_HOME/runs/reap.jsonl loggt
+KEEP_TREES="${MERGE_CHECK_KEEP_TREES:-5}"
 # die Instanzen der Teile liegen außerhalb von $HOME, wie die des Audits (/var/lib/fleet-helper/work): e2e/programs.ts
 # öffnet einen Slot in $HOME, und unter $HOME überlappte der jeden game-maker-Baum der Instanz („game-maker tree is
 # already open in slot 2“, Lauf 1023040123, auf grünem main) — drei rote programs-Läufe, die das Audit nie hatte
@@ -192,10 +196,9 @@ for name in $red; do
 done
 red=$(grep -v ' rc=0 ' "$RUN/jobs" | sed 's/^job \([^ ]*\).*/\1/' | tr '\n' ' ')
 TOTAL=$(( $(now_ms) - T0 ))
-# alte Läufe weg, die letzten KEEP_RUNS bleiben (ein rotes Instanzverzeichnis liegt in $SCRATCH_ROOT)
-for dir in "$CI_HOME/runs" "$SCRATCH_ROOT"; do
-  ls -1dt "$dir"/[0-9]*-*/ 2>/dev/null | tail -n "+$((KEEP_RUNS + 1))" | while read -r d; do rm -rf "$d"; done
-done
+# alte Läufe weg: die letzten KEEP_RUNS behalten ihre Logs (ein rotes Instanzverzeichnis liegt in
+# $SCRATCH_ROOT), tree/ und Scratch nur die letzten KEEP_TREES — ci/keep-runs.sh, loggt jeden Abgang
+sh ./ci/keep-runs.sh "$CI_HOME/runs" "$SCRATCH_ROOT" "$KEEP_RUNS" "$KEEP_TREES"
 if [ -z "$red" ] && [ "$(grep -c '^job ' "$RUN/jobs")" -eq $((3 + 3 * SMALL + $(echo "$PLAN" | awk 'NF' | wc -l))) ]; then
   echo "merge-check green $TOTAL"; exit 0
 fi

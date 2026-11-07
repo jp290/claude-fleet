@@ -212,6 +212,7 @@ import {
 import { ERROR_KEEP, SERVER_BOOT_AT, serverErrors, errorTotal, logError, errorsView } from "./server/errors";
 import { appendEvent, appendEventStrict, coalescedSaver, foreignStateOwner, readLedger, readEventLog,
   ledgerCut, resolveGeneration, scanGenerationBackward, type GenerationCut } from "./server/persist";
+import { pruneStreamFile, streamLowWater, streamMax } from "./server/stream-cap";
 import { buildVariantCompareRow, countCheckedMet, decideVariantCompare, doneEntriesFor, stageOneTied,
   UNMEASURED_DIFF, type VariantCompareVariant, type VariantDecidedAt, type VariantDiffStat,
   type VariantDoneEntry, type VariantDoneResult, type VariantGate, type VariantStageCandidate } from "./variant-compare";
@@ -15419,7 +15420,11 @@ async function buildSuccessionBrief(cwd: string, carry: string | null, lineage: 
   // full body. `carry` stays
   // the deliberately tiny optional bridge it always was: an unbounded prompt channel between sessions would
   // recreate the hidden coupling /api/self/watch was designed not to permit.
-  return successionBriefText(await successionInitSteps(cwd), carry, lineage);
+  // WHAT HAPPENS TO THE FOLDER (step 11): the brief says it — Fleet never removes a folder it did not
+  // create; a test instance's own folders die with the instance. The instance markers are the two the
+  // spawner sets (testinstanz.sh: FLEET_INSTANCE; the e2e harness: FLEET_SELF_SEAT_ROOT).
+  const testInstance = Boolean(process.env.FLEET_INSTANCE || process.env.FLEET_SELF_SEAT_ROOT);
+  return successionBriefText(await successionInitSteps(cwd), carry, lineage, { path: cwd, testInstance });
 }
 
 // --- THE ROLE-LINEAGE HANDOVER: the generic rail (server/types.ts#LineageHandover)
@@ -26632,8 +26637,46 @@ async function poll(): Promise<void> {
       pollingSlots.add(s.id);
       try {
         const file = occupantStreamPath(occupant);
-        const size = (await stat(file)).size;
+        let size = (await stat(file)).size;
         if (!sameSlotStreamOccupant(s, occupant)) return;
+        // THE STREAM'S KEEPER (step 11, row 171): the pane stream grows over `cat >>` without a cap.
+        // Once it passes streamMax(), close the pipe so the file cannot grow under the cut, drop the
+        // oldest bytes at a line boundary down to the LOW WATER (server/stream-cap.ts, the same tail
+        // cut the archives use — a cut to the cap itself would re-cut on nearly every tick of a
+        // producing seat), reopen the pipe, and log the removal in streams/reap.jsonl. The cut
+        // rebases the readers below (s.offset, every client's seedUntil, the queued `from`s): the
+        // board keeps its whole view, no CLEAR, no replay — the CLEAR path stays reserved for a
+        // real truncation, a session recreation.
+        if (size > streamMax()) {
+          const target = await existingTmuxTarget(sess(s.id));
+          if (target && sameSlotStreamOccupant(s, occupant) && !slotTeardownInflight.has(s.id)) {
+            await tmux("pipe-pane", "-t", target.paneId);
+            if (sameSlotStreamOccupant(s, occupant) && !slotTeardownInflight.has(s.id)) {
+              try {
+                const { removed } = pruneStreamFile(file, streamLowWater(), `${STREAM_DIR}/reap.jsonl`);
+                // THE CUT REBASES THE READERS (Prüfung 1, D1): the removed bytes fell from the
+                // HEAD, so every absolute stream position shrinks by exactly `removed` — the tail
+                // is untouched. s.offset and each client's seedUntil (and the `from` of queued
+                // chunks, the same coordinates) follow, so nothing is re-sent, nothing skipped,
+                // and no CLEAR fires. Without this the next tick read old coordinates from the
+                // shrunk file: the checker measured a CLEAR-and-replay storm (53×/20 s at the
+                // default 4 MiB cap) and silently skipped lines. A control chunk's `from` is
+                // negative and stays negative.
+                if (removed > 0) {
+                  s.offset = Math.max(0, s.offset - removed);
+                  for (const ws of s.clients) {
+                    if (ws.data.seedUntil > 0) ws.data.seedUntil = Math.max(0, ws.data.seedUntil - removed);
+                    for (const q of ws.data.queue) if (q.from > 0) q.from = Math.max(0, q.from - removed);
+                  }
+                }
+              }
+              catch (e) { logError("streamPrune", e); }
+            }
+            await tmux("pipe-pane", "-t", target.paneId, "-o", `exec cat >> '${file}'`);
+          }
+          if (!sameSlotStreamOccupant(s, occupant)) return;
+          size = (await stat(file)).size;
+        }
         if (size < s.offset) {
           s.offset = 0;
           s.titleCarry = "text";

@@ -343,11 +343,33 @@ export const SUCCESSION_PREDECESSOR_HINT = "After your handover, read the last t
   + "GET $FLEET_SELF_URL/api/self/vorgaengerin (header x-fleet-self-token: $FLEET_SELF_TOKEN). Each answer carries its ts there, "
   + "predecessor.handoverWrittenAt the time your handover was written; where they differ, the younger one counts. "
   + "If the door refuses or finds nothing, carry on from your handover.";
-export function successionBriefText(steps: readonly string[], carry: string | null, f: HandoverFacts): string {
+// WAS MIT DEM ORDNER DES SITZES GESCHIEHT (Richtung Schritt 11: „ein Ende eines Sitzes sagt, was
+// mit seinem Ordner geschieht“). Der Nachfolger arbeitet im selben Ordner; der Brief nennt den
+// Ordner und sagt NUR, was für jeden Entfernungs-Weg stimmt (Prüfung 1, D5): die alten Sätze
+// („Fleet entfernt nie einen Ordner, den es nicht selbst angelegt hat“, „jeder Abgang steht in
+// einem reap.jsonl“) wurden im selben Baum widerlegt — /api/worktrees/discard entfernt mit
+// `git worktree remove --force` auch einen Ordner, den Fleet nicht angelegt hat (server.ts), und
+// scratch-reap.sh (_remove) wie das Schließen einer Lane (Server macht die Stream- und
+// History-Dateien platt) loggen ihren Abgang nicht in einem reap.jsonl. Weniger sagen, statt zu
+// versprechen, was diese Wege nicht halten. Läuft der Sitz in einer Testinstanz, gilt dazu deren
+// TTL: was die Instanz selbst angelegt hat, geht mit ihr, wenn down/reap sie räumen (seit
+// Schritt 11 mit Log-Zeile, ci/testinstanz-reap.test.ts). Ein Repo-Ordner der Person ist in
+// beiden Fällen nie gemeint.
+export interface FolderFacts { path: string; testInstance: boolean }
+export function folderLine(f: FolderFacts): string {
+  return "Dein Arbeitsordner bleibt, wie er ist: " + f.path + "."
+    + (f.testInstance
+      ? " Dieser Sitz läuft in einer Testinstanz: was die Instanz unter ihrem Zuhause angelegt hat, "
+        + "geht mit ihr, wenn deren Zeit abläuft (testinstanz.sh down/reap); dein Repo-Ordner außerhalb ist davon nie betroffen."
+      : "");
+}
+export function successionBriefText(steps: readonly string[], carry: string | null, f: HandoverFacts,
+  folder: FolderFacts | null = null): string {
   return [
     "[fleet succession] Your predecessor ended on this slot; you take over its work.",
     DOOR_LINE,
     ...handoverLines(f),
+    ...(folder ? ["", folderLine(folder)] : []),
     "Begin exactly in this order:",
     ...steps,
     "",

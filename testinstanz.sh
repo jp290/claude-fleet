@@ -67,6 +67,15 @@ DIR="${FLEET_TI_DIR:-$TI_ROOT/fleet-testinstanz-$HASH}"
 STATE="$DIR/testinstanz.state"
 PIDF="$DIR/.testinstanz.pid"
 TOKF="$DIR/.testinstanz.token"
+# DER HÜTER-STRICH (Richtung Schritt 11): down und reap entfernen einen Instanz-Ordner, den diese
+# Familie selbst geschrieben hat — jeder Abgang steht als eine Zeile in <root>/reap.jsonl, damit
+# kein Entfernen mehr stumm bleibt. Nur Pfade unter TI_ROOT kommen je in Frage; der Helfer loggt,
+# was ihm genannt wird, und das nennen nur die zwei Stellen, die zuvor den Ordner selbst entfernen.
+ti_log_reap() {
+  printf '%s\n' "{\"ts\":$(date +%s)000,\"path\":\"$1\",\"kind\":\"$2\",\"who\":\"fleet\"}" >> "$TI_ROOT/reap.jsonl" 2>/dev/null \
+    || echo "ti: cannot log removal of $1" >&2
+  return 0
+}
 ti_alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 ti_owned() {
   [ -f "$STATE" ] && [ -f "$PIDF" ] || return 1
@@ -934,6 +943,7 @@ down)
   # The dying panes' zsh still writes $DIR/home/.zsh_history after kill-server returns; a single
   # rm raced it ("Directory not empty", 2026-09-21). One retry after the shells are gone.
   rm -rf "$DIR" 2>/dev/null || { sleep 1; rm -rf "$DIR"; }
+  [ -e "$DIR" ] || ti_log_reap "$DIR" "testinstanz-down"
   # The claim is checked, not asserted: a still-bound port means something is serving that this
   # script did not stop, and the honest answer is to NAME it rather than reach for a pattern kill.
   sleep 1
@@ -999,6 +1009,7 @@ reap)
       echo "[testinstanz-reap] FAILED $TI_D — expired $TI_AGO min ago, directory still there ($TI_WHY, tmux -L $TI_K killed)" >&2
     else
       echo "[testinstanz-reap] removed $TI_D — expired $TI_AGO min ago ($TI_WHY, tmux -L $TI_K killed, dir removed)"
+      ti_log_reap "$TI_D" "testinstanz-reap"
       TI_REAPED=$((TI_REAPED + 1))
     fi
   done

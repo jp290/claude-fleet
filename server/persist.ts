@@ -1,7 +1,80 @@
 import { appendFile } from "node:fs/promises";
-import { existsSync, statSync, chmodSync, renameSync, readFileSync, appendFileSync } from "node:fs";
+import { existsSync, statSync, chmodSync, renameSync, readFileSync, appendFileSync, openSync, readSync, closeSync, writeFileSync } from "node:fs";
 import { logError } from "./errors";
 
+// --- THE ARCHIVE'S LIFETIME (direction step 11: every kind of file has a keeper and a lifetime) ---
+// `x.jsonl.archive` grew by one full generation per rotation and had no owner: it grew without end
+// while the Mac sat at 94 % disk. Capped here, where the archive is written: after an archive
+// append, bytes beyond the cap fall at the NEXT NEWLINE boundary (a ledger is only ever read as
+// whole lines, so the cap never leaves a torn row), and every removal is logged as one line in
+// <file>.reap.jsonl — 0600, beside the ledger, inside the path Fleet itself wrote. The prune reads
+// only the tail window (cap + one max line), never the whole file, so an archive that grew large
+// before this cap existed is brought down at its next rotation without a multi-GB read.
+//
+// The cap is read at CALL time, not import time, so a test can flip it between cases; a value of 0
+// disables capping (the old behaviour) — never "keep nothing".
+export const ARCHIVE_MAX_DEFAULT = 20_000_000;
+export function archiveCap(): number {
+  const raw = process.env.FLEET_ARCHIVE_MAX_BYTES;
+  if (raw === undefined || raw === "") return ARCHIVE_MAX_DEFAULT;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+let pruneFailed = false; // report an unprunable file once; the over-cap file stays until the next attempt
+// THE GENERIC TAIL CUT (direction step 11): once `file` exceeds `cap`, its oldest bytes fall at the
+// NEXT NEWLINE boundary — a ledger is only ever read as whole lines, so the cut never leaves a torn
+// row — and every removal is logged as one line in `reapFile` (0600, beside the file that shrank).
+// The cut reads only the tail window (cap + one max line), never the whole file, so a file that grew
+// large before its cap existed is brought down without a multi-GB read. Returns the bytes dropped,
+// 0 when nothing fell or the cut was refused.
+export function pruneFileTail(file: string, cap: number, reapFile: string, kind: string): number {
+  if (cap <= 0) return 0;
+  let st;
+  try { st = statSync(file); } catch { return 0; } // nothing to prune
+  if (st.size <= cap) return 0;
+  // the tail window: cap plus one max line, so the newline search below can overshoot without a
+  // second read. SCAN_LINE_MAX is this file's own bound on a single record.
+  const windowFrom = Math.max(0, st.size - cap - SCAN_LINE_MAX);
+  const win = Buffer.alloc(st.size - windowFrom);
+  let bytes = 0;
+  try {
+    const fd = openSync(file, "r");
+    try {
+      while (bytes < win.length) {
+        const n = readSync(fd, win, bytes, win.length - bytes, windowFrom + bytes);
+        if (n <= 0) throw new Error(`short read at ${bytes} of ${win.length}`);
+        bytes += n;
+      }
+    }
+    finally { closeSync(fd); }
+  } catch (e) {
+    if (!pruneFailed) { pruneFailed = true; logError("eventLogArchivePrune", e); }
+    return 0;
+  }
+  let cut = win.length - cap; // the first byte past the cap
+  const nl = win.indexOf(10, cut);
+  cut = nl < 0 ? cut : nl + 1;
+  const removed = windowFrom + cut;
+  if (removed <= 0) return 0;
+  const tmp = `${file}.tmp`;
+  try {
+    writeFileSync(tmp, win.subarray(cut), { mode: 0o600 });
+    renameSync(tmp, file);
+    chmodSync(file, 0o600);
+    appendFileSync(reapFile,
+      `${JSON.stringify({ ts: Date.now(), path: file, bytes: removed, kind, who: "fleet" })}\n`,
+      { mode: 0o600 });
+    chmodSync(reapFile, 0o600);
+    return removed;
+  } catch (e) {
+    if (!pruneFailed) { pruneFailed = true; logError("eventLogArchivePrune", e); }
+    return 0;
+  }
+}
+// the archive's own keeper: cap + logged removal, run after every archive append (step 11)
+export function pruneArchive(file: string): void {
+  pruneFileTail(`${file}.archive`, archiveCap(), `${file}.reap.jsonl`, "archive-prune");
+}
 // rotation threshold (x.jsonl -> x.jsonl.1, outgoing .1 appended to x.jsonl.archive) — override for tests
 export const AUDIT_ROTATE_BYTES = Number(process.env.FLEET_AUDIT_ROTATE_BYTES ?? 5_000_000) | 0;
 // generic append-only event-log chain: format (one JSON line), chmod 600, single-generation
@@ -43,6 +116,7 @@ function rotateEventLog(file: string): void {
       const archive = `${file}.archive`;
       appendFileSync(archive, readFileSync(one), { mode: 0o600 });
       chmodSync(archive, 0o600); // append doesn't guarantee mode on a pre-existing file
+      pruneArchive(file); // the archive's keeper: cap + logged removal (step 11)
     } catch (e) {
       if (!archiveRotateFailed) {
         archiveRotateFailed = true;

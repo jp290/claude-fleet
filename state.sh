@@ -475,7 +475,11 @@ tail = "  — audits write to $TMPDIR/fleet-e2e-trail instead; see docs/e2e-trai
 if not os.path.isdir(td):
     print("  check-trail runs UNKNOWN — e2e-trail/ absent" + tail)
 else:
-    print(f"  check-trail runs (main checkout) {len(sorted(glob.glob(os.path.join(td, '*.jsonl'))))}" + tail)
+    # nur Dateien mit dem Laufnamen-Muster zählen (trail-emit.ts#TRAIL_RUN_FILE): seit der Spur-Hüter
+    # (Schritt 11) liegt auch reap.jsonl hier — es ist ein Ledger, kein Lauf (Prüfung 1, D4)
+    run_re = re.compile(r'^[a-z0-9-]+-\d{8}T\d{6}Z-\d+\.jsonl$')
+    runs = [p for p in glob.glob(os.path.join(td, '*.jsonl')) if run_re.match(os.path.basename(p))]
+    print(f"  check-trail runs (main checkout) {len(sorted(runs))}" + tail)
 PY
 echo
 # TUEREN — der Block steht HIER, an der Naht, an der die Gewohnheit entsteht: direkt ueber den

@@ -536,6 +536,38 @@ export async function run(h: {
     JSON.stringify(refusedAsks) === JSON.stringify(["/api/helper/device", "/api/helper/device"]) && refusedLines === 1
       && asked.includes("/api/helper/jobs"),
     `refused=${JSON.stringify(refusedAsks)} lines=${refusedLines} accepted=${JSON.stringify(asked)}`);
+  // (HD.disk) STEP 12: the heartbeat carries this machine's own disk reading of its work dir — the
+  // pair the fleet's board shows beside its own. A reading that fails (the dir is not there yet) is
+  // OMITTED, never a number nobody measured: the first tick runs against the (D-10) workDir "/w",
+  // the second against a real directory, and the stub records each body. MUTATION: drop the
+  // `...(disk ? { disk } : {})` arm in daemon.ts#tick ⇒ the second body carries no disk ⇒ red.
+  const beatBodies: { disk?: { freeBytes: number; totalBytes: number } }[] = [];
+  const diskStub = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/api/helper/device") { beatBodies.push(await req.json()); return Response.json({ desiredMode: "active" }); }
+    if (path === "/api/helper/jobs") return Response.json({ jobs: [] });
+    return new Response("not found", { status: 404 });
+  } });
+  const diskWork = mkdtempSync(`${tmpdir()}/fleet-hd-disk-`);
+  const diskLog = console.log;
+  console.log = () => {};
+  try {
+    const st = { offUntil: 0, lastMode: "" };
+    await tick(loadConfig("/x", { fleetUrl: `http://127.0.0.1:${diskStub.port}`, token: "t", deviceId: "abcdefgh", name: "n",
+      workDir: "/w" }, 0o600), st);
+    await tick(loadConfig("/x", { fleetUrl: `http://127.0.0.1:${diskStub.port}`, token: "t", deviceId: "abcdefgh", name: "n",
+      workDir: diskWork }, 0o600), st);
+  } finally {
+    console.log = diskLog;
+    diskStub.stop(true);
+    rmSync(diskWork, { recursive: true, force: true });
+  }
+  const [noDir, realDir] = beatBodies;
+  const pair = (d: { freeBytes: number; totalBytes: number } | undefined): boolean =>
+    !!d && Number.isFinite(d.freeBytes) && Number.isFinite(d.totalBytes) && d.freeBytes >= 0 && d.totalBytes >= d.freeBytes;
+  check("(HD.disk) the heartbeat's disk pair is this machine's own reading: omitted when the work dir cannot be read, real numbers with free ≤ total when it can",
+    noDir?.disk === undefined && pair(realDir?.disk),
+    `noDir=${JSON.stringify(noDir?.disk ?? null)} real=${JSON.stringify(realDir?.disk ?? null)}`);
   // …and the config door: a value this rail has no reading for must not reach the arithmetic above.
   // A 0 would make a machine claim nothing forever and silently, which is the failure mode every
   // other floor in loadConfig exists to refuse.

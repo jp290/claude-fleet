@@ -5,7 +5,7 @@ import { perfRebuild } from "./perfmarks";
 import { initQueue, taskText, briefByMain, taskTextBusy, taskTextWaiters, qShell, qPick, qView, qDetailKey, taskCardFull, loadTaskTexts, ProgramDigest, programsPoll, programsList, programsStale, loadPrograms, programMark, qGroupOf, qFirstLine, taskSourceLabel, qWaveProjectionKey, qLaneKey, qLaneJoinOf, renderQueueDetail, qSelect, renderQueue, openQueue, setQueueTreeOn, invalidateQueueList, setProgramsPoll, setProgramsStale, setQueueDetailKey } from "./queue";
 import { initFieldPerf } from "./fieldperf";
 import { pasteText } from "./paste";
-import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, BriefSetup, boardBody, boardOpen, termLimitOn, setTermLimit, boardFolds, outline, ReviewFinding, mergeWatch, mergePending, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, gateInfo, postLandLive, meterSuites, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, bundleStaleInfo, ErrorsInfo, errorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setDeployGapInfo, setBundleStaleInfo, takeFxAfterPaint } from "./board";
+import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, BriefSetup, boardBody, boardOpen, termLimitOn, setTermLimit, boardFolds, outline, ReviewFinding, mergeWatch, mergePending, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, gateInfo, postLandLive, meterSuites, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, bundleStaleInfo, ErrorsInfo, errorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setDeployGapInfo, setBundleStaleInfo, setMachineState, MachineStateView, takeFxAfterPaint } from "./board";
 import { initComposer, compEl, compOpts, compTray, compFiles, live, liveOn, setComposerSize, growComposer, reshapeSurface, mountComposer, renderParkHint, renderHeldHint, renderFrageHint, renderTarget, cacheTtlFor, tickCacheAge, renderComposerOpts, buildTray, setLive, renderChips, serverClock, cacheAge, CACHE_TTL_MS, promptPlaceholder, optChoices, stageOpt, unstageOpt, applyOpt, setOptsAnywhere } from "./composer";
 import { initBot, botOn, syncBot, botReapply, isBotPage } from "./bot";
 import { initDevices, devdlg, devbtn, closeDevDlg, devIsOpen, renderDevBtn, renderDevDlg, devicesSection, helperDevicesInfo, deviceOnlineMs, type HelperDeviceInfo, setDeviceSnapshot } from "./devices";
@@ -8385,6 +8385,9 @@ async function readSessions(): Promise<void> {
       programs?: ProgramDigest[];
       postLandAudit?: PostLandAuditInfo | null; postLandAuditLive?: PostLandAuditLiveInfo | null;
       gate?: GateInfo | null; suiteOffers?: SuiteOfferRow[]; errors?: ErrorsInfo | null;
+      // step 12: the board's three machine lines, as the server reads them (server.ts#machineStateView).
+      // Absent on an older server: the section is not drawn, nothing is invented.
+      machineState?: MachineStateView | null;
       // omitted by the server when the register is empty — absent means "no device has ever
       // registered", never "the server does not know about devices"
       helperDevices?: HelperDeviceInfo[];
@@ -8457,6 +8460,9 @@ async function readSessions(): Promise<void> {
     // own repaint owns. The elapsed clock does not wait on this poll — it ticks off the client.
     setPostLandLive(data.postLandAuditLive ?? null);
     setErrorsInfo(data.errors ?? null);
+    // step 12: the three machine lines — same rail as the gate line: read on the 2 s poll, painted
+    // by the board's own timer. An older server sends none: the section is absent, nothing invented.
+    setMachineState(data.machineState ?? null);
     // same rail as the gate line: read on the 2 s poll, painted by the board's own timer, because
     // the panel lives inside a board that is closed most of the time. The 💻 button and an OPEN
     // device dialog are painted from here instead — they have no timer of their own, and a badge

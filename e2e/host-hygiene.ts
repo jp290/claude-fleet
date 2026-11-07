@@ -1,9 +1,10 @@
 // HOST hygiene: the disk-space admission and host brake (diskSpaceChecks) and the scratch reap (§e).
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { diskAdmission } from "../server/disk-space";
-import { check, get, ROOT } from "./harness";
+import { check, get, restartSrv, ROOT } from "./harness";
 import { scratchReapChecks } from "./scratch-reap-checks";
 
 // ===== §e THE SCRATCH REAP: what scratch-reap.sh removes, and what it must never remove =====
@@ -26,7 +27,80 @@ export async function run(): Promise<void> {
     hostView.diskSpace?.minimumFreeBytes === 0.001 * 1024 ** 3
       && hostView.diskSpace.writerReserveBytes === 0.001 * 1024 ** 3, JSON.stringify(hostView.diskSpace));
   await diskSpaceChecks(check);
+  await machineStateChecks(check);
   await scratchReapChecks(check);
+}
+
+// STEP 12: the board's three machine lines, as the 2 s poll carries them (server.ts#machineStateView).
+// The disk pair is this box's own reading; the backup line is the status file's own word — the file
+// the setting FLEET_BACKUP_STATUS names is written here, so its OK/FEHLT/ÜBERFÄLLIG/missing states
+// and the server's red for each are read off the REAL poll, not re-derived. Restarting the server is
+// the same seam tasks.ts's host-brake checks use; host-hygiene is its own unit, and the restores
+// below leave the suite's server as it was.
+async function machineStateChecks(assert: (name: string, ok: boolean, detail?: string) => void): Promise<void> {
+  type M = { disk: { here: { freeBytes: number | null; totalBytes: number | null; measuredAt: number; held: boolean };
+    helpers: { name: string; freeBytes: number; totalBytes: number }[] };
+  backup: { kind: string; red: boolean; line: string; when: string | null; detail: string | null };
+  audit: { clockRuns: boolean; nightlyAt: string; red: boolean; repos: { repo: string; lapsed: boolean; red: boolean }[] } };
+  const poll = async (): Promise<M | null> =>
+    ((await (await get("/api/sessions")).json()) as { machineState?: M }).machineState ?? null;
+  const dir = mkdtempSync(join(tmpdir(), "fleet-e2e-backup-status-"));
+  const file = join(dir, "backup.status");
+  try {
+    // (0) unset — no FLEET_BACKUP_STATUS on the suite's server: the line is present and not red,
+    // the disk pair carries this box's own reading, the audit line its schedule
+    let m = await poll();
+    const hereBytes = m?.disk.here.freeBytes === null || (typeof m?.disk.here.freeBytes === "number" && Number.isFinite(m.disk.here.freeBytes));
+    assert("(m0) the poll carries the three machine lines: this box's own disk pair, the unset backup (no status path), the audit's nightlyAt — nothing invented",
+      m !== null && hereBytes && typeof m.disk.here.held === "boolean" && Array.isArray(m.disk.helpers)
+        && m.backup.kind === "unset" && m.backup.red === false
+        && /^\d{2}:\d{2}$/.test(m.audit.nightlyAt) && Array.isArray(m.audit.repos) && typeof m.audit.clockRuns === "boolean" && typeof m.audit.red === "boolean",
+      JSON.stringify(m));
+    // (a) the OK line the backup job writes, read off the poll with when and detail
+    // the job's stamp is local time, and a line is only ok while it is fresh — so the fixture follows the clock
+    const stampAgo = (ms: number): string => {
+      const d = new Date(Date.now() - ms), p2 = (n: number): string => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    };
+    const fresh = stampAgo(20 * 60_000);
+    writeFileSync(file, `OK ${fresh} gen-42 1.2G\n`);
+    await restartSrv({ FLEET_BACKUP_STATUS: file });
+    m = await poll();
+    assert("(m1) a fresh OK line of the status file rides the poll whole — kind ok, not red, when and detail as the file says them",
+      m?.backup.kind === "ok" && m.backup.red === false && m.backup.when === fresh
+        && m.backup.detail === "gen-42 1.2G", JSON.stringify(m?.backup));
+    // (a2) the job that stopped cannot write FEHLT: an OK line of five hours ago is a stopped backup
+    const old = stampAgo(5 * 3_600_000);
+    writeFileSync(file, `OK ${old} gen-42 1.2G\n`);
+    m = await poll();
+    assert("(m1b) an OK line older than the hourly job allows is red and stale, with its stamp — never ok",
+      m?.backup.kind === "stale" && m.backup.red === true && m.backup.when === old, JSON.stringify(m?.backup));
+    // (a3) a stamp that is no date at all is red too
+    writeFileSync(file, "OK foo bar baz qux\n");
+    m = await poll();
+    assert("(m1c) an OK line without a real date and time is red, never ok",
+      m?.backup.kind === "malformed" && m.backup.red === true, JSON.stringify(m?.backup));
+    // (b) a stopped backup is the file's own word — FEHLT, red
+    writeFileSync(file, "FEHLT 2026-11-12 03:40 no space on the target\n");
+    m = await poll();
+    assert("(m2) a FEHLT line turns the backup line red with the file's reason",
+      m?.backup.kind === "fehlt" && m.backup.red === true && m.backup.detail === "no space on the target",
+      JSON.stringify(m?.backup));
+    // (c) overdue, as the job marks it
+    writeFileSync(file, "ÜBERFÄLLIG OK 2026-11-10 03:40 gen-40 1.2G\n");
+    m = await poll();
+    assert("(m3) an ÜBERFÄLLIG line is red and keeps its when under the mark",
+      m?.backup.kind === "ueberfaellig" && m.backup.red === true && m.backup.when === "2026-11-10 03:40",
+      JSON.stringify(m?.backup));
+    // (d) the file gone — the backup stopped silently — is red too, never read as ok
+    rmSync(file);
+    m = await poll();
+    assert("(m4) a missing status file turns the backup line red — a stopped backup never reads as ok",
+      m?.backup.kind === "missing" && m.backup.red === true, JSON.stringify(m?.backup));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    await restartSrv({ FLEET_BACKUP_STATUS: "" }); // empty = unset, the suite's server as it was
+  }
 }
 
 export async function diskSpaceChecks(assert: (name: string, ok: boolean, detail?: string) => void,

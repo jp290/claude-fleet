@@ -3079,6 +3079,12 @@
   #board .zr.stand.due .nm b { color: var(--q-wait); }
   #board .balert .bstate { color: var(--amber); font-size: 11.5px; }
 
+  /* step 12: the three machine lines — disk, backup, the nightly audit (src/board.ts#machineStateSection) */
+  #board .bmach .bmrow { display: flex; align-items: center; gap: 7px; font-size: var(--chat-ui-fs); color: var(--chat-prose); }
+  #board .bmach .bmrow + .bmrow { margin-top: 4px; }
+  #board .bmach .bmrow .bmt { min-width: 0; }
+  #board .bmach .bmrow.red { color: var(--danger); }
+
   /* THIS SESSION (Variante 3A): the name with three glyph buttons and ⋯, the state, the waiting
      sentences only when true, the order in two lines — then, one group gap below, the values as
      label/value rows (Branch, Landet in, Check, Kontext, Gehört zu) */

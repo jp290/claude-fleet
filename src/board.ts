@@ -48,7 +48,95 @@ wireRights({
   openSheet: (repo) => { openQueue(); qSelect(`repo:${repo}`); },
 });
 
-// --- right sideboard: session brief (desktop-only). Deterministic layers only —
+// --- step 12: the three machine lines (disk, backup, the nightly tests) ------------------------
+// The server reads all three (server.ts#machineStateView); the board paints them as one quiet
+// section above the Arbeitsorte, on every board state including the empty one — they are facts
+// about the MACHINES, not about the focused session. Absent (an older server): no section, nothing
+// invented. A line's red is the server's own word: a stopped backup (the status file says
+// FEHLT/ÜBERFÄLLIG, cannot be read, or stopped stamping) and a lapsed or red/unknown nightly.
+export interface MachineDiskHelper { name: string; freeBytes: number; totalBytes: number; reportedAt: number; stale: boolean }
+export interface MachineStateView {
+  disk: { here: { freeBytes: number | null; totalBytes: number | null; measuredAt: number; held: boolean; failed: boolean };
+    helpers: MachineDiskHelper[] };
+  backup: { kind: string; red: boolean; line: string; when: string | null; detail: string | null; measuredAt: number };
+  audit: { clockRuns: boolean; nightlyAt: string; red: boolean;
+    repos: { repo: string; at: number | null; result: "green" | "red" | "unknown" | "not-applicable" | null;
+      checks: number | null; lapsed: boolean; unchanged: boolean; red: boolean }[] };
+}
+export let machineStateInfo: MachineStateView | null = null;
+export function setMachineState(v: MachineStateView | null): void { machineStateInfo = v; }
+function fmtBytes(n: number): string {
+  if (n >= 1024 ** 3) { const v = n / 1024 ** 3; return `${v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)} GiB`; }
+  if (n >= 1024 ** 2) { const v = n / 1024 ** 2; return `${v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)} MiB`; }
+  return `${n} B`;
+}
+// one line: a dot (red, green, or hollow), the words. `k` names the fact for the DOM probes.
+function mstateRow(k: string, red: "red" | "ok" | "off", text: string, title: string): HTMLElement {
+  const row = el("div", `bstate bmrow ${red !== "off" ? red : ""}`.trim());
+  row.dataset.k = k;
+  const dot = el("span", `dot ${red === "red" ? "bad" : red === "ok" ? "live" : ""}`.trim());
+  const words = el("span", "bmt");
+  words.textContent = text;
+  row.append(dot, words);
+  row.title = title;
+  return row;
+}
+export function machineStateSection(): HTMLElement | null {
+  const m = machineStateInfo;
+  if (!m) return null;
+  const sec = el("div", "bsec bmach");
+  // 1 — DISK: this box's own reading (measureHostDiskSpace) and each helper's own words from its
+  // heartbeat. Sizes as the server read them; a failed local reading is "unmeasured", never a zero.
+  {
+    const here = m.disk.here;
+    const hereWords = here.freeBytes !== null && here.totalBytes !== null
+      ? `${fmtBytes(here.freeBytes)} free of ${fmtBytes(here.totalBytes)}` : "unmeasured";
+    const parts = [`this computer: ${hereWords}`];
+    // a helper that stopped reporting is no longer a current number: its last report is history
+    for (const h of m.disk.helpers)
+      parts.push(h.stale ? `${h.name}: not reported since ${fmtTs(h.reportedAt)}` : `${h.name}: ${fmtBytes(h.freeBytes)} free of ${fmtBytes(h.totalBytes)}`);
+    const held = here.held ? (here.failed ? " — starts held (disk could not be measured)" : " — starts held (low free space)") : "";
+    sec.appendChild(mstateRow("disk", "off", `Disk — ${parts.join(" · ")}${held}`,
+      "Free of the total, as this server's disk reading (measureHostDiskSpace) and each helper's own heartbeat report say them."));
+  }
+  // 2 — BACKUP: the status file's own line, red exactly when the file says it stopped (FEHLT,
+  // ÜBERFÄLLIG) or when no line can be read — the server never computes the verdict itself.
+  {
+    const b = m.backup;
+    const words = b.kind === "ok" ? `Backup OK · ${b.when} · ${b.detail}`
+      : b.kind === "ueberfaellig" ? `Backup overdue · ${b.when} · ${b.detail}`
+      : b.kind === "fehlt" ? `Backup failed · ${b.when} · ${b.detail}`
+      : b.kind === "stale" ? `Backup stopped since ${b.when} · ${b.detail}`
+      : b.kind === "malformed" ? `Backup — status unreadable: ${b.line}`
+      : b.kind === "unset" ? "Backup — not set up"
+      : `Backup — ${b.line}`;
+    sec.appendChild(mstateRow("backup", b.red ? "red" : "off", words,
+      "The backup job's own status file, read where FLEET_BACKUP_STATUS names it. Red when the file says failed or overdue, is missing or unreadable, or its last stamp is older than the hourly job allows (it stopped)."));
+  }
+  // 3 — THE NIGHTLY TESTS: one line per audited repo, so no repo's green stands over another's red.
+  // Red on the newest nightly's own red/unknown result, or when a night the clock queued was never
+  // measured. A day without a new main has no nightly: the line then says when the last one measured
+  // and that nothing changed since — quiet, not red.
+  {
+    const a = m.audit;
+    const hover = "The nightly tests — the full run once a night, only when the code changed. Red when the last one failed or has no result, or when a night's run was queued and never measured.";
+    if (!a.repos.length)
+      sec.appendChild(mstateRow("audit", "off", a.clockRuns ? `Nightly tests — none yet (scheduled ${a.nightlyAt})` : "Nightly tests — not set up", hover));
+    for (const r of a.repos) {
+      let words: string;
+      if (r.lapsed)
+        words = `Nightly tests lapsed — ${r.at !== null ? `none since ${fmtTs(r.at)}` : "none measured"} · ${r.repo} (scheduled ${a.nightlyAt})`;
+      else if (r.result === null)
+        words = `Nightly tests — none yet · ${r.repo} (scheduled ${a.nightlyAt})`;
+      else
+        words = `Nightly tests ${r.result === "not-applicable" ? "— nothing to test" : r.result}`
+          + ` · ${fmtTs(r.at!)} · ${r.repo}${r.checks !== null ? ` · ${r.checks} checks` : ""}${r.unchanged ? " · nothing changed since" : ""}`;
+      sec.appendChild(mstateRow("audit", r.red ? "red" : r.result === "green" ? "ok" : "off", words, hover));
+    }
+  }
+  return sec;
+}
+// --- the right sideboard: session brief (desktop-only). Deterministic layers only —
 // git facts fetched fresh from /brief per render, and the prompt outline derived from
 // the SAME transcript feed the conversation view renders. No state of its own to drift.
 export interface BriefCommit { hash: string; ts: number; subject: string }
@@ -1559,13 +1647,14 @@ function paintBoardEmpty(): void {
   // because the pane under the cursor is empty; the Arbeitsorte and their checks strip neither
   // (rechter-tab-notiz.md §4a `leer`). The helper devices are counted in that strip.
   const er = errorsSection();
+  const mach = machineStateSection();
   const pla0 = plaBoardCard();
   const plaTop = pla0?.dataset.place === "top" ? [pla0] : [], plaQuiet = pla0 && !plaTop.length ? [pla0] : [];
   // the same scroll rescue the main path has, or the column jumped to the top on every tick
   const y0 = boardBody.scrollTop;
   boardPop = null;
   perfRebuild("renderBoard");
-  const next = [...plaTop, ...(er ? [er] : []), arbeitsorteSection(null, null), ...plaQuiet, el("div", "bempty bnopane", "Pick a pane to see its session.")];
+  const next = [...plaTop, ...(er ? [er] : []), ...(mach ? [mach] : []), arbeitsorteSection(null, null), ...plaQuiet, el("div", "bempty bnopane", "Pick a pane to see its session.")];
   boardBody.replaceChildren(...next);
   boardBody.scrollTop = y0;
 }
@@ -1602,6 +1691,10 @@ function paintBoard(r: BoardReads): void {
   if (pla0 && plaTop) nodes.push(pla0);
   const esec0 = errorsSection();
   if (esec0) nodes.push(esec0);
+  // STEP 12: the three machine lines, above the Arbeitsorte and on every board state — disk,
+  // backup and the last full audit are about the machines, not about the session under the cursor
+  const mach0 = machineStateSection();
+  if (mach0) nodes.push(mach0);
   // 1 — ARBEITSORTE: the selected session's repo as its git structure, the checks, the machines this server knows
   // (cards e66909b1, abe74821, owner Z131); the former lane list and test-instance card live in it
   const ranke = arbeitsorteSection(slot, wts);

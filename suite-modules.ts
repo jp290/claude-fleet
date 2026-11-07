@@ -250,6 +250,7 @@ export const SERVER_MODULE_ANCHORS = [
   { symbol: "laneSuiteView", module: "lane-suite", check: "(LS.6) the GET, POST and free-withdraw wire shapes stay byte-for-byte closed over their keys" },
   { symbol: "withOfferBody", module: "lane-suite", check: "(LP.api main) main-bound preview defaults to the full offer" },
   { symbol: "laneLocalProof", module: "lane-suite", check: "(LP.api target) the same committed diff on a non-main target defaults to its fixture closure" },
+  { symbol: "machineStateView", module: "host-hygiene", check: "(m0) the poll carries the three machine lines: this box's own disk pair, the unset backup (no status path), the audit's nightlyAt — nothing invented" },
 ] as const;
 
 const executable = (source: string): string | null => {

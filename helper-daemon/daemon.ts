@@ -43,7 +43,7 @@
 // left in place: pointing the link back at it by hand is the whole rollback. A tree that fails the
 // parse never becomes the link's target — check first, swap second, and the daemon keeps running.
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync,
-  statSync, symlinkSync } from "node:fs";
+  statSync, statfsSync, symlinkSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { retryResult } from "./result-retry";
@@ -303,6 +303,19 @@ export function portBand(held: ReadonlySet<number>): number | null {
 }
 export function bandEnv(band: number): Record<string, string> {
   return { FLEET_E2E_BAND: String(band) };
+}
+// STEP 12: the disk reading this daemon reports on every heartbeat, for the fleet's board. The
+// work dir is what this machine's jobs fill; the pair rides together or not at all — a failed or
+// nonsensical reading (the dir not there yet, free > total) is null, and an omitted field is
+// "never said", never a number nobody measured.
+export function diskReading(path: string): { freeBytes: number; totalBytes: number } | null {
+  try {
+    const fs = statfsSync(path);
+    const freeBytes = Number(fs.bavail) * Number(fs.bsize);
+    const totalBytes = Number(fs.blocks) * Number(fs.bsize);
+    if (!Number.isFinite(freeBytes) || !Number.isFinite(totalBytes) || freeBytes < 0 || totalBytes < freeBytes) return null;
+    return { freeBytes, totalBytes };
+  } catch { return null; }
 }
 // The claim answer as it comes off the wire — unvalidated by us, so the two ref fields are typed
 // the way the server actually serves them: a lane-suite claim carries `branch`, an audit claim
@@ -1396,6 +1409,11 @@ export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
     st.lastMode = `off:${local.why}`;
     return;
   }
+  // STEP 12: this machine's own disk reading for the fleet's board — the work dir is what this
+  // daemon's jobs fill. Null when the reading fails (the dir is not there yet, the fs does not
+  // answer): the heartbeat omits the field, and an absent field is "never said", never a number
+  // nobody measured.
+  const disk = diskReading(cfg.workDir);
   const beat = await api(cfg, "/api/helper/device", {
     method: "POST",
     body: JSON.stringify({
@@ -1406,6 +1424,7 @@ export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
       // Sent from the TOP of the tick, before anything below is claimed, so `running` is always the
       // count the claim that follows was decided against and never a figure from mid-decision.
       running: runningJobs, maxParallelSuites: cfg.maxParallelSuites,
+      ...(disk ? { disk } : {}),
       ...(daemonSha ? { daemonSha } : {}),
       ...(cfg.instanceDir ? { instance: await instanceOf(cfg.instanceDir) } : {}),
       ...(cfg.repos === undefined ? {} : { repos: await reposOf(cfg.repos) }),

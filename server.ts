@@ -209,6 +209,7 @@ import {
   KEEP_CACHE_LIFETIME_MIN, KEEP_CACHE_IDLE_MIN_MIN, KEEP_CACHE_IDLE_MIN_MAX, KEEP_CACHE_IDLE_MIN_STEP,
   KEEP_CACHE_IDLE_MIN_DEFAULT, keepCacheIdleMinOk, KEEP_CACHE_TEXT_MAX,
 } from "./server/types";
+import { newestNightlyPerRepo, nightlyAuditsView, readBackupStatus, type BackupStatusView, type NightlyAuditsView } from "./server/machine-state";
 import { ERROR_KEEP, SERVER_BOOT_AT, serverErrors, errorTotal, logError, errorsView } from "./server/errors";
 import { appendEvent, appendEventStrict, coalescedSaver, foreignStateOwner, readLedger, readEventLog,
   ledgerCut, resolveGeneration, scanGenerationBackward, type GenerationCut } from "./server/persist";
@@ -35161,6 +35162,12 @@ interface PostLandAuditRow {
 // (see the boot block): a red audit is typically followed within minutes by the deploy that restarts
 // srv, and an alarm that a restart erases is not an alarm.
 let lastPostLandAudit: PostLandAuditRow | null = null;
+// STEP 12: the newest NIGHTLY row (the full audit with dom and its mutants) PER REPO (repoCanon), in
+// memory for the board's third machine line. Booked by noteAuditClock like the clock's own memory and
+// rehydrated from the trail at boot (the block beside lastPostLandAudit's). One per repo, because the
+// nightly is per repo: the newest across all of them would let one repo's green stand over another's
+// red. The line's red is the row's own result or a lapse (server/machine-state.ts#nightlyAuditsView).
+const lastNightlyAuditRows = new Map<string, PostLandAuditRow>();
 // pending work, per repo. `auditDraining` is the ONE-AT-A-TIME lock: a second land while a suite
 // runs never spawns a second suite — it appends to this queue and the drain loop picks it up when
 // the current run finishes.
@@ -35358,6 +35365,11 @@ function auditQuietFreeAt(at: number): number {
 const auditLastFull = new Map<string, number>();
 const auditLastNightly = new Map<string, { at: number; mainSha: string }>();
 const auditKnownRepos = new Map<string, { repo: string; main: string }>();
+// …and the two facts only the board's nightly line needs (STEP 12): when the clock last QUEUED this
+// repo's night (a night the clock queued and nobody measured is a lapse; a night it did not queue was
+// not due), and when it last found main equal to the newest nightly's tip (nothing changed).
+const auditNightlyQueuedAt = new Map<string, number>();
+const auditNightlyUnchangedAt = new Map<string, number>();
 function noteAuditClock(row: PostLandAuditRow): void {
   const canon = repoCanon(row.repo);
   auditKnownRepos.set(canon, { repo: row.repo, main: row.main });
@@ -35365,6 +35377,7 @@ function noteAuditClock(row: PostLandAuditRow): void {
   if (measuredGreen(row) || row.result === "red") auditLastFull.set(canon, Math.max(auditLastFull.get(canon) ?? 0, row.at));
   if (row.trigger === "nightly" && row.at >= (auditLastNightly.get(canon)?.at ?? 0))
     auditLastNightly.set(canon, { at: row.at, mainSha: row.mainSha });
+  if (row.trigger === "nightly" && row.at >= (lastNightlyAuditRows.get(canon)?.at ?? 0)) lastNightlyAuditRows.set(canon, row);
 }
 // the last QUIET line the drain printed — see the wait lines in drainPostLandAudits
 let auditQuietLine = "";
@@ -35530,9 +35543,10 @@ async function auditClockTick(now = Date.now()): Promise<void> {
     if (last && last.at >= slot) continue;
     const head = await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${main}^{commit}`);
     if (head.code !== 0 || !/^[0-9a-f]{40,64}$/.test(head.out)) continue;
-    if (last?.mainSha === head.out) continue;
+    if (last?.mainSha === head.out) { auditNightlyUnchangedAt.set(canon, now); continue; }
     enqueueAuditCover(repo, main, { branch: NIGHTLY_AUDIT_BRANCH, mainAfter: head.out, at: now, nightly: true });
     auditLastNightly.set(canon, { at: now, mainSha: head.out });
+    auditNightlyQueuedAt.set(canon, now);
     audit("postland_audit", undefined, `nightly ${basename(repo)} ${main}@${head.out.slice(0, 8)}: main moved since the last nightly — queued the full run with dom and its mutants`);
     queued = true;
   }
@@ -35873,6 +35887,11 @@ interface HelperDevice {
   // older than this slice report neither, and both keep exactly the behaviour they had.
   maxParallelSuites?: number;
   running?: number;
+  // STEP 12: the device's own disk reading (its work dir), for the board's machine line. The pair
+  // rides together or not at all; absence means the daemon never said (an older tree, or a failed
+  // reading) — the board draws no number rather than one this server made up.
+  disk?: { freeBytes: number; totalBytes: number };
+  diskAt?: number; // when that pair arrived: a helper that stops beating keeps its last pair, and the board must know how old it is
   lastWakeAt?: number;       // when a magic packet last LEFT this box for it. Not "it woke up" — see sendWakeFrame
   features?: string[];       // what the daemon's CODE says it can do (AUDIT_SHARD_FEATURE) — replaced on every beat
 }
@@ -35884,7 +35903,8 @@ const helperDevices = new Map<string, HelperDevice>();
 // so a plain lastSeen touch (the claim paths) can spread this over the stored row without erasing
 // the last real report.
 type HelperHeartbeat = { mode?: DeviceMode; load?: number; capabilities?: string[]; daemonSha?: string;
-  maxParallelSuites?: number; running?: number; features?: string[]; instance?: HelperInstance; repos?: HelperReposReading };
+  maxParallelSuites?: number; running?: number; features?: string[]; instance?: HelperInstance; repos?: HelperReposReading;
+  disk?: { freeBytes: number; totalBytes: number }; diskAt?: number };
 function validHelperInstance(value: unknown): value is HelperInstance {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
@@ -37426,6 +37446,44 @@ async function postLandAuditSummary(): Promise<PostLandAuditInfo | null> {
       ...(ping.status === "delivered" ? { sameSession: !!pingSlot?.cwd && backlogSessionKey(pingSlot) === ping.session } : {}) } } : {}),
     ...(adj ? { adjudication: { verdict: adj.verdict, at: adj.at, by: adjudicationByWord(adj.by, () => "rule") } } : {}) } : null;
 }
+// STEP 12 — THE BOARD'S THREE MACHINE LINES (disk, backup, the last full audit), one compact view
+// on the 2 s poll. The disk pair is this server's own reading (measureHostDiskSpace) plus each
+// helper's own words from its heartbeat; the backup line is the status file's own word
+// (server/machine-state.ts#readBackupStatus), red when the file says FEHLT/ÜBERFÄLLIG, cannot be
+// read, or its stamp is older than the hourly job allows (a stopped job cannot write FEHLT); the nightly line is one per audited repo, red on its own
+// red/unknown result or when a night the clock queued was never measured (nightlyAuditsView). Sizes ride as numbers, the client formats them.
+const FLEET_BACKUP_STATUS = process.env.FLEET_BACKUP_STATUS || null;
+function machineStateView(now: number): { disk: { here: { freeBytes: number | null; totalBytes: number | null; measuredAt: number; held: boolean; failed: boolean };
+    helpers: { name: string; freeBytes: number; totalBytes: number; reportedAt: number; stale: boolean }[] };
+  backup: BackupStatusView; audit: NightlyAuditsView } {
+  const here = measureHostDiskSpace();
+  // every repo the clock knows or a nightly row names, as long as it has an audit command (the
+  // clock skips the others, so they never had a night to keep)
+  const repos = new Map<string, string>();
+  for (const [canon, { repo }] of auditKnownRepos) repos.set(canon, repo);
+  for (const [canon, r] of lastNightlyAuditRows) if (!repos.has(canon)) repos.set(canon, r.repo);
+  const audit = nightlyAuditsView({
+    repos: [...repos].filter(([, repo]) => auditCmdFor(repo)).map(([canon, repo]) => {
+      const r = lastNightlyAuditRows.get(canon);
+      return { repo, row: r ? { at: r.at, result: r.result, checks: r.checks } : null,
+        queuedAt: auditNightlyQueuedAt.get(canon) ?? null, unchangedAt: auditNightlyUnchangedAt.get(canon) ?? null };
+    }),
+    clockRuns: AUDIT_HELPER_ONLY, now, nightlyAt: AUDIT_NIGHTLY_AT });
+  return {
+    disk: {
+      here: { freeBytes: here.freeBytes, totalBytes: here.totalBytes, measuredAt: here.measuredAt,
+        held: here.state === "disk-space-held", failed: here.reason === "measurement-failed" },
+      // a helper that stopped reporting keeps its LAST number only as history: `stale` says it is not
+      // current, `reportedAt` says since when (the very case of a workhorse switched off for a week)
+      helpers: [...helperDevices.values()].filter((d) => d.disk !== undefined)
+        .sort((a, b) => b.lastSeen - a.lastSeen)
+        .map((d) => ({ name: d.name, freeBytes: d.disk!.freeBytes, totalBytes: d.disk!.totalBytes,
+          reportedAt: d.diskAt ?? d.lastSeen, stale: now - (d.diskAt ?? d.lastSeen) > DEVICE_ONLINE_MS })),
+    },
+    backup: readBackupStatus(FLEET_BACKUP_STATUS ?? undefined, now, (p) => readFileSync(p, "utf8"), (p) => statSync(p).mtimeMs),
+    audit,
+  };
+}
 // ...and the projection for the run that has NOT finished. Deliberately a SECOND carrier rather
 // than fields bolted onto the one above: `postLandAudit` is the newest RESULT and a reader may keep
 // treating it as one — blending "the last verdict" with "what is happening now" is how a stale
@@ -38318,6 +38376,8 @@ interface HelperDeviceView {
   maxParallelSuites?: number;
   running?: number;
   update: HelperUpdateView | null; // the owner's standing update wish for it, and how it went
+  // the device's own disk reading (step 12), shipped together or not at all — see HelperDevice.disk
+  disk?: { freeBytes: number; totalBytes: number };
   // the wake rail's two facts, and NEITHER of them is the MAC or the broadcast address: those are
   // env on this host, they never enter a response, and `wakeConfigured` is the whole of what the
   // board is allowed to know about them — whether the button would do anything.
@@ -38347,6 +38407,7 @@ function helperDevicesView(): HelperDeviceView[] {
     ...(d.maxParallelSuites !== undefined
       ? { maxParallelSuites: d.maxParallelSuites, running: d.running ?? 0 } : {}),
     update: helperUpdateView(d.id),
+    ...(d.disk ? { disk: d.disk } : {}),
     ...(d.lastWakeAt ? { lastWakeAt: d.lastWakeAt } : {}),
     wakeConfigured: !!HELPER_WAKE_ADDR && !!wakeMacFor(d.id),
   }));
@@ -39816,6 +39877,20 @@ async function handleHelperRoute(req: Request, url: URL): Promise<Response | nul
         return json({ error: `${f} must be an integer between 0 and ${DEVICE_SLOTS_MAX}` }, 400);
       reported[f] = v;
     }
+    // THE DISK READING (step 12) — the device's own words about its filesystem, echoed to the
+    // board's machine line. Optional, and refused loudly when present and wrong for the same
+    // reason `mode` is: a fraction stored as though it were a byte count would make the board say
+    // something nobody measured. NOT sticky, like `features`: a heartbeat without it clears it, so
+    // a daemon that stopped measuring (or rolled back) does not leave a stale number standing.
+    if (body && Object.prototype.hasOwnProperty.call(body, "disk")) {
+      const raw = (body as Record<string, unknown>).disk;
+      const v = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+      const bytes = (n: unknown): boolean => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
+      if (!v || !bytes(v.freeBytes) || !bytes(v.totalBytes) || (v.totalBytes as number) < (v.freeBytes as number))
+        return json({ error: "disk.freeBytes and disk.totalBytes must be finite byte counts, free <= total" }, 400);
+      reported.disk = { freeBytes: v.freeBytes as number, totalBytes: v.totalBytes as number };
+      reported.diskAt = Date.now();
+    } else { reported.disk = undefined; reported.diskAt = undefined; }
     // THE FEATURE LIST — the daemon code's own word about what it can run (AUDIT_SHARD_FEATURE). NOT
     // sticky, unlike every field above: a heartbeat without it CLEARS it, so a daemon rolled back to a
     // tree that predates a feature stops being offered that feature's jobs on its next beat. An
@@ -50491,6 +50566,13 @@ if (existsSync(POSTLAND_AUDIT_FILE)) {
   } catch {
     console.log("post-land audit trail: last row unreadable — the board starts without it");
   }
+  // the board's nightly line wants the newest NIGHTLY row of EACH repo — the same file, scanned
+  // from the end, line by line: a torn or unreadable line is skipped and never costs the others
+  // (it used to share the try above, where one torn last line hid every nightly)
+  try {
+    const lines = (await Bun.file(POSTLAND_AUDIT_FILE).text()).split("\n").filter(Boolean);
+    for (const [canon, r] of newestNightlyPerRepo(lines, validAuditRow, repoCanon)) lastNightlyAuditRows.set(canon, r);
+  } catch { /* the file went away between the two reads: the board starts without nightly rows */ }
 }
 // ...and the ARTEFACT rail's in-memory index, from the file that is its durable truth. Rotation-safe
 // (readLedger reads both generations). A failure here costs the LINK on the board, never the row.
@@ -50633,7 +50715,7 @@ if (AUDIT_HELPER_ONLY) {
   for (const [repo, q] of auditQueue)
     for (const c of auditQueueGroups(q).flatMap((g) => g.covers))
       if (c.nightly && c.at >= (auditLastNightly.get(repoCanon(repo))?.at ?? 0))
-        auditLastNightly.set(repoCanon(repo), { at: c.at, mainSha: c.mainAfter });
+      { auditLastNightly.set(repoCanon(repo), { at: c.at, mainSha: c.mainAfter }); auditNightlyQueuedAt.set(repoCanon(repo), c.at); }
   void auditClockTick();
 }
 }
@@ -56398,6 +56480,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // when the pair above was MEASURED. Without it a cached reading that stopped refreshing
         // reads exactly like a fresh one — see refreshDeployFacts.
         deployFactsAt: deployFacts?.at ?? null,
+        // step 12: the board's three machine lines — disk (this box and every helper that said),
+        // the backup status file's own line, and the newest full (nightly) audit with its result.
+        // One small object on the poll; the board paints it as one section above the Arbeitsorte.
+        machineState: machineStateView(pollNow),
         slots: slots.map((s) => {
           const sh = shares.find((x) => x.slot === s.id);
           // the stopped-lane fact, same single derivation the steward view serves (stalledFacts).

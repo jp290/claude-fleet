@@ -12994,6 +12994,18 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
       if (p === "/" || p === "/blank") return void reply(requestId, 200, p === "/" ? indexHtml : "<!doctype html><title>blank</title>", "text/html");
       if (p === "/app.js") return void reply(requestId, 200, appJs, "text/javascript");
       if (p === "/api/sessions") return void json(requestId, { now: fx.now, chips: [], tasks: [], slots: sessions(st),
+        // STEP 12: the three machine lines the server reads — the alarm state carries a stopped
+        // backup (ÜBERFÄLLIG), a lapsed nightly and a helper that stopped reporting, every other state
+        // the quiet picture
+        machineState: { disk: { here: { freeBytes: 12 * 1024 ** 3, totalBytes: 500 * 1024 ** 3, measuredAt: fx.now - 1000, held: false, failed: false },
+          helpers: [{ name: "workhorse", freeBytes: 245 * 1024 ** 3, totalBytes: 1000 * 1024 ** 3, reportedAt: fx.now - 1000, stale: false },
+            ...(st === "alarm" ? [{ name: "mainMacbook", freeBytes: 80 * 1024 ** 3, totalBytes: 500 * 1024 ** 3, reportedAt: fx.now - 41 * 86_400_000, stale: true }] : [])] },
+          backup: st === "alarm"
+            ? { kind: "ueberfaellig", red: true, line: "ÜBERFÄLLIG OK 2026-11-10 03:40 gen-40 1.2G", when: "2026-11-10 03:40", detail: "gen-40 1.2G", measuredAt: fx.now }
+            : { kind: "ok", red: false, line: "OK 2026-11-12 03:40 gen-42 1.2G", when: "2026-11-12 03:40", detail: "gen-42 1.2G", measuredAt: fx.now },
+          audit: st === "alarm"
+            ? { clockRuns: true, nightlyAt: "20:00", red: true, repos: [{ repo: "claude-fleet", at: fx.now - 3 * 86_400_000, result: "green", checks: 3633, lapsed: true, unchanged: false, red: true }] }
+            : { clockRuns: true, nightlyAt: "20:00", red: false, repos: [{ repo: "claude-fleet", at: fx.now - 60_000, result: "green", checks: 3633, lapsed: false, unchanged: false, red: false }] } },
         instance: fx.ti ? { name: "Mac", source: { branch: own.branch, head: hex(own.branch), dirty: 0, measuredAt: fx.now - 60_000,
           target: { branch: "overhaul", head: OVER, ahead: 3 } } } : { name: "Mac" },
         ...(fx.ti ? { instances: [{ name: "live", url: "http://fleet.fixture:8790", kind: "live" }] } : {}),
@@ -13124,6 +13136,9 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
       const cut = [...body.querySelectorAll('.plasec *, .ranke *, .bhead *')].filter((e) => getComputedStyle(e).textOverflow === 'ellipsis'
         && e.scrollWidth > e.clientWidth + 1 && e.textContent.trim()).map((e) => String(e.className) + ': ' + e.textContent.trim().slice(0, 40));
       return { index: kids.indexOf(sec), before: kids.slice(0, kids.indexOf(sec)).map((k) => k.className), next: kids[kids.indexOf(sec) + 1]?.className ?? null,
+        // STEP 12: the three machine lines above the Arbeitsorte (src/board.ts#machineStateSection)
+        mach: [...document.querySelectorAll('#boardbody .bmach .bmrow')].map((r) => ({ k: r.dataset.k ?? null,
+          red: r.classList.contains('red'), text: r.innerText.replace(/\\s+/g, ' ').trim(), title: r.title })),
         head: sec.querySelector('h3')?.textContent ?? null,
         blocks: [...sec.querySelectorAll(':scope > .rkblock')].map((b) => ({ cls: b.className, title: b.querySelector(':scope > .rkbh .rkbt')?.textContent ?? null, shown: b.getClientRects().length > 0,
           rule: Math.round(parseFloat(getComputedStyle(b).borderTopWidth) * zoom * 100) / 100 + 'px' })),
@@ -13170,6 +13185,7 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
     type Line = { cls: string; for: string | null; text: string; title: string; buttons: string[]; points: { key: string | null; cls: string }[]; way: string; wayAria: string };
     type Read = { index: number; before: string[]; next: string | null; head: string | null; blocks: { cls: string; title: string | null; shown: boolean; rule: string }[]; rows: Row[];
       lines: Line[]; text: string; svgPaths: number; inkPaths: number;
+      mach: { k: string | null; red: boolean; text: string; title: string }[];
       backs: { cls: string | null; for: string | null; y: number; x0: number }[]; gates: { row: string | null; gate: string | null; placed: string | null; cy: number; title: string; aria: string; vis: boolean;
         gap: number | null; fill: string | null; note: string | null; noteBox: { x: number; r: number } | null; notePoints: string[] }[];
       heads: { row: string | null; next: boolean; x: number }[]; hier: { cls: string; text: string; chip: string | null }[];
@@ -13267,9 +13283,31 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
         let r = await read();
         facts.headFit = null; // filled by the Info pass — first, so a truncated FAIL line still carries it
         facts.base = { index: r.index, before: r.before, head: r.head, blocks: r.blocks, rows: r.rows.length, secOverflow: r.secOverflow, over: r.over, pageScroll: r.pageScroll, cut: r.cut };
-        // NO HEAD OF THEIR OWN (owner 2026-10-09: „[Zitat entfernt]“)
-        claims[`${tag}the Arbeitsorte are the first section of Info after the alarms, above the session — no head of their own, the git structure on top (none without a session)`] = r.head === null
-          && (st === "leer" ? !r.blocks.some((b) => b.cls.split(" ").includes("rk-git")) : r.blocks[0]?.cls.split(" ").includes("rk-git") === true && r.blocks[0]?.title === null) && r.before.every((c) => /plasec|berrs|bfail/.test(c)) && (st === "leer" || /bhead|plasec/.test(r.next ?? ""));
+        // NO HEAD OF THEIR OWN (owner 2026-10-09: „[Zitat entfernt]“);
+        // STEP 12 put the three machine lines between the alarms and this section
+        claims[`${tag}the Arbeitsorte follow the alarms and the machine lines, above the session — no head of their own, the git structure on top (none without a session)`] = r.head === null
+          && (st === "leer" ? !r.blocks.some((b) => b.cls.split(" ").includes("rk-git")) : r.blocks[0]?.cls.split(" ").includes("rk-git") === true && r.blocks[0]?.title === null) && r.before.every((c) => /plasec|berrs|bfail|bmach/.test(c)) && (st === "leer" || /bhead|plasec/.test(r.next ?? ""));
+        // STEP 12: the three machine lines — disk (this box's reading and the helper's own report),
+        // the backup status file's own line, the newest full (nightly) audit — above the Arbeitsorte
+        // on every board state, each with its dot; red only when the server says stopped/lapsed.
+        facts.mach = r.mach;
+        // …and each line reads the state the fixture is in: quiet, or alarm (a stopped backup, a lapsed
+        // night, a helper that stopped reporting) — never one fixed picture
+        claims[`${tag}the three machine lines stand above the Arbeitsorte and read the state they are in: disk with both machines, the backup's own line, the nightly tests`] =
+          JSON.stringify(r.mach.map((x) => x.k)) === JSON.stringify(["disk", "backup", "audit"])
+          && (st === "alarm"
+            ? r.mach[0].text.startsWith("Disk — this computer: 12 GiB free of 500 GiB · workhorse: 245 GiB free of 1000 GiB · mainMacbook: not reported since ")
+              && !r.mach[0].text.includes("80 GiB")
+              && r.mach[1].text === "Backup overdue · 2026-11-10 03:40 · gen-40 1.2G"
+              && r.mach[2].text.startsWith("Nightly tests lapsed — none since ") && r.mach[2].text.includes("claude-fleet")
+            : r.mach[0].text === "Disk — this computer: 12 GiB free of 500 GiB · workhorse: 245 GiB free of 1000 GiB"
+              && r.mach[1].text === "Backup OK · 2026-11-12 03:40 · gen-42 1.2G"
+              && r.mach[2].text.startsWith("Nightly tests green") && r.mach[2].text.includes("3633 checks") && r.mach[2].text.includes("claude-fleet"));
+        claims[`${tag}nothing stopped: the three machine lines are not red`] = st === "alarm" || r.mach.every((x) => !x.red);
+        if (st === "alarm") claims[`${tag}a stopped backup and a lapsed audit turn their lines red — the disk line stays quiet`] =
+          r.mach[1]?.red === true && r.mach[1].text === "Backup overdue · 2026-11-10 03:40 · gen-40 1.2G"
+          && r.mach[2]?.red === true && r.mach[2].text.includes("Nightly tests lapsed — none since")
+          && r.mach[0]?.red === false;
         // THREE BLOCKS (owner 2026-10-08, round 2): the projects with their lanes, the checks that run,
         // the machines; the git structure took the Projekte block's place and needs no head (owner Z83: „[Zitat entfernt]“
         // ) — each project's name heads its drawing; the block Prüfungen stands only while a run
@@ -13918,12 +13956,13 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
           // (owner 2026-10-09: „[Zitat entfernt]“)
           const order = n.kids.map((k) => k.includes("ranke") ? "ranke" : k.includes("bhead") ? "sess" : k.includes("bchanges") ? "changes"
             : k.includes("bnotesec") ? "note" : k.includes("bhist") ? "history" : k.includes("bmore") ? "more" : k.includes("bnopane") ? "nopane"
-            : /plasec|berrs/.test(k) ? "alarm" : k.includes("testinstanzmachine") ? "machine" : k).filter((k) => k !== "alarm");
+            : /plasec|berrs/.test(k) ? "alarm" : k.includes("bmach") ? "lines" : k.includes("testinstanzmachine") ? "machine" : k).filter((k) => k !== "alarm");
           // the machine's test instances no longer close the column (an instance opens at its lane)
           const story = order;
-          claims[`${it}the sections stand in the owner's order: Arbeitsorte → Session → Changes → Mehr → Notizblock → History`] = !story.includes("machine") && (!hasSession
-            ? JSON.stringify(story) === JSON.stringify(["ranke", "nopane"])
-            : JSON.stringify(story) === JSON.stringify(isLane ? ["ranke", "sess", "changes", "more", "note", "history"] : ["ranke", "sess", "changes", "more", "history"]));
+          // the three machine lines (disk, backup, nightly tests) stand first, above the Arbeitsorte
+          claims[`${it}the sections stand in the owner's order: Machine lines → Arbeitsorte → Session → Changes → Mehr → Notizblock → History`] = !story.includes("machine") && (!hasSession
+            ? JSON.stringify(story) === JSON.stringify(["lines", "ranke", "nopane"])
+            : JSON.stringify(story) === JSON.stringify(isLane ? ["lines", "ranke", "sess", "changes", "more", "note", "history"] : ["lines", "ranke", "sess", "changes", "more", "history"]));
           claims[`${it}no process word anywhere in the column's visible text`] = !PROCESS.test(n.bodyText) && !ADDRESS.test(n.bodyText);
           if (!hasSession) claims[`${it}without a session the column says so in one sentence and draws no session block`] = /Pick a pane to see its session\./.test(n.bodyText) && !n.sess;
           if (hasSession && detail && n.sess) {

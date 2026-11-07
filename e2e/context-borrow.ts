@@ -167,6 +167,12 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       MEMORY_RECEIPTS_MAX: 20, SERVER_BOOT_AT: 1, privatePackResolutions: new WeakMap(), KONZEPT_ROOT: null,
       // the probe's occupant is a lane: never a seat without a standing role (server.ts#isSeat, server/sitz-wissen.ts)
       isSeat: () => false, borgtWieSitz: () => false,
+      // the own-pack branch of the borrow door never runs for a lane; the personal-borrow rule of one's own packs stays unprobed here
+      persoenlicheAusleiheFehltFuerSitz: async () => null,
+      // the person's own place (fix-2, D8): its branch never runs for a lane either — the fixture borrows no register id
+      PLATZ_DER_PERSON_ID: "working-with-the-owner", platzDerPersonWeitergabeFehlt: () => null,
+      // ...and what the seat's own start carries (fix-4, server.ts#startDesSitzes): the lane borrows the register's neutral text, never the person's
+      startDesSitzes: async () => ({ traegt: new Set<string>(), vonSelbst: new Set<string>(), platz: false }),
       // the pi fallback in contextBorrowRoute reads Fleet's seat sheet; this fixture has no Fleet library, so it stays
       // on the lane's own catalogue (the fallback catches this and continues, exactly as on a machine without the library)
       harnessFamilie, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },

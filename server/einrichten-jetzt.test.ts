@@ -50,20 +50,20 @@ describe("die reinen Teile der Tür", () => {
     expect(einrichtenDerTuer({ packs: ["a"], wann: "sofort" }, null)).toMatchObject({ ok: false });
     expect(einrichtenDerTuer({ packs: ["a"] }, null)).toMatchObject({ ok: true, jetzt: false });
     expect(einrichtenDerTuer({ packs: ["a"], wann: "naechster" }, null)).toMatchObject({ ok: true, jetzt: false });
-    const gesetzt = mitNaechstem(null, { packs: ["a"], zweck: null });
-    expect(einrichtenDerTuer({ wann: "jetzt" }, gesetzt)).toEqual({ ok: true, jetzt: true, naechster: { packs: ["a"], zweck: null } });
+    const gesetzt = mitNaechstem(null, { packs: ["a"], zweck: null, ohne: [] });
+    expect(einrichtenDerTuer({ wann: "jetzt" }, gesetzt)).toEqual({ ok: true, jetzt: true, naechster: { packs: ["a"], zweck: null, ohne: [] } });
     expect(einrichtenDerTuer({}, gesetzt)).toMatchObject({ ok: false });
   });
   test("mitJetzt: der Start gilt für diese Belegung, frisch hält die Zeit, eine spätere Tür ohne jetzt behält sie, die Nachfolgerin trägt sie nicht", () => {
-    const s = mitJetzt(null, { packs: ["a"], zweck: "Z" }, 42);
-    expect(s).toEqual({ jetzt: { packs: ["a"], zweck: "Z" }, naechster: null, neu: ["a", "purpose"], frisch: 42, laeuft: { packs: [], zweck: null },
+    const s = mitJetzt(null, { packs: ["a"], zweck: "Z", ohne: [] }, 42);
+    expect(s).toEqual({ jetzt: { packs: ["a"], zweck: "Z", ohne: [] }, naechster: null, neu: ["a", "purpose"], frisch: 42, laeuft: { packs: [], zweck: null, ohne: [] },
       vonDir: ["a", "purpose"] });
     expect(slotSelbstGeladen(JSON.parse(JSON.stringify(s)))).toEqual(s);
-    expect(mitNaechstem(s, { packs: ["a", "b"], zweck: "Z" })?.frisch).toBe(42);
+    expect(mitNaechstem(s, { packs: ["a", "b"], zweck: "Z", ohne: [] })?.frisch).toBe(42);
     expect(selbstDerNachfolge(s)?.frisch).toBeUndefined();
     // ein geerbter Pack, den der neue Start nicht mehr trägt, verliert seinen Autor
-    const geerbt = { jetzt: { packs: ["x", "y"], zweck: null }, naechster: null, neu: [], geerbt: { x: "the session in slot 3", y: "the session in slot 3" } };
-    expect(mitJetzt(geerbt, { packs: ["x"], zweck: null }, 7).geerbt).toEqual({ x: "the session in slot 3" });
+    const geerbt = { jetzt: { packs: ["x", "y"], zweck: null, ohne: [] }, naechster: null, neu: [], geerbt: { x: "the session in slot 3", y: "the session in slot 3" } };
+    expect(mitJetzt(geerbt, { packs: ["x"], zweck: null, ohne: [] }, 7).geerbt).toEqual({ x: "the session in slot 3" });
   });
   test("ein frischer Spawn liest den Block auch im fortgesetzten Gespräch; der Beleg des Spawns trägt die Zeit der Tür", () => {
     const alt = { wirksam: "a".repeat(64), zuletzt: "a".repeat(64), am: 1 };
@@ -102,11 +102,11 @@ describe("die Fix-Runde (Prüfung Bau 7): warten am leeren Prompt, nur was sich 
       .toEqual({ neu: ["a"], entfernt: [], zweck: true, unteragenten: true });
   });
   test("D2: eine zweite Tür vor dem Neustart behält den Start, den das Gespräch liest; der Zustand trägt ihn", () => {
-    const eins = mitJetzt({ jetzt: { packs: ["alt"], zweck: null }, naechster: null, neu: [] }, { packs: ["a"], zweck: null }, 1);
-    expect(eins.laeuft).toEqual({ packs: ["alt"], zweck: null });
-    const zwei = mitJetzt(eins, { packs: ["b"], zweck: null }, 2, true);
-    expect(zwei.laeuft).toEqual({ packs: ["alt"], zweck: null });
-    expect(mitJetzt(zwei, { packs: ["c"], zweck: null }, 3, false).laeuft).toEqual({ packs: ["b"], zweck: null });
+    const eins = mitJetzt({ jetzt: { packs: ["alt"], zweck: null, ohne: [] }, naechster: null, neu: [] }, { packs: ["a"], zweck: null, ohne: [] }, 1);
+    expect(eins.laeuft).toEqual({ packs: ["alt"], zweck: null, ohne: [] });
+    const zwei = mitJetzt(eins, { packs: ["b"], zweck: null, ohne: [] }, 2, true);
+    expect(zwei.laeuft).toEqual({ packs: ["alt"], zweck: null, ohne: [] });
+    expect(mitJetzt(zwei, { packs: ["c"], zweck: null, ohne: [] }, 3, false).laeuft).toEqual({ packs: ["b"], zweck: null, ohne: [] });
     expect(slotSelbstGeladen(JSON.parse(JSON.stringify(zwei)))).toEqual(zwei);
   });
   test("D7: scheitert der Neustart, nachdem Fleet die Pane beendet hat, oder kommt in ihr kein Agent hoch, ist er gescheitert, nicht neu", async () => {
@@ -128,7 +128,7 @@ describe("die Fix-Runde (Prüfung Bau 7): warten am leeren Prompt, nur was sich 
     expect(zeile).toContain("ask the owner to restart it");
   });
   test("D10: beginnt ein Neustart ein neues Gespräch, liest der Start die Steine wie nach einer Nachfolge; alles andere bleibt", () => {
-    const selbst = mitJetzt({ jetzt: { packs: [], zweck: null }, naechster: null, neu: [] }, { packs: ["mein"], zweck: "MEINS" }, 7);
+    const selbst = mitJetzt({ jetzt: { packs: [], zweck: null, ohne: [] }, naechster: null, neu: [] }, { packs: ["mein"], zweck: "MEINS", ohne: [] }, 7);
     expect(autorenDesStarts(selbst)).toEqual({ mein: SELBST_AUTOR });
     const neu = ohneVonDir(selbst);
     expect(autorenDesStarts(neu)).toEqual({});
@@ -138,14 +138,14 @@ describe("die Fix-Runde (Prüfung Bau 7): warten am leeren Prompt, nur was sich 
     expect(ohneVonDir(neu)).toBe(neu);
   });
   test("D8: nach wann jetzt ist die Session die Autorin ihrer Steine; ihre Nachfolgerin liest „your predecessor“", () => {
-    const vorg = { jetzt: { packs: ["von-vorg"], zweck: "VORG" }, naechster: null, neu: ["von-vorg", "purpose"] };
-    const eins = mitJetzt(vorg, { packs: ["von-vorg", "mein"], zweck: "VORG" }, 1);
+    const vorg = { jetzt: { packs: ["von-vorg"], zweck: "VORG", ohne: [] }, naechster: null, neu: ["von-vorg", "purpose"] };
+    const eins = mitJetzt(vorg, { packs: ["von-vorg", "mein"], zweck: "VORG", ohne: [] }, 1);
     expect(autorenDesStarts(eins)).toEqual({ mein: SELBST_AUTOR });
     expect(zweckVonDir(eins)).toBe(false);
-    const zwei = mitJetzt(eins, { packs: ["mein"], zweck: "MEINS" }, 2);
+    const zwei = mitJetzt(eins, { packs: ["mein"], zweck: "MEINS", ohne: [] }, 2);
     expect(zweckVonDir(zwei)).toBe(true);
     expect(zweckBlock("MEINS", zweckVonDir(zwei))).toContain("written by you in this conversation");
-    expect(autorenDesStarts(mitNaechstem(zwei, { packs: [], zweck: null }))).toEqual({ mein: SELBST_AUTOR });
+    expect(autorenDesStarts(mitNaechstem(zwei, { packs: [], zweck: null, ohne: [] }))).toEqual({ mein: SELBST_AUTOR });
     expect(slotSelbstGeladen(JSON.parse(JSON.stringify(zwei)))).toEqual(zwei);
     const nachfolge = selbstDerNachfolge(zwei);
     expect(autorenDesStarts(nachfolge)).toEqual({});

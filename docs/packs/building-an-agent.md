@@ -68,9 +68,12 @@ fact about this repository in the repository's rules.
    - `POST /api/self/packs` with `id`, `useWhen` (one line, the moment to read it) and `text` (starting with its
      `# ` title, at most 64 KB) writes a context pack of your own. It is private, valid at once, and the start window
      offers it as a block.
-   - `POST /api/self/einrichten` with `purpose` (text, or `null` to take it back) and `packs` (ids from Fleet's
-     library or your own context packs) sets what your successor gets on top of your setup. A field you leave out stays as it is.
-     The answer lists the + lines; `GET /api/self/einrichten` shows them again.
+   - `POST /api/self/einrichten` with `purpose` (text, or `null` to take it back), `packs` (ids from Fleet's
+     library or your own context packs) and `ohne` (ids) sets what your successor gets on top of your setup. A field you leave out stays
+     as it is. `ohne` takes a pack your start really carries by default out of your successor's start — your own choice and your harness
+     count; a pack you don't carry can't be taken out (409 names it), and the same id is never in `packs` and `ohne` together. A personal
+     pack of your own rides only if you may borrow it yourself. What your opener named explicitly stays, and the door answers 409 saying so.
+     The answer lists the + and − lines; `GET /api/self/einrichten` shows them again, with `ausleihen`, what you borrowed and could hand on.
    - Then write your handover (`POST /api/self/handover`) and start the succession (`POST /api/self/succeed`). The
      handover says what changed and what the person should watch for.
 

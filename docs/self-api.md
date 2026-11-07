@@ -1717,7 +1717,14 @@ Start, die übrigen als Skills (`--add-dir`); die Tür ist der Weg der anderen H
 
 Beide leihen auch einen eigenen Pack (`POST /api/self/packs`, `origin:"own-pack"`) aus,
 den sie nicht gewählt haben; trägt Fleets Register dieselbe Id, gilt das Register. Ein als persönlich markierter
-eigener Pack ist für einen Sitz, der nicht Anthropic ist, 409 `personal-text`.
+Pack (ein eigener oder einer des Registers) geht an keinen Sitz, der nicht Anthropic ist (409 `personal-text`); ein
+Anthropic-Sitz leiht ihn nur als Orchestratorin oder, wenn sein eigener Start ihn trägt, im Start oder als Skill —
+durch seine Rolle, die Packs, die er beim Öffnen bekam, Fleets Bibliothek, wo sie an ist, oder das einrichten seiner
+Vorgängerin. Der Platz der Person (`working-with-the-owner`) gibt den Text der Person nur, wo die eigene Wahl des
+Sitzes ihn trägt, jedem anderen Claude-Sitz den neutralen Text. Jeder andere Sitz erhält 409 `personal-not-named` mit der
+Regel und dem Weg, wer ihm den Pack geben kann: die Person, beim Öffnen (der Öffner kann es an keiner seiner
+Türen — eigene Packs weist die Sitz-Tür dort ab). Dieselbe Regel steht an `POST /api/self/einrichten`: den Pack
+zur Nachfolgerin zu geben, darf nur, wer ihn selbst ausleihen darf — dieselbe 409.
 
 Der explizite Abruf ersetzt nur den Trigger der Katalogauswahl: Status, Harness, Mode,
 Capabilities und Quellverfügbarkeit bleiben Grenzen. Die Auswahl im Spawn-Brief bleibt gleich.

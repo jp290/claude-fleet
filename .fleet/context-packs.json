@@ -371,7 +371,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 10390,
+    "estimatedBytes": 10875,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -923,7 +923,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 37917,
+    "estimatedBytes": 38746,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

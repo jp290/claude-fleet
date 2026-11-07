@@ -17,6 +17,9 @@ export interface SelbstStart {
   readonly zweck: string | null;
   /** die Rollen, die dieser Start als Subagenten bekommt (server/unteragenten.ts); fehlt = Fleets Voreinstellung (FLEET_UNTERAGENTEN, wo die Bibliothek an ist) */
   readonly unteragenten?: readonly string[];
+  /** Packs, die die Nachfolgerin NICHT trägt: was dieser Sitz von selbst bekam, nimmt die Vorgängerin heraus; was ihre Öffnerin
+   *  beim Start ausdrücklich nannte, bleibt (Auftrag 5, T5). Die Tür verwahrt sich gegen Ids, die nicht dazu passen. */
+  readonly ohne: readonly string[];
 }
 export interface SlotSelbst {
   /** womit diese Belegung gestartet ist */
@@ -25,6 +28,8 @@ export interface SlotSelbst {
   readonly naechster: SelbstStart | null;
   /** was diese Belegung gegenüber ihrer Vorgängerin neu bekam, je Stein ein Wort: die Pack-Ids, dann „purpose“ */
   readonly neu: readonly string[];
+  /** was die Vorgängerin dieser Nachfolgerin gegenüber ihrem eigenen Start aus dem Start nahm (Auftrag 5, T5): nur der Brief der Übergabe liest es */
+  readonly weg?: readonly string[];
   /** Packs, die diese Belegung von der Session erbte, die sie öffnete: Pack-Id → ihr wahrer Autor („the session in slot N“); nur der Start des Kindes liest es */
   readonly geerbt?: Readonly<Record<string, string>>;
   /** die Zeit der letzten Tür mit `wann: "jetzt"`: diese Belegung liest ihren Start nach jedem Neustart frisch (server/einrichten-jetzt.ts) */
@@ -38,10 +43,10 @@ export interface SlotSelbst {
 }
 
 export const ZWECK_MAX_BYTES = MAX_AGENTMD_BYTES;
-const LEER: SelbstStart = { packs: [], zweck: null };
-const leer = (x: SelbstStart): boolean => !x.packs.length && x.zweck === null && x.unteragenten === undefined;
+const LEER: SelbstStart = { packs: [], zweck: null, ohne: [] };
+const leer = (x: SelbstStart): boolean => !x.packs.length && x.zweck === null && !x.ohne.length && x.unteragenten === undefined;
 const mitWahl = (x: SelbstStart, u: readonly string[] | undefined): SelbstStart =>
-  u === undefined ? { packs: x.packs, zweck: x.zweck } : { packs: x.packs, zweck: x.zweck, unteragenten: [...u] };
+  u === undefined ? { packs: x.packs, zweck: x.zweck, ohne: x.ohne } : { packs: x.packs, zweck: x.zweck, ohne: x.ohne, unteragenten: [...u] };
 
 /** Der Block im Systemzusatz. Er sagt, wer ihn schrieb: nicht der Owner, sondern die Vorgängerin, oder die Session selbst in diesem Gespräch
  *  (`vonDir`, nach `wann: "jetzt"`). */
@@ -72,29 +77,33 @@ export const NACHFOLGE_AUTOR = "your predecessor in this slot";
 /** Ein Stein, wie die Nachfolgerin ihn im Brief bekommt: `id` null = der Zweck, sonst der Pack. */
 export interface NachfolgeStein { readonly id: string | null; readonly text: string }
 
-/** Der Block für einen Harness ohne Fleets Systemprompt: je Stein EINE + Zeile mit ihrem Autor, danach ihr Text.
- *  So erreicht die Nachfolgerin auf jedem Harness, was ihre Vorgängerin ihr gab, und der Brief zeigt es als + Zeile. */
-export function nachfolgeSteineBlock(steine: readonly NachfolgeStein[]): string | null {
-  if (!steine.length) return null;
+/** Der Block für einen Harness ohne Fleets Systemprompt: je Stein EINE + Zeile mit ihrem Autor, danach ihr Text; danach je
+ *  herausgenommener Pack eine − Zeile mit ihrem Autor (Auftrag 5, T5). So erreicht die Nachfolgerin auf jedem Harness, was ihre
+ *  Vorgängerin ihr gab — und was sie ihr nahm —, und der Brief zeigt es als + und − Zeilen. */
+export function nachfolgeSteineBlock(steine: readonly NachfolgeStein[], weg: readonly string[] = []): string | null {
+  if (!steine.length && !weg.length) return null;
   const zeilen = steine.flatMap((stein) => [
     `+ ${stein.id === null ? "purpose" : `context pack ${stein.id}`} (author: ${NACHFOLGE_AUTOR})`,
     stein.text,
   ]);
-  return ["YOUR PREDECESSOR'S STONES (POST /api/self/einrichten): one + line per stone, its text follows.", ...zeilen].join("\n");
+  return ["YOUR PREDECESSOR'S STONES (POST /api/self/einrichten): one + line per stone, its text follows.", ...zeilen,
+    ...weg.map((id) => `− pack ${id} (author: ${NACHFOLGE_AUTOR}, POST /api/self/einrichten ohne)`)].join("\n");
 }
 
-/** DIE TÜR: `purpose` (Text oder null), `packs` (Ids) und `subagents` (Rollen-Ids, null = Fleets Voreinstellung), alle optional; ein fehlendes
- *  Feld bleibt, wie es für die Nachfolgerin steht. Ob jede Id ein Pack ist, den dieser Sitz bekommen kann, prüft der Server (packAuswahlFehlt),
- *  ob jede Rolle eine ist, die er öffnen dürfte, ebenso (rolleSteinDerTuer). */
-export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null):
-  { ok: true; naechster: SelbstStart; jetzt: boolean } | { ok: false; error: string } {
+/** DIE TÜR: `purpose` (Text oder null), `packs` und `ohne` (Ids) und `subagents` (Rollen-Ids, null = Fleets Voreinstellung), alle optional; ein
+ *  fehlendes Feld bleibt, wie es für die Nachfolgerin steht. Ob jede Id ein Pack ist, den dieser Sitz bekommen kann, prüft der Server
+ *  (packAuswahlFehlt), für `ohne`, dass der Pack einer ist, den der Sitz von selbst bekam, ebenso, und ob jede Rolle eine ist, die er öffnen
+ *  dürfte (rolleSteinDerTuer). `benannt` sind die Ids, die die Öffnerin beim Start ausdrücklich nannte (Slot.bibliothek als Liste): ein solcher
+ *  Pack bleibt, und die Tür antwortet 409. */
+export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: readonly string[] = []):
+  { ok: true; naechster: SelbstStart; jetzt: boolean } | { ok: false; error: string; status?: number } {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
-  const fremd = b ? Object.keys(b).filter((k) => k !== "purpose" && k !== "packs" && k !== "subagents" && k !== "wann") : [];
-  if (fremd.length) return { ok: false, error: `this door only adds text — it reads purpose, packs and subagents, never ${fremd.join(", ")} (rights, model, hooks and MCP are the owner's)` };
+  const fremd = b ? Object.keys(b).filter((k) => k !== "purpose" && k !== "packs" && k !== "ohne" && k !== "subagents" && k !== "wann") : [];
+  if (fremd.length) return { ok: false, error: `this door only adds text — it reads purpose, packs, ohne and subagents, never ${fremd.join(", ")} (rights, model, hooks and MCP are the owner's)` };
   if (b && b.wann !== undefined && b.wann !== "jetzt" && b.wann !== "naechster")
     return { ok: false, error: 'wann is "jetzt" (this conversation, after a restart when this turn ends) or "naechster" (your successor, the default)' };
   const jetzt = b?.wann === "jetzt";
-  if (!b || !("purpose" in b || "packs" in b || "subagents" in b) && !jetzt) return { ok: false, error: 'expected { "purpose": text | null, "packs": [pack ids], "subagents": [role ids] | null } — one of them at least' };
+  if (!b || !("purpose" in b || "packs" in b || "ohne" in b || "subagents" in b) && !jetzt) return { ok: false, error: 'expected { "purpose": text | null, "packs": [pack ids], "ohne": [pack ids], "subagents": [role ids] | null } — one of them at least' };
   const bisher = s ? s.naechster ?? s.jetzt : LEER;
   let zweck = bisher.zweck;
   if ("purpose" in b) {
@@ -118,7 +127,18 @@ export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null):
       unteragenten = u.wahl;
     }
   }
-  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck }, unteragenten), jetzt };
+  let ohne = bisher.ohne;
+  if ("ohne" in b) {
+    const liste = Array.isArray(b.ohne) ? packAuswahlVon(b.ohne) : null;
+    if (liste === null) return { ok: false, error: "ohne must be a list of distinct pack ids" };
+    ohne = liste === false ? [] : liste;
+    const genannt = ohne.filter((id) => benannt.includes(id));
+    if (genannt.length) return { ok: false, status: 409, error: `your opener named pack ${genannt.join(", ")} explicitly at your start — it stays with you; ohne takes out only a pack you got without a name` };
+  }
+  // D4 (fix-1): dieselbe Id fährt oder bleibt heraus, nicht beides — im selben Body wie gegen den Stand, der es schon gibt
+  const doppelt = ohne.filter((id) => packs.includes(id));
+  if (doppelt.length) return { ok: false, status: 409, error: `pack ${doppelt.join(", ")} is named in packs and ohne — it either rides or stays out, not both` };
+  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck, ohne: [...ohne] }, unteragenten), jetzt };
 }
 
 /** Der Slot nach der Tür: `naechster` steht, solange er sich von `jetzt` unterscheidet; null, wenn nichts mehr gesetzt ist. */
@@ -144,13 +164,13 @@ export function mitJetzt(s: SlotSelbst | null, start: SelbstStart, am: number, a
 }
 /** Der Start, den das laufende Gespräch liest: bei einem ausstehenden Neustart `laeuft`, sonst `jetzt`. Rein. */
 export const laufenderStart = (s: SlotSelbst | null, ausstehend: boolean): SelbstStart => (ausstehend ? s?.laeuft : undefined) ?? s?.jetzt ?? LEER;
-const gleicherStart = (a: SelbstStart, b: SelbstStart): boolean => a.zweck === b.zweck && a.packs.join("\n") === b.packs.join("\n")
+const gleicherStart = (a: SelbstStart, b: SelbstStart): boolean => a.zweck === b.zweck && a.packs.join("\n") === b.packs.join("\n") && a.ohne.join("\n") === b.ohne.join("\n")
   && (a.unteragenten === undefined) === (b.unteragenten === undefined) && (a.unteragenten ?? []).join("\n") === (b.unteragenten ?? []).join("\n");
 
 /** DIE SUBAGENTEN, DIE EINE ÖFFNERIN IHREM KIND NENNT (seats/open und branches/open, Feld `subagents`): sie stehen in seinem jetzigen Start
  *  neben dem, was es erbte. Rein. */
 export function mitUnteragenten(s: SlotSelbst | null, wahl: readonly string[]): SlotSelbst {
-  return s ? { ...s, jetzt: mitWahl(s.jetzt, wahl) } : { jetzt: { packs: [], zweck: null, unteragenten: [...wahl] }, naechster: null, neu: [] };
+  return s ? { ...s, jetzt: mitWahl(s.jetzt, wahl) } : { jetzt: { packs: [], zweck: null, ohne: [], unteragenten: [...wahl] }, naechster: null, neu: [] };
 }
 
 /** DIE PACKS, DIE EINE ÖFFNERIN IHREM KIND MITGIBT (Owner 28.10.: „[Zitat entfernt]“): ein Sitz,
@@ -165,7 +185,7 @@ export function selbstGeerbt(s: SlotSelbst | null, slot: number, k: SeatKnowledg
   const packs = k ? alle.filter((id) => packVererbbar(id, k)) : [];
   if (!packs.length) return null;
   const von = `the session in slot ${slot}`;
-  return { jetzt: { packs, zweck: null }, naechster: null, neu: [], geerbt: Object.fromEntries(packs.map((id) => [id, von])) };
+  return { jetzt: { packs, zweck: null, ohne: [] }, naechster: null, neu: [], geerbt: Object.fromEntries(packs.map((id) => [id, von])) };
 }
 
 /** WAS EIN KIND VON SEINER ÖFFNERIN ERBT, je Tür (Auftrag Erbe nur am Branch, Owner 5.11.): Die Ordner-Tür erbt nichts, weder Packs noch
@@ -182,15 +202,19 @@ export function erbeDerTuer(tuer: "ordner" | "branch", oeffnerin: { slot: number
   return { bibliothek, selbst: selbstGeerbt(oeffnerin.selbst, oeffnerin.slot, k) };
 }
 
-/** WAS DIE NACHFOLGERIN TRÄGT: der nächste Start wird ihr jetziger, und `neu` nennt, was sie gegenüber der Vorgängerin mehr hat. `standard`: die
+/** WAS DIE NACHFOLGERIN TRÄGT: der nächste Start wird ihr jetziger, `neu` nennt, was sie gegenüber der Vorgängerin mehr hat, und `weg`, was die
+ *  Vorgängerin ihr gegenüber aus dem Start nahm — aus packs heraus oder über `ohne` (Auftrag 5, T5); ihr Brief zeigt es als − Zeile. `standard`: die
  *  Subagenten, die ein Start ohne eigene Liste bekommt (wie bei einrichtenZeilen) — ein Subagent, den die Vorgängerin so schon hatte, ist nicht neu. */
 export function selbstDerNachfolge(s: SlotSelbst | null, standard: readonly string[] = []): SlotSelbst | null {
   if (!s) return null;
   const jetzt = s.naechster ?? s.jetzt;
   const neu = neuGegenueber(jetzt, s.jetzt, standard);
+  // D5 (fix-1): ein Wegfall, der schon gilt, ist kein neuer — weg nennt nur, was gegenüber dem getragenen Stand NEU herausfiel
+  const weg = [...new Set([...s.jetzt.packs.filter((id) => !jetzt.packs.includes(id)),
+    ...(s.naechster?.ohne ?? []).filter((id) => !s.jetzt.ohne.includes(id))])];
   // ein leerer Start trägt nichts Eigenes — aber kam die Voreinstellung zurück (eine eigene [] auf null gesetzt), sagt der Brief es wie einrichten
-  if (leer(jetzt) && !neu.length) return null;
-  return { jetzt, naechster: null, neu };
+  if (leer(jetzt) && !neu.length && !weg.length) return null;
+  return { jetzt, naechster: null, neu, ...(weg.length ? { weg } : {}) };
 }
 export function neuGegenueber(jetzt: SelbstStart, vorher: SelbstStart, standard: readonly string[] = []): string[] {
   const war = new Set(vorher.packs);
@@ -199,25 +223,30 @@ export function neuGegenueber(jetzt: SelbstStart, vorher: SelbstStart, standard:
     ...(jetzt.unteragenten ?? standard).filter((id) => !warU.has(id)).map((id) => `subagent:${id}`)];
 }
 
-/** Die Zeilen der Antwort: was die Nachfolgerin gegenüber diesem Start mehr (+), weniger (−) oder anders (~) bekommt. `standard`: die Subagenten,
+/** Die Zeilen der Antwort: was die Nachfolgerin gegenüber diesem Start mehr (+), weniger (−) oder anders (~) bekommt — weniger auch, was die
+ *  Vorgängerin über `ohne` NEU herausnahm; ein Wegfall, der schon gilt, ist keine Zeile (D5, fix-1). `standard`: die Subagenten,
  *  die ein Start ohne eigene Liste bekommt (FLEET_UNTERAGENTEN, wo die Bibliothek an ist). */
 export function einrichtenZeilen(jetzt: SelbstStart, naechster: SelbstStart, standard: readonly string[] = []): string[] {
   const uWar = jetzt.unteragenten ?? standard, uWird = naechster.unteragenten ?? standard;
   const war = new Set(jetzt.packs), wird = new Set(naechster.packs);
   const erste = (t: string): string => { const z = t.split("\n")[0]!; return z.length > 80 ? `${z.slice(0, 79)}…` : z; };
+  const weg = [...new Set([...jetzt.packs.filter((id) => !wird.has(id)), ...naechster.ohne.filter((id) => !jetzt.ohne.includes(id))])];
   return [...naechster.packs.filter((id) => !war.has(id)).map((id) => `+ Pack ${id}`),
-    ...jetzt.packs.filter((id) => !wird.has(id)).map((id) => `− Pack ${id}`),
+    ...weg.map((id) => `− Pack ${id}`),
     ...(naechster.zweck !== null && jetzt.zweck === null ? [`+ Zweck: ${erste(naechster.zweck)}`]
       : naechster.zweck === null && jetzt.zweck !== null ? ["− Zweck"]
       : naechster.zweck !== jetzt.zweck ? [`~ Zweck: ${erste(naechster.zweck!)}`] : []),
     ...uWird.filter((id) => !uWar.includes(id)).map((id) => `+ subagent ${id}`), ...uWar.filter((id) => !uWird.includes(id)).map((id) => `− subagent ${id}`)];
 }
 
-/** Die Zeile im Brief der Nachfolgerin; null, wenn sie nichts Neues hat. */
+/** Die Zeile im Brief der Nachfolgerin; null, wenn sie nichts Neues hat und nichts wegfiel. Das Wegfallene trägt ihren Autor:
+ *  die Vorgängerin nahm es heraus (Auftrag 5, T5). */
 export function nachfolgeZeile(s: SlotSelbst | null): string | null {
-  if (!s?.neu.length) return null;
-  return `New compared with your predecessor's start (that session gave you these; they are in your system prompt addition): ${s.neu
-    .map((w) => w === "purpose" ? "+ purpose" : w.startsWith("subagent:") ? `+ subagent ${agentName(w.slice(9))}` : `+ pack ${w}`).join(", ")}.`;
+  if (!s?.neu.length && !s?.weg?.length) return null;
+  const kopf = "New compared with your predecessor's start" + (s.neu.length ? " (that session gave you these; they are in your system prompt addition):" : ":");
+  const neu = s.neu.length ? ` ${s.neu.map((w) => w === "purpose" ? "+ purpose" : w.startsWith("subagent:") ? `+ subagent ${agentName(w.slice(9))}` : `+ pack ${w}`).join(", ")}.` : "";
+  const weg = s.weg?.length ? ` It took ${s.weg.map((id) => `− pack ${id}`).join(", ")} out of your start (POST /api/self/einrichten ohne).` : "";
+  return `${kopf}${neu}${weg}`;
 }
 
 /** Was fleet.json hält: nur eine lesbare Form. */
@@ -226,20 +255,22 @@ export function slotSelbstGeladen(raw: unknown): SlotSelbst | null {
   const start = (v: unknown): SelbstStart | null => {
     const o = v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
     const packs = o && Array.isArray(o.packs) ? packAuswahlVon(o.packs) : null;
-    if (!o || packs === null || !(o.zweck === null || typeof o.zweck === "string")) return null;
+    const ohne = !o || o.ohne === undefined ? [] : Array.isArray(o.ohne) ? packAuswahlVon(o.ohne) : null;
+    if (!o || packs === null || ohne === null || !(o.zweck === null || typeof o.zweck === "string")) return null;
     const u = o.unteragenten === undefined ? null : unteragentenWahl(o.unteragenten);
-    return mitWahl({ packs: packs || [], zweck: o.zweck as string | null }, u?.ok ? u.wahl : undefined);
+    return mitWahl({ packs: packs || [], zweck: o.zweck as string | null, ohne: ohne || [] }, u?.ok ? u.wahl : undefined);
   };
   const jetzt = r ? start(r.jetzt) : null;
   if (!r || !jetzt) return null;
   const naechster = r.naechster === null || r.naechster === undefined ? null : start(r.naechster);
   const neu = Array.isArray(r.neu) && r.neu.every((w) => typeof w === "string") ? r.neu as string[] : [];
+  const weg = Array.isArray(r.weg) && r.weg.every((w) => typeof w === "string") ? [...r.weg as string[]] : [];
   const g = r.geerbt && typeof r.geerbt === "object" && !Array.isArray(r.geerbt) ? Object.entries(r.geerbt as Record<string, unknown>)
     .filter(([id, von]) => jetzt.packs.includes(id) && typeof von === "string") as [string, string][] : [];
   const frisch = typeof r.frisch === "number" && Number.isFinite(r.frisch) && r.frisch > 0 ? r.frisch : null;
   const laeuft = frisch && r.laeuft !== undefined ? start(r.laeuft) : null;
   const vonDir = Array.isArray(r.vonDir) ? (r.vonDir as unknown[]).filter((w): w is string => typeof w === "string"
     && (w === "purpose" ? jetzt.zweck !== null : jetzt.packs.includes(w))) : [];
-  return { jetzt, naechster, neu, ...(g.length ? { geerbt: Object.fromEntries(g) } : {}), ...(frisch ? { frisch } : {}), ...(laeuft ? { laeuft } : {}),
+  return { jetzt, naechster, neu, ...(weg.length ? { weg } : {}), ...(g.length ? { geerbt: Object.fromEntries(g) } : {}), ...(frisch ? { frisch } : {}), ...(laeuft ? { laeuft } : {}),
     ...(vonDir.length ? { vonDir } : {}) };
 }

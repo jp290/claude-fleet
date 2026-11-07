@@ -124,6 +124,9 @@ const isBox = (pack: SeatPack): boolean => pack.weg ? pack.weg === "start" : pac
 // ein Pack ohne lesbaren Text kommt weder in den Start noch als Skill: ein leerer Text wäre eine falsche Zusage
 const boxOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => isBox(pack) && pack.text !== null);
 const skillsOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => !isBox(pack) && pack.text !== null && pack.useWhen);
+/** WAS EIN START WIRKLICH TRÄGT (fix-4): die Ids, die im Start-Block stehen oder als Skill-Datei geschrieben werden — ein Skill zählt als
+ *  getragen; ein Pack ohne lesbaren Text trägt er nicht. Die Regel der persönlichen Packs liest daraus (server.ts#startDesSitzes). Rein. */
+export const getragenImStart = (k: SeatKnowledge): string[] => [...boxOf(k), ...skillsOf(k)].map((pack) => pack.id);
 const quelleOf = (pack: { sources: readonly { readonly path: string; readonly anchor: string }[] }): string =>
   pack.sources.map((source) => `${source.path} · ${source.anchor}`).join(" + ");
 // wo eine Quelle liegt: im Fleet-Baum, oder — ein eigener Pack — schon ein ganzer Pfad
@@ -316,12 +319,13 @@ export function packVererbbar(id: string, k: SeatKnowledge): boolean {
 /** Die Bibliothek eines Sitzes, wie seine Wahl sie lässt: bei einer Liste nur ihre Packs, sonst jeder Pack des Registers, ein eigener
  *  oder einer zur Wahl nie von selbst; in der Reihenfolge des Katalogs. `dazu`: was der Sitz sich selbst gab (server/selbst-einrichten.ts),
  *  kommt immer dazu; `an` false = die Bibliothek ist für ihn aus, dann nur das. Ein gewählter Pack mit `statt` nimmt den genannten heraus,
- *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. `autoren`: wer einen Pack aus `dazu` gab, wenn nicht die
- *  Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn. Rein. */
+ *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. `ohne`: was die Vorgängerin für die Nachfolgerin herausnahm
+ *  (Auftrag 5, T5) — es nimmt nur aus dem, was die Bibliothek von selbst gibt; ein Pack aus `dazu` bleibt. `autoren`: wer einen Pack aus `dazu`
+ *  gab, wenn nicht die Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn. Rein. */
 export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null, dazu: readonly string[] = [], an = true,
-  autoren: Readonly<Record<string, string>> = {}): SeatKnowledge {
-  const ids = Array.isArray(wahl) ? new Set(wahl) : null, extra = new Set(dazu);
-  const da = k.packs.filter((pack) => extra.has(pack.id) || an && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist))
+  autoren: Readonly<Record<string, string>> = {}, ohne: readonly string[] = []): SeatKnowledge {
+  const ids = Array.isArray(wahl) ? new Set(wahl) : null, extra = new Set(dazu), hinweg = new Set(ohne);
+  const da = k.packs.filter((pack) => extra.has(pack.id) || an && !hinweg.has(pack.id) && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist))
     .map((pack) => extra.has(pack.id) ? { ...pack, autor: pack.autor ?? autoren[pack.id] ?? "your predecessor in this slot" } : pack);
   const weg = new Set(da.flatMap((pack) => pack.statt ? [pack.statt] : []));
   return { ...k, packs: da.filter((pack) => !weg.has(pack.id)) };

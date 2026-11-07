@@ -16,7 +16,9 @@ export const ORCHESTRATOR_ROLE_PATH = "docs/start/orchestrator.md";
 export const ORCHESTRATOR_START_PATH = "docs/start/system-concept.md";
 /** die allgemeinen Packs aus dem Repo, je mit dem Teil, den ihr Start liest; `writing-for-agents` bleibt ein Verweis der Rolle. Der private Teil des Owners
  *  (working-with-this-owner) liegt NICHT hier: die Orchestratorin schreibt ihn selbst durch POST /api/self/packs in Fleet's
- *  Zustandsordner, und ihr Start liest ihn dort, wenn er existiert (owner 26.10.). */
+ *  Zustandsordner, und ihr Start liest ihn dort, wenn er existiert (owner 26.10.). Ausleihen darf ihn nur sie und ein Sitz,
+ *  dessen eigener Start ihn trägt, im Start oder als Skill (server.ts#startDesSitzes); jeder andere Sitz hört das an der
+ *  Ausleih-Tür (server/datengrenze.ts#persoenlicheAusleiheFehlt). */
 /** Je Pack, was ihr Start von ihm liest (Entscheid der Orchestratorin 6.11. zu Frage 3, Bau 7): `nur` = dieser eine Abschnitt, unter dem
  *  Titel seines Packs; `ohne` = der Pack ohne diese Abschnitte. Der Wortlaut bleibt der der Datei, geschnitten wird nur an Überschriften.
  *  „Where a request goes“ fällt bei jeder Bitte des Owners an und gehört darum in den Start; „[Zitat entfernt]“ und „[Zitat entfernt]“

@@ -7,6 +7,7 @@ import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gegenVorgaengerin, type Fassung } from "../src/start-brief";
 import { type Answer, branchTestkit, type Fixture, get, LIFE_DEADLINE_MS, persisted, post } from "./branches-testkit";
+import { schreibEigenenPack } from "./eigene-packs";
 
 const { SOCKETS, BIN, fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -58,7 +59,7 @@ describe("eine Session baut ihre Nachfolgerin", () => {
     expect(String(fremd?.body.error)).toContain("only adds text");
     expect(unbekannt?.status).toBe(400);
     // ein Sitz im eigenen Setup ohne Bibliothekswahl startet ohne Fleets Subagenten, und einrichten nennt keine (Prüfung Bau 6, D3)
-    expect(ansicht?.body.naechster).toEqual({ purpose: ZWECK, packs: [PACK.id], subagents: [] });
+    expect(ansicht?.body.naechster).toEqual({ purpose: ZWECK, packs: [PACK.id], ohne: [], subagents: [] });
     // ein Neustart behält den Start dieser Belegung: nichts davon auf der Zeile
     expect(neustart?.status).toBeLessThan(300);
     expect(startzeile(f, f.repo)).not.toContain("PURPOSE (written for you by your predecessor");
@@ -75,7 +76,7 @@ describe("eine Session baut ihre Nachfolgerin", () => {
       als(selfToken(f, 1), get("/api/self/einrichten"))]);
     const reihe = (sessions?.body.slots as { id: number; gaveItself?: string[] }[]).find((s) => s.id === 1);
     expect(reihe?.gaveItself).toEqual([PACK.id, "purpose"]);
-    expect(wieder?.body.jetzt).toEqual({ purpose: ZWECK, packs: [PACK.id], subagents: [] });
+    expect(wieder?.body.jetzt).toEqual({ purpose: ZWECK, packs: [PACK.id], ohne: [], subagents: [] });
     // Info → Setup: dieselbe Vergleichsfunktion wie das Startfenster, die Vorgängerin an der Stelle von „normal“
     const vorher = fassung?.body.vorgaengerin as Fassung | undefined;
     expect(vorher).toBeTruthy();
@@ -96,9 +97,99 @@ describe("eine Session baut ihre Nachfolgerin", () => {
     const stand = persisted(f);
     (stand.slots as Record<string, Record<string, unknown>>)["1"]!.worktree = { repo: f.repo, branch: "fleet/lane-probe" };
     await Bun.write(`${f.state}/fleet.json`, JSON.stringify(stand));
-    const [lane] = await life(f, [als(self, post("/api/self/einrichten", { purpose: ZWECK }))]);
+    const [lane, laneAnsicht] = await life(f, [als(self, post("/api/self/einrichten", { purpose: ZWECK })), als(self, get("/api/self/einrichten"))]);
     expect(lane?.status).toBe(409);
+    // D6 (fix-1): das GET der Ausleihen steht hinter derselben Schwelle wie der POST
+    expect(laneAnsicht?.status).toBe(409);
   }, LIFE_DEADLINE_MS * 2);
+
+  // OHNE (Auftrag 5, T5): ein Sitz nimmt einen Pack, den er von selbst bekam, aus dem Start seiner Nachfolgerin; was seine Öffnerin
+  // ausdrücklich nannte, bleibt und die Tür antwortet 409. Die Nachfolgerin trägt ihn nicht mehr, und ihr Brief nennt das Wegfallene.
+  test("ohne nimmt einen Standardpack aus dem Start der Nachfolgerin; ein von der Öffnerin genannter bleibt mit 409", async () => {
+    const f = fixture();
+    // ein Sitz mit der Bibliothek an (eigenes Setup: nur mit Wahl): who-it-is-for, working-in-few-calls und building-an-agent stehen im Start
+    const [a, b] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, bibliothek: true }),
+      post("/api/slots/2/open", { cwd: f.repo, bibliothek: ["building-an-agent"] })]);
+    offen(a); offen(b);
+    const [gesetzt, unbekannt, zuviel] = await life(f, [
+      als(selfToken(f, 1), post("/api/self/einrichten", { ohne: ["building-an-agent"] })),
+      als(selfToken(f, 1), post("/api/self/einrichten", { ohne: ["gibt-es-nicht"] })),
+      als(selfToken(f, 2), post("/api/self/einrichten", { ohne: ["building-an-agent"] }))]);
+    expect(gesetzt?.status).toBe(200);
+    expect(gesetzt?.body.zeilen).toEqual(["− Pack building-an-agent"]);
+    // D3 (fix-1): der Start trägt die Id nicht — 409 mit der Id, nicht ein stilles 200 und auch kein 400 mehr
+    expect(unbekannt?.status).toBe(409);
+    expect(unbekannt?.body.refusal).toBe("ohne-not-carried");
+    expect(String(unbekannt?.body.error)).toContain("pack gibt-es-nicht is not in your start");
+    // was die Öffnerin ausdrücklich nannte, bleibt
+    expect(zuviel?.status).toBe(409);
+    expect(String(zuviel?.body.error)).toContain("your opener named pack building-an-agent explicitly");
+    const [nachfolge] = await life(f, [als(selfToken(f, 1), post("/api/self/succeed", {}))], kurz);
+    expect(nachfolge?.status).toBeLessThan(600);
+    const zeile = startzeile(f, f.repo);
+    const kasten = zeile.split("\n").filter((z) => z.startsWith("--- "));
+    expect(kasten.some((z) => z.startsWith("--- building-an-agent"))).toBe(false);
+    expect(kasten.some((z) => z.startsWith("--- who-it-is-for"))).toBe(true);
+    // D5 (fix-1): die Nachfolgerin sieht den schon geltenden Wegfall nicht wieder als neue − Zeile
+    const [ansichtNach] = await life(f, [als(selfToken(f, 1), get("/api/self/einrichten"))]);
+    expect(ansichtNach?.body.zeilen).toEqual([]);
+  }, LIFE_DEADLINE_MS * 4);
+
+  // D1 + D3 (fix-1): ein persönlicher eigener Pack fährt nur, wenn der Sitz ihn selbst ausleihen darf; ohne nimmt nur,
+  // was der Start wirklich trägt — die Wahl des Sitzes (hier: eigenes Setup ohne Wahl) und sein Harness zählen.
+  test("ein persönlicher Pack fährt nur über einen Sitz, der ihn tragen darf; ohne eine ungetragene Id ist 409", async () => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: "vom-owner", useWhen: "Wenn du mit dem Owner sprichst.", text: "# Vom Owner\n\nWie du mit ihm redest.", personal: true }, "test");
+    const [eins, zwei] = await life(f, [post("/api/slots/1/open", { cwd: f.repo }),
+      post("/api/slots/2/open", { cwd: f.repo, bibliothek: ["vom-owner"] })]);
+    offen(eins); offen(zwei);
+    const [abgewiesen, ohneLeer] = await life(f, [
+      als(selfToken(f, 1), post("/api/self/einrichten", { packs: ["vom-owner"] })),
+      als(selfToken(f, 1), post("/api/self/einrichten", { ohne: ["building-an-agent"] }))]);
+    // D1: der Sitz darf den Pack nicht einmal ausleihen — dieselbe 409 wie an der Ausleih-Tür
+    expect(abgewiesen?.status).toBe(409);
+    expect(abgewiesen?.body.refusal).toBe("personal-not-named");
+    // D3: die Bibliothek ist hier aus (eigenes Setup ohne Wahl), der Start trägt den Pack nicht
+    expect(ohneLeer?.status).toBe(409);
+    expect(ohneLeer?.body.refusal).toBe("ohne-not-carried");
+    expect(String(ohneLeer?.body.error)).toContain("pack building-an-agent is not in your start");
+    // ein Sitz, den die Öffnung nennt, gibt ihn weiter; seine Nachfolgerin leiht ihn
+    const [übergeben] = await life(f, [als(selfToken(f, 2), post("/api/self/einrichten", { packs: ["vom-owner"] }))]);
+    expect(übergeben?.status).toBe(200);
+    const [nachfolgeZwei] = await life(f, [als(selfToken(f, 2), post("/api/self/succeed", {}))], kurz);
+    expect(nachfolgeZwei?.status).toBeLessThan(600);
+    const [erbe] = await life(f, [als(selfToken(f, 2), get("/api/self/context/vom-owner"))]);
+    expect(erbe?.status).toBe(200);
+    expect(JSON.stringify(erbe?.body)).toContain("Wie du mit ihm redest");
+  }, LIFE_DEADLINE_MS * 4);
+
+  // EINE AUSLEIHE GEHT ZUR NACHFOLGERIN MIT (Auftrag 5, T6): was diese Belegung ausgeliehen hat, bietet GET an, und der POST
+  // übernimmt es wie jeden anderen Pack; der Start der Nachfolgerin trägt ihn.
+  test("GET bietet die Ausleihen dieser Belegung an, der POST übernimmt einen, der Start der Nachfolgerin trägt ihn", async () => {
+    const f = fixture();
+    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })]);
+    offen(opened);
+    const self = selfToken(f, 1);
+    const LEIHPACK = { id: "mein-leih-pack", useWhen: "Wenn du mich vertrittst.", text: "# Mein Leih Pack\n\nWas ich gelesen habe, reist mit." };
+    const [geschrieben, geliehen] = await life(f, [als(self, post("/api/self/packs", LEIHPACK)),
+      als(self, get("/api/self/context/mein-leih-pack"))]);
+    expect(geschrieben?.status).toBe(200);
+    expect(geliehen?.status).toBe(200);
+    const [ansicht] = await life(f, [als(self, get("/api/self/einrichten"))]);
+    expect(ansicht?.body.ausleihen).toEqual(["mein-leih-pack"]);
+    expect(String(ansicht?.body.nimmtMit)).toContain("POST /api/self/einrichten");
+    const [übernommen, wieder] = await life(f, [als(self, post("/api/self/einrichten", { packs: ["mein-leih-pack"] })),
+      als(self, get("/api/self/einrichten"))]);
+    expect(übernommen?.status).toBe(200);
+    // was schon für die Nachfolgerin gesetzt ist, wird nicht erneut angeboten
+    expect(wieder?.body.ausleihen).toEqual([]);
+    const [nachfolge] = await life(f, [als(self, post("/api/self/succeed", {}))], kurz);
+    expect(nachfolge?.status).toBeLessThan(600);
+    const zeile = startzeile(f, f.repo);
+    expect(zeile).toContain("--- mein-leih-pack (");
+    expect(zeile).toContain("author: your predecessor in this slot");
+    expect(zeile).toContain("Was ich gelesen habe, reist mit.");
+  }, LIFE_DEADLINE_MS * 4);
 });
 
 // EIN HARNESS OHNE FLEETS SYSTEMPROMPT (Owner 26.10.: „[Zitat entfernt]“):
@@ -116,16 +207,17 @@ describe("einrichten auf einem Harness ohne Fleets Systemprompt", () => {
     offen(opened);
     const self = selfToken(f, 1);
     const [pack, gesetzt] = await life(f, [als(self, post("/api/self/packs", PACK)),
-      als(self, post("/api/self/einrichten", { purpose: ZWECK, packs: [PACK.id, "fleet-doors"] }))]);
+      als(self, post("/api/self/einrichten", { purpose: ZWECK, packs: [PACK.id, "fleet-doors"], ohne: ["building-an-agent"] }))]);
     expect(pack?.status).toBe(200);
     expect(gesetzt?.status).toBe(200);
-    expect(gesetzt?.body.zeilen).toEqual([`+ Pack ${PACK.id}`, "+ Pack fleet-doors", "+ Zweck: Du arbeitest für mich, nicht für Fleet."]);
+    expect(gesetzt?.body.zeilen).toEqual([`+ Pack ${PACK.id}`, "+ Pack fleet-doors", "− Pack building-an-agent", "+ Zweck: Du arbeitest für mich, nicht für Fleet."]);
     const [nachfolge, hist] = await life(f, [als(self, post("/api/self/succeed", {})), get("/api/slots/1/history")], kurz);
     expect(nachfolge?.status).toBeLessThan(300);
     const brief = (hist?.body.history as { text: string }[] | undefined)?.at(-1)?.text ?? "";
     for (const teil of ["YOUR PREDECESSOR'S STONES", `+ purpose (author: your predecessor in this slot)`, ZWECK,
       `+ context pack ${PACK.id} (author: your predecessor in this slot)`, PACK.text,
-      "+ context pack fleet-doors (author: your predecessor in this slot)", "# Fleet's doors", "POST /api/self/einrichten"]) expect(brief).toContain(teil);
+      "+ context pack fleet-doors (author: your predecessor in this slot)", "# Fleet's doors", "POST /api/self/einrichten",
+      "− pack building-an-agent (author: your predecessor in this slot, POST /api/self/einrichten ohne)"]) expect(brief).toContain(teil);
     // ...und die Fassung zeigt denselben Stein mit Autor, damit Info → Setup die + Zeile hat
     const [fassung] = await life(f, [get("/api/slots/1/fassung?anlass=laufend")]);
     const wissen = ((fassung?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[] | undefined) ?? [])

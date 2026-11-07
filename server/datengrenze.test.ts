@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Sitz } from "../src/sitz";
 import { sitzZumTeilen } from "../src/sitz";
-import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, vorgaengerinAnthropic, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
+import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinAnthropic, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
 import { sitzWissen } from "./sitz-reise";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
 import { schreibEigenenPack } from "./eigene-packs";
@@ -37,6 +37,15 @@ const startOf = async (slot: number): Promise<string> => {
     return wert.startsWith("/") && existsSync(wert) ? readFileSync(wert, "utf8") : wert;
   };
   return [inline >= 0 ? gelesen(inline) : "", datei >= 0 ? gelesen(datei) : ""].filter(Boolean).join("\n\n");
+};
+// ...und die Skills, die er dazu liest: jede Datei unter den Ordnern seiner --add-dir, je mit ihrem Pfad (ein Skill zählt als getragen)
+const skillsOf = async (slot: number): Promise<string> => {
+  await startOf(slot);
+  const args = readFileSync(join(ARGV, `slot-${slot}`), "utf8").split("\n").slice(1).join("\n").split("\0");
+  const out: string[] = [];
+  const walk = (d: string): void => { for (const n of readdirSync(d, { withFileTypes: true })) n.isDirectory() ? walk(join(d, n.name)) : out.push(`${join(d, n.name)}\n${readFileSync(join(d, n.name), "utf8")}`); };
+  args.forEach((a, i) => { if (a === "--add-dir" && args[i + 1] && existsSync(args[i + 1]!)) walk(args[i + 1]!); });
+  return out.join("\n");
 };
 const seat = (f: Fixture, slot: number): { openedAt: number; selfToken: string } => {
   const s = (persisted(f).slots as Record<string, { openedAt: number; selfToken: string }> | undefined)?.[String(slot)];
@@ -95,6 +104,36 @@ describe("die Senderseite der Nachfolge: eine Vorgängerin zählt als Anthropic 
     expect(nachfolgeGespraechDaheim("claude", "claude", "claude-opus-5-5[1m]")).toBe(false);
     expect(nachfolgeGespraechDaheim("pi", "pi", "glm-5.3")).toBe(false);
     expect(nachfolgeGespraechDaheim("pi", "claude", null)).toBe(false);
+  });
+});
+
+// DIE AUSLEIHE EINES EIGENEN PACKS MIT DER MARKE (Karte 97d2f92e, server/datengrenze.ts#persoenlicheAusleiheFehlt):
+// die Orchestratorin und ein Sitz, dessen eigener Start ihn trägt (fix-4: im Start oder als Skill), kommen an; jeder andere hört die Regel.
+describe("die Ausleihe eines persönlichen eigenen Packs", () => {
+  const lage = (mehr: Record<string, unknown> = {}) => ({ harness: "claude", model: null, orchestrator: false,
+    startTraegt: false, ...mehr });
+  test("die Orchestratorin leiht ihn aus, ohne dass ihr eigener Start ihn nennt", () => {
+    expect(persoenlicheAusleiheFehlt("working-with-this-owner", lage({ orchestrator: true }))).toBeNull();
+  });
+  test("ein Sitz, dessen eigener Start ihn trägt, leiht aus — welcher Weg ihn hineinbrachte, rechnet server.ts#startDesSitzes", () => {
+    expect(persoenlicheAusleiheFehlt("p", lage({ startTraegt: true }))).toBeNull();
+  });
+  test("jeder andere Sitz bekommt eine 409, die die Regel nennt und als Geberin nur die Person beim Öffnen (D2, fix-1: der Öffner kann es nicht)", () => {
+    const r = persoenlicheAusleiheFehlt("working-with-this-owner", lage())!;
+    expect(r.refusal).toBe("personal-not-named");
+    expect(r.error).toContain("only where it makes sense");
+    expect(r.error).toContain("by the orchestrator");
+    expect(r.error).toContain("whose own start carries it (in its start or as a skill)");
+    expect(r.error).toContain("its role, the packs it got at open, Fleet's library where it is on, or its predecessor's einrichten");
+    expect(r.error).toContain("The person gives it to you by naming pack working-with-this-owner at your open");
+    // kein zweiter Weg wird versprochen: die Öffnerin kann den Pack an keiner ihrer Türen geben
+    expect(r.error).not.toContain("opened you");
+    expect(r.error).not.toContain("opener");
+  });
+  test("ein Sitz eines anderen Anbieters bleibt an der Datengrenze: personal-text, auch als Orchestratorin", () => {
+    expect(persoenlicheAusleiheFehlt("p", lage({ harness: "pi", model: "glm-5.3" })))
+      .toEqual({ refusal: "personal-text", error: persoenlichAbgelehnt("pack p", "pi", "glm-5.3") });
+    expect(persoenlicheAusleiheFehlt("p", lage({ harness: "pi", model: null, orchestrator: true }))?.refusal).toBe("personal-text");
   });
 });
 
@@ -340,7 +379,7 @@ describe("die übrigen Türen", () => {
     expect(offen?.status).toBe(200);
   }, LIFE_DEADLINE_MS * 2);
 
-  test("Ausleihe eines eigenen Packs: ein Claude-Sitz leiht ihn aus, auch ohne ihn gewählt zu haben; ein pi-Sitz nur den unmarkierten, den persönlichen 409", async () => {
+  test("Ausleihe eines eigenen Packs: der unmarkierte geht an jeden Sitz, der persönliche nur an die Orchestratorin und an einen Sitz, dessen eigener Start ihn nennt (Karte 97d2f92e); ein pi-Sitz bleibt an der Datengrenze", async () => {
     const f = fixture();
     schreibEigenenPack(f.state, { id: "deutsche-briefe", useWhen: "Wenn ein Brief geschrieben wird.", text: "# Deutsche Briefe\n\nDie Kontonummer endet auf 4711.", personal: true }, "test");
     schreibEigenenPack(f.state, { id: "offene-notiz", useWhen: "Wenn jemand fragt.", text: "# Offene Notiz\n\nFür alle Sitze." }, "test");
@@ -348,18 +387,53 @@ describe("die übrigen Türen", () => {
     schreibEigenenPack(f.state, { id: "fleet-doors", useWhen: "Falsch.", text: "# Falsch\n\nSchattenpack." }, "test");
     await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude" }), post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi" }), "save"]);
     const leihe = (slot: number, id: string) => as(f, slot, get(`/api/self/context/${id}`));
-    const [claude, claudeOffen, pi, piOffen, register, unbekannt] = await life(f, [leihe(1, "deutsche-briefe"), leihe(1, "offene-notiz"),
+    const [claudeOffen, pi, piOffen, register, unbekannt] = await life(f, [leihe(1, "offene-notiz"),
       leihe(2, "deutsche-briefe"), leihe(2, "offene-notiz"), leihe(1, "fleet-doors"), leihe(1, "gibt-es-nicht")]);
-    expect(claude?.status).toBe(200);
-    expect(JSON.stringify(claude?.body)).toContain("endet auf 4711");
-    expect(claude?.body.origin).toBe("own-pack");
-    expect([claudeOffen?.status, pi?.status, pi?.body.refusal, pi?.body.error, piOffen?.status])
-      .toEqual([200, 409, "personal-text", persoenlichAbgelehnt("pack deutsche-briefe", "pi", null), 200]);
+    // der unmarkierte Pack bleibt an jeden Sitz ausleihbar
+    expect(claudeOffen?.status).toBe(200);
+    expect(JSON.stringify(claudeOffen?.body)).toContain("Für alle Sitze");
+    expect(claudeOffen?.body.origin).toBe("own-pack");
+    expect([pi?.status, pi?.body.refusal, pi?.body.error]).toEqual([409, "personal-text", persoenlichAbgelehnt("pack deutsche-briefe", "pi", null)]);
     expect(JSON.stringify(pi?.body)).not.toContain("4711");
+    expect(piOffen?.status).toBe(200);
     expect(JSON.stringify(register?.body)).not.toContain("Schattenpack");
     expect(register?.body.origin).toBe("fleet-manifest");
     expect(unbekannt?.status).toBe(404);
   }, LIFE_DEADLINE_MS * 2);
+
+  // DER PERSÖNLICHE EIGENE PACK (Karte 97d2f92e): nur die Orchestratorin und ein Sitz, dessen eigener Start ihn nennt, leihen ihn;
+  // jeder andere bekommt die Regel und den Weg, wer ihm den Pack geben kann.
+  test("die Ausleihe des persönlichen eigenen Packs: die Orchestratorin und ein genannter Sitz kommen an, der fremde Sitz hört die Regel", async () => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: "vom-owner", useWhen: "Wenn du mit dem Owner sprichst.", text: "# Vom Owner\n\nWie du mit ihm redest.", personal: true }, "test");
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Orchestratorin" }),
+      post("/api/slots/2/open", { cwd: f.repo, bibliothek: ["vom-owner"] }), post("/api/slots/3/open", { cwd: f.repo }), "save"]);
+    const leihe = (slot: number, id: string) => as(f, slot, get(`/api/self/context/${id}`));
+    const [macht, genannt, fremd] = await life(f, [leihe(1, "vom-owner"), leihe(2, "vom-owner"), leihe(3, "vom-owner")]);
+    expect(macht?.status).toBe(200);
+    expect(JSON.stringify(macht?.body)).toContain("Wie du mit ihm redest");
+    // genannt durch die Wahl beim Öffnen: die Pack-Id steht in Slot.bibliothek
+    expect(genannt?.status).toBe(200);
+    expect([fremd?.status, fremd?.body.refusal]).toEqual([409, "personal-not-named"]);
+    expect(String(fremd?.body.error)).toContain("only where it makes sense");
+    expect(String(fremd?.body.error)).toContain("predecessor's einrichten");
+    // dieser Sitz hat die Person als Öffnerin: nur sie wird als Geberin genannt
+    expect(String(fremd?.body.error)).not.toContain("opened you");
+    expect(String(fremd?.body.error)).toContain("The person gives it to you by naming pack vom-owner at your open");
+    expect(JSON.stringify(fremd?.body)).not.toContain("Wie du mit ihm redest");
+    // D1 (fix-1): wer den Pack nicht selbst ausleihen darf, gibt ihn auch nicht zur Nachfolgerin weiter
+    const [fremdGesetzt] = await life(f, [as(f, 3, post("/api/self/einrichten", { packs: ["vom-owner"] }))]);
+    expect(fremdGesetzt?.status).toBe(409);
+    expect(fremdGesetzt?.body.refusal).toBe("personal-not-named");
+    // genannt durch das einrichten EINES TRAGENDEN Sitzes: die Nachfolgerin leihnt, was sie über die Übergabe bekam
+    const [gesetzt] = await life(f, [as(f, 2, post("/api/self/einrichten", { packs: ["vom-owner"] }))]);
+    expect(gesetzt?.status).toBe(200);
+    const [nachfolge] = await life(f, [as(f, 2, post("/api/self/succeed", {}))], { FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500" });
+    expect(nachfolge?.status).toBeLessThan(600);
+    const erbe = await life(f, [leihe(2, "vom-owner")]);
+    expect(erbe[0]?.status).toBe(200);
+    expect(JSON.stringify(erbe[0]?.body)).toContain("Wie du mit ihm redest");
+  }, LIFE_DEADLINE_MS * 4);
 
   // Fernpost (Tür 12, strenge Lesart: server/datengrenze.ts#fernpostAbgelehnt). Der Nachbar ist ein Ersatz in diesem Prozess, der
   // aufschreibt, was bei ihm ankommt: so zeigt der Test, dass vor dem Versand abgewiesen wird und nicht erst drüben.
@@ -407,4 +481,179 @@ describe("die übrigen Türen", () => {
   }, LIFE_DEADLINE_MS * 2);
   // Plan-Packs einer Lane oder MAIN (Tür 9): die Marke kommt dort noch nicht an
   test.todo("Plan-Packs einer Lane oder MAIN: ein persönlicher Pack erreicht den Start eines Nicht-Anthropic-Sitzes nicht", () => {});
+});
+
+// DER PLATZ DER PERSON (fix-2, D8): working-with-the-owner folgt seiner eigenen Regel, nicht der Marke der eigenen Packs — die
+// Orchestratorin und ein Sitz, dessen eigener Start ihn nennt, lesen den Text der Person; jeder andere Anthropic-Sitz den neutralen
+// Text des Registers; ein Sitz eines anderen Anbiets bekommt weder den einen noch den anderen (personal-text). Ausleihe, einrichten
+// und das GET der Ausleihen müssen darin übereinstimmen. Kein Orchestrator-Fixture existiert (Prüfbericht Runde 1); der genannte
+// Sitz geht durch dieselbe Weiche (server.ts#persoenlicheAusleiheFehltFuerSitz).
+describe("der Platz der Person (working-with-the-owner) folgt seiner eigenen Regel", () => {
+  const ID = "working-with-the-owner";
+  const mitPlatz = (): Fixture => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: ID, useWhen: "Wenn du mit der Person sprichst.", text: "# Working with the owner\n\nDie private Notiz der Person endet auf 4711.", personal: true }, "test");
+    return f;
+  };
+  test("Ausleihe: der genannte Sitz liest den Text der Person, jeder andere Claude-Sitz den neutralen Text des Registers, pi bleibt an der Datengrenze", async () => {
+    const f = mitPlatz();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude" }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi" }),
+      post("/api/slots/3/open", { cwd: f.repo, label: "Genannt", bibliothek: [ID] }), "save"]);
+    const leihe = (slot: number) => as(f, slot, get(`/api/self/context/${ID}`));
+    const [allgemein, pi, genannt] = await life(f, [leihe(1), leihe(2), leihe(3)]);
+    expect(genannt?.status).toBe(200);
+    expect(JSON.stringify(genannt?.body)).toContain("4711");
+    expect(allgemein?.status).toBe(200);
+    expect(JSON.stringify(allgemein?.body)).toContain("Working with the owner");
+    expect(JSON.stringify(allgemein?.body)).not.toContain("4711");
+    expect([pi?.status, pi?.body.refusal]).toEqual([409, "personal-text"]);
+    expect(JSON.stringify(pi?.body)).not.toContain("4711");
+  }, LIFE_DEADLINE_MS * 2);
+  test("einrichten: ein Anthropic-Sitz darf den Platz seiner Nachfolgerin nennen, pi hört personal-text; das GET bietet, was der POST nimmt", async () => {
+    const f = mitPlatz();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude" }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi" }),
+      post("/api/slots/3/open", { cwd: f.repo, label: "Genannt", bibliothek: [ID] }), "save"]);
+    const leihe = (slot: number) => as(f, slot, get(`/api/self/context/${ID}`));
+    const [alle, pi, genannt] = await life(f, [leihe(1), leihe(2), leihe(3)]);
+    expect([alle?.status, genannt?.status]).toEqual([200, 200]);
+    expect([pi?.status, pi?.body.refusal]).toEqual([409, "personal-text"]);
+    // das GET vor dem POST: was die Nachfolgerin schon genannt bekommt, wird nicht erneut angeboten
+    const [getAlle, getPi, postAlle, postPi, postGenannt] = await life(f, [
+      as(f, 1, get("/api/self/einrichten")),
+      as(f, 2, get("/api/self/einrichten")),
+      as(f, 1, post("/api/self/einrichten", { packs: [ID] })),
+      as(f, 2, post("/api/self/einrichten", { packs: [ID] })),
+      as(f, 3, post("/api/self/einrichten", { packs: [ID] }))]);
+    expect([postAlle?.status, postGenannt?.status]).toEqual([200, 200]);
+    expect([postPi?.status, postPi?.body.refusal]).toEqual([409, "personal-text"]);
+    expect(getAlle?.body.ausleihen as string[]).toContain(ID);
+    expect(getPi?.body.ausleihen as string[]).not.toContain(ID);
+  }, LIFE_DEADLINE_MS * 2);
+});
+
+// FIX-RUNDE 3 (fix-3, D8a/D8b/D9): DIE EINE REGEL der Orchestratorin — ein Sitz trägt einen persönlichen Text NUR dort, wo sein eigener
+// Start ihn trägt (die Orchestratorin; ein Sitz, dessen Setup den Pack nennt; ein Claude-Sitz mit Bibliothek AN). Solcher Sitz leiht den
+// Personentext; jeder andere Anthropic-Sitz liest an Ausleih-Tür und einrichten den neutralen Text des Registers (200) bzw. hört für jeden
+// ANDEREN persönlichen Pack 409 personal-not-named; ein anderer Anbieter bleibt an der Datengrenze. Die Probe des Checkers
+// (probe4.test.ts) zeigt die Eingänge; der Platzhalter „PLATZ-PERSONENTEXT-91c2“ steht hier NIE für echten Personentext.
+describe("der Platz der Person und die Marke am Register folgen der EINEN Regel (fix-3)", () => {
+  const ID = "working-with-the-owner";
+  const mitPlatz = (): Fixture => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: ID, useWhen: "Wenn du mit der Person sprichst.", text: `# Working with the owner\n\nPLATZ-PERSONENTEXT-91c2 endet auf 4711.`, personal: true }, "test");
+    return f;
+  };
+  test("das Prädikat: die Orchestratorin und ein Sitz, dessen eigene Wahl den Platz trägt, lesen den Text der Person; ein Stein allein trägt nicht, ein anderer Anbieter nie", () => {
+    const ja = { harness: null, model: null };
+    expect(traegtPlatzDerPerson({ ...ja, orchestrator: true, eigeneWahl: false })).toBe(true);
+    expect(traegtPlatzDerPerson({ ...ja, orchestrator: false, eigeneWahl: true })).toBe(true);
+    expect(traegtPlatzDerPerson({ ...ja, orchestrator: false, eigeneWahl: false })).toBe(false);
+    expect(traegtPlatzDerPerson({ harness: "pi", model: "glm-5.3", orchestrator: true, eigeneWahl: true })).toBe(false);
+    expect(platzDerPersonWeitergabeFehlt("pi", "glm-5.3")?.refusal).toBe("personal-text");
+    expect(platzDerPersonWeitergabeFehlt(null, null)).toBeNull();
+  });
+  test("D8b: ein Bibliothek-AN-Sitz leiht denselben Personentext, den sein Start trägt; ein Bibliothek-AUS-Sitz den neutralen; pi bleibt an der Grenze", async () => {
+    const f = mitPlatz();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "An", bibliothek: true }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "Aus" }),
+      post("/api/slots/3/open", { cwd: f.repo, label: "pi", harness: "pi" }), "save"]);
+    // die Prämisse der Regel: der eigene Start des Bibliothek-AN-Sitzes trägt den Text der Person (Stück 6)
+    expect(await startOf(1)).toContain("4711");
+    const leihe = (slot: number) => as(f, slot, get(`/api/self/context/${ID}`));
+    const [an, aus, pi] = await life(f, [leihe(1), leihe(2), leihe(3)]);
+    expect([an?.status, JSON.stringify(an?.body).includes("4711")]).toEqual([200, true]);
+    expect([aus?.status, JSON.stringify(aus?.body).includes("4711")]).toEqual([200, false]);
+    expect([pi?.status, pi?.body.refusal]).toEqual([409, "personal-text"]);
+    expect(JSON.stringify(pi?.body)).not.toContain("4711");
+  }, LIFE_DEADLINE_MS * 2);
+  test("D8a: einrichten gibt der Nachfolgerin eines ungenannten Bibliotheks-AUS-Sitzes den neutralen Text des Registers, nie den der Person", async () => {
+    const f = mitPlatz();
+    await life(f, [post("/api/slots/2/open", { cwd: f.repo, label: "Aus" }), "save"]);
+    const [leih] = await life(f, [as(f, 2, get(`/api/self/context/${ID}`))]);
+    expect([leih?.status, JSON.stringify(leih?.body).includes("4711")]).toEqual([200, false]);
+    const [postPlatz] = await life(f, [as(f, 2, post("/api/self/einrichten", { packs: [ID] }))]);
+    expect(postPlatz?.status).toBe(200);
+    // der Start der Vorgängerin trägt den Platz nicht (Bibliothek aus, der Stein geht an die Nachfolgerin)
+    const vor = await startOf(2);
+    expect(vor).not.toContain("Working with the owner");
+    await life(f, [as(f, 2, post("/api/self/succeed", {}))]);
+    // der Stein der Vorgängerin steht im Start der Nachfolgerin; ihr Text ist der neutrale des Registers
+    let start = vor;
+    for (let i = 0; i < 200 && start === vor; i++) { await Bun.sleep(100); start = await startOf(2); }
+    expect(start).not.toBe(vor);
+    expect(start).toContain("Working with the owner");
+    expect(start).not.toContain("4711");
+    const [nachfolgerin] = await life(f, [as(f, 2, get(`/api/self/context/${ID}`))]);
+    expect([nachfolgerin?.status, JSON.stringify(nachfolgerin?.body).includes("4711")]).toEqual([200, false]);
+  }, LIFE_DEADLINE_MS * 4);
+  test("D9: Ausleih-Tür und GET wenden die Regel auf Register-Packs mit der Marke an, nicht nur auf den Anbieter", async () => {
+    const f = fixture();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude" }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "An", bibliothek: true }),
+      post("/api/slots/3/open", { cwd: f.repo, label: "pi", harness: "pi" }), "save"]);
+    const PLAN = "planning-with-the-owner", PRO = "proaktiv-arbeiten";
+    const [plan, pro, anPro, piPlan] = await life(f, [as(f, 1, get(`/api/self/context/${PLAN}`)), as(f, 1, get(`/api/self/context/${PRO}`)),
+      as(f, 2, get(`/api/self/context/${PRO}`)), as(f, 3, get(`/api/self/context/${PLAN}`))]);
+    expect([plan?.status, plan?.body.refusal]).toEqual([409, "personal-not-named"]);
+    expect([pro?.status, pro?.body.refusal]).toEqual([409, "personal-not-named"]);
+    // fix-4 (R4-2): der Bibliothek-AN-Sitz trägt proaktiv-arbeiten als Skill in seinem eigenen Start — er leiht ihn (unten, R4-2)
+    expect(anPro?.status).toBe(200);
+    expect([piPlan?.status, piPlan?.body.refusal]).toEqual([409, "personal-text"]);
+    // das GET bietet nur, was der POST nähme (fix-2): die Marke des Registers fehlt in den Ausleihen des ungenannten Sitzes
+    const [einr] = await life(f, [as(f, 1, get("/api/self/einrichten"))]);
+    const ausleihen = einr?.body.ausleihen as string[] | undefined;
+    expect(ausleihen?.includes(PLAN)).toBe(false);
+    expect(ausleihen?.includes(PRO)).toBe(false);
+    const [postPlan] = await life(f, [as(f, 1, post("/api/self/einrichten", { packs: [PLAN] }))]);
+    expect([postPlan?.status, postPlan?.body.refusal]).toEqual([409, "personal-not-named"]);
+  }, LIFE_DEADLINE_MS * 2);
+});
+
+// FIX-RUNDE 4 (R4-1, R4-2): DIE EINE REGEL, aus dem gelesen, was der eigene Start des Sitzes wirklich trägt — sein Start-Block und seine
+// Skill-Ordner, wie seatStartFor sie zusammensetzt; ein Skill zählt als getragen. Ausleih-Tür, einrichten (POST und GET) und Start lesen
+// dieselbe Antwort (server.ts#startDesSitzes). Der Platzhalter „PLATZ-PERSONENTEXT-91c2“ steht nie für echten Personentext.
+describe("die eine Regel liest, was der eigene Start trägt (fix-4)", () => {
+  const ID = "working-with-the-owner", PRO = "proaktiv-arbeiten";
+  test("R4-1: ein Sitz mit einer Packliste ohne den Platz trägt den Text der Person nicht — die Ausleihe gibt ihm den neutralen", async () => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: ID, useWhen: "Wenn du mit der Person sprichst.", text: `# Working with the owner\n\nPLATZ-PERSONENTEXT-91c2 endet auf 4711.`, personal: true }, "test");
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Liste", bibliothek: ["who-it-is-for"] }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "Genannt", bibliothek: [ID] }), "save"]);
+    // die Prämisse: der Start der Liste trägt weder den Platz noch den Text der Person, der des genannten Sitzes den Text
+    const liste = `${await startOf(1)}\n${await skillsOf(1)}`;
+    expect(liste).toContain("Who it is for");
+    expect(liste).not.toContain("4711");
+    expect(liste).not.toContain("# Working with the owner");
+    expect(`${await startOf(2)}\n${await skillsOf(2)}`).toContain("4711");
+    const [leih, genannt] = await life(f, [as(f, 1, get(`/api/self/context/${ID}`)), as(f, 2, get(`/api/self/context/${ID}`))]);
+    expect([leih?.status, JSON.stringify(leih?.body).includes("4711")]).toEqual([200, false]);
+    expect(JSON.stringify(leih?.body)).toContain("This is the neutral version of this pack");
+    expect([genannt?.status, JSON.stringify(genannt?.body).includes("4711")]).toEqual([200, true]);
+  }, LIFE_DEADLINE_MS * 2);
+  test("R4-2: ein Bibliothek-AN-Sitz trägt proaktiv-arbeiten als Skill — er leiht ihn, gibt ihn weiter, und das GET bietet ihn; ein AUS-Sitz nicht", async () => {
+    const f = fixture();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "An", bibliothek: true }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "Aus" }),
+      post("/api/slots/3/open", { cwd: f.repo, label: "Liste", bibliothek: [PRO] }), "save"]);
+    // die Prämisse: der Skill-Ordner des AN-Sitzes trägt den Pack, der AUS-Sitz trägt ihn nirgends
+    const quelle = readFileSync(join(import.meta.dir, "..", "docs/packs/proaktiv-arbeiten.md"), "utf8").split("\n").find((z) => z.length > 60)!;
+    expect(await skillsOf(1)).toContain(quelle);
+    expect(`${await startOf(2)}\n${await skillsOf(2)}`).not.toContain(quelle);
+    const leihe = (slot: number) => as(f, slot, get(`/api/self/context/${PRO}`));
+    const [an, aus, genannt] = await life(f, [leihe(1), leihe(2), leihe(3)]);
+    expect(an?.status).toBe(200);
+    expect(JSON.stringify(an?.body)).toContain(quelle.slice(0, 40));
+    expect([aus?.status, aus?.body.refusal]).toEqual([409, "personal-not-named"]);
+    expect(genannt?.status).toBe(200);
+    const [getAn, getAus, postAn, postAus] = await life(f, [as(f, 1, get("/api/self/einrichten")), as(f, 2, get("/api/self/einrichten")),
+      as(f, 1, post("/api/self/einrichten", { packs: [PRO] })), as(f, 2, post("/api/self/einrichten", { packs: [PRO] }))]);
+    expect(getAn?.body.ausleihen as string[]).toContain(PRO);
+    expect((getAus?.body.ausleihen as string[] | undefined) ?? []).not.toContain(PRO);
+    expect(postAn?.status).toBe(200);
+    expect([postAus?.status, postAus?.body.refusal]).toEqual([409, "personal-not-named"]);
+    // der Satz der Absage nennt den Weg, der für diesen Sitz wirklich gilt
+    expect(String(aus?.body.error)).toContain("Your start does not carry it");
+  }, LIFE_DEADLINE_MS * 3);
 });

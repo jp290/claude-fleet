@@ -347,6 +347,10 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // owner's own outside her line as slot and state only), each with its state, opener, what it waits for, context fill and cache, every field with its
   // source; no text of a message, pane, transcript or pack. Slot-bound, read-only, no right, no pane read.
   '= /api/self/overview',
+  // K8/K11: GET /api/self/vorgaengerin — the last two large answers the caller's direct predecessor on its own line gave the person, uncut, each with
+  // its ts, and when the handover was written (server.ts#vorgaengerinTuer, server/nachfolge-tuer.ts). Slot-bound, read-only, no right, no line
+  // parameter; the data boundary refuses an Anthropic predecessor's conversation to a non-Anthropic seat (409) before anything is read.
+  '= /api/self/vorgaengerin',
   // W3a: GET /api/self/harnesses — the harness catalogue GET /api/harnesses gives the owner's picker (server.ts#harnessKatalog), for a seat that picks harness and
   // model of the seats it opens; slot-bound, read-only, no right, 401 without a live seat's self token.
   '= /api/self/harnesses',

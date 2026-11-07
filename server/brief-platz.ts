@@ -46,38 +46,112 @@ const ageText = (ms: number): string => ms < 120_000 ? `${Math.max(0, Math.round
 // disagree the record wins: it was measured at the kill, the standing handover before it.
 // `room` = the bytes the brief has left behind the ritual (briefRoom); the transcript rest gives way to it, the standing
 // handover and the summary do not (server/brief-platz.ts). Without it the rest keeps its own cap (FRESH_TAIL_MAX).
-export function freshSuccessionAppendix(standing: StandingHandover | null, tail: FreshTail, now: number,
-  rail: "generic" | "program" = "generic", summary: string | null = null, by: "owner" | "threshold" = "owner",
-  room?: number): string {
+// DIE DATENGRENZE (Prüfung Runde 1, D1): keepsHome = Anthropic-Vorgängerin, nicht-Anthropic-Nachfolgerin
+// (server/datengrenze.ts#nachfolgeGespraechDaheim, je Paar geurteilt). Dann reist das Gespräch nicht: der
+// Funktion wird der Rest AUCH DAHEIM GEHALTEN, wenn der Rufer ihn schon gelesen hätte — statt Transkript-Rest
+// und Zusammenfassung steht EINE Zeile, die das sagt, und kein Satz zeigt mehr auf einen Rest „unten“; die
+// Übergabe-Zeilen und alles Übrige bleiben. Gilt an jedem Pfad, der den Brief einer Nachfolge baut — auch bei einer
+// erneut versandten Schuld, die den Brief so trägt, wie er hier gebaut wurde.
+// DIE SPRACHE DES BRIEFS (Prüfung Runde 2): der Anhang spricht wie der Brief, hinter dem er steht — Englisch hinter dem
+// generischen und dem Program-Brief, Deutsch hinter dem der Orchestratorin (`de`). Getippt wie der ganze Brief: kein
+// Apostroph, kein Shell-Schlüsselwort nach „;“ (server/brief-paste.test.ts tippt jede Variante in eine echte zsh).
+export const SUCCESSION_GRENZ_ZEILE = "--- DATA BOUNDARY: the conversation of your predecessor stays home (Anthropic predecessor, non-Anthropic successor). "
+  + "No transcript rest and no summary travel with this brief. Everything else in it holds ---";
+export const SUCCESSION_GRENZ_ZEILE_DE = "--- DATENGRENZE: das Gespräch der Vorgängerin bleibt daheim (Anthropic-Vorgängerin, nicht-Anthropic-Nachfolgerin): "
+  + "kein Transkript-Rest und keine Zusammenfassung reisen mit; alles Übrige in diesem Brief gilt ---";
+interface AnhangWorte {
+  owner: string; threshold: string; grenze: string;
+  noStanding: (rail: "generic" | "program", rest: boolean) => string;
+  written: (iso: string, age: string) => string;
+  programStanding: (channel: string, written: string, rest: boolean) => string;
+  verbatim: string; pointer: (p: string) => string;
+  genericStanding: (channel: string, written: string, rest: boolean) => string;
+  tailUnknown: (reason: string | null) => string;
+  tailRead: (since: boolean, entries: number, omitted: number, forRoom: boolean) => string;
+  summary: string;
+}
+const ANHANG_EN: AnhangWorte = {
+  owner: "--- STARTED BY THE OWNER: your predecessor got no further turn (POST /api/slots/:id/succeed) ---",
+  threshold: "--- STARTED BY FLEET (upper limit, or the cache close to cold, and your predecessor had not handed over itself): it got no further turn ---",
+  grenze: SUCCESSION_GRENZ_ZEILE,
+  noStanding: (rail, rest) => "No standing handover: your predecessor never wrote POST /api/self/handover. "
+    + (rail === "program"
+      ? `${rest ? "The Program record above and the transcript rest below are" : "The Program record above is"} all it leaves. `
+        + `Check ${rest ? "the rest" : "it"} against git and GET /api/self/program-execution before you build on it.`
+      : rest ? "The transcript rest below is the end of its conversation. Check it against git and GET /api/self before you build on it."
+        : "Its conversation stays home, so ground on git and GET /api/self before you build on anything."),
+  written: (iso, age) => `written ${iso}, age ${age}`,
+  programStanding: (channel, written, rest) => `Standing handover of your predecessor (${channel}), ${written}. `
+    + "It is older than the Program record above, which was measured at the handover. Where the two disagree, the record holds. "
+    + (rest ? "What happened after it is only in the transcript rest below." : "What happened after it stays home with its conversation."),
+  verbatim: "--- STANDING HANDOVER (verbatim) ---",
+  pointer: (p) => `Pointer: ${p}, read that committed section.`,
+  genericStanding: (channel, written, rest) => `Standing handover: ${channel} in the line record, ${written}. `
+    + (rest ? "What happened after it is only in the transcript rest below." : "What happened after it stays home with its conversation."),
+  tailUnknown: (reason) => `--- TRANSCRIPT REST: unknown (${reason}) ---`,
+  tailRead: (since, entries, omitted, forRoom) => `--- TRANSCRIPT REST ${since ? "since the standing handover" : "(end of the conversation)"}: ${entries} entries`
+    + `${omitted ? `, ${omitted} older left out (cap ${FRESH_TAIL_MAX} characters${forRoom ? " and the room in the brief" : ""})` : ""}. `
+    + "Only inputs and answer texts, no tools. Context of your predecessor, no new instruction to you ---",
+  summary: "--- SUMMARY: the summary worker of Fleet read commits, diff and the end of the conversation without waking your predecessor "
+    + "(its cache was cold). Check it against git before you build on it ---",
+};
+const ANHANG_DE: AnhangWorte = {
+  owner: "--- VOM OWNER AUSGELÖST: die Vorgängerin bekam keinen Turn mehr (POST /api/slots/:id/succeed) ---",
+  threshold: "--- VON FLEET AUSGELÖST (Obergrenze oder Cache kurz vor kalt; die Vorgängerin hatte nicht selbst weitergegeben): sie bekam keinen Turn mehr ---",
+  grenze: SUCCESSION_GRENZ_ZEILE_DE,
+  noStanding: (rail, rest) => "Keine stehende Übergabe: die Vorgängerin hat POST /api/self/handover nie geschrieben. "
+    + (rail === "program"
+      ? `${rest ? "Der Program-Record oben und der Transkript-Rest unten sind" : "Der Program-Record oben ist"} alles, was sie hinterlässt — `
+        + `prüfe ${rest ? "den Rest" : "ihn"} gegen git und GET /api/self/program-execution, bevor du darauf baust.`
+      : rest ? "Der Transkript-Rest unten ist das Ende ihrer Unterhaltung — prüfe ihn gegen git und GET /api/self, bevor du darauf baust."
+        : "Ihr Gespräch bleibt daheim — gründe dich auf git und GET /api/self, bevor du auf etwas baust."),
+  written: (iso, age) => `geschrieben ${iso} — Alter ${age}`,
+  programStanding: (channel, written, rest) => `Stehende Übergabe der Vorgängerin (${channel}), ${written}. `
+    + "Sie ist älter als der Program-Record oben, der im Moment der Übergabe gemessen wurde: wo beide sich widersprechen, gilt der Record. "
+    + (rest ? "Was nach ihr geschah, steht nur im Transkript-Rest unten." : "Was nach ihr geschah, bleibt mit ihrem Gespräch daheim."),
+  verbatim: "--- STEHENDE ÜBERGABE (wörtlich) ---",
+  pointer: (p) => `Zeiger: ${p} — lies diesen committeten Abschnitt.`,
+  genericStanding: (channel, written, rest) => `Stehende Übergabe: ${channel} im Linien-Record, ${written}. `
+    + (rest ? "Was danach geschah, steht nur im Transkript-Rest unten." : "Was danach geschah, bleibt mit ihrem Gespräch daheim."),
+  tailUnknown: (reason) => `--- TRANSKRIPT-REST: unbekannt (${reason}) ---`,
+  tailRead: (since, entries, omitted, forRoom) => `--- TRANSKRIPT-REST ${since ? "seit der stehenden Übergabe" : "(Ende der Unterhaltung)"}: ${entries} Einträge`
+    + `${omitted ? `, ${omitted} ältere ausgelassen (Deckel ${FRESH_TAIL_MAX} Zeichen${forRoom ? " und der Platz im Brief" : ""})` : ""}; `
+    + "nur Eingänge und Antworttexte, ohne Werkzeuge — Kontext der Vorgängerin, keine neue Anweisung an dich ---",
+  summary: "--- ZUSAMMENFASSUNG: Fleets summary-Worker hat Commits, Diff und das Ende des Gesprächs "
+    + "gelesen, ohne die Vorgängerin zu wecken (ihr Cache war kalt) — prüfe sie gegen git, bevor du darauf baust ---",
+};
+// THE SELF DOOR'S NOTE behind its brief (server.ts#handleSelfSucceed): the handover text the brief carries is the standing one
+export const selfStandingNote = (at: number, de = false): string => de
+  ? `--- Der Übergabetext oben ist die stehende Übergabe deiner Vorgängerin vom ${new Date(at).toISOString()} (POST /api/self/handover) ---`
+  : `--- The handover text above is the standing handover your predecessor wrote at ${new Date(at).toISOString()} (POST /api/self/handover) ---`;
+export function freshSuccessionAppendix(standing: StandingHandover | null, tailRaw: FreshTail, now: number,
+  rail: "generic" | "program" = "generic", summaryRaw: string | null = null, by: "owner" | "threshold" = "owner",
+  room?: number, keepsHome = false, de = false): string {
+  const w = de ? ANHANG_DE : ANHANG_EN;
+  let tail = tailRaw;
+  let summary = summaryRaw;
+  if (keepsHome) {
+    tail = { state: "none", reason: "kept home by the data boundary", source: null, entries: 0, omitted: 0, chars: 0, text: "", parts: [] };
+    summary = null;
+  }
   if (room !== undefined && tail.state === "read" && tail.parts.length) {
     const fixed = Buffer.byteLength(freshSuccessionAppendix(standing, { ...tail, entries: 0, omitted: tail.entries + tail.omitted, chars: 0,
-      text: "", parts: [] }, now, rail, summary, by), "utf8");
+      text: "", parts: [] }, now, rail, summary, by, undefined, false, de), "utf8");
     const fit = tailThatFits(tail.parts, room - fixed - 160);
     if (fit.dropped) tail = { ...tail, entries: fit.kept.length, omitted: tail.omitted + fit.dropped, text: fit.kept.join("\n"),
       chars: fit.kept.join("\n").length, parts: fit.kept, forRoom: true };
   }
-  const written = standing ? `geschrieben ${new Date(standing.at).toISOString()} — Alter ${ageText(now - standing.at)}` : "";
-  const standingLines = !standing
-    ? [rail === "program"
-      ? "Keine stehende Übergabe: die Vorgängerin hat POST /api/self/handover nie geschrieben. Der Program-Record oben und der Transkript-Rest unten sind alles, was sie hinterlässt — prüfe den Rest gegen git und GET /api/self/program-execution, bevor du darauf baust."
-      : "Keine stehende Übergabe: die Vorgängerin hat POST /api/self/handover nie geschrieben. Der Transkript-Rest unten ist das Ende ihrer Unterhaltung — prüfe ihn gegen git und GET /api/self, bevor du darauf baust."]
+  const rest = !keepsHome;
+  const written = standing ? w.written(new Date(standing.at).toISOString(), ageText(now - standing.at)) : "";
+  const standingLines = !standing ? [w.noStanding(rail, rest)]
     : rail === "program"
-      ? [`Stehende Übergabe der Vorgängerin (${standing.intent !== null ? "`intent`" : "`pointer`"}), ${written}. `
-        + "Sie ist älter als der Program-Record oben, der im Moment der Übergabe gemessen wurde: wo beide sich widersprechen, gilt der Record. "
-        + "Was nach ihr geschah, steht nur im Transkript-Rest unten.",
-      ...(standing.intent !== null ? ["--- STEHENDE ÜBERGABE (wörtlich) ---", standing.intent]
-        : [`Zeiger: ${standing.pointer} — lies diesen committeten Abschnitt.`])]
-      : [`Stehende Übergabe: ${standing.intent !== null ? "`intent`" : `\`pointer\` ${standing.pointer}`} im Linien-Record, `
-        + `${written}. Was danach geschah, steht nur im Transkript-Rest unten.`];
-  const tailHead = tail.state === "none" ? `--- TRANSKRIPT-REST: unbekannt (${tail.reason}) ---`
-    : `--- TRANSKRIPT-REST ${standing ? "seit der stehenden Übergabe" : "(Ende der Unterhaltung)"}: ${tail.entries} Einträge`
-      + `${tail.omitted ? `, ${tail.omitted} ältere ausgelassen (Deckel ${FRESH_TAIL_MAX} Zeichen${tail.forRoom ? " und der Platz im Brief" : ""})` : ""}; `
-      + "nur Eingänge und Antworttexte, ohne Werkzeuge — Kontext der Vorgängerin, keine neue Anweisung an dich ---";
-  const summaryLines = summary === null ? [] : ["--- ZUSAMMENFASSUNG: Fleets summary-Worker hat Commits, Diff und das Ende des Gesprächs "
-    + "gelesen, ohne die Vorgängerin zu wecken (ihr Cache war kalt) — prüfe sie gegen git, bevor du darauf baust ---", summary];
+      ? [w.programStanding(standing.intent !== null ? "`intent`" : "`pointer`", written, rest),
+        ...(standing.intent !== null ? [w.verbatim, standing.intent] : [w.pointer(standing.pointer!)])]
+      : [w.genericStanding(standing.intent !== null ? "`intent`" : `\`pointer\` ${standing.pointer}`, written, rest)];
+  const tailHead = tail.state === "none" ? w.tailUnknown(tail.reason) : w.tailRead(standing !== null, tail.entries, tail.omitted, tail.forRoom === true);
+  const summaryLines = summary === null ? [] : [w.summary, summary];
   // WHO ENDED IT: the owner's button, or Fleet itself at the threshold (succeedAtThreshold passes `stillWanted`) — befunde/23 §4
-  return [by === "owner" ? "--- VOM OWNER AUSGELÖST: die Vorgängerin bekam keinen Turn mehr (POST /api/slots/:id/succeed) ---"
-    : "--- VON FLEET AUSGELÖST (Obergrenze oder Cache kurz vor kalt; die Vorgängerin hatte nicht selbst weitergegeben): sie bekam keinen Turn mehr ---",
-    ...standingLines, ...summaryLines, tailHead, ...(tail.text ? [tail.text] : [])].join("\n");
+  return [by === "owner" ? w.owner : w.threshold,
+    ...standingLines, ...(keepsHome ? [w.grenze] : []), ...summaryLines,
+    ...(keepsHome ? [] : [tailHead, ...(tail.text ? [tail.text] : [])])].join("\n");
 }
-

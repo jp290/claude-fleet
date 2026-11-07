@@ -57,7 +57,7 @@
 //
 // Reine Antworten, sonst nichts: ob ein Sitz Anthropic ist, was die Ablehnung und die Fassungszeile sagen, und das Wissen, wie seine
 // Grenze es lässt.
-import { MODEL_ALIASES, modelEntry } from "../model-register";
+import { MODEL_ALIASES, MODEL_REGISTER, modelEntry } from "../model-register";
 import type { SeatKnowledge } from "./sitz-wissen";
 
 // Anthropic ist nur, was Fleets Claude-Harness mit einem Claude-Modell fährt: kein Harness-Name (leer = Claude Code) oder
@@ -69,6 +69,25 @@ export function istAnthropic(harness: string | null | undefined, model: string |
   if (model === null || model === undefined || model === "") return true;
   const id = MODEL_ALIASES[model.trim().toLowerCase()] ?? model;
   return modelEntry("claude", id) !== undefined;
+}
+
+// DIE SENDERSEITE DER NACHFOLGE (Prüfung Runde 1, D2): für das GESPRÄCH einer VORGÄNGERIN gilt die umgekehrte
+// Vorsicht. Der Empfänger-Test oben bleibt streng — was wir nicht kennen, ist kein Anthropic, der Text bleibt
+// daheim. Auf der Senderseite zählt eine Vorgängerin als Anthropic, wenn ihr Harness Claude Code ist (oder
+// unbekannt oder null — auch ein Harness-Name, den wir nie gehört haben), EGAL was der Modell-String sagt
+// ("opus[1m]", "default", datierte oder prefix-Ids, Namen, die das Register nie gehört hat). Nur eine
+// Vorgängerin auf einem Harness eines bekannt anderen Anbieters (pi, codex …) zählt als nicht-Anthropic, ihr
+// Gespräch darf dann an eine nicht-Anthropic-Nachfolgerin weitergereicht werden.
+const REGISTER_HARNESSES: ReadonlySet<string> = new Set(MODEL_REGISTER.map((e) => e.harness));
+export function vorgaengerinAnthropic(harness: string | null | undefined): boolean {
+  return harness === null || harness === undefined || harness === "" || harness === "claude" || !REGISTER_HARNESSES.has(harness);
+}
+
+/** Das Gespräch der Nachfolge je PAAR (Prüfung Runde 1, D1): eine Anthropic-Vorgängerin an eine
+ *  nicht-Anthropic-Nachfolgerin — das Gespräch (Transkript-Rest, Zusammenfassung) bleibt daheim. Rein. */
+export function nachfolgeGespraechDaheim(predHarness: string | null | undefined,
+  succHarness: string | null | undefined, succModel: string | null | undefined): boolean {
+  return vorgaengerinAnthropic(predHarness) && !istAnthropic(succHarness, succModel);
 }
 
 const sitzName = (harness: string | null | undefined, model: string | null | undefined): string => `${harness || "claude"}/${model || "default"}`;

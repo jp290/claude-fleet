@@ -1198,16 +1198,16 @@ export async function run(ctx: Ctx): Promise<void> {
     // (b) a repo WITHOUT .fleet/init.md: the neutral entry — lineage.record, HANDOFF.md, README/AGENTS —
     // and not one of claude-fleet's own entry points (2026-09-13: a successor in a private Owner repo went
     // searching ~/.claude for ./state.sh)
-    const neutral = ["lineage.record", "HANDOFF.md", "README.md bzw. AGENTS.md"].map((x) => founding.indexOf(x));
+    const neutral = ["lineage.record", "HANDOFF.md", "README.md or AGENTS.md"].map((x) => founding.indexOf(x));
     // Mangel 95/100 (owner 2026-10-17): the brief says in words what is armed again and where the intent is —
     // no record id, no count of „[Zitat entfernt]“, no „[Zitat entfernt]“ (this check pinned that until then)
     check("the founding brief says in words what runs on and where the intent is; a repo without .fleet/init.md gets the neutral entry: lineage.record · HANDOFF.md · README/AGENTS",
       neutral.every((x) => x >= 0) && neutral.every((x, i) => i === 0 || neutral[i - 1]! < x)
-        && founding.includes("Die Vorgängerin ist auf diesem Slot beendet")
-        && /\nFleet stellt für dich wieder scharf:\n- Erinnerung in \d+ min: „lineage-body-marker: /.test(founding)
+        && founding.includes("Your predecessor ended on this slot; you take over its work.")
+        && /\nFleet arms for you again:\n- Reminder in \d+ min: "lineage-body-marker: /.test(founding)
         // the intent itself, each line indented (Bauleitung 2026-10-17: „[Zitat entfernt]“; this
         // check pinned the opposite — no „[Zitat entfernt]“ in the brief — until then)
-        && founding.includes(`hat sie dir aufgeschrieben:\n${INTENT.split("\n").map((l) => `  ${l}`).join("\n")}\n`)
+        && founding.includes(`What your predecessor intended and what comes next, it wrote down for you:\n${INTENT.split("\n").map((l) => `  ${l}`).join("\n")}\n`)
         && !/Linien-Record|Pflichten per ID|neu armiert|watch\/auto/.test(founding)
         && !founding.includes("alles Übergebene steht in HANDOFF.md"),
       founding.slice(0, 600));
@@ -1330,8 +1330,8 @@ export async function run(ctx: Ctx): Promise<void> {
     check("the optional inter-session carry: 500 characters, the cap, arrive whole",
       overrideBrief.includes("C".repeat(500)) && !overrideBrief.includes("C".repeat(501)), `brief=${overrideBrief.length} chars`);
     check("a repo with a tracked .fleet/init.md: the brief carries its lines verbatim right after the order line, and no neutral entry",
-      overrideBrief.includes(`Beginne exakt in dieser Reihenfolge:\n${INIT}\n`)
-        && !overrideBrief.includes("README.md bzw. AGENTS.md") && !overrideBrief.includes("abgeschnitten"),
+      overrideBrief.includes(`Begin exactly in this order:\n${INIT}\n`)
+        && !overrideBrief.includes("README.md or AGENTS.md") && !overrideBrief.includes("cut off"),
       overrideBrief.slice(0, 600));
 
     // --- B → C on the SAME line: B's record now says who superseded it, so two slots carrying the same
@@ -1409,9 +1409,9 @@ export async function run(ctx: Ctx): Promise<void> {
       if (!longBrief) await Bun.sleep(100);
     }
     check("an init.md over the cap is cut at 2000 characters with a visible note naming the cap and the full length — never silently",
-      longBrief.includes(`Beginne exakt in dieser Reihenfolge:\n${longInit.slice(0, 2000)}\n`)
+      longBrief.includes(`Begin exactly in this order:\n${longInit.slice(0, 2000)}\n`)
         && !longBrief.includes("TAIL-MARKER") && !longBrief.includes(longInit.slice(0, 2001))
-        && longBrief.includes(`.fleet/init.md abgeschnitten: 2000 von ${longInit.length} Zeichen gezeigt`),
+        && longBrief.includes(`[… .fleet/init.md cut off: 2000 of ${longInit.length} characters shown — read the rest in the file itself]`),
       longBrief.slice(-400));
     const pointerTok = pj.slot ? await paneEnv(`s${pj.slot}`, "FLEET_SELF_TOKEN") ?? "" : "";
     const lineD = await selfLineage(pointerTok);
@@ -1792,7 +1792,7 @@ async function ownerSuccessionDoor(laneSlot: number, laneTok: string): Promise<v
     if (!brief) await Bun.sleep(100);
   }
   check("owner succession door: the successor's brief names the standing handover's write time and age, then the transcript rest after it — typed text only",
-    brief.includes("VOM OWNER AUSGELÖST") && brief.includes(`geschrieben ${new Date(at).toISOString()} — Alter `)
+    brief.includes("STARTED BY THE OWNER") && brief.includes(`written ${new Date(at).toISOString()}, age `)
       && brief.includes("OWNER-AFTER-MARK") && brief.includes("SESSION-AFTER-MARK") && brief.includes("OWNER-PASTED-MARK")
       && !brief.includes("PLUMBING-MARK") && !brief.includes("BEFORE-MARK") && !brief.includes("TOOL-CALL-MARK") && !brief.includes("TOOL-OUTPUT-MARK")
       && Buffer.byteLength(brief) === pressedBody.briefBytes,
@@ -1834,7 +1834,7 @@ async function ownerSuccessionDoor(laneSlot: number, laneTok: string): Promise<v
   const thirdRecord = await recordOf(third.tok);
   check("self succession door: a body naming no channel carries the session's standing handover into the line record, and the brief says where the text came from",
     standWrote.ok && selfEmpty.ok && thirdRecord?.intent === STAND && thirdRecord.pointer === null
-      && thirdBrief.includes("die stehende Übergabe deiner Vorgängerin vom ") && thirdBrief.includes("(POST /api/self/handover)"),
+      && thirdBrief.includes("the standing handover your predecessor wrote at ") && thirdBrief.includes("(POST /api/self/handover)"),
     `${standWrote.status} ${selfEmpty.status} record=${JSON.stringify(thirdRecord)} brief=${JSON.stringify(thirdBrief.slice(-300))}`);
   // K9 S1 (owner 13.10.): the threshold survives the session's OWN succession, not only the owner door's
   const thirdSetting = (await handoverOf()).setting;
@@ -2183,11 +2183,11 @@ async function ownerProgramSuccession(keptLaneSlot: number): Promise<void> {
     if (!brief) await Bun.sleep(100);
   }
   const recordAt = brief.indexOf("YOUR HANDOVER IS THIS PROGRAM'S OWN RECORD");
-  const ownerAt = brief.indexOf("VOM OWNER AUSGELÖST");
+  const ownerAt = brief.indexOf("STARTED BY THE OWNER");
   check(LATER.brief,
     recordAt > 0 && brief.indexOf("PM-RECORD-AUTO-MARK") > recordAt && ownerAt > brief.indexOf("PM-RECORD-AUTO-MARK")
-      && brief.indexOf(INTENT_P) > ownerAt && brief.includes(`geschrieben ${new Date(atP).toISOString()} — Alter `)
-      && brief.includes("gilt der Record") && brief.lastIndexOf("PM-AFTER-MARK") > brief.indexOf(INTENT_P)
+      && brief.indexOf(INTENT_P) > ownerAt && brief.includes(`written ${new Date(atP).toISOString()}, age `)
+      && brief.includes("the record holds") && brief.lastIndexOf("PM-AFTER-MARK") > brief.indexOf(INTENT_P)
       && !brief.includes("PM-BEFORE-MARK") && !brief.includes("PM-TOOL-MARK")
       && Buffer.byteLength(brief) === pressedBody.briefBytes,
     brief.slice(Math.max(0, recordAt), recordAt + 2500));

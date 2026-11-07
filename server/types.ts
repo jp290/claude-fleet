@@ -3276,6 +3276,10 @@ interface LineageHandover {
   intent: string | null;
   pointer: string | null;
   supersededBy: LineageOccupant | null;
+  // WHEN THE PREDECESSOR WROTE intent OR pointer (Prüfung Runde 2, D6): `at` is the succession, and on the owner and
+  // threshold doors the standing handover is older than every answer given after it. The successor compares this time
+  // with the ts of its predecessor's answers (GET /api/self/vorgaengerin). Absent: no channel, or a record from before.
+  writtenAt?: number;
 }
 type LineageHandoverRead = { ok: true; handover: LineageHandover }
   | { ok: false; error: string; lineageId: string | null };
@@ -3377,8 +3381,12 @@ const loadLineageHandover = (value: unknown): LineageHandoverRead => {
   const fail = (error: string): LineageHandoverRead => ({ ok: false, error, lineageId });
   if (!value || typeof value !== "object" || Array.isArray(value)) return fail("must be an object");
   const r = value as Record<string, unknown>;
-  if (Object.keys(r).some((k) => !LINEAGE_HANDOVER_KEYS.includes(k)) || Object.keys(r).length !== LINEAGE_HANDOVER_KEYS.length)
-    return fail(`must contain exactly ${LINEAGE_HANDOVER_KEYS.join(", ")}`);
+  const hasWrittenAt = Object.hasOwn(r, "writtenAt");
+  if (Object.keys(r).some((k) => !LINEAGE_HANDOVER_KEYS.includes(k) && k !== "writtenAt")
+    || Object.keys(r).length !== LINEAGE_HANDOVER_KEYS.length + (hasWrittenAt ? 1 : 0))
+    return fail(`must contain exactly ${LINEAGE_HANDOVER_KEYS.join(", ")} (and may add writtenAt)`);
+  if (hasWrittenAt && (typeof r.writtenAt !== "number" || !Number.isFinite(r.writtenAt) || r.writtenAt <= 0))
+    return fail("writtenAt must be a positive number");
   if (r.v !== 1) return fail("v must be 1");
   if (lineageId === null) return fail("lineageId must be 24 hex characters");
   if (typeof r.role !== "string" || !LINEAGE_ROLES.includes(r.role as LineageRole))
@@ -3433,7 +3441,8 @@ const loadLineageHandover = (value: unknown): LineageHandoverRead => {
       ...(typeof o.notRearmed === "string" ? { notRearmed: o.notRearmed } : {}) });
   }
   return { ok: true, handover: { v: 1, lineageId, role: r.role as LineageRole, at: r.at, from, to, obligations,
-    intent: r.intent as string | null, pointer: r.pointer as string | null, supersededBy } };
+    intent: r.intent as string | null, pointer: r.pointer as string | null, supersededBy,
+    ...(hasWrittenAt ? { writtenAt: r.writtenAt as number } : {}) } };
 };
 // the scar of a record this loader refused — kept, capped, never cleared, in ProgramRecordLoss's shape
 // plus the lineage it belonged to (null = not attributable to any line)

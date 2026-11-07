@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Sitz } from "../src/sitz";
 import { sitzZumTeilen } from "../src/sitz";
-import { fernpostAbgelehnt, istAnthropic, persoenlichAbgelehnt, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
+import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, vorgaengerinAnthropic, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
 import { sitzWissen } from "./sitz-reise";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
 import { schreibEigenenPack } from "./eigene-packs";
@@ -66,6 +66,35 @@ describe("welcher Sitz Anthropic ist", () => {
     // die Ablehnung und die Fassungszeile nennen Stein, Marke und Modell
     expect(persoenlichAbgelehnt("pack x", "pi-zai", "glm-5.3")).toBe("personal pack x is not delivered to a non-Anthropic seat: pi-zai/glm-5.3");
     expect(weggelassenZeile("pack x", "pi-zai", "glm-5.3")).toBe("− pack x: personal, not delivered to pi-zai/glm-5.3");
+  });
+});
+
+describe("die Senderseite der Nachfolge: eine Vorgängerin zählt als Anthropic nach ihrem Harness, nicht nach ihrem Modell-String", () => {
+  // Prüfung Runde 1, D2: der Empfänger-Test bleibt streng (oben), die Senderseite kehrt die Vorsicht um —
+  // eine Claude-Vorgängerin ist Anthropic, EGAL was ihr Modell-String sagt ("opus[1m]", "default", datierte
+  // oder prefix-Ids, Namen, die das Register nie gehört hat); nur ein bekannt-anderer-Anbieter-Harness nein.
+  test("Harness claude/null/leer/unbekannt ja — opus[1m], default, datierte und prefix-Ids eingeschlossen; nur pi/codex nein", () => {
+    expect(vorgaengerinAnthropic("claude")).toBe(true);
+    expect(vorgaengerinAnthropic(null)).toBe(true);
+    expect(vorgaengerinAnthropic("")).toBe(true);
+    expect(vorgaengerinAnthropic("ein-neuer-harness")).toBe(true);   // im Zweifel bleibt das Gespräch daheim
+    expect(vorgaengerinAnthropic("pi")).toBe(false);
+    expect(vorgaengerinAnthropic("pi-zai")).toBe(false);
+    expect(vorgaengerinAnthropic("pi-deepseek")).toBe(false);
+    expect(vorgaengerinAnthropic("codex")).toBe(false);
+  });
+  test("je Paar: Anthropic-Vorgängerin an nicht-Anthropic-Nachfolgerin hält daheim, sonst reist es", () => {
+    // die Live-Eingaben der Prüfung: ein Slot, der mit "opus[1m]" lief (Register kennt den Namen nicht)
+    expect(nachfolgeGespraechDaheim("claude", "pi", "glm-5.3")).toBe(true);
+    expect(nachfolgeGespraechDaheim(null, "pi", "glm-5.3")).toBe(true);
+    expect(nachfolgeGespraechDaheim("claude", "pi", "default")).toBe(true);
+    expect(nachfolgeGespraechDaheim("claude", "pi", "claude-haiku-5-5-20261001")).toBe(true);
+    expect(nachfolgeGespraechDaheim("claude", "pi", "us.anthropic.claude-haiku-5-5")).toBe(true);
+    expect(nachfolgeGespraechDaheim(null, "pi", " opus[1m] ")).toBe(true);
+    // gleiches oder anderes Anthropic-Modell, GLM-Vorgängerin, oder Anthropic-Nachfolgerin: kein Halten
+    expect(nachfolgeGespraechDaheim("claude", "claude", "claude-opus-5-5[1m]")).toBe(false);
+    expect(nachfolgeGespraechDaheim("pi", "pi", "glm-5.3")).toBe(false);
+    expect(nachfolgeGespraechDaheim("pi", "claude", null)).toBe(false);
   });
 });
 

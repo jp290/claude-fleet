@@ -85,11 +85,11 @@ export type RearmStep =
   | { skip: string };
 export type LaneNow = (slot: number) => { cwd: string; branch: string } | null;
 const isWatchTarget = (t: LineageWatchTarget | LineageAutoTarget): t is LineageWatchTarget => "kind" in t;
-export const REARM_SPENT = "schon abgelaufen";
+export const REARM_SPENT = "already spent";
 export function rearmStepOf(o: LineageObligationRef, now: number, laneNow: LaneNow): RearmStep | null {
   if ((o.kind !== "watch" && o.kind !== "auto") || o.rearmed !== undefined || o.notRearmed !== undefined) return null;
   const t = o.target;
-  if (!t) return { skip: "ihr Ziel ist nicht überliefert" };
+  if (!t) return { skip: "its target did not survive the handover" };
   if (isWatchTarget(t)) {
     const arm = { ...(t.idleSec !== undefined ? { idleSec: t.idleSec } : {}), ...(t.delivery ? { delivery: t.delivery } : {}) };
     if (t.kind === "audit") return { door: "watch", body: { kind: "audit", repo: t.repo, mainAfter: t.mainAfter, ...arm } };
@@ -97,14 +97,14 @@ export function rearmStepOf(o: LineageObligationRef, now: number, laneNow: LaneN
     if (t.kind === "job") return { door: "watch", body: { kind: "job", target: t.jobId, ...arm } };
     const lane = laneNow(t.target);
     if (!lane || lane.cwd !== t.targetCwd || lane.branch !== t.targetBranch)
-      return { skip: "die Lane läuft dort nicht mehr" };
+      return { skip: "the lane no longer runs there" };
     return { door: "watch", body: { kind: t.kind, target: t.target, ...arm } };
   }
   if (t.runsLeft <= 0) return { skip: REARM_SPENT };
-  if (t.enabled === false) return { skip: "sie war angehalten" };
+  if (t.enabled === false) return { skip: "it was paused" };
   const inSec = t.nextAt === undefined ? null : Math.max(1, Math.ceil((t.nextAt - now) / 1000));
   if (t.everySec === null) {
-    if (inSec === null) return { skip: "ihr Zeitpunkt ist nicht überliefert" };
+    if (inSec === null) return { skip: "its time did not survive the handover" };
     return { door: "auto", body: { text: t.text, everySec: null, idleSec: t.idleSec, inSec }, perpetual: false };
   }
   const perpetual = t.perpetual === true;
@@ -149,82 +149,211 @@ const autoPreview = (text: string): string => {
   const one = [...text.replace(/\s+/g, " ").trim()];
   return one.length > 80 ? `${one.slice(0, 80).join("")}…` : one.join("");
 };
-function obligationLabel(o: LineageObligationRef, now: number): string {
+// DIE ZWEI SPRACHEN DES BRIEFS (Auftrag K8/K11 Punkt 2): der generische Brief ist Englisch, wie Fleets übrige Texte;
+// der Brief der Orchestratorin bleibt Deutsch (Rolle, Sprache bleibt). Die Zeilen sind Daten (Kennungen, Ziele), das
+// Framing um sie ist es, was `de` wählt. Rein.
+// DER SHELL-SATZ (Auftrag Wachen Punkt 6/V5, Prüfung Runde 1 D4 — unser Text, geht wörtlich in den Bericht): er sagt
+// nur, was Fleet WEISS — Hintergrundjobs und Wachen in der eigenen Shell der Vorgängerin sieht Fleet NICHT; die
+// Nachfolgerin prüft, ob die, die die Übergabe nennt, noch laufen (Prüfung Runde 2, D4: kein „starte sie neu“ — ein
+// nohup/disown kann die Pane überleben, und ein zweiter Start liefe neben dem ersten). KEINE Behauptung, dass sie
+// endeten, und keine, dass die Übergabe sie nennt. Er steht in JEDEM Nachfolge-Brief (handoverLines
+// hängt ihn an, die Rollen-Briefe tragen ihn neben dem Übernahme-Satz); der noneArmed-Satz über Fleets eigene
+// Wachen meint nur noch diese.
+export const SUCCESSION_SHELL_JOBS = "Background jobs and watches your predecessor started in its own shell are invisible to Fleet. "
+  + "Check whether any the handover names still run.";
+export const SUCCESSION_SHELL_JOBS_DE = "Hintergrundjobs und Wachen, die die Vorgängerin in ihrer eigenen Shell gestartet hat, sieht Fleet nicht. "
+  + "Prüfe, ob welche, die die Übergabe nennt, noch laufen.";
+interface BriefWorte {
+  armed: string; noneArmed: string; lost: string; skipped: (skip: string) => string;
+  countEventOne: string; countEventMany: string; countReportOne: string; countReportMany: string; and: string;
+  shellJobs: string;
+  listMore: (n: number) => string;
+  openOne: (was: string) => string; openMany: (was: string) => string;
+  mailNamed: string; mailAfterStanding: (since: string | null) => string; mailAfterWindow: (min: number) => string;
+  mailUnknown: string; mailOmitted: (n: number) => string; mailDoor: string; mailRow: (m: BriefMail) => string;
+  intentOn: string; intentPointer: (p: string) => string; intentCarry: string; intentNone: string;
+  labelNullWatch: (id: string) => string; labelNullAuto: (id: string) => string;
+  labelAudit: (h: string, repo: string) => string; labelDeploy: (id: string) => string; labelJob: (id: string) => string;
+  labelMerge: (b: string, slot: number) => string; labelLane: (b: string, slot: number) => string;
+  labelReminder: (left: string | null) => string; labelRepeat: (every: string, endless: boolean, left: number) => string;
+  quote: (t: string) => string;
+}
+const WORTE_EN: BriefWorte = {
+  armed: "Fleet arms for you again:",
+  // DIE EIGENEN SIND GEMEINT (Auftrag Wachen Punkt 6): dieser Satz zählt nur Fleets eigene Autos und Watches — was die
+  // Vorgängerin in ihrer Shell startete, nennt der Shell-Satz daneben, nicht dieser.
+  // EIN SITZ HEISST HIER NIE "she" (Prüfung Runde 1, D5): "your predecessor" oder "it", im Deutschen bleibt die Rolle.
+  // UND OHNE APOSTROPH (making-a-pack.md:98, getippt ohne Anführungszeichen): der Brief wird in die Pane
+  // eingefügt — ein unverpaartes Apostroph hangt die Shell der Pane im PS2 und frisst jede Probe danach (das
+  // war der 401-Kaskade der e2e self-token, Prüfung Runde 1/D3).
+  noneArmed: "Your predecessor had no running watches or repeats of Fleet itself.",
+  lost: "Not armed again:",
+  skipped: (skip) => skip,
+  countEventOne: "event", countEventMany: "events", countReportOne: "report", countReportMany: "reports", and: " and ",
+  shellJobs: SUCCESSION_SHELL_JOBS,
+  listMore: (n) => `- … and ${n} more (GET /api/self, lineage.record)`,
+  openOne: (was) => `Left unread for your predecessor: ${was}; its id is in GET /api/self, lineage.record.`,
+  openMany: (was) => `Left unread for your predecessor: ${was}; the ids are in GET /api/self, lineage.record.`,
+  mailNamed: "The handover names this mail:",
+  mailAfterStanding: (since) => `After the standing handover${since ? ` at ${since}` : ""} your predecessor read this mail or had it typed into its pane. `
+    + "Whether it was handled is not known (a predecessor who keeps its handover current has done much of it): check the state before you repeat anything.",
+  mailAfterWindow: (min) => `In the last ${min} minutes before its handover`,
+  mailUnknown: " your predecessor read this mail or had it typed into its pane. Whether it was handled is not known "
+    + "(a predecessor who keeps its handover current has done much of it): check the state before you repeat anything.",
+  mailOmitted: (n) => `- … and ${n} more I left out here (the brief shows the newest); all of them, read and unread, are in GET $FLEET_SELF_URL/api/self/messages`,
+  mailDoor: "The full text is at the door: GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN; the message is in this list, "
+    + "read or not.",
+  mailRow: (m) => `- ${m.id} from ${m.from} at ${clock(m.at)}${m.text === "" ? "" : `: ${WORTE_EN.quote(autoPreview(m.text))}`}`,
+  intentOn: "What your predecessor intended and what comes next, it wrote down for you:",
+  intentPointer: (p) => `What your predecessor intended and what comes next is in ${p}.`,
+  intentCarry: "What your predecessor would do first stands at the end of this brief.",
+  intentNone: "Your predecessor did not write down what it intended and what comes next.",
+  labelNullWatch: (id) => `Watch ${id}`,
+  labelNullAuto: (id) => `Repeat ${id}`,
+  labelAudit: (h, repo) => `Watch: audit of main ${h} in ${repo}`,
+  labelDeploy: (id) => `Watch: deploy ${id}`,
+  labelJob: (id) => `Watch: helper job ${id}`,
+  labelMerge: (b, slot) => `Watch: merge of lane ${b} in slot ${slot}`,
+  labelLane: (b, slot) => `Watch: lane ${b} in slot ${slot} is done`,
+  labelReminder: (left) => `Reminder${left === null ? "" : left === "" ? ", due now" : ` in ${left}`}: `,
+  labelRepeat: (every, endless, left) => `Repeat every ${every}, ${endless ? "perpetual" : `${left} runs left`}: `,
+  quote: (t) => `"${t}"`,
+};
+const WORTE_DE: BriefWorte = {
+  armed: "Fleet stellt für dich wieder scharf:",
+  noneArmed: "Laufende Wachen oder Wiederholungen von Fleet selbst hatte sie keine.",
+  lost: "Nicht wieder scharf:",
+  // die Gründe laufen als Daten (englisch) in den Record; der deutsche Brief sagt sie deutsch (Auftrag: die Sprache der Rolle bleibt)
+  skipped: (skip) => ({ "its target did not survive the handover": "ihr Ziel ist nicht überliefert",
+    "the lane no longer runs there": "die Lane läuft dort nicht mehr", "it was paused": "sie war angehalten",
+    "its time did not survive the handover": "ihr Zeitpunkt ist nicht überliefert" }[skip] ?? skip),
+  countEventOne: "Ereignis", countEventMany: "Ereignisse", countReportOne: "Bericht", countReportMany: "Berichte", and: " und ",
+  shellJobs: SUCCESSION_SHELL_JOBS_DE,
+  listMore: (n) => `- … und ${n} weitere (GET /api/self, lineage.record)`,
+  openOne: (was) => `Ungelesen geblieben ist ${was} an sie; die Kennung steht in GET /api/self, lineage.record.`,
+  openMany: (was) => `Ungelesen geblieben sind ${was} an sie; die Kennungen stehen in GET /api/self, lineage.record.`,
+  mailNamed: "Ihre Übergabe nennt diese Post:",
+  mailAfterStanding: (since) => `Nach ihrer stehenden Übergabe${since ? ` von ${since}` : ""} hat sie diese Post gelesen oder in ihre Pane getippt bekommen. `
+    + "Ob sie erledigt ist, ist nicht bekannt (eine Vorgängerin, die ihre Übergabe laufend hält, hat vieles davon schon getan): prüfe am Stand, bevor du etwas wiederholst.",
+  mailAfterWindow: (min) => `In den letzten ${min} Minuten vor ihrer Übergabe`,
+  mailUnknown: " hat sie diese Post gelesen oder in ihre Pane getippt bekommen. Ob sie erledigt ist, ist nicht bekannt "
+    + "(eine Vorgängerin, die ihre Übergabe laufend hält, hat vieles davon schon getan): prüfe am Stand, bevor du etwas wiederholst.",
+  mailOmitted: (n) => `- … und ${n} weitere ließ ich hier aus (der Brief zeigt die neuesten); alle stehen, gelesen und ungelesen, in GET $FLEET_SELF_URL/api/self/messages`,
+  mailDoor: "Den ganzen Text liest du an der Tür: GET $FLEET_SELF_URL/api/self/messages mit dem Header x-fleet-self-token: $FLEET_SELF_TOKEN; die Nachricht steht in dieser Liste, "
+    + "gelesen oder nicht.",
+  mailRow: (m) => `- ${m.id} von ${m.from} um ${clock(m.at)}${m.text === "" ? "" : `: ${WORTE_DE.quote(autoPreview(m.text))}`}`,
+  intentOn: "Was sie vorhatte und was als Nächstes kommt, hat sie dir aufgeschrieben:",
+  intentPointer: (p) => `Was sie vorhatte und was als Nächstes kommt, steht in ${p}.`,
+  intentCarry: "Was sie als Erstes täte, steht am Ende dieses Briefs.",
+  intentNone: "Deine Vorgängerin hat nicht aufgeschrieben, was sie vorhatte und was als Nächstes zu tun ist.",
+  labelNullWatch: (id) => `Wache ${id}`,
+  labelNullAuto: (id) => `Wiederholung ${id}`,
+  labelAudit: (h, repo) => `Wache: Audit von main ${h} in ${repo}`,
+  labelDeploy: (id) => `Wache: Deploy ${id}`,
+  labelJob: (id) => `Wache: Helfer-Auftrag ${id}`,
+  labelMerge: (b, slot) => `Wache: Merge der Lane ${b} in Slot ${slot}`,
+  labelLane: (b, slot) => `Wache: Lane ${b} in Slot ${slot} ist fertig`,
+  labelReminder: (left) => `Erinnerung${left === null ? "" : left === "" ? ", jetzt fällig" : ` in ${left}`}: `,
+  labelRepeat: (every, endless, left) => `Wiederholung alle ${every}, ${endless ? "ohne Ende" : `noch ${left} Mal`}: `,
+  quote: (t) => `„${t}“`,
+};
+function obligationLabel(o: LineageObligationRef, now: number, w: BriefWorte): string {
   const t = o.target;
-  if (!t) return o.kind === "watch" ? `Wache ${o.id}` : `Wiederholung ${o.id}`;
+  if (!t) return o.kind === "watch" ? w.labelNullWatch(o.id) : w.labelNullAuto(o.id);
   if (isWatchTarget(t)) {
-    if (t.kind === "audit") return `Wache: Audit von main ${t.mainAfter.slice(0, 8)} in ${basename(t.repo)}`;
-    if (t.kind === "deploy") return `Wache: Deploy ${t.deployId}`;
-    if (t.kind === "job") return `Wache: Helfer-Auftrag ${t.jobId}`;
-    return t.kind === "merge" ? `Wache: Merge der Lane ${t.targetBranch} in Slot ${t.target}`
-      : `Wache: Lane ${t.targetBranch} in Slot ${t.target} ist fertig`;
+    if (t.kind === "audit") return w.labelAudit(t.mainAfter.slice(0, 8), basename(t.repo));
+    if (t.kind === "deploy") return w.labelDeploy(t.deployId);
+    if (t.kind === "job") return w.labelJob(t.jobId);
+    return t.kind === "merge" ? w.labelMerge(t.targetBranch, t.target)
+      : w.labelLane(t.targetBranch, t.target);
   }
-  const text = `„${autoPreview(t.text)}“`;
+  const text = w.quote(autoPreview(t.text));
   if (t.everySec === null) {
     const left = t.nextAt === undefined ? null : Math.ceil((t.nextAt - now) / 1000);
-    return `Erinnerung${left === null ? "" : left > 0 ? ` in ${durationText(left)}` : ", jetzt fällig"}: ${text}`;
+    return w.labelReminder(left === null ? null : left > 0 ? durationText(left) : "") + text;
   }
-  return `Wiederholung alle ${durationText(t.everySec)}, ${t.perpetual ? "ohne Ende" : `noch ${t.runsLeft} Mal`}: ${text}`;
+  return w.labelRepeat(durationText(t.everySec), t.perpetual === true, t.runsLeft) + text;
 }
-const listed = (rows: string[]): string[] => rows.length <= BRIEF_LIST_MAX ? rows
-  : [...rows.slice(0, BRIEF_LIST_MAX), `- … und ${rows.length - BRIEF_LIST_MAX} weitere (GET /api/self, lineage.record)`];
+const listed = (rows: string[], w: BriefWorte): string[] => rows.length <= BRIEF_LIST_MAX ? rows
+  : [...rows.slice(0, BRIEF_LIST_MAX), w.listMore(rows.length - BRIEF_LIST_MAX)];
 const countText = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const clock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 // Die Tür steht in jedem Brief mit Adresse und Header: ohne sie schickte eine Nachfolgerin im eigenen Setup ihr Token an eine geratene Adresse
 // (`GET /api/self` allein hat keine) und fand die Nachricht nicht, die ihre Übergabe nur bei der Kennung nannte.
-export const DOOR_LINE = "Deine Tür zu Fleet: $FLEET_SELF_URL (die Adresse) und der Header x-fleet-self-token: $FLEET_SELF_TOKEN; beide stehen in deiner "
+export const DOOR_LINE = "Your door to Fleet: $FLEET_SELF_URL (the address) and the header x-fleet-self-token: $FLEET_SELF_TOKEN; both are in your "
+  + "shell environment. Never guess an address and never send the token anywhere else.";
+export const DOOR_LINE_DE = "Deine Tür zu Fleet: $FLEET_SELF_URL (die Adresse) und der Header x-fleet-self-token: $FLEET_SELF_TOKEN; beide stehen in deiner "
   + "Shell-Umgebung. Rate keine Adresse und schicke das Token nirgends sonst hin.";
-export function mailLines(mail: readonly BriefMail[], facts?: BriefMailFacts): string[] {
+export function mailLines(mail: readonly BriefMail[], facts: BriefMailFacts | undefined, w: BriefWorte): string[] {
   const omitted = facts?.omitted ?? 0;
   if (!mail.length && !omitted) return [];
-  const row = (m: BriefMail): string => `- ${m.id} von ${m.from} um ${clock(m.at)}${m.text === "" ? "" : `: „${autoPreview(m.text)}“`}`;
   const named = mail.filter((m) => m.named === true || !m.late), after = mail.filter((m) => m.late && m.named !== true);
   const since = facts ? clock(facts.since) : null;
-  const whenText = facts?.standing === false ? `In den letzten ${Math.round(BRIEF_MAIL_WINDOW_MS / 60_000)} Minuten vor ihrer Übergabe`
-    : since ? `Nach ihrer stehenden Übergabe von ${since}` : "Nach ihrer stehenden Übergabe";
+  const whenText = facts?.standing === false ? `${w.mailAfterWindow(Math.round(BRIEF_MAIL_WINDOW_MS / 60_000))}${w.mailUnknown}`
+    : w.mailAfterStanding(since);
   return [
-    ...(named.length ? ["Ihre Übergabe nennt diese Post:", ...named.map(row)] : []),
-    ...(after.length ? [`${whenText} hat sie diese Post gelesen oder in ihre Pane getippt bekommen. Ob sie erledigt ist, ist nicht bekannt `
-      + "(eine Vorgängerin, die ihre Übergabe laufend hält, hat vieles davon schon getan): prüfe am Stand, bevor du etwas wiederholst.", ...after.map(row)] : []),
-    ...(omitted ? [`- … und ${omitted} weitere ließ ich hier aus (der Brief zeigt die neuesten); alle stehen, gelesen und ungelesen, in GET $FLEET_SELF_URL/api/self/messages`] : []),
-    "Den ganzen Text liest du an der Tür: GET $FLEET_SELF_URL/api/self/messages mit dem Header x-fleet-self-token: $FLEET_SELF_TOKEN; die Nachricht steht in dieser Liste, "
-      + "gelesen oder nicht.",
+    ...(named.length ? [w.mailNamed, ...named.map(w.mailRow)] : []),
+    ...(after.length ? [whenText, ...after.map(w.mailRow)] : []),
+    ...(omitted ? [w.mailOmitted(omitted)] : []),
+    w.mailDoor,
   ];
 }
-export function handoverLines(f: HandoverFacts): string[] {
+export function handoverLines(f: HandoverFacts, de = false): string[] {
+  const w = de ? WORTE_DE : WORTE_EN;
   const armed: string[] = [];
   const lost: string[] = [];
   for (const o of f.obligations) {
     const step = rearmStepOf(o, f.now, f.laneNow);
     if (!step) continue;
-    if (!("skip" in step)) armed.push(`- ${obligationLabel(o, f.now)}`);
-    else if (step.skip !== REARM_SPENT) lost.push(`- ${obligationLabel(o, f.now)} — ${step.skip}`);
+    if (!("skip" in step)) armed.push(`- ${obligationLabel(o, f.now, w)}`);
+    // eine abgelaufene Erinnerung ist keine Pflicht mehr und steht nicht im Brief, nur im Record
+    else if (step.skip !== REARM_SPENT) lost.push(`- ${obligationLabel(o, f.now, w)} — ${w.skipped(step.skip)}`);
   }
   const events = f.obligations.filter((o) => o.kind === "inbox").length;
   const reports = f.obligations.filter((o) => o.kind === "report").length;
-  const open = [events ? countText(events, "Ereignis", "Ereignisse") : "", reports ? countText(reports, "Bericht", "Berichte") : ""]
-    .filter(Boolean).join(" und ");
+  const open = [events ? countText(events, w.countEventOne, w.countEventMany) : "", reports ? countText(reports, w.countReportOne, w.countReportMany) : ""]
+    .filter(Boolean).join(w.and);
   return [
-    ...(armed.length ? ["Fleet stellt für dich wieder scharf:", ...listed(armed)]
-      : lost.length ? [] : ["Laufende Wachen oder Wiederholungen hatte sie keine."]),
-    ...(lost.length ? ["Nicht wieder scharf:", ...listed(lost)] : []),
-    ...(open ? [events + reports === 1 ? `Ungelesen geblieben ist ${open} an sie; die Kennung steht in GET /api/self, lineage.record.`
-      : `Ungelesen geblieben sind ${open} an sie; die Kennungen stehen in GET /api/self, lineage.record.`] : []),
-    ...mailLines(f.mail ?? [], f.mailFacts),
-    ...(f.intent ? ["Was sie vorhatte und was als Nächstes kommt, hat sie dir aufgeschrieben:", ...f.intent.split("\n").map((l) => `  ${l}`)]
-      : [f.pointer ? `Was sie vorhatte und was als Nächstes kommt, steht in ${f.pointer}.`
-      : f.carry ? "Was sie als Erstes täte, steht am Ende dieses Briefs."
-      : "Deine Vorgängerin hat nicht aufgeschrieben, was sie vorhatte und was als Nächstes zu tun ist."]),
+    ...(armed.length ? [w.armed, ...listed(armed, w)] : lost.length ? [] : [w.noneArmed]),
+    ...(lost.length ? [w.lost, ...listed(lost, w)] : []),
+    ...(open ? [events + reports === 1 ? w.openOne(open) : w.openMany(open)] : []),
+    ...mailLines(f.mail ?? [], f.mailFacts, w),
+    ...(f.intent ? [w.intentOn, ...f.intent.split("\n").map((l) => `  ${l}`)]
+      : [f.pointer ? w.intentPointer(f.pointer) : f.carry ? w.intentCarry : w.intentNone]),
+    // DER SHELL-SATZ (Auftrag Wachen Punkt 6), auf jedem Harness: was die Vorgängerin in ihrer Shell startete, starb mit ihrer
+    // Pane; die Übergabe nennt es. Fleets eigene Wachen zählt der Satz darüber (noneArmed/armed), nicht dieser.
+    w.shellJobs,
   ];
 }
+// DER ÜBERNAHME-SATZ (Auftrag K8/K11 Punkt 1): hinter den Schritten JEDES
+// Nachfolge-Briefs, auf jedem Harness, auch wenn ein Repo-eigenes .fleet/init.md die Schritte ersetzt. Die Person sieht
+// nach der Nachfolge, ohne zu fragen, wer übernommen hat und wo es steht.
+export const SUCCESSION_TAKEOVER = "When you have read your handover, tell the person in one or two lines that you took over, where things stand and what comes next. "
+  + "If the handover leaves something unclear, or you could not confirm it, say so. Ask nothing the handover already answers. Then carry on.";
+// DER HINWEIS DANEBEN (Punkt 4, Prüfung Runde 1 und 2 D6 — unser Text, geht wörtlich in den Bericht): die Tür, an der die
+// Nachfolgerin die letzten zwei großen Antworten ihrer Vorgängerin liest (server/nachfolge-tuer.ts). Nach der Übergabe
+// lesen; wo beide sich unterscheiden, zählt die JÜNGERE — nicht die Übergabe schlechthin, denn Antworten NACH der
+// Übergabe sind jünger als sie. Beide Zeiten stehen an derselben Tür im selben Format: ts je Antwort und
+// predecessor.handoverWrittenAt, die Zeit, zu der die Übergabe GESCHRIEBEN wurde (der Linien-Record trägt sie als
+// writtenAt; lineage.record.at ist die Nachfolge und auf der Owner-Tür jünger als jede Antwort). Eine Verweigerung der
+// Datengrenze hält sie nicht auf. Getippt wie der ganze Brief: kein Apostroph, kein Shell-Schlüsselwort nach „[Zitat entfernt]“
+// (server/brief-paste.test.ts tippt ihn in eine echte zsh).
+// Jedes Byte zählt gegen die Brief-Diät des Program-MAIN (e2e/programs.ts, BRIEF_SUCCESSION_ONE_MAX).
+export const SUCCESSION_PREDECESSOR_HINT = "After your handover, read the last two large answers your predecessor gave the person: "
+  + "GET $FLEET_SELF_URL/api/self/vorgaengerin (header x-fleet-self-token: $FLEET_SELF_TOKEN). Each answer carries its ts there, "
+  + "predecessor.handoverWrittenAt the time your handover was written; where they differ, the younger one counts. "
+  + "If the door refuses or finds nothing, carry on from your handover.";
 export function successionBriefText(steps: readonly string[], carry: string | null, f: HandoverFacts): string {
   return [
-    "[fleet succession] Die Vorgängerin ist auf diesem Slot beendet; du übernimmst ihre Arbeit.",
+    "[fleet succession] Your predecessor ended on this slot; you take over its work.",
     DOOR_LINE,
     ...handoverLines(f),
-    "Beginne exakt in dieser Reihenfolge:",
+    "Begin exactly in this order:",
     ...steps,
-    ...(carry ? ["", "Das Erste, was deine Vorgängerin als Nächstes täte:", carry] : []),
+    "",
+    SUCCESSION_TAKEOVER,
+    SUCCESSION_PREDECESSOR_HINT,
+    ...(carry ? ["", "The first thing your predecessor would do next:", carry] : []),
   ].join("\n");
 }
 

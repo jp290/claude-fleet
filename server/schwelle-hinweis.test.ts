@@ -313,13 +313,13 @@ describe("Auftrag 2: ein Nachfolger erfährt, was zwischen Übergabe und Ende an
       expect(privat.status).toBe(200);
       expect((await srv.call("/api/self/messages?unread=1&read=1", { self: a.token })).status).toBe(200);
       const { brief } = await briefDerNachfolge(srv, a.token);
-      expect(brief).toContain(`- ${(privat.body.message as { id: string }).id} von Orchestrator um `);
+      expect(brief).toContain(`- ${(privat.body.message as { id: string }).id} from Orchestrator at `);
       expect(brief).not.toContain("nur für Anthropic-Sitze");
       // Auftrag 3, Punkt 2: der Brief sagt, was er weiß (gelesen oder getippt nach der stehenden Übergabe, Ausgang offen), nicht „kam nach der Übergabe an“
-      expect(brief).toContain("hat sie diese Post gelesen oder in ihre Pane getippt bekommen. Ob sie erledigt ist, ist nicht bekannt");
-      expect(brief).toContain(`- ${id} von Orchestrator um `);
-      expect(brief).toContain("„bitte stoppe den Lauf und melde dich“");
-      expect(brief).toContain("GET $FLEET_SELF_URL/api/self/messages mit dem Header x-fleet-self-token: $FLEET_SELF_TOKEN");
+      expect(brief).toContain("your predecessor read this mail or had it typed into its pane. Whether it was handled is not known");
+      expect(brief).toContain(`- ${id} from Orchestrator at `);
+      expect(brief).toContain('"bitte stoppe den Lauf und melde dich"');
+      expect(brief).toContain("GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
   test("Post, die vor der Übergabe quittiert wurde, steht nicht als nachgekommen im Brief; die Kennung in der Übergabe bringt Zeile und Tür", async () => {
@@ -337,11 +337,11 @@ describe("Auftrag 2: ein Nachfolger erfährt, was zwischen Übergabe und Ende an
       // nur die Kennung, kein Wort dazu: so übergab eine Vorgängerin, die die Tür nicht kannte (zweiter Prüfer, 03.11.)
       expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: `nimm die Nachricht ${idGenannt}` } })).status).toBe(200);
       const { brief } = await briefDerNachfolge(srv, a.token);
-      expect(brief).not.toContain("hat sie diese Post gelesen");
+      expect(brief).not.toContain("read this mail");
       expect(brief).not.toContain((alt.body.message as { id: string }).id);
-      expect(brief).toContain("Ihre Übergabe nennt diese Post:");
-      expect(brief).toContain(`- ${idGenannt} von Orchestrator um `);
-      expect(brief).toContain("„der Auftrag, den die Übergabe nur nennt“");
+      expect(brief).toContain("The handover names this mail:");
+      expect(brief).toContain(`- ${idGenannt} from Orchestrator at `);
+      expect(brief).toContain('"der Auftrag, den die Übergabe nur nennt"');
       expect(brief).toContain("GET $FLEET_SELF_URL/api/self/messages");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
@@ -354,10 +354,10 @@ describe("Auftrag 2: ein Nachfolger erfährt, was zwischen Übergabe und Ende an
       const { brief } = await briefDerNachfolge(srv, a.token);
       expect(brief).toContain("Stand: nichts offen");
       // keine Post-Zeile; die Tür (Auftrag 3, Punkt 3) steht in jedem Brief, auch in diesem
-      expect(brief).not.toContain("Ihre Übergabe nennt");
-      expect(brief).not.toContain("hat sie diese Post gelesen");
+      expect(brief).not.toContain("The handover names");
+      expect(brief).not.toContain("read this mail");
       expect(brief).not.toContain("/api/self/messages");
-      expect(brief).toContain("Deine Tür zu Fleet: $FLEET_SELF_URL");
+      expect(brief).toContain("Your door to Fleet: $FLEET_SELF_URL");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

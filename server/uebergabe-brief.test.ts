@@ -226,7 +226,7 @@ describe("Post in der Lücke zwischen Brief und Kill, das Fenster und die abgele
         await Bun.sleep(3_000); // die Post ist jetzt älter als das Fenster von 2 s, aber jünger als die stehende Übergabe: nur diese Übergabe als Bezug führt sie auf
         const r = await nachfolge(srv, a.token, body);
         expect(mailZeilen(r.brief).find((l) => l.startsWith(`- ${id}`))).toContain(`AELTERER-AUFTRAG-${wie}`);
-        expect(r.brief).toContain("Nach ihrer stehenden Übergabe von");
+        expect(r.brief).toContain("After the standing handover at ");
       } finally { await srv.stop(); }
     }, LIFE_DEADLINE_MS * 3);
   }
@@ -246,9 +246,9 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
         await srv.call("/api/self/messages?unread=1&read=1", { self: a.token });
       }
       const r = await nachfolge(srv, a.token);
-      expect(r.brief).not.toContain("kam noch an");
-      expect(r.brief).toContain("Ob sie erledigt ist, ist nicht bekannt");
-      expect(r.brief).toContain("prüfe am Stand, bevor du etwas wiederholst");
+      expect(r.brief).not.toContain("arrived after");
+      expect(r.brief).toContain("Whether it was handled is not known");
+      expect(r.brief).toContain("check the state before you repeat anything");
       expect(mailZeilen(r.brief).map((l) => l.slice(2, 26)).sort()).toEqual([...ids].sort());
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
@@ -272,7 +272,7 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       expect(mailZeilen(r.brief).some((l) => l.startsWith(`- ${genannt} `))).toBe(true);
       // 8 später gelesene: fünf Zeilen, drei ausgelassen, mit dem Ort
       expect(mailZeilen(r.brief).filter((l) => l.includes("RAUSCHEN"))).toHaveLength(5);
-      expect(r.brief).toContain("… und 3 weitere ließ ich hier aus");
+      expect(r.brief).toContain("… and 3 more I left out here");
       expect(r.brief).toContain("GET $FLEET_SELF_URL/api/self/messages");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
@@ -287,7 +287,7 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       await srv.call("/api/self/messages?unread=1&read=1", { self: a.token });
       const r = await nachfolge(srv, a.token, { intent: "Nichts offen" });
       expect(mailZeilen(r.brief).find((l) => l.startsWith(`- ${id}`))).toContain("EINSTUFIGER-AUFTRAG");
-      expect(r.brief).toContain("In den letzten 10 Minuten vor ihrer Übergabe hat sie diese Post gelesen oder in ihre Pane getippt bekommen");
+      expect(r.brief).toContain("In the last 10 minutes before its handover your predecessor read this mail or had it typed into its pane");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });
@@ -305,7 +305,7 @@ describe("der erste Schritt der Nachfolgerin hat eine Adresse", () => {
       expect(r.brief).toContain("$FLEET_SELF_URL");
       expect(r.brief).toContain("x-fleet-self-token: $FLEET_SELF_TOKEN");
       // der Schritt 1 nennt die Adresse selbst, nicht nur die Tür oben
-      expect(r.brief).toMatch(/1\. Lies GET \$FLEET_SELF_URL\/api\/self/);
+      expect(r.brief).toMatch(/1\. Read GET \$FLEET_SELF_URL\/api\/self/);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

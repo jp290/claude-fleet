@@ -8,9 +8,11 @@
 //  und
 // „wieder mit Hinweisen arbeiten“: Schwelle je Art, der Hinweis an der Basis, die Handlung an der Obergrenze.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { actDecision, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
   onHandoverBand, orchestratorContextLine, ownSetting, REARM_SPENT, rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf,
-  thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput, type ActFacts, type HandoverFacts, type LaneNow, type SucceedPreviewFacts,
+  thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput, SUCCESSION_TAKEOVER, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, type ActFacts, type HandoverFacts, type LaneNow, type SucceedPreviewFacts,
   type ThresholdChoice, type WarmFacts } from "./succession";
 import { loadHandoverSetting, loadLineageHandover, type HandoverSetting, type LineageObligationRef } from "./types";
 
@@ -458,35 +460,35 @@ describe("der Hinweis", () => {
     const genannt = { id: "0123456789abcdef01234567", from: "Orchestrator", at: Date.UTC(2026, 10, 3, 12, 0), text: "der eigentliche Auftrag", late: false, named: true };
     const stehend = { since: Date.UTC(2026, 10, 3, 11, 0), standing: true, omitted: 0 };
     const text = handoverLines({ ...basis, mail: [spaet, genannt], mailFacts: stehend }).join("\n");
-    expect(text).toContain("Nach ihrer stehenden Übergabe von 11:00 UTC hat sie diese Post gelesen oder in ihre Pane getippt bekommen. Ob sie erledigt ist, ist nicht bekannt");
-    expect(text).toContain("prüfe am Stand, bevor du etwas wiederholst");
+    expect(text).toContain("After the standing handover at 11:00 UTC your predecessor read this mail or had it typed into its pane. Whether it was handled is not known");
+    expect(text).toContain("check the state before you repeat anything");
     expect(text).not.toContain("kam noch an");
     expect(text).not.toContain("in keiner Liste Ungelesener");
-    expect(text).toContain("- aaaaaaaaaaaaaaaaaaaaaaaa von Session Slot 3 um 12:34 UTC: „bitte stoppe den Lauf und melde dich“");
-    expect(text).toContain("Ihre Übergabe nennt diese Post:\n- 0123456789abcdef01234567 von Orchestrator um 12:00 UTC");
-    expect(text).toContain("GET $FLEET_SELF_URL/api/self/messages mit dem Header x-fleet-self-token: $FLEET_SELF_TOKEN");
+    expect(text).toContain(`- aaaaaaaaaaaaaaaaaaaaaaaa from Session Slot 3 at 12:34 UTC: "bitte stoppe den Lauf und melde dich"`);
+    expect(text).toContain("The handover names this mail:\n- 0123456789abcdef01234567 from Orchestrator at 12:00 UTC");
+    expect(text).toContain("GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN");
     // die Post steht vor dem, was die Vorgängerin vorhatte; die genannte vor der übrigen
-    expect(text.indexOf("Nach ihrer stehenden")).toBeLessThan(text.indexOf("Was sie vorhatte"));
-    expect(text.indexOf("Ihre Übergabe nennt")).toBeLessThan(text.indexOf("Nach ihrer stehenden"));
+    expect(text.indexOf("After the standing handover")).toBeLessThan(text.indexOf("What your predecessor intended"));
+    expect(text.indexOf("The handover names this mail")).toBeLessThan(text.indexOf("After the standing handover"));
     // eine Kennung, die die Übergabe nennt UND die danach gelesen wurde, steht einmal, unter dem Genannten
     const beides = { ...spaet, named: true };
     const einmal = handoverLines({ ...basis, mail: [beides], mailFacts: stehend }).join("\n");
     expect(einmal.split("\n").filter((l) => l.startsWith("- aaaaaaaaaaaaaaaaaaaaaaaa"))).toHaveLength(1);
-    expect(einmal).toContain("Ihre Übergabe nennt diese Post:");
-    expect(einmal).not.toContain("hat sie diese Post gelesen");
+    expect(einmal).toContain("The handover names this mail:");
+    expect(einmal).not.toContain("she read this mail");
     // ohne stehende Übergabe (Succeed mit `intent` im Body) das Zeitfenster
     expect(handoverLines({ ...basis, mail: [spaet], mailFacts: { since: 0, standing: false, omitted: 0 } }).join("\n"))
-      .toContain("In den letzten 10 Minuten vor ihrer Übergabe hat sie diese Post gelesen oder in ihre Pane getippt bekommen");
+      .toContain("In the last 10 minutes before its handover your predecessor read this mail or had it typed into its pane");
     // ein Text ohne Anfang (persönlich markiert) steht nur mit Kennung, Absender und Zeit
-    expect(handoverLines({ ...basis, mail: [{ ...spaet, text: "" }], mailFacts: stehend }).join("\n")).toContain("- aaaaaaaaaaaaaaaaaaaaaaaa von Session Slot 3 um 12:34 UTC\n");
+    expect(handoverLines({ ...basis, mail: [{ ...spaet, text: "" }], mailFacts: stehend }).join("\n")).toContain("- aaaaaaaaaaaaaaaaaaaaaaaa from Session Slot 3 at 12:34 UTC\n");
   });
   test("der Deckel sagt, wie viele Zeilen er ausließ und wo sie stehen; auch wenn nur Ausgelassenes bleibt", () => {
     const basis: HandoverFacts = { obligations: [], intent: "x", pointer: null, carry: false, now: 0, laneNow: () => null };
     const mail = [{ id: "a".repeat(24), from: "Session Slot 3", at: 0, text: "eins", late: true }];
     const mit = handoverLines({ ...basis, mail, mailFacts: { since: 0, standing: true, omitted: 3 } }).join("\n");
-    expect(mit).toContain("- … und 3 weitere ließ ich hier aus (der Brief zeigt die neuesten); alle stehen, gelesen und ungelesen, in GET $FLEET_SELF_URL/api/self/messages");
-    expect(handoverLines({ ...basis, mail: [], mailFacts: { since: 0, standing: true, omitted: 2 } }).join("\n")).toContain("… und 2 weitere ließ ich hier aus");
-    expect(handoverLines({ ...basis, mail, mailFacts: { since: 0, standing: true, omitted: 0 } }).join("\n")).not.toContain("ließ ich hier aus");
+    expect(mit).toContain("- … and 3 more I left out here (the brief shows the newest); all of them, read and unread, are in GET $FLEET_SELF_URL/api/self/messages");
+    expect(handoverLines({ ...basis, mail: [], mailFacts: { since: 0, standing: true, omitted: 2 } }).join("\n")).toContain("… and 2 more I left out here");
+    expect(handoverLines({ ...basis, mail, mailFacts: { since: 0, standing: true, omitted: 0 } }).join("\n")).not.toContain("I left out here");
   });
   // Auftrag 3, Punkt 3: jeder Brief gibt Adresse und Header der Tür, auch ohne Post-Zeilen und auch dort, wo ein Repo seine eigenen Schritte setzt
   test("jeder Brief der Nachfolge gibt $FLEET_SELF_URL und den Header, mit und ohne Post-Zeilen, bei eigenen Schritten des Repos", () => {
@@ -497,9 +499,14 @@ describe("der Hinweis", () => {
       expect(brief).toContain(DOOR_LINE);
       expect(brief).toContain("$FLEET_SELF_URL");
       expect(brief).toContain("x-fleet-self-token: $FLEET_SELF_TOKEN");
-      expect(brief.indexOf(DOOR_LINE)).toBeLessThan(brief.indexOf("Beginne exakt in dieser Reihenfolge"));
+      expect(brief.indexOf(DOOR_LINE)).toBeLessThan(brief.indexOf("Begin exactly in this order"));
+      // der Übernahme-Satz und der Hinweis (Auftrag K8/K11 Punkt 1+4) stehen hinter den Schritten, auch bei eigenen Schritten des Repos
+      expect(brief.indexOf(`Begin exactly in this order:\n1. Lies das Handbuch des Repos.\n\n${SUCCESSION_TAKEOVER}\n${SUCCESSION_PREDECESSOR_HINT}`)).toBeGreaterThanOrEqual(0);
+      expect(brief.indexOf(SUCCESSION_TAKEOVER)).toBeGreaterThan(brief.indexOf("Begin exactly in this order"));
+      expect(brief.indexOf(SUCCESSION_PREDECESSOR_HINT)).toBeGreaterThan(brief.indexOf(SUCCESSION_TAKEOVER));
+      expect(DOOR_LINE).not.toMatch(/['"]/);
+      expect(SUCCESSION_TAKEOVER).not.toMatch(/[“”„]/);
     }
-    expect(DOOR_LINE).not.toMatch(/['"]/);
   });
   // Auftrag 3, Punkt 5: eine Vorschau von 80 Zeichen teilt kein Zeichen
   test("die Vorschau einer Post bei 80 Zeichen teilt kein Zeichen (ein Emoji an der Schnittstelle bleibt ganz oder geht ganz)", () => {
@@ -510,10 +517,10 @@ describe("der Hinweis", () => {
       const text = row("x".repeat(kopf) + "😀tail");
       expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text)).toBe(false);
     }
-    expect(row("x".repeat(79) + "😀tail")).toContain(`„${"x".repeat(79)}😀…“`);
-    expect(row("x".repeat(80) + "ab")).toContain(`„${"x".repeat(80)}…“`);
-    expect(row("😀".repeat(80))).toContain(`„${"😀".repeat(80)}“`);
-    expect(row("😀".repeat(81))).toContain(`„${"😀".repeat(80)}…“`);
+    expect(row("x".repeat(79) + "😀tail")).toContain(`"${"x".repeat(79)}😀…"`);
+    expect(row("x".repeat(80) + "ab")).toContain(`"${"x".repeat(80)}…"`);
+    expect(row("😀".repeat(80))).toContain(`"${"😀".repeat(80)}"`);
+    expect(row("😀".repeat(81))).toContain(`"${"😀".repeat(80)}…"`);
   });
   // Auftrag 3, Punkt 5, zweiter Satz: gebucht wird die Zeile nur, wenn sie im Feld blieb
   test("die Zeile gilt als gegeben, wenn getippt wurde und das Zurückrollen das Feld nicht leerte", () => {
@@ -729,8 +736,8 @@ describe("die Pflichten der Vorgängerin: was neu scharf wird", () => {
   });
   test("eine Lane-Wache gilt nur derselben Lane, nicht der nächsten im Slot", () => {
     expect(rearmStepOf(laneWatch, NOW, sameLane)).toEqual({ door: "watch", body: { kind: "lane", target: 7, idleSec: 60 } });
-    expect(rearmStepOf(laneWatch, NOW, noLane)).toEqual({ skip: "die Lane läuft dort nicht mehr" });
-    expect(rearmStepOf(laneWatch, NOW, () => ({ cwd: "/w/bau-x", branch: "bau/y" }))).toEqual({ skip: "die Lane läuft dort nicht mehr" });
+    expect(rearmStepOf(laneWatch, NOW, noLane)).toEqual({ skip: "the lane no longer runs there" });
+    expect(rearmStepOf(laneWatch, NOW, () => ({ cwd: "/w/bau-x", branch: "bau/y" }))).toEqual({ skip: "the lane no longer runs there" });
   });
   test("eine Erinnerung behält ihren Zeitpunkt, eine Wiederholung Takt, Rest und Zeitpunkt, eine ohne Ende bleibt ohne Ende", () => {
     expect(rearmStepOf(auto("o1", beat({ everySec: null, runsLeft: 1, nextAt: NOW + 2_520_000 })), NOW, noLane))
@@ -747,12 +754,12 @@ describe("die Pflichten der Vorgängerin: was neu scharf wird", () => {
       .toEqual({ door: "auto", perpetual: false, body: { text: "x", everySec: 600, idleSec: 60, runs: 2 } });
   });
   test("was nicht neu scharf wird, sagt warum; Ereignis und Bericht bleiben Lese-Pflichten, ein Ausgang gilt nur einmal", () => {
-    expect(rearmStepOf(watch("w1", null), NOW, noLane)).toEqual({ skip: "ihr Ziel ist nicht überliefert" });
-    expect(rearmStepOf({ kind: "watch", id: "w2", owedBy, reArm: "POST /api/self/watch" }, NOW, noLane)).toEqual({ skip: "ihr Ziel ist nicht überliefert" });
+    expect(rearmStepOf(watch("w1", null), NOW, noLane)).toEqual({ skip: "its target did not survive the handover" });
+    expect(rearmStepOf({ kind: "watch", id: "w2", owedBy, reArm: "POST /api/self/watch" }, NOW, noLane)).toEqual({ skip: "its target did not survive the handover" });
     expect(rearmStepOf(auto("s1", beat({ runsLeft: 0, enabled: false })), NOW, noLane)).toEqual({ skip: REARM_SPENT });
-    expect(rearmStepOf(auto("h1", beat({ enabled: false })), NOW, noLane)).toEqual({ skip: "sie war angehalten" });
+    expect(rearmStepOf(auto("h1", beat({ enabled: false })), NOW, noLane)).toEqual({ skip: "it was paused" });
     expect(rearmStepOf(auto("o3", { text: "x", everySec: null, idleSec: 60, runsLeft: 1 }), NOW, noLane))
-      .toEqual({ skip: "ihr Zeitpunkt ist nicht überliefert" });
+      .toEqual({ skip: "its time did not survive the handover" });
     expect(rearmStepOf({ kind: "inbox", id: "e1", owedBy, reArm: null }, NOW, noLane)).toBeNull();
     expect(rearmStepOf({ kind: "report", id: "r1", owedBy, reArm: null }, NOW, noLane)).toBeNull();
     expect(rearmStepOf({ ...auditWatch, rearmed: "ffff0000" }, NOW, noLane)).toBeNull();
@@ -764,66 +771,140 @@ describe("der Brief sagt in Worten, was scharf ist und was als Nächstes kommt",
   const facts = (obligations: LineageObligationRef[], over: Partial<HandoverFacts> = {}): HandoverFacts =>
     ({ obligations, intent: null, pointer: null, carry: false, now: NOW, laneNow: noLane, ...over });
   const STEPS = ["1. Lies GET /api/self → `lineage.record`.", "2. Gründe dich auf git."];
-  const head = (text: string): string => text.slice(0, text.indexOf("Beginne exakt in dieser Reihenfolge:"));
+  const head = (text: string): string => text.slice(0, text.indexOf("Begin exactly in this order:"));
   test("keine Maschinenwörter; die Wache steht mit ihrem Ziel drin; fehlt die Absicht, sagt es ein Satz", () => {
     const text = successionBriefText(STEPS, null, facts([auditWatch,
       { kind: "inbox", id: "e1", owedBy, reArm: null }, { kind: "report", id: "r1", owedBy, reArm: null }, { kind: "report", id: "r2", owedBy, reArm: null }]));
     // seit Auftrag 3 steht die Tür (Adresse und Header) gleich unter dem Kopf, in jedem Brief
     expect(text.split("\n").slice(0, 4)).toEqual([
-      "[fleet succession] Die Vorgängerin ist auf diesem Slot beendet; du übernimmst ihre Arbeit.",
+      "[fleet succession] Your predecessor ended on this slot; you take over its work.",
       DOOR_LINE,
-      "Fleet stellt für dich wieder scharf:",
-      "- Wache: Audit von main 816923e6 in claude-fleet"]);
-    expect(text).toContain("Ungelesen geblieben sind 1 Ereignis und 2 Berichte an sie;");
+      "Fleet arms for you again:",
+      "- Watch: audit of main 816923e6 in claude-fleet"]);
+    expect(text).toContain("Left unread for your predecessor: 1 event and 2 reports; the ids are in GET /api/self, lineage.record.");
     expect(handoverLines(facts([{ kind: "inbox", id: "e1", owedBy, reArm: null }]))).toContain(
-      "Ungelesen geblieben ist 1 Ereignis an sie; die Kennung steht in GET /api/self, lineage.record.");
-    expect(text).toContain("Deine Vorgängerin hat nicht aufgeschrieben, was sie vorhatte und was als Nächstes zu tun ist.");
+      "Left unread for your predecessor: 1 event; its id is in GET /api/self, lineage.record.");
+    expect(text).toContain("Your predecessor did not write down what it intended and what comes next.");
     expect(text).not.toMatch(/Linien-Record|watch\/auto|inbox\/report|ohne intent|ohne pointer|Pflichten per ID|neu armiert|intent und|pointer\b/);
     // der Kopf ist Text für die Chat-Ansicht: keine Backticks, die dort roh stehen blieben (Mangel 95)
     expect(head(text)).not.toContain("`");
-    expect(text).toContain(`Beginne exakt in dieser Reihenfolge:\n${STEPS.join("\n")}`);
+    expect(text).toContain(`Begin exactly in this order:\n${STEPS.join("\n")}`);
+    // der Übernahme-Satz und der Hinweis stehen hinter den Schritten (Auftrag K8/K11 Punkt 1+4), der Carry hinter dem Hinweis
+    const hintAt = text.indexOf(SUCCESSION_PREDECESSOR_HINT);
+    expect(hintAt).toBeGreaterThan(text.indexOf(SUCCESSION_TAKEOVER));
+    expect(text.indexOf(SUCCESSION_TAKEOVER)).toBeGreaterThan(text.indexOf(STEPS.at(-1)!));
   });
   test("die Absicht steht selbst im Brief, je Zeile eingerückt: keine ihrer Zeilen sieht aus wie ein Schritt", () => {
     const intent = "Erst den Audit von main lesen.\n1. dann die Charge landen\nKorrektur: Slot 3 ist NICHT frei.";
     const text = successionBriefText(STEPS, null, facts([], { intent }));
-    expect(head(text).trimEnd().split("\n").slice(-4)).toEqual(["Was sie vorhatte und was als Nächstes kommt, hat sie dir aufgeschrieben:",
-      "  Erst den Audit von main lesen.", "  1. dann die Charge landen", "  Korrektur: Slot 3 ist NICHT frei."]);
+    expect(head(text).trimEnd().split("\n").slice(-5)).toEqual(["What your predecessor intended and what comes next, it wrote down for you:",
+      "  Erst den Audit von main lesen.", "  1. dann die Charge landen", "  Korrektur: Slot 3 ist NICHT frei.", SUCCESSION_SHELL_JOBS]);
     expect(text.split("\n").filter((l) => /^\d+\./.test(l))).toEqual(STEPS);
-    expect(text).not.toContain("hat nicht aufgeschrieben");
+    expect(text).not.toContain("did not write down");
   });
   test("Zeiger oder erster Schritt: je ein Satz, kein Feldname", () => {
-    expect(handoverLines(facts([], { pointer: "docs/stand-2026-10-17.md#weiter" })).at(-1))
-      .toBe("Was sie vorhatte und was als Nächstes kommt, steht in docs/stand-2026-10-17.md#weiter.");
+    expect(handoverLines(facts([], { pointer: "docs/stand-2026-10-17.md#weiter" })).at(-2))
+      .toBe("What your predecessor intended and what comes next is in docs/stand-2026-10-17.md#weiter.");
     const carried = successionBriefText(STEPS, "Erst den Audit lesen.", facts([], { carry: true }));
-    expect(carried).toContain("Was sie als Erstes täte, steht am Ende dieses Briefs.");
-    expect(carried.endsWith("\n\nDas Erste, was deine Vorgängerin als Nächstes täte:\nErst den Audit lesen.")).toBe(true);
-    expect(carried).not.toContain("hat nicht aufgeschrieben");
+    expect(carried).toContain("What your predecessor would do first stands at the end of this brief.");
+    expect(carried.endsWith("\n\nThe first thing your predecessor would do next:\nErst den Audit lesen.")).toBe(true);
+    expect(carried).not.toContain("did not write down");
   });
   test("was nicht wieder scharf wird, steht mit Grund drin; eine abgelaufene Erinnerung nicht", () => {
     const lines = handoverLines(facts([laneWatch, auto("s1", beat({ text: "ABGELAUFEN", runsLeft: 0, enabled: false })),
       auto("h1", beat({ text: "Angehalten", enabled: false }))]));
-    expect(lines.slice(0, 4)).toEqual(["Nicht wieder scharf:",
-      "- Wache: Lane bau/x in Slot 7 ist fertig — die Lane läuft dort nicht mehr",
-      "- Wiederholung alle 10 min, noch 3 Mal: „Angehalten“ — sie war angehalten",
-      "Deine Vorgängerin hat nicht aufgeschrieben, was sie vorhatte und was als Nächstes zu tun ist."]);
+    expect(lines.slice(0, 4)).toEqual(["Not armed again:",
+      "- Watch: lane bau/x in slot 7 is done — the lane no longer runs there",
+      `- Repeat every 10 min, 3 runs left: "Angehalten" — it was paused`,
+      "Your predecessor did not write down what it intended and what comes next."]);
     expect(lines.join("\n")).not.toContain("ABGELAUFEN");
   });
-  test("ohne Wachen und Wiederholungen ein Satz; Wiederholung und Erinnerung in Worten, lange Texte gekürzt", () => {
-    expect(handoverLines(facts([]))[0]).toBe("Laufende Wachen oder Wiederholungen hatte sie keine.");
-    expect(handoverLines(facts([auto("s1", beat({ runsLeft: 0, enabled: false }))]))[0]).toBe("Laufende Wachen oder Wiederholungen hatte sie keine.");
+  test("ohne Wachen und Wiederholungen ein Satz über Fleets eigene; Wiederholung und Erinnerung in Worten, lange Texte gekürzt", () => {
+    expect(handoverLines(facts([]))[0]).toBe("Your predecessor had no running watches or repeats of Fleet itself.");
+    expect(handoverLines(facts([auto("s1", beat({ runsLeft: 0, enabled: false }))]))[0]).toBe("Your predecessor had no running watches or repeats of Fleet itself.");
     const long = `${"Erst lesen,\n dann ".repeat(12)}schreiben`;
     expect(handoverLines(facts([auto("r1", beat()), auto("p1", beat({ perpetual: true, everySec: 3600, runsLeft: 1 })),
       auto("o1", beat({ everySec: null, runsLeft: 1, nextAt: NOW + 2_520_000, text: long })), auto("o2", beat({ everySec: null, runsLeft: 1, nextAt: NOW - 1 }))])).slice(1, 5))
-      .toEqual(["- Wiederholung alle 10 min, noch 3 Mal: „Lies den Audit der Welle“",
-        "- Wiederholung alle 60 min, ohne Ende: „Lies den Audit der Welle“",
-        `- Erinnerung in 42 min: „${"Erst lesen, dann ".repeat(12).slice(0, 80)}…“`,
-        "- Erinnerung, jetzt fällig: „Lies den Audit der Welle“"]);
+      .toEqual([`- Repeat every 10 min, 3 runs left: "Lies den Audit der Welle"`,
+        `- Repeat every 60 min, perpetual: "Lies den Audit der Welle"`,
+        `- Reminder in 42 min: "${"Erst lesen, dann ".repeat(12).slice(0, 80)}…"`,
+        `- Reminder, due now: "Lies den Audit der Welle"`]);
   });
   test("eine lange Liste nennt zehn und zählt den Rest", () => {
     const many = Array.from({ length: 12 }, (_, i) => watch(`w${i}`, { kind: "deploy", deployId: `0000000${i % 10}`.slice(-8) }));
     const lines = handoverLines(facts(many));
-    expect(lines.filter((l) => l.startsWith("- Wache: Deploy"))).toHaveLength(10);
-    expect(lines[11]).toBe("- … und 2 weitere (GET /api/self, lineage.record)");
+    expect(lines.filter((l) => l.startsWith("- Watch: deploy"))).toHaveLength(10);
+    expect(lines[11]).toBe("- … and 2 more (GET /api/self, lineage.record)");
+  });
+  test("DER SHELL-SATZ (Auftrag Wachen Punkt 6/V5, Prüfung Runde 1 und 2 D4): der Brief sagt nur, was Fleet WEISS — die Shell-Jobs der Vorgängerin sieht es nicht; die Nachfolgerin prüft, ob die genannten noch laufen, und startet nichts ein zweites Mal", () => {
+    // D4 in Runde 2 wörtlich gegeben: Unsichtbarkeit und Prüfen, kein Neustart (ein nohup-Job, der noch läuft, liefe sonst doppelt)
+    expect(SUCCESSION_SHELL_JOBS).toBe("Background jobs and watches your predecessor started in its own shell are invisible to Fleet. "
+      + "Check whether any the handover names still run.");
+    expect(SUCCESSION_SHELL_JOBS).not.toMatch(/ended with|handover names them|has ended|start them again/);
+    expect(SUCCESSION_SHELL_JOBS_DE).toBe("Hintergrundjobs und Wachen, die die Vorgängerin in ihrer eigenen Shell gestartet hat, sieht Fleet nicht. "
+      + "Prüfe, ob welche, die die Übergabe nennt, noch laufen.");
+    expect(SUCCESSION_SHELL_JOBS_DE).not.toMatch(/geendet|nennt sie\.$|starte sie neu/);
+    // ohne Wachen: der qualified noneArmed-Satz UND der Shell-Satz
+    const leer = handoverLines(facts([]));
+    expect(leer[0]).toBe("Your predecessor had no running watches or repeats of Fleet itself.");
+    expect(leer.at(-1)).toBe(SUCCESSION_SHELL_JOBS);
+    // auch wenn Fleet scharf stellt, steht der Shell-Satz — er hängt an jedem Brief, nicht nur an noneArmed
+    const scharf = handoverLines(facts([auditWatch]));
+    expect(scharf[0]).toBe("Fleet arms for you again:");
+    expect(scharf.at(-1)).toBe(SUCCESSION_SHELL_JOBS);
+    // die Orchestratorin (deutsch) trägt den deutschen Satz, ihren deutschen noneArmed-Satz über Fleets eigene
+    const de = handoverLines(facts([]), true);
+    expect(de[0]).toBe("Laufende Wachen oder Wiederholungen von Fleet selbst hatte sie keine.");
+    expect(de.at(-1)).toBe(SUCCESSION_SHELL_JOBS_DE);
+    // und der generische Brief (jeder Harness) trägt ihn hinter den Übergabe-Zeilen
+    expect(successionBriefText(STEPS, null, facts([]))).toContain(SUCCESSION_SHELL_JOBS);
+  });
+  test("DER ENGLISCHE BRIEF WIRD GETIPPT — OHNE APOSTROPH UND ANFÜHRUNGSZEICHEN (making-a-pack.md:98; D3): ein unverpaartes Apostroph hangt die Shell der Pane im PS2 und frisst die Proben danach", () => {
+    // jede von Fleet selbst getippte englische Zeile: keine Hochkommata, keine Anführungszeichen, keine Backticks
+    expect(SUCCESSION_TAKEOVER).not.toMatch(/[‘’'"\\`]/);
+    expect(SUCCESSION_PREDECESSOR_HINT).not.toMatch(/[‘’'"\\`]/);
+    expect(SUCCESSION_SHELL_JOBS).not.toMatch(/[‘’'"\\`]/);
+    expect(SUCCESSION_SHELL_JOBS_DE).not.toMatch(/[‘’'"\\`]/);
+    const leer = handoverLines(facts([]));
+    for (const zeile of leer) expect(zeile).not.toMatch(/[‘’'"\\`]/);
+    const mitPost = handoverLines({ obligations: [], intent: "x", pointer: null, carry: false, now: 0, laneNow: () => null,
+      mail: [{ id: "a".repeat(24), from: "Slot 2", at: 0, text: "eins", late: false, named: true }],
+      mailFacts: { since: 0, standing: true, omitted: 0 } });
+    for (const zeile of mitPost) if (!zeile.startsWith("- ")) expect(zeile).not.toMatch(/[‘’'"\\`]/); // Post-Texte sind Daten
+  });
+  test("DER ENGLISCHE BRIEF NENNT EINEN SITZ NIE »she« (Prüfung Runde 1, D5): your predecessor / it, der deutsche bleibt", () => {
+    // ein reicher Brief: noneArmed, offene Pflichten, genannte und späte Post, intent, Zeiger, Carry, Shell-Satz
+    const spaet = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", from: "Session Slot 3", at: Date.UTC(2026, 10, 3, 12, 34), text: "bitte stoppe den Lauf", late: true };
+    const genannt = { id: "0123456789abcdef01234567", from: "Orchestrator", at: Date.UTC(2026, 10, 3, 12, 0), text: "der eigentliche Auftrag", late: false, named: true };
+    const stehend = { since: Date.UTC(2026, 10, 3, 11, 0), standing: true, omitted: 0 };
+    const zeilen = handoverLines({ obligations: [], intent: "x", pointer: null, carry: false, now: 0, laneNow: () => null,
+      mail: [spaet, genannt], mailFacts: stehend });
+    const varianten = [
+      zeilen.join("\n"),
+      handoverLines({ obligations: [], intent: null, pointer: "docs/stand.md#weiter", carry: false, now: 0, laneNow: () => null }).join("\n"),
+      handoverLines({ obligations: [], intent: null, pointer: null, carry: true, now: 0, laneNow: () => null,
+        mail: [spaet], mailFacts: { since: 0, standing: false, omitted: 2 } }).join("\n"),
+      successionBriefText(STEPS, null, facts([auditWatch, auto("s1", beat({ runsLeft: 0, enabled: false }))])),
+      successionBriefText(STEPS, "Erst den Audit lesen.", facts([], { intent: "Weiterlesen." })),
+    ];
+    for (const text of varianten) expect(text).not.toMatch(/\b(she|her|She|Her|hers)\b/);
+    // die Sprachregelung gilt dem englischen Brief; der deutsche Rollen-Brief bleibt, wie er ist
+    expect(handoverLines({ obligations: [], intent: null, pointer: null, carry: false, now: 0, laneNow: () => null }, true))
+      .toContain("Deine Vorgängerin hat nicht aufgeschrieben, was sie vorhatte und was als Nächstes zu tun ist.");
+  });
+  test("DER HINWEIS (Prüfung Runde 1 und 2, D6): wo Übergabe und Antworten sich unterscheiden, zählt die JÜNGERE — und er nennt das Feld, das die Zeit der Übergabe trägt", () => {
+    expect(SUCCESSION_PREDECESSOR_HINT).not.toMatch(/the handover counts|because it is younger/);
+    expect(SUCCESSION_PREDECESSOR_HINT).toContain("the younger one counts");
+    // womit: beide Zeiten an derselben Tür (server.ts#vorgaengerinTuer; die Instanz-Probe in server/nachfolge-tuer.test.ts
+    // zeigt, dass das Feld die Zeit der stehenden Übergabe trägt, nicht die der Nachfolge)
+    expect(SUCCESSION_PREDECESSOR_HINT).toContain("Each answer carries its ts");
+    expect(SUCCESSION_PREDECESSOR_HINT).toContain("predecessor.handoverWrittenAt");
+    expect(SUCCESSION_PREDECESSOR_HINT).not.toContain("GET /api/self shows");
+    // und er bleibt hinter dem Übernahme-Satz, benennt einen Sitz neutral und behält den Rückfall
+    expect(SUCCESSION_PREDECESSOR_HINT).not.toMatch(/\b(she|her|She|Her)\b/);
+    expect(SUCCESSION_PREDECESSOR_HINT).toContain("carry on from your handover");
+    const text = successionBriefText(STEPS, null, facts([]));
+    expect(text.indexOf(SUCCESSION_PREDECESSOR_HINT)).toBeGreaterThan(text.indexOf(SUCCESSION_TAKEOVER));
   });
 });
 
@@ -907,5 +988,48 @@ describe("die pi-Sitze liegen auf Fleets Übergabe-Band", () => {
     expect(hintText(piFacts("succeed"))).toContain("Fleet opens a new session itself from 49 %");
     expect(hintText(piFacts("compact"))).toContain("Pi summarizes the conversation and you keep working");
     expect(hintText({ ...piFacts("compact"), agent: undefined })).toContain("Claude summarizes the conversation");
+  });
+});
+
+// DIE NEUTRALEN SCHRITTE SIND ENGLISCH (Auftrag K8/K11 Punkt 2): der generische Brief ist Englisch wie Fleets
+// übrige Texte — gleiche Bedeutung, keine neue Anweisung. Der Abschneide-Satz bei einem Repo-eigenen
+// .fleet/init.md ebenso; die Schritte des Repos gelten unverändert (der Übernahme-Satz steht hinter ihnen,
+// geprüft in "jeder Brief der Nachfolge..." oben und an der Instanz in server/nachfolge-tuer.test.ts).
+describe("die neutralen Schritte und der Abschneide-Satz sind Englisch (Punkt 2)", () => {
+  const src = readFileSync(join(import.meta.dir, "..", "server.ts"), "utf8");
+  const konstante = (name: string): string => {
+    const at = src.indexOf(`const ${name} = [`);
+    if (at < 0) throw new Error(`${name} is not in server.ts`);
+    return src.slice(at, src.indexOf("];", at) + 2);
+  };
+  const funktion = (name: string): string => {
+    const at = src.indexOf(`${name}`);
+    if (at < 0) throw new Error(`${name} is not in server.ts`);
+    return src.slice(at, src.indexOf("\n}\n", at) + 3);
+  };
+  test("SUCCESSION_NEUTRAL_STEPS: dieselben drei Schritte, Englisch, keine deutsche Zeile", () => {
+    const steps = new Function(`${konstante("SUCCESSION_NEUTRAL_STEPS")}\nreturn SUCCESSION_NEUTRAL_STEPS;`)() as string[];
+    expect(steps).toEqual([
+      "1. Read GET $FLEET_SELF_URL/api/self (header x-fleet-self-token: $FLEET_SELF_TOKEN) → `lineage.record` — that is your handover.",
+      "2. Read the top section of HANDOFF.md, if present: history, not a handover channel.",
+      "3. Read README.md or AGENTS.md, if present, and ground on git (HEAD, branch, working tree).",
+    ]);
+    expect(steps.every((s) => !/[äöüßÄÖÜ]/.test(s))).toBe(true);
+  });
+  test("ein Repo-eigenes .fleet/init.md ersetzt die Schritte unverändert; der Abschneide-Satz ist Englisch", async () => {
+    const js = new Bun.Transpiler({ loader: "ts" });
+    const neutralSteps = new Function(`${konstante("SUCCESSION_NEUTRAL_STEPS")}\nreturn SUCCESSION_NEUTRAL_STEPS;`)() as string[];
+    const initSteps = new Function("gitRead", "SUCCESSION_NEUTRAL_STEPS", "SUCCESSION_INIT_PATH", "SUCCESSION_INIT_MAX", "Bun",
+      `${js.transformSync(funktion("async function successionInitSteps("))}\nreturn successionInitSteps;`)(
+      async () => ({ code: 0, out: "" }), neutralSteps, ".fleet/init.md", 2000,
+      { file: () => ({ text: async () => "Schritt A vom Repo\nSchritt B vom Repo\n" + "x".repeat(2100) }) });
+    const eigene = await initSteps("/repo-fixture");
+    expect(eigene.slice(0, 2)).toEqual(["Schritt A vom Repo", "Schritt B vom Repo"]);
+    expect(eigene.at(-1)).toBe("[… .fleet/init.md cut off: 2000 of 2138 characters shown — read the rest in the file itself]");
+    // ohne eigenes .fleet/init.md: die neutralen Schritte
+    const ohne = new Function("gitRead", "SUCCESSION_NEUTRAL_STEPS", "SUCCESSION_INIT_PATH", "SUCCESSION_INIT_MAX", "Bun",
+      `${js.transformSync(funktion("async function successionInitSteps("))}\nreturn successionInitSteps;`)(
+      async () => ({ code: 1, out: "", err: "" }), neutralSteps, ".fleet/init.md", 2000, { file: () => ({ text: async () => "" }) });
+    expect(await ohne("/repo-fixture")).toBe(neutralSteps);
   });
 });

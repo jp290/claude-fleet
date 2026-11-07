@@ -86,7 +86,7 @@ describe("Nachfolge: die Wachen und Wiederholungen der Vorgängerin laufen bei d
     const [self] = await life(f, [as(after.selfToken, get("/api/self"))]);
     const obligations = (self?.body.lineage as { record?: { obligations?: Obligation[] } }).record?.obligations ?? [];
     expect(obligations.find((o) => o.id === beatRow.id)?.rearmed).toBe(autos[0]?.id);
-    expect(obligations.find((o) => o.id === pausedId)?.notRearmed).toBe("sie war angehalten");
+    expect(obligations.find((o) => o.id === pausedId)?.notRearmed).toBe("it was paused");
   }, LIFE_DEADLINE_MS * 3);
 });
 

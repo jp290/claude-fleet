@@ -22,6 +22,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, lstatSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { codexPermissionsFrom } from "../server/types";
 import { freshSuccessionAppendix, FRESH_TAIL_MAX } from "../server/brief-platz";
+import { nachfolgeGespraechDaheim } from "../server/datengrenze";
 import { piZaiFenceProfile } from "../server/pi-zai-fence";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -1852,20 +1853,25 @@ async function ownerSuccessionPermissionsChecks(check: ContextPlanCheck): Promis
   ];
   // the door, built once per call with its dependencies; `cache` and `summary` are Runde C's (K16): a cold cache without a
   // standing handover reads the summary worker instead of waking the session
-  const doorFor = (slot: Record<string, unknown>, late: unknown, seen: { effects: number; spawn: unknown; appendix: string | null },
+  const doorFor = (slot: Record<string, unknown>, late: unknown, seen: { effects: number; spawn: unknown; appendix: string | null;
+    reads?: { tail: number; summary: number } },
     cache: "warm" | "kalt" = "warm", summary: string | null = null) => {
+    seen.reads = { tail: 0, summary: 0 };
     const claude = { id: "claude", supports: { transcript: false } };
-    // freshSuccessionAppendix and the transcript-rest cap live in server/brief-platz.ts, outside the source slice cut above
-    const deps = { codexPermissionsFrom, freshSuccessionAppendix, FRESH_TAIL_MAX, CLAUDE_HARNESS: claude,
+    // freshSuccessionAppendix and the transcript-rest cap live in server/brief-platz.ts, the data boundary's pair rule in
+    // server/datengrenze.ts — outside the source slice cut above
+    const deps = { codexPermissionsFrom, freshSuccessionAppendix, FRESH_TAIL_MAX, nachfolgeGespraechDaheim, CLAUDE_HARNESS: claude,
       HARNESSES: [claude, { id: "codex", supports: { transcript: false },
         permissions: { default: { sandbox: "danger-full-access", approval: "never" } } }],
       programs: [], STEWARD_LABEL: "steward", MERGE_IDLE_MS: 1000,
       slotWakeInflight: new Set(), slotTeardownInflight: new Set(), restarting: new Set(), slotSpawnInflight: new Set(),
       laneSpawn: new Set(), mergeInflight: new Set(), successionStarted: new Map(), successionInflight: new Set(),
       json: (body: unknown, status = 200) => Response.json(body, { status }),
-      canDeliver: async () => ({ ok: true }), transcriptPayload: async () => ({ source: null, entries: [] }),
+      canDeliver: async () => ({ ok: true }),
+      // the reads the brief build may or may not skip (the data boundary keeps them home), counted per door
+      transcriptPayload: async () => { seen.reads!.tail++; return { source: null, entries: [] }; },
       lineagePointerCommitted: async () => true, audit: () => {},
-      cacheStateOf: () => ({ state: cache }), successionSummary: async () => summary,
+      cacheStateOf: () => ({ state: cache }), successionSummary: async () => { seen.reads!.summary++; return summary; },
       spawnName: (h: string | null, m: string | null, e: string | null) => `${h ?? "claude"}/${m ?? "default"}/${e ?? ""}`,
       // the keepCache latch is a test hook that stands still without FLEET_TEST_KEEP_CACHE_LATCH — so here
       waitForKeepCacheTestLatch: async () => {},
@@ -1882,8 +1888,10 @@ async function ownerSuccessionPermissionsChecks(check: ContextPlanCheck): Promis
     return new Function(...Object.keys(deps), `${js}; return handleOwnerSucceed;`)(...Object.values(deps)) as
       (s: Record<string, unknown>, stillWanted?: null, pick?: Record<string, unknown> | null) => Promise<Response>;
   };
+  // das Modell ist ein registriertes Claude-Modell: ein unbekannter Name zählte je Paar als nicht-Anthropic
+  // (die strenge Empfänger-Regel) und würde jede Selbst-Nachfolge hier zum Grenz-Fall machen
   const fixtureSlot = (harness: string, permissions: unknown): Record<string, unknown> => ({ id: 1, openedAt: 123,
-    cwd: "/fixture/owner-succession", selfToken: "fixture-token", label: "Fixture", harness, model: "fixture-model", effort: "high", permissions });
+    cwd: "/fixture/owner-succession", selfToken: "fixture-token", label: "Fixture", harness, model: "claude-opus-5-5[1m]", effort: "high", permissions });
   for (const fixture of cases) {
     const seen = { effects: 0, spawn: null as unknown, appendix: null as string | null };
     const slot = fixtureSlot(fixture.harness, fixture.permissions);
@@ -1908,15 +1916,36 @@ async function ownerSuccessionPermissionsChecks(check: ContextPlanCheck): Promis
       && JSON.stringify(picked.spawn) === JSON.stringify({ model: "gpt-6.1-sol", effort: "medium", permissions: profiles[0], harness: "codex" }),
     `status=${pickedRes.status}, spawn=${JSON.stringify(picked.spawn)}`);
   // cold and without a standing handover the brief carries the summary worker's reading; warm it does not
-  const cold = { effects: 0, spawn: null as unknown, appendix: null as string | null };
-  const warm = { effects: 0, spawn: null as unknown, appendix: null as string | null };
+  const cold = { effects: 0, spawn: null as unknown, appendix: null as string | null, reads: undefined as { tail: number; summary: number } | undefined };
+  const warm = { effects: 0, spawn: null as unknown, appendix: null as string | null, reads: undefined as { tail: number; summary: number } | undefined };
   const coldSlot = fixtureSlot("claude", null), warmSlot = fixtureSlot("claude", null);
   await doorFor(coldSlot, null, cold, "kalt", "SUMMARY-MARK was getan ist")(coldSlot);
   await doorFor(warmSlot, null, warm, "warm", "SUMMARY-MARK was getan ist")(warmSlot);
   check("owner succession: cold without a standing handover the successor's brief carries the summary; warm it does not",
-    cold.effects === 1 && (cold.appendix ?? "").includes("--- ZUSAMMENFASSUNG") && (cold.appendix ?? "").includes("SUMMARY-MARK was getan ist")
-      && warm.effects === 1 && !(warm.appendix ?? "").includes("SUMMARY-MARK"),
-    JSON.stringify({ cold: cold.appendix?.slice(0, 300), warm: warm.appendix?.slice(0, 120) }));
+    cold.effects === 1 && (cold.appendix ?? "").includes("--- SUMMARY:") && (cold.appendix ?? "").includes("SUMMARY-MARK was getan ist")
+      && warm.effects === 1 && !(warm.appendix ?? "").includes("SUMMARY-MARK")
+      && cold.reads?.tail === 1 && cold.reads?.summary === 1 && warm.reads?.summary === 0,
+    JSON.stringify({ cold: cold.appendix?.slice(0, 300), warm: warm.appendix?.slice(0, 120), reads: [cold.reads, warm.reads] }));
+  // DIE DATENGRENZE AM BRIEF (Prüfung Runde 1, D1): eine Claude-Vorgängerin, ein nicht-Anthropischer Nachfolger — der
+  // Brief trägt die Grenz-Zeile statt Rest und Zusammenfassung, und der Bau liest das Gespräch gar nicht erst.
+  const grenz = { effects: 0, spawn: null as unknown, appendix: null as string | null, reads: undefined as { tail: number; summary: number } | undefined };
+  const grenzSlot = fixtureSlot("claude", null);
+  const grenzRes = await doorFor(grenzSlot, null, grenz, "kalt", "SUMMARY-MARK was getan ist")(grenzSlot, null,
+    { harness: "pi", model: "glm-5.3", effort: null, permissions: null });
+  check("owner succession data boundary: a Claude predecessor's brief for a GLM successor carries the boundary line, no transcript rest, no summary — the conversation is not even read",
+    grenzRes.status === 200 && grenz.effects === 1
+      && (grenz.appendix ?? "").includes("--- DATA BOUNDARY: the conversation of your predecessor stays home")
+      && !(grenz.appendix ?? "").includes("TRANSCRIPT REST") && !(grenz.appendix ?? "").includes("SUMMARY-MARK")
+      && grenz.reads?.tail === 0 && grenz.reads?.summary === 0,
+    `status=${grenzRes.status} appendix=${JSON.stringify(grenz.appendix)} reads=${JSON.stringify(grenz.reads)}`);
+  // ...und die Gegenprobe: derselbe Claude-Vorgänger mit Claude-Nachfolger liest wie bisher (der Grenz-Fall hält nichts zurück)
+  const offen = { effects: 0, spawn: null as unknown, appendix: null as string | null, reads: undefined as { tail: number; summary: number } | undefined };
+  const offenSlot = fixtureSlot("claude", null);
+  await doorFor(offenSlot, null, offen, "kalt", "SUMMARY-MARK was getan ist")(offenSlot);
+  check("owner succession data boundary: the same predecessor to an Anthropic successor keeps today's brief — tail head and summary included",
+    offen.effects === 1 && (offen.appendix ?? "").includes("TRANSCRIPT REST") && (offen.appendix ?? "").includes("SUMMARY-MARK")
+      && !(offen.appendix ?? "").includes("DATA BOUNDARY") && offen.reads?.tail === 1 && offen.reads?.summary === 1,
+    JSON.stringify({ appendix: offen.appendix?.slice(0, 200), reads: offen.reads }));
 }
 
 async function laneSessionFilesChecks(check: ContextPlanCheck): Promise<void> {

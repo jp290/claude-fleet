@@ -1,7 +1,7 @@
 // Owner 30.10.: die Absicht der Vorgängerin kommt ganz an. Über dem Owner-Knopf (und der Schwellen-Nachfolge) kommen Brief, Absicht und
 // Transkript-Rest zusammen; über 32 KiB kam nur eine Zeiger-Zeile an. Der Rest weicht, nie die Absicht.
 import { describe, expect, test } from "bun:test";
-import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, tailThatFits, type FreshTail } from "./brief-platz";
+import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, SUCCESSION_GRENZ_ZEILE, SUCCESSION_GRENZ_ZEILE_DE, tailThatFits, type FreshTail } from "./brief-platz";
 import { lineageIntentFits, LINEAGE_INTENT_MAX, LINEAGE_INTENT_MAX_BYTES, standingHandoverFrom } from "./types";
 
 const PASTE_MAX_BYTES = 32 * 1024;
@@ -32,7 +32,7 @@ describe("der Brief einer Nachfolge über den Owner-Knopf bleibt unter der Paste
     const brief = `${ritual}\n\n${appendix}`;
     expect(bytes(brief)).toBeLessThanOrEqual(PASTE_MAX_BYTES - 1024);
     expect(brief.includes(intent)).toBe(true);
-    expect(appendix).toContain("und der Platz im Brief");
+    expect(appendix).toContain("and the room in the brief");
     expect(appendix).toContain("Zeile 15 ä");        // the newest entry survives
     expect(appendix).not.toContain("Zeile 0 ä");      // the oldest gives way
   });
@@ -53,7 +53,7 @@ describe("der Brief einer Nachfolge über den Owner-Knopf bleibt unter der Paste
     const intent = "ä".repeat(10_000);
     const appendix = freshSuccessionAppendix(standing(intent), tailOf(), 5_000, "program", null, "owner", intent.length * 2 + 1_200);
     expect(appendix.includes(intent)).toBe(true);
-    expect(appendix).toContain("TRANSKRIPT-REST seit der stehenden Übergabe: 0 Einträge, 16 ältere ausgelassen");
+    expect(appendix).toContain("TRANSCRIPT REST since the standing handover: 0 entries, 16 older left out");
   });
 
   test("passt alles, bleibt der Rest unberührt", () => {
@@ -66,6 +66,65 @@ describe("der Brief einer Nachfolge über den Owner-Knopf bleibt unter der Paste
     expect(tailThatFits(["aaaa", "bbbb", "cccc"], 9)).toEqual({ kept: ["bbbb", "cccc"], dropped: 1 });
     expect(tailThatFits(["ä".repeat(10)], 19)).toEqual({ kept: [], dropped: 1 });
     expect(tailThatFits(["ä".repeat(10)], 20)).toEqual({ kept: ["ä".repeat(10)], dropped: 0 });
+  });
+});
+
+describe("die Datengrenze hält den Rest daheim (Prüfung Runde 1, D1)", () => {
+  // Anthropic-Vorgängerin, nicht-Anthropic-Nachfolgerin: der Anhang trägt die Übergabe-Zeilen und EINE Grenz-Zeile,
+  // aber weder Transkript-Rest noch Zusammenfassung — auch wenn der Rufer einen vollen Rest mitbrächte.
+  const GRENZ = "--- DATA BOUNDARY: the conversation of your predecessor stays home (Anthropic predecessor, non-Anthropic successor). "
+    + "No transcript rest and no summary travel with this brief. Everything else in it holds ---";
+  test("keepsHome: kein Rest, keine Zusammenfassung, eine Grenz-Zeile; die Übergabe-Zeilen und der Auslöser bleiben", () => {
+    const appendix = freshSuccessionAppendix(standing("Was weiter zu tun ist."), tailOf(), 5_000, "program",
+      "Zusammenfassung des Gesprächs.", "owner", undefined, true);
+    expect(appendix).toContain(GRENZ);
+    expect(appendix).toContain("Standing handover of your predecessor");
+    expect(appendix).toContain("Was weiter zu tun ist.");   // die Absicht selbst reist weiter (Program-Schiene)
+    expect(appendix).toContain("STARTED BY THE OWNER");
+    expect(appendix).not.toContain("TRANSCRIPT REST");
+    expect(appendix).not.toContain("SUMMARY");
+    expect(appendix).not.toContain("Zusammenfassung des Gesprächs.");
+    expect(appendix).not.toContain("Zeile 15 ä");       // nichts vom Gespräch reist mit
+    expect(appendix.endsWith(GRENZ)).toBe(true);         // hinter der Grenz-Zeile kommt nichts mehr
+  });
+  test("keepsHome zählt auf beiden Schienen, auch ohne Übergabe (die Grenz-Zeile steht statt des Rest-Kopfes)", () => {
+    for (const rail of ["generic", "program"] as const) {
+      const appendix = freshSuccessionAppendix(null, tailOf(), 5_000, rail, "Summe.", "threshold", undefined, true);
+      expect(appendix).toContain(GRENZ);
+      expect(appendix).toContain("STARTED BY FLEET");
+      expect(appendix).not.toContain("TRANSCRIPT REST");
+      expect(appendix).not.toContain("Summe.");
+    }
+  });
+  test("ohne keepsHome bleibt der Anhang, wie er war (der Aufrufer ohne Grenz-Fall ruft mit 7 Argumenten)", () => {
+    const tail = tailOf();
+    expect(freshSuccessionAppendix(standing("kurz"), tail, 5_000, "generic", null, "owner", PASTE_MAX_BYTES))
+      .toBe(freshSuccessionAppendix(standing("kurz"), tail, 5_000, "generic", null, "owner"));
+    expect(freshSuccessionAppendix(standing("kurz"), tail, 5_000, "generic", null, "owner", undefined, false)).toContain("TRANSCRIPT REST");
+  });
+});
+
+// DER ANHANG SPRICHT WIE SEIN BRIEF (Prüfung Runde 2): Englisch hinter dem generischen und dem Program-Brief, Deutsch
+// hinter dem der Orchestratorin. Und hält die Datengrenze das Gespräch daheim, zeigt kein Satz auf einen Rest „unten“.
+describe("the appendix speaks the language of its brief", () => {
+  const variants = (de: boolean): string[] => [null, standing("Next: land it."), { ...standing("x"), intent: null, pointer: "HANDOFF.md#top" }]
+    .flatMap((st) => (["generic", "program"] as const).flatMap((rail) => (["owner", "threshold"] as const).flatMap((by) => [false, true]
+      .map((home) => freshSuccessionAppendix(st, tailOf(), 5_000, rail, "Summe.", by, undefined, home, de)))));
+  const GERMAN = /Übergabe|Vorgängerin|AUSGELÖST|TRANSKRIPT|ZUSAMMENFASSUNG|DATENGRENZE|geschrieben|prüfe/;
+  test("English by default: no German framing word in any variant, and the self door note is English too", () => {
+    for (const a of variants(false)) expect(a.split("\n").filter((l) => !l.startsWith("=== ")).join("\n")).not.toMatch(GERMAN);
+    expect(selfStandingNote(1_000)).toBe("--- The handover text above is the standing handover your predecessor wrote at 1970-01-01T00:00:01.000Z (POST /api/self/handover) ---");
+  });
+  test("German for the Orchestratorin: the same variants keep their German words", () => {
+    for (const a of variants(true)) expect(a).toMatch(/AUSGELÖST/);
+    expect(freshSuccessionAppendix(null, tailOf(), 5_000, "generic", null, "owner", undefined, true, true)).toContain(SUCCESSION_GRENZ_ZEILE_DE);
+    expect(selfStandingNote(1_000, true)).toContain("Der Übergabetext oben ist die stehende Übergabe deiner Vorgängerin");
+  });
+  test("kept home, no sentence points at a transcript rest below, in either language", () => {
+    for (const de of [false, true]) for (const a of variants(de).filter((x) => x.includes(de ? SUCCESSION_GRENZ_ZEILE_DE : SUCCESSION_GRENZ_ZEILE)))
+      expect(a).not.toMatch(/transcript rest below|Transkript-Rest unten/);
+    // ...and the count shows the filter found them: 3 standings x 2 rails x 2 triggers kept home, per language
+    expect(variants(false).filter((x) => x.includes(SUCCESSION_GRENZ_ZEILE)).length).toBe(12);
   });
 });
 

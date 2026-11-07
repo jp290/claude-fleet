@@ -5110,11 +5110,11 @@ async function runThresholdAct(): Promise<void> {
       && pTyped[0]!.text.includes("Hand over yourself") && pTyped[0]!.text.includes("Fleet opens a new session itself")
       && pRecorded.includes("POST /api/self/succeed") && !pRecorded.includes("/compact")
       && pRecorded.split(HINT).length === 2
-      && pBrief.includes("Stehende Übergabe: `intent` im Linien-Record") && !pBrief.includes("Keine stehende Übergabe")
+      && pBrief.includes("Standing handover: `intent` in the line record") && !pBrief.includes("No standing handover")
       // befunde/23 §4: Fleet ended it, not the owner
-      && pBrief.includes("VON FLEET AUSGELÖST") && !pBrief.includes("VOM OWNER AUSGELÖST"),
+      && pBrief.includes("STARTED BY FLEET") && !pBrief.includes("STARTED BY THE OWNER"),
     JSON.stringify({ old: P.openedAt, now: pNew, typed: pTyped.map((e) => e.text.slice(0, 80)), recorded: pRecorded.length,
-      brief: pBrief.split("\n").filter((l) => /tehende Übergabe/.test(l)).map((l) => l.slice(0, 90)) }));
+      brief: pBrief.split("\n").filter((l) => /tanding handover/.test(l)).map((l) => l.slice(0, 90)) }));
 
   let qTyped = await typed(Q);
   for (let i = 0; i < 150 && !qTyped.some((e) => e.text === "/compact"); i++) { await Bun.sleep(100); qTyped = await typed(Q); }
@@ -5144,8 +5144,8 @@ async function runThresholdAct(): Promise<void> {
   // only after R held while it worked: in core run 1014083939 R was replaced before the C-c, and this passed on that
   check("…and once R rests, the new occupant comes — without a standing handover, on the fleet's succession brief",
     rWorking === R.openedAt && !!rNew && rNew !== R.openedAt
-      && rBrief.includes("Keine stehende Übergabe: die Vorgängerin hat POST /api/self/handover nie geschrieben."),
-    JSON.stringify({ old: R.openedAt, working: rWorking, now: rNew, brief: rBrief.split("\n").filter((l) => /tehende Übergabe/.test(l)).map((l) => l.slice(0, 90)) }));
+      && rBrief.includes("No standing handover: your predecessor never wrote POST /api/self/handover."),
+    JSON.stringify({ old: R.openedAt, working: rWorking, now: rNew, brief: rBrief.split("\n").filter((l) => /tanding handover/.test(l)).map((l) => l.slice(0, 90)) }));
   // H rested through every tick that hinted and replaced P and R — over its cap like them, on the fleet's value: the one hint
   // that asks it to hand over itself, and no new occupant (Owner 18.10., Z132: „[Zitat entfernt]“ — „[Zitat entfernt]“)
   const hTyped = await typed(H);
@@ -6083,8 +6083,8 @@ async function runKeepCache(): Promise<void> {
   const heirView = await carriedTo(heir?.openedAt);
   const h1 = heirView.setting;
   check("keepCache S: the press opens a successor on the same slot and cwd that starts from the Fleet handover and carries the line's setting",
-    pressed.ok && heir?.cwd === S.cwd && (heir.openedAt ?? 0) > S.openedAt && brief.includes("VOM OWNER AUSGELÖST")
-      && brief.includes("Stehende Übergabe: `intent` im Linien-Record") && h1?.keepCache === true && h1.keepCacheIdleMin === 50 && h1.nudge === false
+    pressed.ok && heir?.cwd === S.cwd && (heir.openedAt ?? 0) > S.openedAt && brief.includes("STARTED BY THE OWNER")
+      && brief.includes("Standing handover: `intent` in the line record") && h1?.keepCache === true && h1.keepCacheIdleMin === 50 && h1.nudge === false
       && h1.occupant?.slot === S.slot && h1.occupant.openedAt === heir?.openedAt,
     JSON.stringify({ pressed: pressed.status, heir: { cwd: heir?.cwd, openedAt: heir?.openedAt }, setting: h1, brief: brief.slice(0, 300) }));
   check("keepCache S: the predecessor got NO turn — its byte recorder stayed empty and the prompt log holds no new row for its occupation",

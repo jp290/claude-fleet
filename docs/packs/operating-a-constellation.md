@@ -22,7 +22,9 @@ Ask in this order and take the first that fits.
    before it reads your first line. From 25 % with at least 100k tokens, your message from a seat reaches it with one line
    from Fleet: hand over first, then start on the message. Then the order lands on its successor, who reads the seat's
    handover and not your message, so write it so it can be taken from the text alone, with what is to be done and not
-   only a message id. The line comes at most once per occupant, and a seat that got it is not asked again by the threshold hint at its base (the hint at the cap
+   only a message id. Under 25 % a seat has the context, but if its cache has gone cold (`cacheWarm` false in the overview) and
+   it holds 135,000 tokens or more, a fresh start is cheaper than its cold reread, so ask it to hand over first and write the
+   order so its successor can take it from the text alone; Fleet's line comes to such a seat too. The line comes at most once per occupant, and a seat that got it is not asked again by the threshold hint at its base (the hint at the cap
    stays). It does not come to a lane, a seat with its own threshold
    or the choice Compact, a seat with the hint switched off, or a MAIN (a MAIN reads through its Program address); it does not come for
    the owner's own words, nor for Fleet's own notes (an edge sentence, the notice that a seat stands at a question).

@@ -7,6 +7,7 @@
 // generische und die Program-Schiene beider Türen, restartLaneSession für die Lane), und dort, wo die
 // Owner-Tür ihre Vorschau liest (ownerSucceedPreview).
 import { basename } from "node:path";
+import { instanceSourceFrom } from "../src/protocol";
 import { keepCacheTextOk, type HandoverSetting, type LineageAutoTarget, type LineageObligationRef, type LineageWatchTarget } from "./types";
 
 export interface Occupation { slot: number; openedAt: number }
@@ -358,6 +359,10 @@ export const SUCCESSION_PREDECESSOR_HINT = "After your handover, read the last t
 // Schritt 11 mit Log-Zeile, ci/testinstanz-reap.test.ts). Ein Repo-Ordner der Person ist in
 // beiden Fällen nie gemeint.
 export interface FolderFacts { path: string; testInstance: boolean }
+// OB DIESER SERVER EINE TESTINSTANZ IST: das Zeichen ist FLEET_INSTANCE_SOURCE, das testinstanz.sh setzt (server.ts#INSTANCE_SOURCE, das Band
+// des Boards). FLEET_INSTANCE ist der Name jeder Instanz, auch der Haupt-Instanzen, und FLEET_SELF_SEAT_ROOT setzt keine Testinstanz, eine
+// Haupt-Instanz aber darf es: beide sagten einer Nachfolgerin auf einer Haupt-Instanz, ihr Sitz laufe in einer Testinstanz. Rein.
+export const istTestinstanz = (env: Readonly<Record<string, string | undefined>>): boolean => instanceSourceFrom(env.FLEET_INSTANCE_SOURCE) !== null;
 export function folderLine(f: FolderFacts): string {
   return "Dein Arbeitsordner bleibt, wie er ist: " + f.path + "."
     + (f.testInstance
@@ -749,6 +754,11 @@ const NATURAL_BREAK = "at your next natural break (when your current order is re
 // Kein Apostroph, kein Anführungszeichen: die Zeile wird getippt.
 export const ZWISCHEN_AUFTRAEGEN_PCT = 25;
 export const ZWISCHEN_AUFTRAEGEN_MIN_TOKENS = 100_000;
+// KALT UND GROSS: unter der Marke hat ein Sitz den Kontext, aber ist sein Cache kalt und hält er so viele Tokens oder mehr, schreibt sein erster
+// Aufruf alles neu in den Cache, und jeder weitere liest es: ein frischer Start ist billiger als dieses kalte Wiederlesen (gemessen an einem
+// Sitz bei 22,8 %: 221k neu geschrieben, dann 69 Aufrufe bei rund 269k, seine Nachfolgerin lief bei rund 60k). Dieselbe Zeile, dieselben
+// Ausnahmen, dasselbe Einmal je Besatzer; nur die Marke ist hier der kalte Cache mit diesen Tokens statt der Prozent.
+export const ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS = 135_000;
 // FLEETS BASIS EINES BAUERS (W3 Auftrag 17, W16-2; Entscheid der Orchestratorin 01.11.): ein Bauer oder ein freier Sitz, dessen Basis
 // Fleets Wert ist (Env oder Fleet), mit einer Wahl, die übergibt. Das gilt NUR NOCH für die ruhende Zeile unten (Owner 03.11.: ruhende
 // Sitzungen und Warmhalten bleiben, wie sie sind). Die Zeile zwischen zwei Aufträgen nimmt seit 03.11. alle Arten außer Lane und Orchestratorin (seit 05.11.),
@@ -767,17 +777,22 @@ export function zwischenAuftraegenSitz(t: Threshold, choice: ThresholdChoice, of
 // hat das Feld nicht geleert. Nach „cleared“ hat der Sitz sie nie gesehen und bekommt sie mit der nächsten Zustellung.
 export const lineStaysInField = (pasted: number, failure: { rollback: string | null } | null): boolean => pasted > 0 && failure?.rollback !== "cleared";
 export function betweenOrdersLine(f: { fillPct: number | null; usedTokens: number | null; threshold: Threshold; choice: ThresholdChoice;
-  off: ThresholdOff | null; nudge: boolean }): string | null {
-  if (!zwischenAuftraegenSitz(f.threshold, f.choice, f.off) || !f.nudge || f.fillPct === null
-    || f.fillPct < ZWISCHEN_AUFTRAEGEN_PCT || f.usedTokens === null || f.usedTokens < ZWISCHEN_AUFTRAEGEN_MIN_TOKENS) return null;
-  return betweenOrdersText(f.fillPct);
+  off: ThresholdOff | null; nudge: boolean; cacheCold: boolean }): string | null {
+  if (!zwischenAuftraegenSitz(f.threshold, f.choice, f.off) || !f.nudge || f.fillPct === null || f.usedTokens === null) return null;
+  if (f.fillPct >= ZWISCHEN_AUFTRAEGEN_PCT && f.usedTokens >= ZWISCHEN_AUFTRAEGEN_MIN_TOKENS) return betweenOrdersText(f.fillPct);
+  if (f.cacheCold && f.usedTokens >= ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS) return betweenOrdersText(f.fillPct, f.usedTokens);
+  return null;
 }
 // DER TEXT DER ZEILE (getippt: kein Anführungszeichen, kein Apostroph). Er sagt, wie die Tür erreicht wird, denn ein Sitz im eigenen
 // Setup oder eine Orchestratorin kennt die Form der Tür nicht von selbst (zwei Prüfer, 03.11.: wer sie kannte, übergab; wer nicht, tat es
 // nicht): Adresse $FLEET_SELF_URL, Header x-fleet-self-token mit $FLEET_SELF_TOKEN, Feld intent. Und er verlangt, dass die Übergabe trägt,
 // was die Nachricht verlangt, nicht nur ihre Kennung: die Nachfolgerin liest die Nachricht nicht selbst.
-export function betweenOrdersText(fillPct: number): string {
-  return `[fleet] Your context is at ${fillPct} %, at or above the between-orders mark of ${ZWISCHEN_AUFTRAEGEN_PCT} %. `
+// `coldTokens`: the cold receiver under the mark (ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS), whose reason is its cold cache, not its percent.
+export function betweenOrdersText(fillPct: number, coldTokens?: number): string {
+  return (coldTokens === undefined
+    ? `[fleet] Your context is at ${fillPct} %, at or above the between-orders mark of ${ZWISCHEN_AUFTRAEGEN_PCT} %. `
+    : `[fleet] Your context is at ${fillPct} % with ${Math.round(coldTokens / 1000)}k tokens, and your cache has gone cold: `
+      + "a fresh start is cheaper than rereading all of it. ")
     + `Before you start on this message, hand over, so a fresh successor takes it. ${CORRECTED_IN_A_PACK} `
     + `First POST $FLEET_SELF_URL/api/self/handover with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent. `
     + "Write into intent what this message asks for, in your own words, together with its id and the sender: not the id alone, "

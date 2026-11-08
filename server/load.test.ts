@@ -1196,14 +1196,15 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
     if (window === null) throw new Error(`${model}: kein Fenster`);
     process.env.FLEET_CLAUDE_PROJECTS_DIR = join(dir, "projects");
     const at = 1_791_100_000_000;
-    const sitz = (id: number, pct: number, extra: Record<string, unknown> = {}, modell = model) => {
+    // `zeit`: wann sein letzter Modellaufruf war; die Vorgabe liegt eine Woche zurück, sein Cache ist also kalt
+    const sitz = (id: number, pct: number, extra: Record<string, unknown> = {}, modell = model, zeit = "2026-11-01T15:00:00.000Z") => {
       const fenster = contextWindowFor(modell) ?? window;
       const cwd = join(dir, `sitz-${id}`);
       mkdirSync(cwd, { recursive: true });
       const sessionId = crypto.randomUUID();
       const proj = join(dir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
       mkdirSync(proj, { recursive: true });
-      writeFileSync(join(proj, `${sessionId}.jsonl`), `${JSON.stringify({ type: "assistant", timestamp: "2026-11-01T15:00:00.000Z",
+      writeFileSync(join(proj, `${sessionId}.jsonl`), `${JSON.stringify({ type: "assistant", timestamp: zeit,
         message: { model: modell, content: [{ type: "text", text: "ok" }], usage: { input_tokens: Math.round((fenster * pct) / 100),
           cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } })}\n`);
       return { cwd, label: `Sitz ${id}`, openedAt: at + id, sessionId, model: modell, ...extra };
@@ -1213,7 +1214,8 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
     const aus = { thresholdPct: 0, nudge: true, keepCache: null, keepCacheText: null, atThreshold: null, setAt: at, occupant: { slot: 7, openedAt: at + 7 } };
     try {
       await Bun.write(join(dir, "fleet.json"), JSON.stringify({ token: `zwischen-${process.pid}`, slots: {
-        "4": sitz(4, 30), "5": sitz(5, 20), "6": sitz(6, 30, { worktree: { repo: dir, branch: "lane/zwischen" } }),
+        // 5: unter 25 % mit warmem Cache (eben gerechnet); 15 und 16 (klein-1): unter 25 % mit kaltem Cache, 200k und 130k Tokens
+        "4": sitz(4, 30), "5": sitz(5, 20, {}, model, new Date().toISOString()), "15": sitz(15, 20), "16": sitz(16, 13), "6": sitz(6, 30, { worktree: { repo: dir, branch: "lane/zwischen" } }),
         "7": sitz(7, 30, { handover: aus }), "8": sitz(8, 25),
         // W3 Auftrag 17, W16-2: die Orchestratorin (Basis 45), eine eigene Schwelle des Owners (60), die Wahl Compact
         "9": sitz(9, 30, { label: "🎛 Orchestratorin" }),
@@ -1244,9 +1246,14 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
       expect(kopf(8)).toContain("[fleet] Your context is at 25 %, at or above the between-orders mark of 25 %.");
       // der Kopf selbst bleibt, was die Leser an „] “ schneiden: die Zeile ist die erste des Körpers
       expect(kopf(4).indexOf("] ")).toBeLessThan(kopf(4).indexOf("[fleet] Your context"));
-      for (const [id, warum] of [[5, "unter 25 %"], [6, "eine Lane"], [7, "Übergabe aus (thresholdPct 0)"]] as const)
+      for (const [id, warum] of [[5, "unter 25 %, Cache warm"], [6, "eine Lane"], [7, "Übergabe aus (thresholdPct 0)"],
+        [16, "unter 25 %, Cache kalt, aber 130k Tokens"]] as const)
         expect({ id, warum, zeile: kopf(id).includes("between-orders") }).toEqual({ id, warum, zeile: false });
       expect(kopf(4, "owner")).not.toContain("between-orders");
+      // klein-1: unter 25 % mit kaltem Cache und 135k Tokens oder mehr kommt dieselbe Zeile, mit dem kalten Cache als Grund
+      expect(kopf(15)).toContain("[fleet] Your context is at 20 % with 200k tokens, and your cache has gone cold: "
+        + "a fresh start is cheaper than rereading all of it. Before you start on this message, hand over, so a fresh successor takes it.");
+      expect(kopf(15).indexOf("] ")).toBeLessThan(kopf(15).indexOf("[fleet] Your context"));
       // Owner 03.11.: ein Wort des Owners durchs Postfach (Absender Owner) bringt die Zeile nicht, eine Nachricht von einem Sitz bringt sie
       expect({ owner: kopf(4, "postfach", "Owner").includes("between-orders"), sitz: kopf(4, "postfach", "Session Slot 3").includes("between-orders"),
         programm: kopf(4, "postfach", "Program abc").includes("between-orders") }).toEqual({ owner: false, sitz: true, programm: true });

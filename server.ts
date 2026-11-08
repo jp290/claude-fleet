@@ -278,7 +278,7 @@ import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-
 import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
 import { actDecision, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
-  betweenOrdersLine, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
+  betweenOrdersLine, istTestinstanz, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
@@ -13236,7 +13236,9 @@ function betweenOrdersLineFor(s: Slot): string | null {
   const t = thresholdFor(s);
   const fill = contextFill(s);
   return betweenOrdersLine({ fillPct: fill?.pct ?? null, usedTokens: fill?.usedTokens ?? null, threshold: t,
-    choice: thresholdChoiceOf(s, t.kind), off: successionThresholdOff(s, t), nudge: handoverNudgeOn(s) });
+    choice: thresholdChoiceOf(s, t.kind), off: successionThresholdOff(s, t), nudge: handoverNudgeOn(s),
+    // cold as the overview's cacheWarm says it (server/lagebild.ts, deliveryCacheState); no reading is not cold
+    cacheCold: (() => { const c = deliveryCacheState(s); return c.at !== null && c.cache === "kalt"; })() });
 }
 // The per-slot, per-DAY counter /api/sessions serves. Kept in memory and SEEDED from the ledger at
 // boot — the opposite choice from stewardRecentSends one region up, and for the reason that
@@ -15542,9 +15544,8 @@ async function buildSuccessionBrief(cwd: string, carry: string | null, lineage: 
   // the deliberately tiny optional bridge it always was: an unbounded prompt channel between sessions would
   // recreate the hidden coupling /api/self/watch was designed not to permit.
   // WHAT HAPPENS TO THE FOLDER (step 11): the brief says it — Fleet never removes a folder it did not
-  // create; a test instance's own folders die with the instance. The instance markers are the two the
-  // spawner sets (testinstanz.sh: FLEET_INSTANCE; the e2e harness: FLEET_SELF_SEAT_ROOT).
-  const testInstance = Boolean(process.env.FLEET_INSTANCE || process.env.FLEET_SELF_SEAT_ROOT);
+  // create; a test instance's own folders die with the instance. Which server is a test instance: server/succession.ts#istTestinstanz.
+  const testInstance = istTestinstanz(process.env);
   return successionBriefText(await successionInitSteps(cwd), carry, lineage, { path: cwd, testInstance });
 }
 

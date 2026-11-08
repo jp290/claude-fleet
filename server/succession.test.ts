@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { actDecision, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
+import { actDecision, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, istTestinstanz, istUebergabeAngebot, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
   onHandoverBand, orchestratorContextLine, ownSetting, REARM_SPENT, rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf,
   thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput, SUCCESSION_TAKEOVER, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, type ActFacts, type HandoverFacts, type LaneNow, type SucceedPreviewFacts,
   type ThresholdChoice, type WarmFacts } from "./succession";
@@ -382,7 +382,7 @@ describe("der Hinweis", () => {
   });
   test("die Zeile zwischen zwei Aufträgen: ab der Marke, nie für eine Lane, nie ohne Schwelle, nie mit ausgeschaltetem Hinweis, nie ohne Füllstand", () => {
     const an = { fillPct: ZWISCHEN_AUFTRAEGEN_PCT, usedTokens: 250_000, threshold: thresholdOf("bau", 35, null), choice: "hint" as const,
-      off: null, nudge: true };
+      off: null, nudge: true, cacheCold: false };
     expect(ZWISCHEN_AUFTRAEGEN_PCT).toBe(25);
     expect(betweenOrdersLine(an)).toContain("Your context is at 25 %, at or above the between-orders mark of 25 %.");
     expect(betweenOrdersLine({ ...an, threshold: thresholdOf("session", null, null) })).not.toBeNull(); // ein freier Sitz auf Fleets Basis
@@ -403,7 +403,7 @@ describe("der Hinweis", () => {
   });
   // Owner 03.11.: die Marke gilt für jeden Sitz, der Arbeit von einem anderen Sitz bekommt (Punkt 2)
   test("die Zeile erreicht auch einen Sitz im eigenen Setup, dessen Schwelle aus ist; die Orchestratorin und ein MAIN bleiben draußen", () => {
-    const an = { fillPct: 30, usedTokens: 300_000, choice: "hint" as const, nudge: true };
+    const an = { fillPct: 30, usedTokens: 300_000, choice: "hint" as const, nudge: true, cacheCold: false };
     // Auftrag 2, Punkt 5 (Entscheid der Orchestratorin 03.11.): ein MAIN ruht in der heutigen Richtung und liest über seine Program-Adresse
     for (const [kind, zeile] of [["orchestrator", false], ["program-main", false], ["bau", true], ["session", true], ["lane", false]] as const)
       expect({ kind, zeile: betweenOrdersLine({ ...an, threshold: thresholdOf(kind, 35, null), off: null }) !== null }).toEqual({ kind, zeile });
@@ -420,7 +420,7 @@ describe("der Hinweis", () => {
   // Auftrag 2, Punkt 1: die Zeile lässt sich ausführen. Ein Sitz im eigenen Setup, den nichts über die Form der Tür belehrt, und eine Prüferin
   // ohne Kenntnis von Fleet übergaben nicht; wer die Tür kannte, übergab. Die Zeile nennt Adresse, Header, Feld und was die Übergabe tragen muss.
   test("die Zeile nennt die Tür (Adresse, Header, Feld intent), verlangt den Inhalt der Nachricht in der Übergabe und bleibt getippt", () => {
-    const zeile = betweenOrdersLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("session", null, null), choice: "hint", off: null, nudge: true })!;
+    const zeile = betweenOrdersLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("session", null, null), choice: "hint", off: null, nudge: true, cacheCold: false })!;
     expect(zeile).toContain("POST $FLEET_SELF_URL/api/self/handover");
     expect(zeile).toContain("with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
     expect(zeile).toContain("the body field intent");
@@ -532,12 +532,35 @@ describe("der Hinweis", () => {
   // Punkt 6: die Marke bleibt Prozent, unter 100k Tokens feuert keine der zwei Zeilen
   test("unter 100k Tokens feuert weder die Zeile zwischen zwei Aufträgen noch die ruhende, auf einem kleinen Fenster auch bei 30 %", () => {
     expect(ZWISCHEN_AUFTRAEGEN_MIN_TOKENS).toBe(100_000);
-    const an = { fillPct: 30, threshold: thresholdOf("bau", null, null), choice: "hint" as const, off: null, nudge: true };
+    const an = { fillPct: 30, threshold: thresholdOf("bau", null, null), choice: "hint" as const, off: null, nudge: true, cacheCold: false };
     expect(betweenOrdersLine({ ...an, usedTokens: 99_999 })).toBeNull();
     expect(betweenOrdersLine({ ...an, usedTokens: 100_000 })).not.toBeNull();
     const ruh = { fillPct: 27, threshold: thresholdOf("bau", null, null), cooling: true, choice: "succeed" as const };
     expect(restingHandoverLine({ ...ruh, usedTokens: 99_999 })).toBeNull();
     expect(restingHandoverLine({ ...ruh, usedTokens: 100_000 })).not.toBeNull();
+  });
+  // KALT UND GROSS (klein-1): ein Sitz unter der Marke, dessen Cache kalt ist und der 135k Tokens oder mehr hält, bekommt dieselbe Zeile, denn
+  // sein kaltes Wiederlesen kostet mehr als ein frischer Start; ein warmer nicht, ein kalter unter 135k nicht, und die Ausnahmen gelten wie sonst
+  test("unter der Marke: ein kalter Sitz ab 135k Tokens bekommt die Zeile, ein warmer nicht, ein kalter darunter nicht", () => {
+    expect(ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS).toBe(135_000);
+    const kalt = { fillPct: 22.8, usedTokens: 221_000, threshold: thresholdOf("bau", null, null), choice: "hint" as const, off: null, nudge: true, cacheCold: true };
+    const zeile = betweenOrdersLine(kalt);
+    expect(zeile).toContain("Your context is at 22.8 % with 221k tokens, and your cache has gone cold: a fresh start is cheaper than rereading all of it.");
+    expect(zeile).toContain("Before you start on this message, hand over, so a fresh successor takes it.");
+    expect(zeile).toContain("what this message asks for");
+    expect(zeile).not.toMatch(/['"`]/);
+    expect(zeile).not.toContain("\n");
+    expect(istUebergabeAngebot(zeile!)).toBe(true); // dieselbe Familie: wer sie bekam, bekommt kein zweites Angebot
+    expect(betweenOrdersLine({ ...kalt, usedTokens: 135_000 })).not.toBeNull();
+    expect(betweenOrdersLine({ ...kalt, cacheCold: false })).toBeNull();
+    expect(betweenOrdersLine({ ...kalt, usedTokens: 134_999 })).toBeNull();
+    // dieselben Ausnahmen: Lane, eigene Schwelle, Compact, Hinweis aus, MAIN, Orchestratorin, Abschaltgrund
+    for (const anders of [{ threshold: thresholdOf("lane", 35, null) }, { threshold: thresholdOf("program-main", 35, null) },
+      { threshold: thresholdOf("orchestrator", 45, null) }, { choice: "compact" as const }, { nudge: false }, { off: "session" as const },
+      { off: "steward" as const }, { fillPct: null }, { usedTokens: null }])
+      expect({ anders, zeile: betweenOrdersLine({ ...kalt, ...anders }) }).toEqual({ anders, zeile: null });
+    // ab der Marke bleibt es die Prozent-Zeile, auch bei kaltem Cache
+    expect(betweenOrdersLine({ ...kalt, fillPct: 30 })).toContain("at or above the between-orders mark of 25 %");
   });
   test("jede Zeile, die zur Übergabe ruft, fragt nach den Korrekturen (Owner 5.11.); getippt, also ohne Anführungszeichen und Apostroph", () => {
     expect(CORRECTED_IN_A_PACK).toBe("Before you do: is everything you were corrected on in a pack, not only in your notebook?");
@@ -827,6 +850,19 @@ describe("der Brief sagt in Worten, was scharf ist und was als Nächstes kommt",
     const ti = successionBriefText(STEPS, null, facts([]), { path: "/tmp/fleet-testinstanz-x/home/w", testInstance: true });
     expect(ti).toContain("Testinstanz");
     expect(ti).toContain("down/reap");
+  });
+  // klein-1 (1): das Zeichen einer Testinstanz ist FLEET_INSTANCE_SOURCE (testinstanz.sh); der Name einer Haupt-Instanz und eine Sitz-Wurzel sind keins
+  test("eine Haupt-Instanz bekommt den Testinstanz-Satz nicht, eine echte Testinstanz schon", () => {
+    const quelle = JSON.stringify({ branch: "branch/x", head: "a".repeat(40), dirty: 0, measuredAt: 1 });
+    const brief = (env: Record<string, string>) =>
+      successionBriefText(STEPS, null, facts([]), { path: "/home/jemand/repo", testInstance: istTestinstanz(env) });
+    const haupte: Record<string, string>[] = [{}, { FLEET_INSTANCE: "mac" }, { FLEET_INSTANCE: "workhorse" },
+      { FLEET_INSTANCE: "mac", FLEET_SELF_SEAT_ROOT: "/home/jemand" }, { FLEET_INSTANCE_SOURCE: "" }];
+    for (const haupt of haupte)
+      expect({ haupt, satz: brief(haupt).includes("läuft in einer Testinstanz") }).toEqual({ haupt, satz: false });
+    expect(brief({ FLEET_INSTANCE: "ti-x", FLEET_INSTANCE_SOURCE: quelle })).toContain("Dieser Sitz läuft in einer Testinstanz");
+    // testinstanz.sh setzt FLEET_INSTANCE_SOURCE auch mit einer unlesbaren Messung, und instanceSourceFrom faltet sie, nie zu null
+    expect(istTestinstanz({ FLEET_INSTANCE_SOURCE: "kaputt" })).toBe(true);
   });
   test("was nicht wieder scharf wird, steht mit Grund drin; eine abgelaufene Erinnerung nicht", () => {
     const lines = handoverLines(facts([laneWatch, auto("s1", beat({ text: "ABGELAUFEN", runsLeft: 0, enabled: false })),

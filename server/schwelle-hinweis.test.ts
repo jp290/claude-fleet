@@ -299,6 +299,33 @@ describe("Auftrag 2: die Zeile zwischen zwei Aufträgen, einmal je Besatzer", ()
   }, LIFE_DEADLINE_MS * 3);
 });
 
+// klein-1: ein Sitz unter der Marke, dessen Cache kalt ist und der 135k Tokens oder mehr hält, bekommt die Zeile ebenso, einmal je Besatzer:
+// sein kaltes Wiederlesen kostet mehr als ein frischer Start. Ein warmer Sitz gleicher Größe nicht, ein kalter mit 100k nicht.
+describe("klein-1: die Zeile an einen kalten Sitz unter der Marke ab 135k Tokens, einmal je Besatzer", () => {
+  test("zwei Aufträge an einen kalten Sitz bei 20 % (200k): nur der erste trägt die Zeile; warm bei 20 % und kalt bei 10 % (100k) keiner", async () => {
+    const f = fixture();
+    const srv = await serve(f, SCHNELL);
+    try {
+      const absender = await sitzAufFleetsBasis(srv, f, 1, "absender");
+      const kalt = await sitzAufFleetsBasis(srv, f, 2, "kalt-gross");
+      const warm = await sitzAufFleetsBasis(srv, f, 3, "warm-gross");
+      const klein = await sitzAufFleetsBasis(srv, f, 4, "kalt-klein");
+      // ein 1-h-Cache (gespraech): zwei Stunden her ist kalt, eine Minute warm
+      gespraech(kalt.cwd, kalt.sessionId, 0.20, 2 * 3_600_000);
+      gespraech(warm.cwd, warm.sessionId, 0.20, 60_000);
+      gespraech(klein.cwd, klein.sessionId, 0.10, 2 * 3_600_000);
+      for (const [slot, key] of [[2, "kalt-1"], [3, "warm-1"], [4, "klein-1"]] as const) {
+        await nachricht(srv, absender.token, { kind: "session", slot }, key, `erster Auftrag an ${slot}`);
+        expect((await warte(() => getippt(f, slot).find((t) => t.includes(`erster Auftrag an ${slot}`)) ?? null, 10_000)) !== null).toBe(true);
+      }
+      await nachricht(srv, absender.token, { kind: "session", slot: 2 }, "kalt-2", "zweiter Auftrag an 2");
+      expect((await warte(() => getippt(f, 2).find((t) => t.includes("zweiter Auftrag an 2")) ?? null, 10_000)) !== null).toBe(true);
+      expect([2, 3, 4].map((slot) => ({ slot, zeilen: mitZeile(f, slot).map((z) => z.replace(/session=\S+ /, "")) })))
+        .toEqual([{ slot: 2, zeilen: ["path=postfach fill=20"] }, { slot: 3, zeilen: [] }, { slot: 4, zeilen: [] }]);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+});
+
 // Mangel 219: „höchstens einmal“ übersteht einen Neustart. Ein Deploy startet Fleet etwa zehnmal am Tag neu; ohne den gespeicherten Stand fragte Fleet
 // dasselbe Gespräch danach noch einmal, und dieselbe Frage mehrmals an eine Session stört.
 describe("einmal je Besatzer, auch über einen Neustart von Fleet", () => {

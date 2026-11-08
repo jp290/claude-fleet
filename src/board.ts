@@ -8,7 +8,7 @@ import { openK15Entwurf } from "./k15-lader";
 import { boardBranch, boardRepo, branchBusy, branchCharge, loadBranches, lookedLine, mayCheck,
   checkCommandField, chooseLandForm, onPlacesChanged, restartSession, startCheck, startSession } from "./branchcard";
 import { GS_CSS, GS_WORD, distanceLine, gitModel, gitStructure, headWords, mergeCheckLine, rowOf, sessionRepo, type GsCard, type GsHead, type GsModel, type GsWord } from "./gitstruktur";
-import type { BranchView } from "./protocol";
+import type { BranchView, CheckRunRow } from "./protocol";
 import { askRisk } from "./dialog";
 import { Shell, openShell } from "./shell";
 import { PostLandAuditInfo, PostLandAuditLiveInfo, SuiteOfferRow, instanceBandText, type InstanceSource, type WorkplaceCheck, type WorkplaceChecks, type WorkplaceRepo, type WorkplaceRow, type WorkplaceStand, type Workplaces } from "./protocol";
@@ -1054,6 +1054,8 @@ export function gateLockHead(lk: GateInfo["lock"]): HTMLElement {
 // someone. The glass tube with its gliding balls is gone (§3a: "keine Bewegung außer Farbe", G0.4);
 // the model below is unchanged (src/suitemeter.ts).
 export let meterSuites: SuiteOfferRow[] = [];
+// the running merge checks and hand runs (server.ts#checkRunsView, Mangel 54)
+export let meterChecks: CheckRunRow[] = [];
 export const METER_WORD: Record<MeterStation, string> = { wait: RUN_STATE.waiting, run: RUN_STATE.running, helper: "on a helper", done: "done" };
 // a finished ball says HOW it finished — the station alone would call a red run "done"
 export const meterState = (b: MeterBall): string =>
@@ -1063,7 +1065,7 @@ export function meterModel() {
   const laneNames = laneBandNames(stacksOf());
   return suiteMeter({
     instance: instanceName,
-    gate: gateInfo, audit: postLandLive, offers: meterSuites, devices: helperDevicesInfo,
+    gate: gateInfo, audit: postLandLive, offers: meterSuites, devices: helperDevicesInfo, checks: meterChecks,
     slots: fleet.filter((s) => s.cwd).map((s) => ({ id: s.id, label: s.label,
       branch: s.worktree?.branch ?? null,
       letter: laneNames.get(s.id) ?? null, title: s.worktree ? s.taskTitle ?? null : null })),
@@ -1242,6 +1244,10 @@ export function runRows(noPane: boolean): HTMLElement {
   // (fleet.board.folds). The lock's row stays out of the fold: it stands only when it needs someone.
   const unfolded = boardFolds.has(RUNS_FOLD);
   if (!unfolded && open.length) box.appendChild(runsSummary(open));
+  // A RUN'S WARNING STANDS OPEN, folded or not (Mangel 147: a shard whose plan cannot fit its helper's limit
+  // lapsed without a word): under its row when the block is open, under the summary when it is folded
+  const noteLine = (b: MeterBall): HTMLElement => el("div", "zd runnote", b.note!);
+  if (!unfolded) for (const b of open) if (b.note) box.appendChild(noteLine(b));
   if (unfolded) for (const b of open.slice(0, METER_ROWS_MAX)) {
     const line = el("div", "zd run free");
     line.dataset.station = b.station;
@@ -1260,6 +1266,7 @@ export function runRows(noPane: boolean): HTMLElement {
     const slot = b.slot;
     if (slot !== null && s?.cwd) rowTarget(line, () => showSlot(slot));
     box.appendChild(line);
+    if (b.note) box.appendChild(noteLine(b));
   }
   const lock = lockState(m);
   if (m.lock === "overdue" || m.lock === "parked" || m.lock === "unknown") {
@@ -3389,6 +3396,8 @@ const RANKE_CSS = `
   #board .rk-runs > .rkbh.fold[aria-expanded="true"] > .ico { transform: none; }
   #board .rk-runs > .rkbh.fold:focus-visible { outline: 1px solid var(--chat-mute); outline-offset: 1px; }
   #board .zd.run.sum { cursor: pointer; }
+  /* its own block, not a cell of the row grid: in the grid the sentence stood one word wide */
+  #board .zd.runnote { display: block; min-height: 0; color: var(--amber); white-space: normal; overflow-wrap: anywhere; padding: 0 8px 6px var(--rk-rail); }
   #board .zd.run.sum > .tx { display: flex; align-items: center; gap: 9px; }
   #board .zd.run.sum .gds { display: inline-flex; align-items: center; gap: 6px; padding-left: 2px; }
   #board .zd.run.sum .gq { display: inline-flex; }
@@ -4736,6 +4745,7 @@ export function plaOwnerHeadline(a: PostLandAuditInfo, tone: "red" | "unknown"):
   if (tone === "red") return `The check after the land in ${r} is red`;
   if (a.remoteReason === "timeout") return `The check after the land in ${r} was cut off`;
   if (a.remoteReason === "could-not-start") return `The check after the land in ${r} could not start`;
+  if (a.remoteReason === "shutdown") return `The check after the land in ${r} was stopped by shutdown`;
   return `The check after the land in ${r} measured nothing`;
 }
 // a session's name for a sentence: its role where the server gives one (the Orchestratorin, the
@@ -4977,5 +4987,6 @@ export function setGateInfo(value: GateInfo | null): void { gateInfo = value; }
 export function setPostLandLive(value: PostLandAuditLiveInfo | null): void { postLandLive = value; }
 export function setErrorsInfo(value: ErrorsInfo | null): void { errorsInfo = value; }
 export function setMeterSuites(value: SuiteOfferRow[]): void { meterSuites = value; }
+export function setMeterChecks(value: CheckRunRow[]): void { meterChecks = value; }
 export function setDeployGapInfo(value: DeployGapInfo | null): void { deployGapInfo = value; }
 export function setBundleStaleInfo(value: BundleStaleInfo | null): void { bundleStaleInfo = value; }

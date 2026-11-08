@@ -18,6 +18,7 @@ import { BASE, PORT, REPO, ROOT, SOCK, TOKEN, UntilTimeout, check, get, lastRevi
 import type { LaneCtx } from "./ctx";
 import { repoGraph, roleOf } from "../server/deploy-classify";
 import { exists, landedAsOne, setMergeMode, settleForMerge, waitMerge } from "./lane-helpers";
+import { workplacesCut, workplacesFactory } from "./workplaces-schnitt";
 
 // THE TESTINSTANZ BAND (ranke-notiz R11): a test instance says which branch and stand it shows and
 // what of it is not on its target yet; the live fleet says nothing. One claim per statement, each
@@ -1118,25 +1119,12 @@ async function workplacesChecks(): Promise<void> {
     check("workplaces short cache avoids repeated status and carries measurement time", again.measuredAt === value.measuredAt
       && again.cacheMs === 3000 && readFileSync(trace, "utf8") === "status --json\n");
     const source = readFileSync(`${ROOT}/server.ts`, "utf8");
-    const blocks = [
-      ["function knownRepos()", "async function slotCommits("],
-      ["function testinstanzPathIdentity(", "async function testinstanzTarget("],
-      ["function testinstanzFact(", "async function testinstanzReadSource("],
-      ["interface WtEntry {", "// the real risk behind a destructive action"],
-    ];
-    const functions = "const testinstanzBusy = new Set<string>();\n" + blocks.map(([from, to]) => {
-      const first = source.indexOf(from), last = source.indexOf(to, first);
-      if (first < 0 || last <= first) throw new Error(`workplaces source fixture cannot resolve ${from}`);
-      return source.slice(first, last);
-    }).join("\n");
+    const functions = workplacesCut(source);
     type FixtureOccupant = { id: number; openedAt: number; cwd: string; worktree: { repo: string; base: string; baseSha: string; branch?: string } };
     const holderFixture = (): FixtureOccupant => ({ id: 42, openedAt: 100, cwd: realpathSync(b),
       worktree: { repo: realpathSync(b), base: "overhaul", baseSha: bOverhaul } });
     const compile = (code: string, occupants: FixtureOccupant[], graphFails = false, statusAwait?: () => Promise<void>, notesFail = false, gitCalls?: string[], sources: Record<string, unknown> = {}) => {
-      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code);
-      return new Function("slots", "DISPATCH_REPO", "gitRead", "testinstanzCommand", "existsSync", "realpathSync", "statSync", "lstatSync", "HOST", "commandJobs", "laneSuiteJobs", "mergeLast", "mergeParked", "serverRuns",
-        "runningPostLandAudit", "auditQueue", "auditQueueGroups", "auditCmdFor", "repoCanon", "localFailNames", "POSTLAND_AUDIT_FILE", "validAuditRow", "helperClaims", "auditShardRuns", "coverKey", "auditClaimableSince", "standContext",
-        `const { REPO_DIR, HELPER_UPDATE_REPO, BOOT_HEAD, bootHeadReady, INSTANCE_NAME, INSTANCE_LINKS, INSTANCE_SOURCE, SNAPSHOT_MIRROR, helperDevices, helperUpdates, repoBases, instanceNameFrom, repoGraph, roleOf, readFileSync, resolve, dirname, pins, expandCwd } = standContext;\n${js}\nreturn { repo: workplaceRepo, read: workplaces, observations: workplaceCheckObservations, checks: workplaceChecks, audits: workplaceAuditReading };`)(occupants, realpathSync(b),
+      return workplacesFactory(code)(occupants, realpathSync(b),
         async (repo: string, ...args: string[]) => {
           gitCalls?.push(args[0]);
           if (notesFail && args[0] === "log") return { code: 128, out: "" };

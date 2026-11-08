@@ -1173,7 +1173,6 @@ await import(pathToFileURL(process.argv[2]).href);
     const at = server.indexOf(from);
     return at < 0 ? "" : server.slice(at, server.indexOf(to, at));
   };
-  const home = mkdtempSync(`${tmpdir()}/fleet-pin-permissions-`);
 
   const pzStart = server.indexOf("const PI_ZAI_HARNESS: Harness = {");
   const pzBody = pzStart < 0 ? "" : server.slice(pzStart, server.indexOf("\n};\n", pzStart));

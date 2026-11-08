@@ -39,8 +39,12 @@ const aufrufe = async (slot: number): Promise<string[][]> => {
   return readFileSync(file, "utf8").split("---\n").slice(1).map((c) => c.split("\0").slice(0, -1));
 };
 
+// NUR AUF LINUX, wo die Fälle gelten: bwrap ist der Zaun des Workhorse (server.ts#PI_ZAI_BWRAP ist auf jeder anderen Plattform null,
+// macOS zäunt pi-zai mit sandbox-exec), und pi-deepseek ist außerhalb von Linux nach Regel abgelehnt (model-register.ts#harnessOffReason,
+// geprüft in harnesses-off.test.ts). Auf dem Mac waren diese drei deshalb immer rot, ohne einen Mangel zu zeigen (Mängel 255, 7.11.).
+const nurLinux = test.skipIf(process.platform !== "linux");
 describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => {
-  test("die Startzeile trägt den Zaun: Selbsttest, nur der Worktree beschreibbar, pi darin", async () => {
+  nurLinux("die Startzeile trägt den Zaun: Selbsttest, nur der Worktree beschreibbar, pi darin", async () => {
     const f = fixture();
     const [b, o] = await life(f, [post("/api/branches", { repo: f.repo, name: "Fremder Sitz" }),
       post("/api/slots/12/open", { cwd: f.repo, label: "Claude-Öffnerin" }), "save"], ZAUN);
@@ -61,7 +65,7 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
   }, 90_000);
 
   // Owner 2026-10-29 („[Zitat entfernt]“): derselbe Weg für den gezäunten DeepSeek-Sitz
-  test("pi-deepseek: die Startzeile trägt denselben Zaun, und pi spricht mit deepseek", async () => {
+  nurLinux("pi-deepseek: die Startzeile trägt denselben Zaun, und pi spricht mit deepseek", async () => {
     // die Aufruf-Dateien gehören dem Slot, und der erste freie Slot ist in jedem Test derselbe: die des pi-zai-Tests weg
     for (const name of readdirSync(ARGV)) rmSync(join(ARGV, name));
     const f = fixture();
@@ -98,7 +102,7 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
 
   // Datengrenze (server/datengrenze.ts): der ganze Weg „Claude-Öffnerin trägt einen persönlichen Pack -> Branch-Tür -> gezäunter Sitz“.
   // Der Pack steht in ihren eigenen Packs (Slot.selbst) UND in ihrer Bibliotheks-Wahl; das Fixture-Pack ist erfunden.
-  test("Datengrenze: das pi-deepseek- und das pi-zai-Kind einer Claude-Öffnerin mit persönlichem Pack bekommen dessen Text nicht, und das Claude-Kind auch nicht: ein persönlicher Pack wird nie vererbt", async () => {
+  nurLinux("Datengrenze: das pi-deepseek- und das pi-zai-Kind einer Claude-Öffnerin mit persönlichem Pack bekommen dessen Text nicht, und das Claude-Kind auch nicht: ein persönlicher Pack wird nie vererbt", async () => {
     for (const name of readdirSync(ARGV)) rmSync(join(ARGV, name));
     const PACK = "datengrenze-weg-probe", GEHEIM = "endet auf 4711";
     const f = fixture();

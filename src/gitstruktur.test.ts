@@ -518,4 +518,10 @@ describe("the check step of a branch without a check command", () => {
       .toBe("nicht prüfbar: kein Helfer: MERGE_CHECK_HOST fehlt");
     expect(mergeCheckLine({ state: "uncheckable", at: 1, why: null })).toBe("nicht prüfbar: no reason given");
   });
+  test("a green check close to a job's time limit says so on the card; an ordinary green stays as it was (Mangel 214)", () => {
+    expect(mergeCheckLine({ state: "green", at: 1, why: "main ist grün · knapp am Zeitlimit: local 2200 von 2700 s" }))
+      .toBe("merge check green — knapp am Zeitlimit: local 2200 von 2700 s");
+    expect(mergeCheckLine({ state: "green", at: 1, why: "main ist grün" })).toBe("merge check green");
+    expect(mergeCheckLine({ state: "green", at: 1, why: null })).toBe("merge check green");
+  });
 });

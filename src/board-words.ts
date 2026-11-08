@@ -7,7 +7,7 @@
 // the kinds of run, in the order a lane meets them (src/board.ts#WAY, src/suitemeter.ts#meterKind)
 export const CHECK_KIND = {
   proof: "Proof", preview: "Preview", landCheck: "Land check", afterLand: "Check after land",
-  gateScript: "Gate script", run: "Check run", queued: "Queued check run",
+  gateScript: "Gate script", run: "Check run", queued: "Queued check run", mergeCheck: "Merge check", handRun: "Hand run",
 } as const;
 
 // how a run stands

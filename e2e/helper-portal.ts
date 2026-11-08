@@ -617,8 +617,23 @@ export async function run(h: {
   check("(K) setup: the second job is claimed under the short timeout",
     lapseClaim?.ok === true && (await jobFor(REPO))?.claim?.name === DEVICE_NAME,
     `${lapseClaim?.status}`);
+  // THE RENEWAL, unsharded (server.ts#renewReportedHelperClaims): while the device names this job on
+  // its beat, the claim outlives its 6 s deadline under its first claimedAt. MUTATION: drop the
+  // renewal call in the device door ⇒ the claim is gone at 6 s ⇒ red.
+  const firstClaimedAt = (await jobFor(REPO))?.claim?.claimedAt;
+  const renewBeat = setInterval(() => {
+    void hpost("/api/helper/device", { deviceId: DEVICE, name: DEVICE_NAME, mode: "active", load: 0.1,
+      runs: [lapseJob?.id ?? ""] }).catch(() => {});
+  }, 700);
+  await Bun.sleep(8000);
+  const renewed = await jobFor(REPO);
+  clearInterval(renewBeat);
+  check("(K) RENEWED WHILE REPORTED: 8 s into a 6 s claim window the job the device names on its beat is still its claim, under its first claimedAt",
+    renewed?.claim?.name === DEVICE_NAME && renewed.claim.claimedAt === firstClaimedAt
+      && renewed.claim.expiresAt > renewed.claim.claimedAt + 6000,
+    JSON.stringify(renewed?.claim ?? null));
   // …and now the helper simply never comes back.
-  await Bun.sleep(9000); // past the 6s deadline, past two 1s sweeps
+  await Bun.sleep(9000); // past the renewed deadline (a 3 s freshness window), past two 1s sweeps
   const afterLapse = await jobs();
   check("(K) the lapse is BOOKED — the claim is recorded as expired, with its device and its size",
     afterLapse.lapsed.some((l) => l.id === lapseJob?.id && l.name === DEVICE_NAME && l.covers === 1
@@ -830,6 +845,27 @@ export async function run(h: {
     cnsReport.ok && cnsRow?.result === "unknown" && cnsRow.remote?.reason === "could-not-start"
       && cnsRow.remote.timeoutMs === undefined,
     `${cnsReport.status} ${JSON.stringify(cnsRow?.remote)} result=${cnsRow?.result}`);
+
+  // …and the third, the owner's shutdown (direction „[Zitat entfernt]“, step 1): the daemon going
+  // down under a run sends `reason: "shutdown"` (helper-daemon/daemon.ts#reportShutdown), and the row
+  // says "stopped by shutdown" and names the helper — never the lapse a hard cut used to leave.
+  const rowsBeforeSd = (await newRepoRows()).length;
+  const sdLane = await openLane(REPO, "shutdown");
+  await driveMerge(sdLane, sdLane.branch);
+  const sdSha = headOf();
+  await Bun.sleep(2500);
+  const sdJob = await jobFor(REPO);
+  const sdClaim = sdJob ? await hpost("/api/helper/claim", { jobId: sdJob.id, deviceId: DEVICE }) : null;
+  check("(K7b) setup: the helper claims the job its machine is then shut down under",
+    sdClaim?.ok === true, `${sdClaim?.status} ${JSON.stringify(sdJob)}`);
+  const sdReport = await hpost("/api/helper/result",
+    { jobId: sdJob?.id ?? "", exitCode: null, reason: "shutdown", tail: "stopped by shutdown of this machine after 3s — nothing was measured" });
+  const sdRows = await waitNewRepoRows(rowsBeforeSd + 1);
+  const sdRow = sdRows.find((r) => r.mainSha === sdSha);
+  check("(K7b) a run stopped by the owner's shutdown is `unknown`, and its row says \"stopped by shutdown\" with the helper's name",
+    sdReport.ok && sdRow?.result === "unknown" && sdRow.checks === null && sdRow.remote?.reason === "shutdown"
+      && (sdRow.reason ?? "").startsWith("stopped by shutdown") && (sdRow.reason ?? "").includes(sdRow.remote?.name ?? "\u0000"),
+    `${sdReport.status} reason=${sdRow?.reason} remote=${JSON.stringify(sdRow?.remote)}`);
 
   // ===== (K7c) THE SUITE.LOG THAT ARRIVES AFTER ITS OWN ROW =====================================
   // A remote red is a 4 KB tail, and the whole log lived only in a run directory the daemon deletes
@@ -1870,6 +1906,89 @@ export async function run(h: {
   for (const j of ts2) await hpost("/api/helper/result", { jobId: j.id, exitCode: 0, tail: `PASS  shard ${j.shard}\nALL PASS` });
   const ts2Row = await tRowOn(ts2Tip);
 
+  // --- (T.again) A NIGHTLY STOPPED BY SHUTDOWN RUNS AGAIN THE NEXT EVENING — on an unchanged main ------
+  // Checker G1 (Schritt 1 Bericht 1): the rule was proven only on the pure server/audit-nacht.ts#nightlyOwed.
+  // Here it runs end to end through the server's own clock (auditClockTick at boot) and its own
+  // memo (noteAuditClock ← the written row), on a SHARDED nightly as the workhorse runs it: boot A's
+  // slot queues the nightly, shard 2/2 reports the daemon's shutdown body; boot B's slot — a later
+  // evening, main not moved — queues it again and says why. One minute stands for one evening: each
+  // slot is the next whole minute, so it lies after every row written before it.
+  // MUTATION: compare only the tip in nightlyOwed (drop `|| last.measured === false`) ⇒ boot B queues
+  // nothing ⇒ red; book the night at the enqueue only (drop the memo in noteAuditClock) ⇒ the same.
+  const nextMinute = async (): Promise<string> => {
+    const d = new Date(); d.setSeconds(60, 500);
+    await Bun.sleep(Math.max(0, d.getTime() - Date.now()));
+    return hhmm(Date.now());
+  };
+  // the boot's tick asks every repo the ledger knows; this section measures REPO's, so another repo's
+  // nightly (whose tip moved since (T.night)) is taken green here and never reaches the teardown
+  const taOthers = async (): Promise<string[]> => {
+    const all = ((await (await hget(`/api/helper/jobs?deviceId=${SCOPEBOX}`)).json()) as HelperJobs).jobs
+      .filter((j) => j.kind === "audit" && !j.claim && j.branches.includes("(nightly)") && j.repo !== base(REPO));
+    for (const j of all) {
+      if ((await tClaim(j.id, SCOPEBOX)).status === 200)
+        await hpost("/api/helper/result", { jobId: j.id, exitCode: 0, tail: "PASS  another repo's nightly\nALL PASS" });
+    }
+    return all.map((j) => `${j.repo}:${j.shard ?? "whole"}`);
+  };
+  const taNightRow = async (tip: string, from: number, timeoutMs = 30_000): Promise<Row | undefined> => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const row = (await rowsFor(REPO)).find((r) => r.mainSha === tip && r.trigger === "nightly" && r.at >= from);
+      if (row || Date.now() >= deadline) return row;
+      await Bun.sleep(200);
+    }
+  };
+  const taAtA = await nextMinute();
+  const taFromA = Date.now();
+  await killSrv();
+  check("(T.again) setup: a sharded helper deployment (FLEET_AUDIT_SHARDS=2) whose nightly slot is this minute, main moved since (T.night)",
+    await startSrv({ audit: true, extra: tCadenceEnv(0, { FLEET_AUDIT_SHARDS: "2", FLEET_AUDIT_NIGHTLY_AT: taAtA }) })
+      && headOf() === ts2Tip && ts2Tip !== tqDTip);
+  await Bun.sleep(750);
+  await tsBeat();
+  const taOthersA = await taOthers();
+  const taA = (await tListOf(SCOPEBOX)).filter((j) => j.branches.includes("(nightly)"));
+  const taAClaims = await Promise.all(taA.map((j) => tClaim(j.id, SCOPEBOX)));
+  await hpost("/api/helper/result", { jobId: taA[0]?.id ?? "", exitCode: 0, tail: "PASS  shard 1/2 of the nightly\nALL PASS" });
+  const taStop = await hpost("/api/helper/result", { jobId: taA[1]?.id ?? "", exitCode: null, reason: "shutdown",
+    tail: "stopped by shutdown of this machine after 2400s — nothing was measured" });
+  const taStopRow = await taNightRow(ts2Tip, taFromA);
+  check("(T.again) the nightly, two shards with the dom mutants, is stopped by shutdown in shard 2/2: the row is unknown, BEGINS \"stopped by shutdown\" and ends with the next evening",
+    taA.map((j) => j.shard).join(",") === "1/2,2/2" && taAClaims.every((c) => c.status === 200 && tScope(c) === '{"skipUnits":null,"domMutants":true}')
+      && taStop.ok && taStopRow?.result === "unknown" && taStopRow.checks === null
+      && (taStopRow.reason ?? "").startsWith("stopped by shutdown — shard 2/2 (")
+      && (taStopRow.reason ?? "").endsWith("; the nightly runs again the next evening"),
+    `jobs=${JSON.stringify(taA.map((j) => j.shard))} claims=${taAClaims.map((c) => `${c.status}:${tScope(c)}`)} others=${JSON.stringify(taOthersA)}`
+    + ` row=${String(JSON.stringify(taStopRow)).slice(0, 400)}`);
+  // the next evening: main has not moved, and the last nightly measured nothing
+  const taAtB = await nextMinute();
+  const taFromB = Date.now();
+  await killSrv();
+  check("(T.again) setup: the next evening's slot, main still at the stopped nightly's tip",
+    await startSrv({ audit: true, extra: tCadenceEnv(0, { FLEET_AUDIT_SHARDS: "2", FLEET_AUDIT_NIGHTLY_AT: taAtB }) })
+      && headOf() === ts2Tip && taAtB !== taAtA);
+  await Bun.sleep(750);
+  await tsBeat();
+  const taOthersB = await taOthers();
+  const taWaitB = (await waitingNow()).filter((w) => w.repo === base(REPO) && w.branch === "(nightly)");
+  const taLineB = readFileSync(`${ROOT}/audit.jsonl`, "utf8").split("\n").filter(Boolean)
+    .flatMap((l) => { try { return [JSON.parse(l) as { ts?: number; event?: string; detail?: string }]; } catch { return []; } })
+    .filter((e) => e.event === "postland_audit" && (e.ts ?? 0) >= taFromB && (e.detail ?? "").startsWith(`nightly ${base(REPO)} `))
+    .at(-1)?.detail ?? "";
+  check("(T.again) THE NEXT EVENING QUEUES IT AGAIN on the unchanged tip, and the trail says why: the last nightly measured nothing",
+    taWaitB.length === 1 && taWaitB[0]?.mainAfter === ts2Tip && taLineB.includes(`@${ts2Tip.slice(0, 8)}: the last nightly measured nothing`),
+    `waiting=${JSON.stringify(taWaitB)} others=${JSON.stringify(taOthersB)} line=${taLineB.slice(0, 300)}`);
+  const taB = (await tListOf(SCOPEBOX)).filter((j) => j.branches.includes("(nightly)"));
+  for (const j of taB) {
+    await tClaim(j.id, SCOPEBOX);
+    await hpost("/api/helper/result", { jobId: j.id, exitCode: 0, tail: `PASS  shard ${j.shard} of the repeated nightly\nALL PASS` });
+  }
+  const taAgainRow = await taNightRow(ts2Tip, taFromB);
+  check("(T.again) …and the repeated nightly measures: a green row of two shards on the same tip",
+    taB.length === 2 && taAgainRow?.result === "green" && taAgainRow.shards?.length === 2,
+    `jobs=${JSON.stringify(taB.map((j) => j.shard))} row=${String(JSON.stringify(taAgainRow)).slice(0, 300)}`);
+
   if (tVerifyOrig !== null) writeFileSync(T_VERIFY, tVerifyOrig);
   rmSync(T_HOLD, { force: true });
   check("(T) teardown: every land is in and audited, the stand-in restored, the machine idle with an empty queue",
@@ -2229,6 +2348,14 @@ export async function run(h: {
         && afterBad?.maxParallelSuites === 2 && afterBad.running === 1,
       `frac=${badFrac.status} neg=${badNeg.status} huge=${badHuge.status}`
       + ` stored=${JSON.stringify({ max: afterBad?.maxParallelSuites, running: afterBad?.running })}`);
+
+    // --- THE SUITE LIMIT (Mangel 147): the planner holds a run's shards against it (server.ts#notePlanOverLimit),
+    // so a limit that is not whole seconds between a minute and a week is refused like a wrong count
+    const limitOk = await beatCap(CAPBOX, { suiteTimeoutSec: 3600 });
+    const limitBad = await Promise.all([30, 3600.5, 7 * 24 * 3600 + 1, "3600"].map((v) => beatCap(CAPBOX, { suiteTimeoutSec: v })));
+    check("(K8) the heartbeat takes the helper's suite limit, and a limit under a minute, a fraction, one over a week or a string is 400",
+      limitOk.status === 200 && limitBad.every((r) => r.status === 400),
+      `ok=${limitOk.status} bad=${limitBad.map((r) => r.status).join(",")}`);
 
     // --- THE ASYMMETRY ACROSS A RESTART, and it is the whole reason `running` is not persisted.
     // The CAP is that machine's configuration and should survive a deploy; the COUNT is a live fact
@@ -2608,9 +2735,12 @@ export async function run(h: {
     // 4 free ⇒ the three shards every check below counts on; only (1b) moves them
     let boxCap = 4;
     let boxRunning = 0;
+    // the job ids the box says it is running (server.ts#renewReportedHelperClaims) — empty, as an
+    // idle daemon sends it, everywhere but (5r)
+    let boxRuns: string[] = [];
     const beat = async (): Promise<void> => {
       if (beatBox) await hpost("/api/helper/device", { deviceId: SHARDBOX, name: SHARD_NAME, mode: "active", load: 0.1,
-        running: boxRunning, maxParallelSuites: boxCap, features: ["audit-shard"] });
+        running: boxRunning, maxParallelSuites: boxCap, features: ["audit-shard"], runs: boxRuns });
       await hpost("/api/helper/device", { deviceId: DEVICE, name: DEVICE_NAME, mode: "active", load: 0.1 });
     };
     const boxJobs = async (): Promise<HelperJobs> =>
@@ -2896,6 +3026,70 @@ export async function run(h: {
         lateLapsed.status === 409 && afterLapse.lapsed.some((l) => l.id === ids[2] && l.name === SHARD_NAME)
           && (await newRepoRows()).filter((r) => r.mainSha === lapseSha).length === 1 && (await liveRepo()) === null,
         `${lateLapsed.status} lapsed=${JSON.stringify(afterLapse.lapsed.map((l) => l.id))} rows=${(await newRepoRows()).filter((r) => r.mainSha === lapseSha).length}`);
+
+      // (5r) RENEWED WHILE REPORTED, LAPSED WHEN SILENT (server.ts#renewReportedHelperClaims). Measured
+      // 2026-11-06, nightly 08:26: three shards withdrawn at the 60 min claim deadline after 3 454–3 474 s
+      // while the workhorse was up and running them. (5) above is the beat that does NOT name its job —
+      // that claim lapsed on time. Here the box names all three shards on every beat, past the 20 s
+      // window; then it reports two and falls silent with the third still out.
+      // MUTATION: drop the renewal call in the device door ⇒ all three lapse at 20 s ⇒ the first check
+      // is red; renew by a whole claim window instead of HELPER_FRESH_MS ⇒ the silent shard holds ~20 s
+      // past its last beat ⇒ the second check is red.
+      const rowsBeforeRenew = (await newRepoRows()).length;
+      const renewLane = await openLane(REPO, "shardrenew");
+      await driveMerge(renewLane, renewLane.branch);
+      const renewSha = headOf();
+      await Bun.sleep(1500);
+      const renewClaims = await claimAll(ids);
+      boxRuns = [...ids];
+      await Bun.sleep(23_000);        // past the 20 s claim window every shard was granted
+      const held = repoJobs(await boxJobs());
+      const claimedAts = renewClaims.bodies.map((b) => b.job?.claimedAt);
+      check("(K11) RENEWED WHILE REPORTED: 23 s into a 20 s claim window the three shards the box names on its beat are still its claims, under their first claimedAt, and no row exists",
+        renewClaims.statuses.every((st) => st === 200) && held.length === 3
+          && held.every((j, i) => j.claim?.name === SHARD_NAME && j.claim.claimedAt === claimedAts[i]
+            && j.claim.expiresAt > j.claim.claimedAt + 20_000)
+          && !(await newRepoRows()).some((r) => r.mainSha === renewSha),
+        `claims=${renewClaims.statuses} held=${JSON.stringify(held.map((j) => [j.shard, j.claim]))}`);
+      await report(ids[0]!, { exitCode: 0, fails: [], tail: "PASS  one ok\nALL PASS" });
+      await report(ids[1]!, { exitCode: 0, fails: [], tail: "PASS  two ok\nALL PASS" });
+      beatBox = false;
+      const silentAt = Date.now();
+      const renewRow = (await waitNewRepoRows(rowsBeforeRenew + 1, 30_000)).find((r) => r.mainSha === renewSha);
+      const renewLapse = (await boxJobs()).lapsed.find((l) => l.id === ids[2] && l.claimedAt === claimedAts[2]);
+      check("(K11) …AND LAPSES WHEN SILENT: the box stops beating with shard 3/3 out, and that shard lapses within seconds — the row is unknown and names it",
+        renewRow?.result === "unknown" && (renewRow.reason ?? "").includes("shard 3/3 lapsed")
+          && shardLine(renewRow) === "1:green:1:0:0,2:green:1:0:0,3:unknown:null:null:null"
+          && !!renewLapse && renewLapse.expiredAt > (claimedAts[2] ?? Infinity) + 20_000
+          && renewLapse.expiredAt - silentAt < 10_000,
+        `silentAt=${silentAt} lapse=${JSON.stringify(renewLapse)} row=${JSON.stringify(renewRow).slice(0, 400)}`);
+      beatBox = true;
+      boxRuns = [];
+
+      // (5s) A SHARD STOPPED BY THE OWNER'S SHUTDOWN LEADS THE ROW (checker D1, Schritt 1 Bericht 1).
+      // The nightly is sharded on the workhorse, and a sharded row lists its shards as "shard k/n
+      // (name): …" — so the phrase an unsharded row begins with ((K7b)) stood in the middle. Here
+      // shards 1 and 3 are green and 2 reports the daemon's shutdown body. Not a nightly, so the row
+      // promises no next evening ((T.again) has the nightly).
+      // MUTATION: join the shard list as before in server.ts#shardedAuditRowOf ⇒ the reason begins
+      // "shard 2/3" ⇒ red.
+      const rowsBeforeStop = (await newRepoRows()).length;
+      const stopLane = await openLane(REPO, "shardstop");
+      await driveMerge(stopLane, stopLane.branch);
+      const stopSha = headOf();
+      await Bun.sleep(1500);
+      const stopClaims = await claimAll(ids);
+      await report(ids[0]!, { exitCode: 0, fails: [], tail: "PASS  one ok\nALL PASS" });
+      await report(ids[2]!, { exitCode: 0, fails: [], tail: "PASS  three ok\nALL PASS" });
+      const stopReport = await report(ids[1]!,
+        { exitCode: null, reason: "shutdown", tail: "stopped by shutdown of this machine after 3s — nothing was measured" });
+      const stopRow = (await waitNewRepoRows(rowsBeforeStop + 1, 30_000)).find((r) => r.mainSha === stopSha);
+      check("(K11) A SHARD STOPPED BY SHUTDOWN: the row is unknown and its reason BEGINS \"stopped by shutdown\", names shard 2/3 and the box, and promises no next evening for a run that is no nightly",
+        stopClaims.statuses.every((st) => st === 200) && stopReport.ok && stopRow?.result === "unknown" && stopRow.checks === null
+          && (stopRow.reason ?? "").startsWith(`stopped by shutdown — shard 2/3 (${SHARD_NAME}): ${SHARD_NAME} was shut down after`)
+          && !(stopRow.reason ?? "").includes("next evening") && stopRow.remote?.reason === "shutdown"
+          && (stopRow.shards ?? []).map((x) => x.result).join(",") === "green,unknown,green",
+        `claims=${stopClaims.statuses} report=${stopReport.status} row=${JSON.stringify(stopRow).slice(0, 500)}`);
 
       // (K11b/c/d) CO-RESIDENCE — did a SIBLING shard of this same audit hold an overlapping window on
       // the SAME machine (server.ts#shardCoResidence)? Derived from the two instants the run already

@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { auditShardsLine, bigUnitsArg, bigUnitsOf, candidateOf, decide, diffPaths, helperEnv, helperOf, helperRun, hiddenLayerOf,
-  mainAuditOf, mainVerdict, mergeBaseOf, mergeCheck, namesInTree, pushCandidate, redOf, runOnHelper } from "./merge-check";
+  jobsOf, mainAuditOf, mainVerdict, mergeBaseOf, mergeCheck, namesInTree, pushCandidate, redOf, runOnHelper, zeitlimitOf } from "./merge-check";
 import { repairProofOf } from "./repair-proof";
 import { unitTestCommand } from "./unit-tests";
 
@@ -539,6 +539,76 @@ describe("redOf: ein roter Check nennt seine roten Prüfungen", () => {
     const r = redOf(out());
     expect(r.fails).toEqual([]);
     expect(r.why).toBe("rot: local");
+  });
+});
+
+// Mangel 214: `local` lief über drei Tage auf sein Limit zu, und sichtbar wurde es erst als rc=124 ohne einen FAIL.
+// Ein grüner Check sagt jetzt, welcher Job knapp am Limit lief, und ein roter nennt das Zeitlimit beim Namen.
+describe("zeitlimitOf: ein Job nahe am Limit warnt, bevor er es erreicht", () => {
+  test("ein grüner Job ab 80 % seines Limits ist knapp, einer darunter nicht", () => {
+    const jobs = jobsOf(["job local rc=0 ms=2200000 limit=2700000", "job gate rc=0 ms=300000 limit=900000",
+      "job a1 rc=0 ms=1440000 limit=1800000"].join("\n"));
+    expect(jobs[0]).toEqual({ name: "local", rc: 0, ms: 2200000, limitMs: 2700000 });
+    expect(zeitlimitOf(jobs)).toEqual({ knapp: ["local 2200 von 2700 s", "a1 1440 von 1800 s"], erreicht: [] });
+  });
+  test("eine Zeile von vor dem Feld limit= wird gelesen und warnt nie", () => {
+    const jobs = jobsOf("job local rc=0 ms=2690000\njob gate rc=124 ms=900000");
+    expect(jobs.map((j) => j.limitMs)).toEqual([undefined, undefined]);
+    expect(zeitlimitOf(jobs)).toEqual({ knapp: [], erreicht: ["gate"] });
+  });
+  test("ein roter Check am Zeitlimit sagt es zuerst, mit dem Limit, und behält seine fail-Zeile", () => {
+    const out = ["job local rc=124 ms=2715000 limit=2700000", "job gate rc=0 ms=2000 limit=900000",
+      "fail local (fail) a test that never finished", "merge-check red 2716000 — local"].join("\n");
+    expect(redOf(out).why).toBe("rot: Zeitlimit local nach 2700 s (rc=124, der Rest ungemessen) · local — (fail) a test that never finished");
+    expect(redOf(["job local rc=1 ms=1000 limit=2700000", "merge-check red 1000 — local"].join("\n")).why).toBe("rot: local");
+  });
+  // Prüfung Bericht 2, D2: der Runner ruft `timeout -k 15`; lebt ein Job 15 s nach dem TERM noch (Aufräumen unter Last),
+  // schickt timeout KILL und endet mit 137. Am Limit ist das dasselbe Zeitlimit; ein 137 weit vor dem Limit ist es nicht.
+  test("ein Job, den timeout nach dem TERM noch töten musste (rc=137 am Limit), heißt ebenso Zeitlimit", () => {
+    const out = ["job local rc=137 ms=2715000 limit=2700000", "merge-check red 2800 — local"].join("\n");
+    expect(redOf(out).why).toBe("rot: Zeitlimit local nach 2700 s (rc=137, der Rest ungemessen) · local");
+    expect(zeitlimitOf(jobsOf("job a1 rc=137 ms=60000 limit=1800000\njob a2 rc=137 ms=60000"))).toEqual({ knapp: [], erreicht: [] });
+  });
+  test("der Runner schreibt das Limit in die Job-Zeile, und ein Job, den timeout beendet, hat rc=124", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mc-zeitlimit-"));
+    try {
+      const sh = readFileSync(join(import.meta.dir, "merge-check-run.sh"), "utf8");
+      const run = /^run\(\) \{\n[\s\S]*?\n\}\n/m.exec(sh)?.[0];
+      expect(run).toBeTruthy();
+      const script = `now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time*1000'; }\nRUN=${dir}; SCRATCH=${dir}; JOB_TIMEOUT_S=900\n${run}`
+        + `run quick 9 "true"\nrun slow 9 "sleep 5" 1\n`;
+      const r = Bun.spawnSync(["sh", "-c", script]);
+      expect(r.exitCode).toBe(0);
+      const jobs = jobsOf(readFileSync(join(dir, "jobs"), "utf8"));
+      expect(jobs.map((j) => [j.name, j.rc, j.limitMs])).toEqual([["quick", 0, 900000], ["slow", 124, 1000]]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  // Mangel 172: ein Job, den timeout beendet, kommt nicht bis zum `cleanup` seiner Testkits; ihre tmux-Server lösen sich aus der
+  // Prozessgruppe und blieben stehen, bis irgendwann ein neues Kit startet (server/branches-testkit.ts#raeumeToteLaeufe). Am
+  // Workhorse ist das der nächste Merge-Check, also stehen sie dazwischen. Der Runner räumt darum nach jedem Job.
+  test("ein Job, den timeout beendet, lässt keinen tmux-Server seines Testkits zurück", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mc-tmux-rest-"));
+    let server = 0;
+    try {
+      const sh = readFileSync(join(import.meta.dir, "merge-check-run.sh"), "utf8");
+      const run = /^run\(\) \{\n[\s\S]*?\n\}\n/m.exec(sh)?.[0];
+      // wie ein Testkit: ein Socket-Ordner /tmp/fbr-<pid des Laufs>-…, ein abgelöster tmux-Server darin, dann hängt der Lauf
+      const kit = `d=$(mktemp -d /tmp/fbr-$$-XXXX); TMUX_TMPDIR=$d tmux -L probe new-session -d "sleep 600"`
+        + ` && TMUX_TMPDIR=$d tmux -L probe display-message -p "#{pid}" > ${dir}/server; sleep 30`;
+      const script = `now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time*1000'; }\nRUN=${dir}; SCRATCH=${dir}; JOB_TIMEOUT_S=900\n${run}`
+        + `run haengt 9 '${kit}' 2\n`;
+      const r = Bun.spawnSync(["sh", "-c", script], { cwd: join(import.meta.dir, "..") });
+      expect(r.exitCode).toBe(0);
+      server = Number(readFileSync(join(dir, "server"), "utf8").trim());
+      expect(server).toBeGreaterThan(0);
+      expect(jobsOf(readFileSync(join(dir, "jobs"), "utf8")).map((j) => [j.name, j.rc])).toEqual([["haengt", 124]]);
+      let lebt = true;
+      try { process.kill(server, 0); } catch { lebt = false; }
+      expect(lebt).toBe(false);
+    } finally {
+      if (server) try { process.kill(server, "SIGKILL"); } catch { /* schon weg */ }
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

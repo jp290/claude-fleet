@@ -44,7 +44,7 @@ import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
 import { K15_START_LIVE_MUTANTS, runK15StartLiveDom } from "./k15-start";
-import { K15_START_MUTANTS, runK15StartDom } from "./k15-start-dom";
+import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
 
 // THE CUT OF e897fa95 (docs/messungen/2026-10-10-ci-inventur.md, card 5; the verdicts per call site in
 // its .tsv). This unit was the suite's most expensive one (1606 s in the full preview of 2026-10-11),
@@ -552,6 +552,21 @@ async function activityDom(sourceRoot: string): Promise<void> {
 // mutant of EACH family, starting at the k-th. A family that grows (k15 start: 1 412 s on 19.10.,
 // 2 797 s on 24.10.) grows every slice alike, so no table weight has to follow it. The
 // check lines are the ones the rigs had; each slice says its PROBE in one line of its own.
+// THE K15 START MUTANTS RUN ONLY THE CASES THAT JUDGE THEIR CLAIM (Mangel 147): the walk had run every case before
+// the mutated claim's, each on a fresh page with a fresh fixture, so those cases decided nothing and cost ~100 s per
+// mutant. Which cases a mutant runs, and why they are vouched for, is e2e/k15-start-dom.ts#planK15Mutants.
+export async function k15StartMutants(sourceRoot: string, mutants: readonly K15StartMutant[],
+  run: typeof runK15StartDom = runK15StartDom): Promise<void> {
+  for (const { mutant: m, cases } of await planK15Mutants(sourceRoot, mutants, run)) {
+    try {
+      const hit = (await run(sourceRoot, undefined, { widths: [m.width ?? 1200], mutate: m, ...(cases ? { cases } : {}) }))[0];
+      check(`k15 start DOM mutant: ${m.name} turns red: ${m.claim.slice(0, 60)}`, hit?.claims[m.claim] === false, JSON.stringify(hit?.facts ?? null).slice(0, 600));
+    } catch (error) {
+      probeFailed(`k15 start DOM mutant — ${m.name}`, error);
+    }
+  }
+}
+
 export async function runMutants(k: number, n: number): Promise<void> {
   if (!DOM_MUTANTS) return;
   const sourceRoot = dirname(realpathSync(`${ROOT}/node_modules`));
@@ -625,14 +640,7 @@ export async function runMutants(k: number, n: number): Promise<void> {
       probeFailed(`leiste DOM mutant — ${m.name}`, error);
     }
   }
-  for (const m of mine(K15_START_MUTANTS)) {
-    try {
-      const hit = (await runK15StartDom(sourceRoot, undefined, { widths: [m.width ?? 1200], mutate: m }))[0];
-      check(`k15 start DOM mutant: ${m.name} turns red: ${m.claim.slice(0, 60)}`, hit?.claims[m.claim] === false, JSON.stringify(hit?.facts ?? null).slice(0, 600));
-    } catch (error) {
-      probeFailed(`k15 start DOM mutant — ${m.name}`, error);
-    }
-  }
+  await k15StartMutants(sourceRoot, mine(K15_START_MUTANTS));
   for (const m of mine(K15_START_LIVE_MUTANTS)) {
     try {
       const r = await runK15StartLiveDom({ base: BASE, token: TOKEN, repo: REPO, sourceRoot, mutate: m });

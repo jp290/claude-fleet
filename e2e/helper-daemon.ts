@@ -693,6 +693,61 @@ export async function run(h: {
       && /skipUnits\/domMutants/.test(scopeGot.tail ?? "") && !scopeAsked.some((p) => p.includes("bundle")),
     `asked=${JSON.stringify(scopeAsked)} report=${JSON.stringify(scopeGot)?.slice(0, 300)}`);
 
+  // (HD.down) FROM THE SHUTDOWN SIGNAL ON, NO NEW JOB (checker, Schritt 1 Bericht 1). The signal
+  // handler reports the runs it holds and the process ends up to SHUTDOWN_REPORT_CAP_MS later; before,
+  // the poll loop went on inside that window and a freed slot could claim a job that then lapsed.
+  // (a) a tick after the signal asks the fleet nothing at all. (b) a claim that was on the wire when
+  // the signal came (the stub sets the flag while answering it) runs nothing and is reported
+  // `shutdown` — no bundle asked. The claim in the stub's list is the precondition that the run got
+  // that far. MUTATION: drop the `st.goingDown` return in daemon.ts#tick ⇒ (a) asks /api/helper/device
+  // ⇒ red; drop the one in daemon.ts#work ⇒ (b) asks for the bundle and reports no shutdown ⇒ red.
+  const downAsked: string[] = [];
+  let downReport: { jobId?: string; exitCode?: number | null; reason?: string } | null = null;
+  let downListed = false;
+  const downSt: { offUntil: number; lastMode: string; goingDown?: boolean } = { offUntil: 0, lastMode: "", goingDown: true };
+  const downStub = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    const path = new URL(req.url).pathname;
+    downAsked.push(path);
+    if (path === "/api/helper/device") return Response.json({ desiredMode: "active" });
+    if (path === "/api/helper/jobs") {
+      const jobs = downListed ? [] : [{ id: "down-e2e", kind: "audit", repo: "/r", main: "main", branches: [], covers: 1,
+        claim: null, localRunning: false }];
+      downListed = true;
+      return Response.json({ jobs });
+    }
+    if (path === "/api/helper/claim") {
+      downSt.goingDown = true;                  // the owner's shutdown, while this claim is answered
+      return Response.json({ job: { id: "down-e2e", kind: "audit", repo: "/r", main: "main", mainSha: "a".repeat(40) } });
+    }
+    if (path === "/api/helper/result") { downReport = await req.json(); return Response.json({ result: "unknown" }); }
+    return new Response("not found", { status: 404 });
+  } });
+  const downWork = mkdtempSync(`${tmpdir()}/fleet-hd-down-`);
+  const downCfg = loadConfig("/x", { fleetUrl: `http://127.0.0.1:${downStub.port}`, token: "t", deviceId: "abcdefgh", name: "n",
+    workDir: downWork }, 0o600);
+  const downLog = console.log;
+  let afterSignal: string[] = [];
+  console.log = () => {};
+  try {
+    await tick(downCfg, downSt);
+    afterSignal = [...downAsked];
+    downSt.goingDown = false;
+    await tick(downCfg, downSt);
+    for (let i = 0; i < 100 && downReport === null; i++) await Bun.sleep(50);
+    await Bun.sleep(200);
+  } finally {
+    console.log = downLog;
+    downStub.stop(true);
+    rmSync(downWork, { recursive: true, force: true });
+  }
+  const downGot = downReport as { jobId?: string; exitCode?: number | null; reason?: string } | null;
+  check("(HD.down) after the shutdown signal a tick asks the fleet nothing — no beat, no job list, no claim",
+    afterSignal.length === 0, JSON.stringify(afterSignal));
+  check("(HD.down) a claim answered after the signal runs nothing: reported `shutdown` with no exit code, no bundle asked, no run dir left",
+    downAsked.includes("/api/helper/claim") && downGot?.jobId === "down-e2e" && downGot.reason === "shutdown"
+      && downGot.exitCode === null && !downAsked.some((p) => p.includes("bundle")),
+    `asked=${JSON.stringify(downAsked)} report=${JSON.stringify(downGot)}`);
+
   check("(HD) the tail and the trail id are taken exactly the way the portal asks a human to take them",
     tailOf("a\nb\nc\nd", 2) === "c\nd" && trailIdOf(`noise ${TRAIL} more`) === TRAIL
       && trailIdOf("no trail here") === undefined,

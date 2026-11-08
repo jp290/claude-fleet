@@ -5,7 +5,7 @@ import { perfRebuild } from "./perfmarks";
 import { initQueue, taskText, briefByMain, taskTextBusy, taskTextWaiters, qShell, qPick, qView, qDetailKey, taskCardFull, loadTaskTexts, ProgramDigest, programsPoll, programsList, programsStale, loadPrograms, programMark, qGroupOf, qFirstLine, taskSourceLabel, qWaveProjectionKey, qLaneKey, qLaneJoinOf, renderQueueDetail, qSelect, renderQueue, openQueue, setQueueTreeOn, invalidateQueueList, setProgramsPoll, setProgramsStale, setQueueDetailKey } from "./queue";
 import { initFieldPerf } from "./fieldperf";
 import { pasteText } from "./paste";
-import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, BriefSetup, boardBody, boardOpen, termLimitOn, setTermLimit, boardFolds, outline, ReviewFinding, mergeWatch, mergePending, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, gateInfo, postLandLive, meterSuites, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, bundleStaleInfo, ErrorsInfo, errorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setDeployGapInfo, setBundleStaleInfo, setMachineState, MachineStateView, takeFxAfterPaint } from "./board";
+import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, BriefSetup, boardBody, boardOpen, termLimitOn, setTermLimit, boardFolds, outline, ReviewFinding, mergeWatch, mergePending, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, gateInfo, postLandLive, meterSuites, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, bundleStaleInfo, ErrorsInfo, errorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setMeterChecks, setDeployGapInfo, setBundleStaleInfo, setMachineState, MachineStateView, takeFxAfterPaint } from "./board";
 import { initComposer, compEl, compOpts, compTray, compFiles, live, liveOn, setComposerSize, growComposer, reshapeSurface, mountComposer, renderParkHint, renderHeldHint, renderFrageHint, renderTarget, cacheTtlFor, tickCacheAge, renderComposerOpts, buildTray, setLive, renderChips, serverClock, cacheAge, CACHE_TTL_MS, promptPlaceholder, optChoices, stageOpt, unstageOpt, applyOpt, setOptsAnywhere } from "./composer";
 import { initBot, botOn, syncBot, botReapply, isBotPage } from "./bot";
 import { initDevices, devdlg, devbtn, closeDevDlg, devIsOpen, renderDevBtn, renderDevDlg, devicesSection, helperDevicesInfo, deviceOnlineMs, type HelperDeviceInfo, setDeviceSnapshot } from "./devices";
@@ -74,7 +74,7 @@ import {
   codexCliSnapshotFrom, codexCliUnknown, compareCodexCli, type CodexCliSnapshot,
   instanceSourceFrom, instanceBandText, type InstanceSource,
   type GitInfo, type InstanceLink, type LaneAnchor, type PostLandAuditInfo, type PostLandAuditLiveInfo,
-  type SuiteOfferRow, type SubscriptionUsage, type SubscriptionWindow,
+  type SuiteOfferRow, type CheckRunRow, type SubscriptionUsage, type SubscriptionWindow,
 } from "./protocol";
 // the list-on-the-left / thing-in-full-on-the-right window shared by review, picker, queue and
 // the outcome feed. Chrome only — every renderer below still owns its own rows and data.
@@ -8395,7 +8395,7 @@ async function readSessions(): Promise<void> {
       // digest only (id/status/title/createdAt) — the binding lives on GET /api/programs
       programs?: ProgramDigest[];
       postLandAudit?: PostLandAuditInfo | null; postLandAuditLive?: PostLandAuditLiveInfo | null;
-      gate?: GateInfo | null; suiteOffers?: SuiteOfferRow[]; errors?: ErrorsInfo | null;
+      gate?: GateInfo | null; suiteOffers?: SuiteOfferRow[]; checkRuns?: CheckRunRow[]; errors?: ErrorsInfo | null;
       // step 12: the board's three machine lines, as the server reads them (server.ts#machineStateView).
       // Absent on an older server: the section is not drawn, nothing is invented.
       machineState?: MachineStateView | null;
@@ -8482,6 +8482,7 @@ async function readSessions(): Promise<void> {
     // the window travels WITH the rows (server.ts, the /api/sessions projection). Absent rows means
     // absent window, and the reset to null is the honest state — not the last window we happened to see.
     setMeterSuites(data.suiteOffers ?? []);
+    setMeterChecks(data.checkRuns ?? []);
     // the meter is the one gate surface that is always on screen, so it paints from the poll itself
     renderSuiteMeter();
     renderDevBtn();

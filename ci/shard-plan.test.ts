@@ -3,6 +3,7 @@
 // als Scheiben auf allen. Jeder andere Lauf schneidet wie vorher.
 import { describe, expect, test } from "bun:test";
 import { DOM_MUTANT_SLICES, mutantSlice, SHARD_UNITS, shardPlan, unitsOfRun } from "../e2e/ctx";
+import { planOverLimitNote } from "../server/audit-nacht";
 
 const slices = SHARD_UNITS.filter((u) => u.mutantsOf === "dom").map((u) => u.unit);
 const weight = new Map(SHARD_UNITS.map((u) => [u.unit, u.seconds]));
@@ -27,6 +28,20 @@ describe("der Nachtlauf verteilt die dom-Mutanten", () => {
       for (const u of family) perShard.set(plan.get(u)!, (perShard.get(plan.get(u)!) ?? 0) + weight.get(u)!);
       expect(Math.max(...perShard.values())).toBeLessThanOrEqual(total / 2);
     }
+  });
+
+  // 4.11.: die Gewichte vom 24.10. legten Scheibe 3 und 4 auf Shard 4, der verfiel; die drei anderen liefen durch.
+  test("bei so vielen Shards wie Scheiben liegt jede Scheibe auf ihrem eigenen Shard", () => {
+    const plan = shardPlan(DOM_MUTANT_SLICES, undefined, true);
+    expect(new Set(slices.map((s) => plan.get(s))).size).toBe(DOM_MUTANT_SLICES);
+  });
+
+  // Prüfung Bericht 3, X3: die Gewichte gehen in den Satz des Planers (575cb37ce). Mit den 2 760 s von vor 0bfb7eae5
+  // sagte er jede Nacht „no split into 4 fits“ an einem Helfer mit dem Standardlimit 3 600 s, und das war falsch.
+  test("der Nachtlauf auf vier Shards passt in das Standardlimit eines Helfers, also sagt der Planer nichts", () => {
+    const plan = shardPlan(4, undefined, true), perShard = [0, 0, 0, 0];
+    for (const u of unitsOfRun(true)) perShard[plan.get(u.unit)! - 1]! += u.seconds;
+    expect(planOverLimitNote(perShard, 3600, "workhorse")).toBeNull();
   });
 });
 

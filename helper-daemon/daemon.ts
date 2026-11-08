@@ -943,15 +943,16 @@ const startingJobs = new Set<string>();
 // THE PORT BANDS this process's runs hold (portBand): taken in `work` in the same synchronous step
 // that picks it, given back in its `finally`.
 const heldBands = new Set<number>();
-function start(cfg: HelperConfig, job: JobView): void {
+function start(cfg: HelperConfig, job: JobView, st: LoopState): void {
+  if (st.goingDown) return;
   runningJobs++;
   startingJobs.add(job.id);
-  void work(cfg, job)
+  void work(cfg, job, st)
     .catch((e) => onFault(e, `job ${job.id}`))
     .finally(() => { runningJobs--; startingJobs.delete(job.id); });
 }
 
-async function work(cfg: HelperConfig, job: JobView): Promise<void> {
+async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<void> {
   const claimRes = await api(cfg, "/api/helper/claim",
     { method: "POST", body: JSON.stringify({ jobId: job.id, deviceId: cfg.deviceId }) });
   const claimed = await bodyOf<{ job?: ClaimedJob }>(claimRes);
@@ -962,6 +963,14 @@ async function work(cfg: HelperConfig, job: JobView): Promise<void> {
     return;
   }
   const j = claimed.job;
+  // A CLAIM THAT CAME BACK AFTER THE SHUTDOWN SIGNAL (checker, Schritt 1 Bericht 1): its POST was on
+  // the wire when the owner switched the machine off, so the signal's report may have reached the
+  // fleet before the claim did and been refused. Say it again now that the claim is ours, and run
+  // nothing: the process ends within SHUTDOWN_REPORT_CAP_MS and the claim would only lapse.
+  if (st.goingDown) {
+    await api(cfg, "/api/helper/result", { method: "POST", body: JSON.stringify(shutdownBody(j.id, 0)) }).catch(() => {});
+    return;
+  }
   // THE ONE KIND THAT IS ABOUT THIS PROCESS rather than about a tree to measure. It parts here,
   // before a run directory exists: an update leaves a TREE behind on purpose (it is the thing the
   // link will point at), and the run-dir belt below is built to throw its clone away.
@@ -1156,6 +1165,30 @@ async function work(cfg: HelperConfig, job: JobView): Promise<void> {
 // "could not be started", is deliberately NOT sent — 126/127 is already read by the server's shared
 // classifier (server.ts#remoteVerdictOf), and one function deciding what an exit code means is
 // worth more than a second opinion travelling beside it.
+// THE OWNER'S SHUTDOWN (direction „[Zitat entfernt]“, step 1): the owner switches this machine
+// off when he wants, and his shutdown is never held up. A run it cuts off used to end as a lapse on
+// the fleet ("claimed it and reported nothing") an hour and a half later; now the daemon says, while
+// it goes down, that the run was stopped by the shutdown — `reason: "shutdown"`, no exit code, so the
+// fleet reads it as measured nothing (server/audit-nacht.ts) and repeats the nightly next evening.
+// Bounded: every report goes out at once and the whole step ends after the cap, answered or not.
+export const SHUTDOWN_REPORT_CAP_MS = 3_000;
+export function shutdownBody(jobId: string, ranMs: number): Record<string, unknown> {
+  return { jobId, exitCode: null, reason: "shutdown",
+    tail: `stopped by shutdown of this machine after ${Math.max(0, Math.round(ranMs / 1000))}s — nothing was measured` };
+}
+// how many reports the fleet answered with 2xx inside the cap
+export async function reportShutdown(runs: ReadonlyMap<string, { since: number }>,
+  send: (body: Record<string, unknown>) => Promise<Response>, capMs = SHUTDOWN_REPORT_CAP_MS,
+  now = Date.now()): Promise<number> {
+  if (!runs.size) return 0;
+  const sends = [...runs].map(([id, r]) => send(shutdownBody(id, now - r.since)).then((res) => (res.ok ? 1 : 0), () => 0));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<number[]>((done) => { timer = setTimeout(() => done([]), capMs); });
+  const answered = await Promise.race([Promise.all(sends), cap]);
+  clearTimeout(timer);
+  return answered.reduce((a, b) => a + b, 0);
+}
+
 export async function report(cfg: HelperConfig, j: ClaimedJob, exitCode: number | null, note: string,
   logPath?: string, clonedSha?: string, artifacts: ArtifactRow[] = [],
   timedOutMs?: number): Promise<void> {
@@ -1395,9 +1428,12 @@ export function pruneRuns(workDir: string, keepRuns: number, active: ReadonlySet
 }
 
 // --- the loop ----------------------------------------------------------------------------------
-interface LoopState { offUntil: number; lastMode: string }
+// `goingDown`: the shutdown signal came (main). From then on no tick asks the fleet anything and no
+// job starts — the up to SHUTDOWN_REPORT_CAP_MS before the process ends are no time to claim one.
+interface LoopState { offUntil: number; lastMode: string; goingDown?: boolean }
 
 export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
+  if (st.goingDown) return;
   const load1 = loadavg()[0] ?? 0;
   // THE `off` PATH RETURNS BEFORE `api()` IS EVER REACHED. Everything that could make this machine
   // unavailable is decided here, from local facts, precisely so that being off costs no request at
@@ -1424,6 +1460,12 @@ export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
       // Sent from the TOP of the tick, before anything below is claimed, so `running` is always the
       // count the claim that follows was decided against and never a figure from mid-decision.
       running: runningJobs, maxParallelSuites: cfg.maxParallelSuites,
+      // …and the limit after which this machine ends a suite: the server holds a run's planned shards against it
+      // (server.ts#notePlanOverLimit), so a plan that cannot fit is said before it lapses
+      suiteTimeoutSec: cfg.suiteTimeoutSec,
+      // …and WHICH jobs those are: the fleet keeps a claim named here alive past its first deadline
+      // (server.ts#renewReportedHelperClaims). A run this process no longer holds is not in the map.
+      runs: [...inFlight.keys()],
       ...(disk ? { disk } : {}),
       ...(daemonSha ? { daemonSha } : {}),
       ...(cfg.instanceDir ? { instance: await instanceOf(cfg.instanceDir) } : {}),
@@ -1481,7 +1523,7 @@ export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
   // slot at once rather than one per poll — and one that arrives with one slot left takes one job.
   // A listed daemon-update overrides the slice: alone, and only on an empty machine (jobsToStart).
   const open = jobsToStart(list.jobs ?? [], free, runningJobs, new Set([...startingJobs, ...inFlight.keys()]));
-  for (const j of open) start(cfg, j);
+  for (const j of open) start(cfg, j, st);
 }
 
 // ONE DOOR FOR A FAULT, and it is shared for a reason this slice created: a DETACHED job can now
@@ -1516,15 +1558,29 @@ async function main(): Promise<never> {
   log(`helper-daemon up: ${cfg.name} (${cfg.deviceId}) → ${cfg.fleetUrl}, poll ${cfg.pollSec}s, work ${cfg.workDir}`
     + `, running ${daemonSha ? daemonSha.slice(0, 8) : "an unversioned copy (no git checkout around this file)"} from ${import.meta.dir}`);
   // dying by a signal, the daemon passes it on to its runs' groups first, then dies by it itself, so
-  // the unit's restart policy reads the same ending as before the groups existed
+  // the unit's restart policy reads the same ending as before the groups existed. In between it tells
+  // the fleet, once and inside SHUTDOWN_REPORT_CAP_MS, that each run was stopped by the shutdown
+  // (reportShutdown) — the switch of every run is pulled FIRST, so a suite the kill ends reports no
+  // red of its own. A second signal ends the process at once. From the signal on, the loop takes no
+  // new job (`goingDown`), and a run whose claim is still being answered is reported too
+  // (startingJobs): its claim may already stand on the fleet, and work() says it again if it does.
+  const st: LoopState = { offUntil: 0, lastMode: "" };
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
     process.on(sig, () => {
-      for (const g of liveGroups) { try { process.kill(-g, sig); } catch { /* group gone */ } }
       process.removeAllListeners(sig);
-      process.kill(process.pid, sig);
+      st.goingDown = true;
+      const runs = new Map<string, { since: number; abort?: AbortController }>(inFlight);
+      for (const id of startingJobs) if (!runs.has(id)) runs.set(id, { since: Date.now() });
+      for (const r of runs.values()) r.abort?.abort();
+      for (const g of liveGroups) { try { process.kill(-g, sig); } catch { /* group gone */ } }
+      void reportShutdown(runs, (body) => fetch(new URL("/api/helper/result", cfg.fleetUrl).toString(), {
+        method: "POST", headers: { "x-fleet-helper-token": cfg.token, "content-type": "application/json" },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(SHUTDOWN_REPORT_CAP_MS) }))
+        .then((n) => { if (runs.size) log(`${sig}: told the fleet ${n} of ${runs.size} run(s) were stopped by shutdown`); },
+          () => { /* the shutdown goes on */ })
+        .finally(() => process.kill(process.pid, sig));
     });
   }
-  const st: LoopState = { offUntil: 0, lastMode: "" };
   for (;;) {
     try {
       await tick(cfg, st);

@@ -39,12 +39,16 @@ function zweiFleets() {
 const umgebung = (f: Fixture, name: string, cmd: string): Record<string, string> => ({ FLEET_HUB_REMOTE: "hub", FLEET_REPO_DIR: f.repo,
   FLEET_MACHINE: name, FLEET_POSTLAND_AUDIT_CMD: cmd });
 const reihe = (f: Fixture): string => join(f.state, "post-land-audits.jsonl");
-// ein Land auf dieser Fleet; Antwort-Index 0 ist das Land, 1 die Frage nach dem Tip-Audit, 2 das Warten auf die Ledger-Zeile
-async function landeUndAuditiere(f: Fixture, name: string, e: Record<string, string>, branch: string) {
+// ein Land auf dieser Fleet; Antwort-Index 0 ist das Land, 1 die Frage nach dem Tip-Audit, 2 das Warten auf die Ledger-Zeile.
+// `hub`: das Leben endet erst, wenn das Siegel dieser Maschine im Hub liegt. Der Server schiebt es NACH der Ledger-Zeile
+// (server.ts#sealPushAfter); ein Leben, das an der Zeile endete, beendete den Server oft mitten im Push, und der Test las einen
+// leeren Hub — auf dem Mac jedes Mal, wo git langsamer startet als auf dem WH (Mängel 255, gemessen 7.11.).
+async function landeUndAuditiere(f: Fixture, name: string, e: Record<string, string>, branch: string, hub?: string) {
   const [made] = await life(f, [post("/api/branches", { repo: f.repo, name: branch })], e);
   commitIn(String(made?.body.path), `${branch}.txt`, branch);
   return life(f, [post("/api/branches/land", { repo: f.repo, branch: `branch/${branch}`, subject: branch, unchecked: true }),
-    post("/api/repos/audit-tip", {}), { until: reihe(f), ms: 20_000 }, get("/api/post-land-audits")], e);
+    post("/api/repos/audit-tip", {}), { until: reihe(f), ms: 20_000 }, get("/api/post-land-audits"),
+    ...(hub ? [{ until: join(hub, "refs/notes/fleet/seal", name), ms: 20_000 }] : [])], e);
 }
 
 describe("derselbe Baum über WH-Land und Hub-Push, genau einmal voll auditiert", () => {
@@ -52,7 +56,7 @@ describe("derselbe Baum über WH-Land und Hub-Push, genau einmal voll auditiert"
     const { wh, mac, hub } = zweiFleets();
     const a = attrappe(wh.state);
     const eWh = umgebung(wh, "wh", a.cmd);
-    const [landed, tipWh, , audits] = await landeUndAuditiere(wh, "wh", eWh, "gleicher-baum");
+    const [landed, tipWh, , audits] = await landeUndAuditiere(wh, "wh", eWh, "gleicher-baum", hub);
     expect(landed?.status).toBe(200);
     expect(tipWh?.body).toMatchObject({ queued: true });
     expect((audits?.body.audits as { result: string }[]).map((r) => r.result)).toEqual(["green"]);
@@ -277,8 +281,8 @@ describe("F5: kein Siegel auf dem falschen Baum, und eine Abrechnung führt nie 
 
 describe("R1: auch ein Server MIT Audit-Befehl holt die Siegel für den Deploy frisch", () => {
   test("Hub weg, ein früher geholtes Mac-Siegel deckt den Baum: das Tor öffnet nicht (409), es reiht den eigenen Audit ein", async () => {
-    const { wh, mac } = zweiFleets();
-    const [, , , audits] = await landeUndAuditiere(mac, "mac", umgebung(mac, "mac", attrappe(mac.state).cmd), "r-eins");
+    const { wh, mac, hub } = zweiFleets();
+    const [, , , audits] = await landeUndAuditiere(mac, "mac", umgebung(mac, "mac", attrappe(mac.state).cmd), "r-eins", hub);
     expect((audits?.body.audits as { result: string }[])[0]?.result).toBe("green");
     sh(mac.repo, "push", "-q", "hub", "main");
     sh(wh.repo, "fetch", "-q", "hub");
@@ -375,7 +379,7 @@ describe("ein Deploy-Tor ohne eigenen Audit-Befehl (der WH seit dem Audit-Schalt
   const ohneBefehl = (f: Fixture, name: string): Record<string, string> => ({ FLEET_HUB_REMOTE: "hub", FLEET_REPO_DIR: f.repo, FLEET_MACHINE: name });
   async function macAuditiert(rot: boolean) {
     const { wh, mac, hub } = zweiFleets();
-    const [, , , audits] = await landeUndAuditiere(mac, "mac", umgebung(mac, "mac", attrappe(mac.state, rot).cmd), "vom-mac");
+    const [, , , audits] = await landeUndAuditiere(mac, "mac", umgebung(mac, "mac", attrappe(mac.state, rot).cmd), "vom-mac", hub);
     expect((audits?.body.audits as { result: string }[]).map((r) => r.result)).toEqual([rot ? "red" : "green"]);
     sh(mac.repo, "push", "-q", "hub", "main");
     sh(wh.repo, "fetch", "-q", "hub");

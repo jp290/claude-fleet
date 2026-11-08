@@ -1,5 +1,5 @@
 import { nearestRank, validPerfRecord, validFieldRow, PERF_BATCH_MAX, PERF_BODY_MAX, PERF_ROTATE_BYTES, type FieldRow, type PerfRecord } from "./src/protocol";
-import type { Workplaces, WorkplaceRepo, WorkplaceRow, WorkplaceChecks, WorktreeDistance, WorkplaceStand, WorkplaceGitComparison, WorkplaceRemote, DeployGap, DeployLand, FactReason, BranchCheckView, BranchesRepoView, BranchesView, BranchView } from "./src/protocol";
+import type { Workplaces, WorkplaceRepo, WorkplaceRow, WorkplaceChecks, WorktreeDistance, WorkplaceStand, WorkplaceGitComparison, WorkplaceRemote, DeployGap, DeployLand, FactReason, BranchCheckView, BranchesRepoView, BranchesView, BranchView, CheckRunRow } from "./src/protocol";
 import { renderSessionAgents, contextPartId, contextPackGroup, laneExitLiveBauAct, type SessionAgents, type SessionAgentsInput, type SessionAgentsPart, SESSION_AGENTS_LIMIT } from "./session-agents";
 import { resolveSessionPlan, harnessFamilie, ROLLE_WORT, SESSION_BLOCKS, CLAUDE_CODE_MESSUNG, CLAUDE_CODE_ZEILEN, FLEET_BYTES_JE_TOKEN, type ClaudeCodeRolle, type PlanOrt, type PlanBytes, type PlanPackInstanz, type SessionPlan, type SessionPlanBaustein, type SessionRole } from "./session-blocks";
 import { modelLabel } from "./src/modelname";
@@ -11,6 +11,9 @@ import { createClaudeQuotaReader } from "./server/usage";
 import { realSeatGateFrom, realSeatRefusal } from "./server/echte-sitze";
 import { hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
 import { bunInstall, installStand, starteInstall } from "./server/branch-install";
+import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, shutdownReason, type NightlyMemo } from "./server/audit-nacht";
+import { plannedShardSeconds } from "./server/plan-gewicht";
+import { handRunsIn } from "./server/handlaeufe";
 import { faellig, liesAbnahme, mitAbnahme, ohneAbnahme, schreibAbnahme, vonLebt, vonSitz } from "./server/abnahme-instanz";
 import { kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
 import { rechteDerTuer, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
@@ -9012,6 +9015,28 @@ async function checkoutBranchWorktree(repo: string, branch: string, harness: Har
 const ownMergeCheck = (repo: string): boolean => existsSync(`${repo}/ci/merge-check.ts`);
 const hasMergeCheck = (repo: string): boolean => ownMergeCheck(repo) || confirmedCheck(repoChecks, repo) !== null;
 const branchCheckRuns = new Map<string, { tip: string; startedAt: number }>();
+// …and every running check the suite meter does not know of (server/handlaeufe.ts, Mangel 54): the merge checks
+// above and the hand band runs, for the board's "Checks" block. Read at most every CHECK_RUNS_EVERY_MS, because
+// the hand runs cost one git call per repo and this rides the 2 s poll.
+const CHECK_RUNS_EVERY_MS = 5_000;
+let checkRunsCache: { at: number; rows: CheckRunRow[] } | null = null;
+async function checkRunsView(now: number): Promise<CheckRunRow[]> {
+  if (checkRunsCache && now - checkRunsCache.at < CHECK_RUNS_EVERY_MS) return checkRunsCache.rows;
+  // both run on the helper the check talks to over ssh; with one registered helper device that is its name, so the
+  // board draws its machine glyph — with none or several, the word "helper", never a guess between them
+  const devices = [...helperDevices.values()];
+  const helper = devices.length === 1 ? devices[0]!.name : "helper";
+  const rows: CheckRunRow[] = [...branchCheckRuns].map(([key, r]) => {
+    const [repo = "", branch = ""] = key.split("\n");
+    return { kind: "merge check" as const, repo: basename(repo), branch, at: r.startedAt, where: helper, what: r.tip.slice(0, 8) };
+  });
+  for (const repo of await branchRepos()) {
+    const common = await gitRead(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
+    if (common.code === 0 && common.out) rows.push(...handRunsIn(common.out, basename(repo), helper));
+  }
+  checkRunsCache = { at: now, rows };
+  return rows;
+}
 const branchLanding = new Set<string>(); // repos with a charge in flight: one at a time per repo
 async function mergeCheckRows(repo: string): Promise<unknown[]> {
   const common = await gitRead(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
@@ -35061,7 +35086,9 @@ interface PostLandAuditShard {
   // reason the unknown row printed (post-land-audits.jsonl at 18b6a8c3, 373d2a96, f6c50aea: red rows
   // whose unreported shards stood `unknown`, ms/ran null, with no word why). Absent on a shard that
   // reported, and on every row written before the field existed — "not recorded", never "it ran".
-  unmeasured?: NonNullable<AuditShardSlot["closed"]>["why"];
+  // `shutdown`: the shard reported, but its helper's machine was shut down while it ran, so it measured nothing
+  // and a nightly owes its run again (server/audit-nacht.ts#nightlyMemoOf), whatever the row's result.
+  unmeasured?: NonNullable<AuditShardSlot["closed"]>["why"] | "shutdown";
   // CO-RESIDENCE — which SIBLING shards of this same audit held an overlapping window on the SAME
   // host. Derived, never sensed: the claim and report instants are already on the run, and the row
   // keeps each shard's DURATION (`ms`) plus the run's outer span, from which the PAIRWISE question
@@ -35394,7 +35421,7 @@ function auditQuietFreeAt(at: number): number {
 //   · auditKnownRepos — the repos the nightly tick asks, with their integration branch: every repo a
 //     cover or a row named. A repo nobody ever audited has no night to keep.
 const auditLastFull = new Map<string, number>();
-const auditLastNightly = new Map<string, { at: number; mainSha: string }>();
+const auditLastNightly = new Map<string, NightlyMemo>();
 const auditKnownRepos = new Map<string, { repo: string; main: string }>();
 // …and the two facts only the board's nightly line needs (STEP 12): when the clock last QUEUED this
 // repo's night (a night the clock queued and nobody measured is a lapse; a night it did not queue was
@@ -35406,8 +35433,9 @@ function noteAuditClock(row: PostLandAuditRow): void {
   auditKnownRepos.set(canon, { repo: row.repo, main: row.main });
   if (row.proportional === true || row.zusammengesetzt === true) return;
   if (measuredGreen(row) || row.result === "red") auditLastFull.set(canon, Math.max(auditLastFull.get(canon) ?? 0, row.at));
+  // the row's `measured` decides whether the next evening repeats it (server/audit-nacht.ts)
   if (row.trigger === "nightly" && row.at >= (auditLastNightly.get(canon)?.at ?? 0))
-    auditLastNightly.set(canon, { at: row.at, mainSha: row.mainSha });
+    auditLastNightly.set(canon, nightlyMemoOf(row));
   if (row.trigger === "nightly" && row.at >= (lastNightlyAuditRows.get(canon)?.at ?? 0)) lastNightlyAuditRows.set(canon, row);
 }
 // the last QUIET line the drain printed — see the wait lines in drainPostLandAudits
@@ -35562,8 +35590,9 @@ async function settleQueuedFromSeals(repo: string, trigger: AuditTrigger | undef
 // Not a second scheduler: it decides nothing but "is tonight's run of this repo queued yet", writes
 // at most one cover per repo per night, and hands everything else to auditCadenceOf through the drain.
 // Per known repo with an audit command: the newest slot has passed, no nightly was queued or written
-// since it, and the integration tip is not the last nightly's tip (main moved). A missed slot (the
-// server was down at 02:00) is caught up at the next tick — once.
+// since it, and the integration tip is not the last nightly's tip (main moved) or the last nightly
+// measured nothing (stopped by a shutdown, lapsed: server/audit-nacht.ts#nightlyOwed). A missed slot
+// (the server was down at the hour) is caught up at the next tick — once.
 async function auditClockTick(now = Date.now()): Promise<void> {
   if (!AUDIT_HELPER_ONLY) return;
   const slot = auditNightlySlot(now);
@@ -35574,11 +35603,13 @@ async function auditClockTick(now = Date.now()): Promise<void> {
     if (last && last.at >= slot) continue;
     const head = await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${main}^{commit}`);
     if (head.code !== 0 || !/^[0-9a-f]{40,64}$/.test(head.out)) continue;
-    if (last?.mainSha === head.out) { auditNightlyUnchangedAt.set(canon, now); continue; }
+    // not owed past the check above = main did not move and the last nightly measured: step 12's "nothing changed"
+    if (!nightlyOwed(last, slot, head.out)) { auditNightlyUnchangedAt.set(canon, now); continue; }
     enqueueAuditCover(repo, main, { branch: NIGHTLY_AUDIT_BRANCH, mainAfter: head.out, at: now, nightly: true });
     auditLastNightly.set(canon, { at: now, mainSha: head.out });
     auditNightlyQueuedAt.set(canon, now);
-    audit("postland_audit", undefined, `nightly ${basename(repo)} ${main}@${head.out.slice(0, 8)}: main moved since the last nightly — queued the full run with dom and its mutants`);
+    audit("postland_audit", undefined, `nightly ${basename(repo)} ${main}@${head.out.slice(0, 8)}: ${last?.mainSha === head.out
+      ? "the last nightly measured nothing" : "main moved since the last nightly"} — queued the full run with dom and its mutants`);
     queued = true;
   }
   if (queued) savePostLandAuditQueue();
@@ -35790,6 +35821,10 @@ interface AuditShardRun {
   // and a later claim from a device that cannot honour a non-empty scope is refused.
   scope?: { skipUnits?: string[]; domMutants?: true };
   quellen?: SiegelQuelle[]; // the seals the scope's skipped units stand on (pruef-siegel)
+  // THE PLAN THAT CANNOT FIT (Mangel 147): read once after the scope freezes (notePlanOverLimit), the
+  // sentence when a shard's planned work is longer than its helper's suiteTimeoutSec; null when it fits
+  // or cannot be told. On the live view before the run ends and on its row unless the row is green.
+  planNote?: string | null;
 }
 const auditShardRuns = new Map<string, AuditShardRun>(); // repo toplevel -> its open sharded run
 // the first claim's bundle build, shared: a daemon with three free slots POSTs three claims in one
@@ -35887,6 +35922,7 @@ const DEVICE_CAP_LEN = 24;
 // suites a machine may run — that decision is entirely the other machine's — but a bound on a
 // number that arrives over the wire and is then compared against another one.
 const DEVICE_SLOTS_MAX = 64;
+const SUITE_TIMEOUT_MAX_SEC = 7 * 24 * 3600; // a week: a typo on the other machine cannot describe an endless suite
 // ONLINE/OFFLINE IS DERIVED, NEVER STORED — the same reading that makes a claim expire. There is no
 // "offline" event anywhere in this system, only a heartbeat that stopped arriving, and this is the
 // window that separates the two.
@@ -35923,6 +35959,7 @@ interface HelperDevice {
   // reading) — the board draws no number rather than one this server made up.
   disk?: { freeBytes: number; totalBytes: number };
   diskAt?: number; // when that pair arrived: a helper that stops beating keeps its last pair, and the board must know how old it is
+  suiteTimeoutSec?: number;  // the limit after which that machine ends a suite (helper-daemon/daemon.ts), its own word
   lastWakeAt?: number;       // when a magic packet last LEFT this box for it. Not "it woke up" — see sendWakeFrame
   features?: string[];       // what the daemon's CODE says it can do (AUDIT_SHARD_FEATURE) — replaced on every beat
 }
@@ -35934,7 +35971,7 @@ const helperDevices = new Map<string, HelperDevice>();
 // so a plain lastSeen touch (the claim paths) can spread this over the stored row without erasing
 // the last real report.
 type HelperHeartbeat = { mode?: DeviceMode; load?: number; capabilities?: string[]; daemonSha?: string;
-  maxParallelSuites?: number; running?: number; features?: string[]; instance?: HelperInstance; repos?: HelperReposReading;
+  maxParallelSuites?: number; running?: number; suiteTimeoutSec?: number; features?: string[]; instance?: HelperInstance; repos?: HelperReposReading;
   disk?: { freeBytes: number; totalBytes: number }; diskAt?: number };
 function validHelperInstance(value: unknown): value is HelperInstance {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -37559,7 +37596,7 @@ function postLandAuditLiveView(): PostLandAuditLiveInfo | null {
     : shardRun
       ? { phase: "running", repo: basename(shardRun.repo), main: shardRun.main, mainSha: shardRun.mainSha,
           startedAt: shardRun.firstClaimAt, covers: shardRun.covers.map((c) => c.branch),
-          sharded: { n: shardRun.n, shards: shardRun.shards.map((s) => ({ k: s.k,
+          sharded: { n: shardRun.n, ...(shardRun.planNote ? { note: shardRun.planNote } : {}), shards: shardRun.shards.map((s) => ({ k: s.k,
             // an expired claim without a result is a lapse the next sweep books — not running any more
             state: s.result ? "reported" as const : s.closed || (s.claim && s.claim.expiresAt <= now) ? "closed" as const
               : s.claim ? "running" as const : "open" as const,
@@ -37573,7 +37610,31 @@ function postLandAuditLiveView(): PostLandAuditLiveInfo | null {
 }
 
 // --- THE REMOTE HELPER PORTAL: the moving parts ------------------------------------------------
-// Ordered the way the job moves: expire → kick → claim (bundle) → download → result.
+// Ordered the way the job moves: renew → expire → kick → claim (bundle) → download → result.
+
+// THE RENEWAL: an audit claim (whole or shard) lives on while its own device says, on its heartbeat,
+// that it is still running that job (`runs`, helper-daemon/daemon.ts#tick). Measured 2026-11-06,
+// nightly 08:26: shards 1, 2 and 4 were withdrawn at the 60 min claim deadline after 3 454–3 474 s
+// while the workhorse was up and running them, and the row went unknown for want of a few minutes.
+// The claim window was guarding a VANISHED helper, never a slow one, and this keeps exactly that
+// guard: a renewal reaches only HELPER_FRESH_MS past the beat that carried it, so a helper that goes
+// silent lapses one freshness window after its last beat (or at its first deadline, whichever is
+// later), and a beat that does not name the job renews nothing. It never shortens and never revives:
+// inside the first window nothing changes, and an expired claim stays expired. The run's own ceiling
+// is the daemon's suiteTimeoutSec, which kills a hung suite there and reports it.
+function renewReportedHelperClaims(deviceId: string, runs: ReadonlySet<string>, now: number): number {
+  const until = now + HELPER_FRESH_MS;
+  const renew = (c: { deviceId: string; expiresAt: number }, id: string): boolean => {
+    if (c.deviceId !== deviceId || !runs.has(id) || now >= c.expiresAt || c.expiresAt >= until) return false;
+    c.expiresAt = until;
+    return true;
+  };
+  let n = 0;
+  for (const c of helperClaims.values()) if (renew(c, c.id)) n++;
+  for (const run of auditShardRuns.values())
+    for (const s of run.shards) if (s.claim && !shardTerminal(s) && renew(s.claim, s.jobId)) n++;
+  return n;
+}
 
 // The lapse sweep. It books what helperClaimOf already decided — that is the split, and it is the
 // reason a dead or slow sweep cannot strand a job: the DECISION is time, the BOOKKEEPING is this.
@@ -39074,8 +39135,10 @@ function remoteVerdictOf(exitCode: number | null): { result: "green" | "red" | "
 // code — would make a NEWER daemon's whole verdict hostage to an annotation, and the daemon is the
 // side that updates first on this rail (a daemon-update job lands long before a deploy here).
 // Absent reads as "the machine did not say", which is exactly what an unreadable value means.
-type HelperNoMeasureReason = "timeout" | "could-not-start";
-const HELPER_NO_MEASURE_REASONS: readonly HelperNoMeasureReason[] = ["timeout", "could-not-start"];
+// `shutdown` crosses it too: the daemon sends it when its machine is shut down under a run
+// (helper-daemon/daemon.ts#reportShutdown), and the row then says so (server/audit-nacht.ts).
+type HelperNoMeasureReason = "timeout" | "could-not-start" | "shutdown";
+const HELPER_NO_MEASURE_REASONS: readonly HelperNoMeasureReason[] = ["timeout", "could-not-start", "shutdown"];
 interface HelperNoMeasure { reason?: HelperNoMeasureReason; timeoutMs?: number }
 function helperNoMeasureOf(body: Record<string, unknown> | null, exitCode: number | null): HelperNoMeasure {
   const raw = body?.reason;
@@ -39313,9 +39376,12 @@ async function helperResult(body: Record<string, unknown> | null): Promise<Respo
   // malformed sha stored as though it were one would be worse than the absence it replaced.
   const clonedSha = typeof body?.clonedSha === "string" && /^[0-9a-f]{40}$/.test(body.clonedSha)
     ? body.clonedSha : undefined;
-  const { result, reason } = remoteVerdictOf(exitCode); // the SHARED classifier — see remoteVerdictOf
+  const verdict = remoteVerdictOf(exitCode); // the SHARED classifier — see remoteVerdictOf
+  const { result } = verdict;
   const measured = result !== "unknown";
   const now = Date.now();
+  const reason = !measured && helperNoMeasureOf(body, exitCode).reason === "shutdown"
+    ? shutdownReason(claim.name, now - claim.claimedAt, claim.trigger === "nightly") : verdict.reason;
   const row: PostLandAuditRow = {
     at: now, startedAt: claim.claimedAt, ms: now - claim.claimedAt,
     repo, main: claim.main, mainSha: claim.mainSha, result, ...(reason ? { reason } : {}),
@@ -39515,6 +39581,7 @@ async function claimAuditShard(repo: string, k: number, n: number, deviceId: str
     run.scope ??= sealed.scope;
     if (sealed.quellen.length && !run.quellen) run.quellen = sealed.quellen;
   }
+  if (run.planNote === undefined) { run.planNote = null; void notePlanOverLimit(run, deviceId).catch((e: unknown) => logError("notePlanOverLimit", e)); }
   if (Object.keys(run.scope).length && !takesScope)
     return json({ error: `this run's shards are planned with ${JSON.stringify(run.scope)}, and this device's last heartbeat`
       + ` did not declare "${AUDIT_SKIP_UNITS_FEATURE}" — its shard would plan over other units` }, 409);
@@ -39553,14 +39620,18 @@ async function reportAuditShard(run: AuditShardRun, slot: AuditShardSlot, body: 
   const trail = typeof body?.trail === "string" && body.trail.trim() ? body.trail.trim().slice(0, 120) : undefined;
   const clonedSha = typeof body?.clonedSha === "string" && /^[0-9a-f]{40}$/.test(body.clonedSha)
     ? body.clonedSha : undefined;
-  const { result, reason } = remoteVerdictOf(exitCode);
+  const verdict = remoteVerdictOf(exitCode);
+  const { result } = verdict;
+  const noMeasure = helperNoMeasureOf(body, exitCode);
+  const reason = result === "unknown" && noMeasure.reason === "shutdown"
+    ? shutdownReason(c.name, now - c.claimedAt, run.trigger === "nightly") : verdict.reason;
   slot.result = {
     deviceId: c.deviceId, name: c.name, claimedAt: c.claimedAt, reportedAt: now,
     exitCode, result, ...(reason ? { reason } : {}), tail, ...(fails !== undefined ? { fails } : {}),
     ...(trail ? { trail } : {}), ...(clonedSha ? { clonedSha } : {}),
     // same cast argument as helperResult's: only a non-null, non-skip, non-126/127 code is measured
     checks: result !== "unknown" ? postLandAuditChecks(tail, exitCode as number, fails) : null,
-    noMeasure: helperNoMeasureOf(body, exitCode),
+    noMeasure,
   };
   slot.claim = null;
   audit("helper_result", undefined,
@@ -39683,6 +39754,19 @@ function shardCoResidence(slots: AuditShardSlot[]): Map<number, ShardCoResidence
   return out;
 }
 // THE MERGE (the rules and why: AuditShardRun). Pure over the run.
+// Before the run's shards finish: does its plan fit the limit of the helper that took its first shard? The weights
+// are the run's own tree (server/plan-gewicht.ts), the scope the frozen one. A daemon that does not report its
+// limit, a tree without a plan, or a run already gone: no sentence.
+async function notePlanOverLimit(run: AuditShardRun, deviceId: string): Promise<void> {
+  const limit = helperDevices.get(deviceId)?.suiteTimeoutSec;
+  if (limit === undefined) return;
+  const load = await plannedShardSeconds(run.repo, run.mainSha, run.n, run.scope);
+  const note = load ? planOverLimitNote(load, limit, helperDeviceName(deviceId)) : null;
+  if (!note || auditShardRuns.get(run.repo) !== run) return;
+  run.planNote = note;
+  audit("postland_audit", undefined, `${basename(run.repo)} ${run.main}@${run.mainSha.slice(0, 8)} on ${run.n} shards: ${note}`);
+  saveState();
+}
 function shardedAuditRowOf(run: AuditShardRun, now: number, jobId: string | undefined): PostLandAuditRow {
   const n = run.n;
   const coResident = shardCoResidence(run.shards);
@@ -39699,8 +39783,13 @@ function shardedAuditRowOf(run: AuditShardRun, now: number, jobId: string | unde
   // unknown: every shard that is not green. red: every shard that measured NOTHING (closed, or reported
   // unknown) — a red row must still tell "skipped on purpose" from "the helper delivered nothing".
   const unmeasured = run.shards.filter((s) => s.result?.result !== "green" && s.result?.result !== "red").map(why);
-  const reason = result === "unknown" ? run.shards.filter((s) => s.result?.result !== "green").map(why).join("; ")
-    : result === "red" && unmeasured.length ? unmeasured.join("; ") : undefined;
+  // a shard stopped by the owner's shutdown leads the row, as on an unsharded one (server/audit-nacht.ts)
+  // — a red row too: its stopped shard's „[Zitat entfernt]“ stands once, and the row owes that run
+  // (nightlyMemoOf reads the shard's `unmeasured: "shutdown"` below)
+  const measuredWhy = result === "unknown" ? shardedUnknownReason(run.shards.filter((s) => s.result?.result !== "green").map(why))
+    : result === "red" && unmeasured.length ? shardedUnknownReason(unmeasured) : undefined;
+  // the plan said beforehand that a shard could not fit: a row that is not green says it after what happened
+  const reason = run.planNote && result !== "green" ? [measuredWhy, run.planNote].filter(Boolean).join("; ") : measuredWhy;
   // ms = FIRST CLAIM to LAST RESULT. The first claim is read off the shards (the run is opened a
   // microtask before its opener's claim is stamped); a run with a shard that never reported ends now.
   const claimTimes = run.shards.flatMap((s) => (s.result ? [s.result.claimedAt]
@@ -39745,7 +39834,8 @@ function shardedAuditRowOf(run: AuditShardRun, now: number, jobId: string | unde
       ...(s.result?.name ?? s.closed?.name ? { name: s.result?.name ?? s.closed?.name } : {}),
       ...(s.result?.trail ? { trail: s.result.trail } : {}),
       // whatever the row's result: a red row is where a sibling-closed shard lives
-      ...(!s.result && s.closed ? { unmeasured: s.closed.why } : {}),
+      ...(!s.result && s.closed ? { unmeasured: s.closed.why }
+        : s.result?.noMeasure.reason === "shutdown" ? { unmeasured: "shutdown" as const } : {}),
       // spread, not `?? undefined`: a shard with no window must leave the key OUT, and an EMPTY
       // `with` must stay on the row (it is the measured "disjoint", not a missing measurement)
       ...(coResident.has(s.k) ? { coResident: coResident.get(s.k)! } : {}),
@@ -39922,6 +40012,15 @@ async function handleHelperRoute(req: Request, url: URL): Promise<Response | nul
       reported.disk = { freeBytes: v.freeBytes as number, totalBytes: v.totalBytes as number };
       reported.diskAt = Date.now();
     } else { reported.disk = undefined; reported.diskAt = undefined; }
+    // …and THE SUITE LIMIT, which the nightly's planner holds its shards against (notePlanOverLimit)
+    {
+      const v = (body as Record<string, unknown> | null)?.suiteTimeoutSec;
+      if (v !== undefined) {
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 60 || v > SUITE_TIMEOUT_MAX_SEC)
+          return json({ error: `suiteTimeoutSec must be an integer between 60 and ${SUITE_TIMEOUT_MAX_SEC}` }, 400);
+        reported.suiteTimeoutSec = v;
+      }
+    }
     // THE FEATURE LIST — the daemon code's own word about what it can run (AUDIT_SHARD_FEATURE). NOT
     // sticky, unlike every field above: a heartbeat without it CLEARS it, so a daemon rolled back to a
     // tree that predates a feature stops being offered that feature's jobs on its next beat. An
@@ -39932,7 +40031,14 @@ async function handleHelperRoute(req: Request, url: URL): Promise<Response | nul
     reported.features = Array.isArray(body?.features)
       ? (body.features as string[]).map((f) => printableShort(f, DEVICE_CAP_LEN)).filter(Boolean).slice(0, DEVICE_CAPS_KEEP)
       : undefined;
+    // THE JOBS IT IS RUNNING (renewReportedHelperClaims). Not stored on the row: it acts once, on
+    // this beat's claims, and the next beat says it again or the renewal stops.
+    if (body?.runs !== undefined && (!Array.isArray(body.runs) || body.runs.length > DEVICE_SLOTS_MAX
+      || body.runs.some((r) => typeof r !== "string")))
+      return json({ error: `runs must be an array of at most ${DEVICE_SLOTS_MAX} job ids` }, 400);
     const d = setHelperDevice(deviceId, name, reported);
+    if (Array.isArray(body?.runs) && body.runs.length)
+      renewReportedHelperClaims(deviceId, new Set(body.runs as string[]), Date.now());
     await saveStateNow();
     // `device` keeps its exact old shape plus optional fields, so a pre-stage-A client reads it
     // unchanged; `desiredMode` is the RESOLVED pull value (never undefined) and is the one field
@@ -49437,6 +49543,8 @@ if (existsSync(file)) {
             ...(typeof d.maxParallelSuites === "number" && Number.isInteger(d.maxParallelSuites)
               && d.maxParallelSuites > 0 && d.maxParallelSuites <= DEVICE_SLOTS_MAX
               ? { maxParallelSuites: d.maxParallelSuites } : {}),
+            ...(typeof d.suiteTimeoutSec === "number" && Number.isInteger(d.suiteTimeoutSec)
+              && d.suiteTimeoutSec >= 60 && d.suiteTimeoutSec <= SUITE_TIMEOUT_MAX_SEC ? { suiteTimeoutSec: d.suiteTimeoutSec } : {}),
             ...(typeof d.lastWakeAt === "number" && Number.isFinite(d.lastWakeAt) ? { lastWakeAt: d.lastWakeAt } : {}),
             ...(Array.isArray(d.features)
               ? { features: d.features.filter((f): f is string => typeof f === "string").slice(0, DEVICE_CAPS_KEEP) }
@@ -56495,6 +56603,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // say. Sight, not control: see the verify GATE region for why nothing here reaps or runs.
         gate: gateView(),
         suiteOffers: suiteOffersView(pollNow),
+        // the running merge checks and hand runs, which the suite meter knows no other way (Mangel 54)
+        checkRuns: await checkRunsView(pollNow),
         // the helper device register — the owner's ONLY view of the machines that take work off this box.
         // OMITTED WHEN EMPTY, for the same budget reason as attentionOpen; rides this poll because the panel
         // is drawn beside the gate line. Row sizes MEASURED, ceiling HELPER_DEVICE_KEEP: server-narrativ-archiv.md#fetch-get-apisessions

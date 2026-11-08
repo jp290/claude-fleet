@@ -471,7 +471,8 @@ export interface PostLandAuditLiveInfo {
     // claim, and `shards` is one entry per k of n. `running` = a live claim, `open` = nobody holds it
     // yet, `closed` = it will produce no result (lapsed, unclaimed, or a sibling already ruled green
     // out). A run between two claims has no claim at all and is still THIS run, not a wait.
-    sharded?: { n: number; shards: { k: number; state: "reported" | "running" | "open" | "closed"; device: string | null }[] };
+    // `note`: the planner's sentence when a shard's planned work is longer than its helper's limit (server.ts#notePlanOverLimit)
+    sharded?: { n: number; note?: string; shards: { k: number; state: "reported" | "running" | "open" | "closed"; device: string | null }[] };
   } | null;
   // lands whose audit has not begun: coalesced into the NEXT run, and today indistinguishable from
   // "no audit planned" on every surface. `at` is when the land queued them. `hold`: this box would
@@ -988,6 +989,9 @@ export interface BranchSeenView { at: number; head: string; via: "cookie" | "bea
 // a „[Zitat entfernt]“ at exactly that tip — then `passt` is false.
 export interface BranchLandView { sha: string; at: number; subject: string; points: string[]; passt: boolean; checked: boolean; form: "squash" | "commits";
   zusage?: boolean }
+/** a check run the suite meter knows no other way (server/handlaeufe.ts, Mangel 54): a merge check started through the
+ *  branch door, or a hand band run (ci/band-run.sh) while its Mac half runs. `repo` is the repo's folder name. */
+export interface CheckRunRow { kind: "merge check" | "hand run"; repo: string; branch: string; at: number; where: string; what: string }
 export interface BranchCheckView { state: "none" | "running" | "green" | "red" | "stale" | "uncheckable"; at: number | null; why: string | null }
 export interface BranchView {
   branch: string; name: string; base: string | null; head: string;

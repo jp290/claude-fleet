@@ -14,7 +14,7 @@
 // The one exception: lands waiting for the same post-land run are that one run, so one ball.
 
 import { CHECK_KIND } from "./board-words";
-import type { PostLandAuditLiveInfo, SuiteOfferRow } from "./protocol";
+import type { CheckRunRow, PostLandAuditLiveInfo, SuiteOfferRow } from "./protocol";
 
 export type MeterStation = "wait" | "run" | "helper" | "done";
 export const METER_STATIONS: readonly MeterStation[] = ["wait", "run", "helper", "done"];
@@ -47,6 +47,9 @@ export interface MeterBall {
   runs?: number;
   // the lane's full derived title, for the tooltip — the name carries only its cut
   title?: string | null;
+  // A SENTENCE THE RUN OWES BEFORE IT ENDS: a sharded audit whose plan cannot fit its helper's limit
+  // (server.ts#notePlanOverLimit). Its own field, because `what` is cut and a "main@…" what is not drawn.
+  note?: string;
 }
 export type MeterLock = "free" | "held" | "overdue" | "parked" | "stale" | "unknown" | null;
 export interface Meter { balls: MeterBall[]; lock: MeterLock }
@@ -81,6 +84,8 @@ export interface MeterInput {
   offers: SuiteOfferRow[];
   devices: MeterDevice[];
   slots: MeterSlot[];
+  // the running merge checks and hand band runs (server.ts#checkRunsView, Mangel 54); absent = none reported
+  checks?: readonly CheckRunRow[];
 }
 
 // Auto fleet branches end in four hex after either a timestamp or a date and task slug, so
@@ -159,6 +164,8 @@ export function meterKind(kind: string): { label: string; title: string } {
     case "post-land check": return { label: CHECK_KIND.afterLand, title: "Checks main again after a land." };
     case "queued check run": return { label: CHECK_KIND.queued, title: "This check run waits for the shared lock." };
     case "gate script": return { label: CHECK_KIND.gateScript, title: "A gate script (clean-review, security, claude-gate) that a session handed to a helper device." };
+    case "merge check": return { label: CHECK_KIND.mergeCheck, title: "Checks a branch's change against main before it lands (ci/merge-check.ts)." };
+    case "hand run": return { label: CHECK_KIND.handRun, title: "A suite run a session started by hand on a helper band (ci/band-run.sh)." };
     default: return { label: CHECK_KIND.run, title: "A check run of no reported kind." };
   }
 }
@@ -284,6 +291,16 @@ export function suiteMeter(inp: MeterInput): Meter {
       title: titleOf(slot) });
   }
 
+  // MERGE CHECKS AND HAND RUNS (Mangel 54: the board showed nothing while checks ran): both run on
+  // another machine and reach Fleet by no other road, so each is a ball at `helper`, owned by the session whose
+  // checkout carries its branch.
+  for (const c of inp.checks ?? []) {
+    const slot = inp.slots.find((s) => s.branch === c.branch)?.id ?? null;
+    balls.push({ key: `${c.kind}:${c.repo}:${c.branch}:${c.at}`, station: "helper", slot,
+      name: slot === null ? c.branch : nameOf(slot, null, c.branch), branch: c.branch, kind: c.kind,
+      what: c.what, where: c.where, tone: "plain", at: c.at, expect: null, title: titleOf(slot) });
+  }
+
   if (auditRuns?.sharded) {
     // A SHARDED HELPER RUN (server.ts#postLandAuditLiveView) is the helpers' work from its first
     // claim to its row, also BETWEEN two claims, when no device holds a shard: drawing it as a run
@@ -299,7 +316,9 @@ export function suiteMeter(inp: MeterInput): Meter {
     const where = names(["running"]).join(", ") || auditHeld?.device || names(["reported", "closed"]).join(", ") || "helper";
     balls.push({ key: "audit:run", station: "helper", slot: null, name: "post-land check", branch: auditRuns.main,
       kind: "post-land check", what: `${auditRuns.main ?? "main"}${sha ? `@${sha}` : ""} · ${reported}/${sh.n} parts done`,
-      where, tone: "plain", at: auditRuns.startedAt ?? 0, expect: null, runs: running });
+      // a plan that cannot fit its helper's limit (server.ts#notePlanOverLimit) is said before a shard lapses
+      where, tone: sh.note ? "warn" : "plain", at: auditRuns.startedAt ?? 0, expect: null, runs: running,
+      ...(sh.note ? { note: sh.note } : {}) });
   } else if (auditRuns) {
     const sha = (auditRuns.mainSha ?? "").slice(0, 8);
     const tree = `${auditRuns.main ?? "main"}${sha ? `@${sha}` : ""}`;

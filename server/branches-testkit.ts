@@ -133,7 +133,7 @@ export function branchTestkit() {
   }
   // Ein Server, der auf einem Port lauscht und lebt, bis `stop` ihn beendet (server/nachbar.drive.ts): zwei davon sind zwei Fleets,
   // die einander über HTTP erreichen. `log` ist alles, was er auf stdout und stderr schrieb.
-  const served: { stop: () => Promise<void> }[] = [];
+  const served: { stop: () => Promise<void>; kill: () => void }[] = [];
   async function serve(f: Fixture, extra: Record<string, string> = {}): Promise<{ port: number; url: string; log: () => string; stop: () => Promise<void>;
     call: (path: string, init?: { method?: string; body?: unknown; owner?: boolean; self?: string; headers?: Record<string, string> }) => Promise<Answer> }> {
     const env: Record<string, string> = {};
@@ -159,7 +159,7 @@ export function branchTestkit() {
       await Bun.sleep(50);
     }
     const stop = async () => { proc.kill("SIGTERM"); await Promise.race([proc.exited, Bun.sleep(3000)]); proc.kill("SIGKILL"); };
-    served.push({ stop });
+    served.push({ stop, kill: () => proc.kill("SIGKILL") });
     const url = `http://127.0.0.1:${port}`;
     const call = async (path: string, init: { method?: string; body?: unknown; owner?: boolean; self?: string; headers?: Record<string, string> } = {}) => {
       const res = await fetch(`${url}${path}`, { method: init.method ?? (init.body === undefined ? "GET" : "POST"),
@@ -170,9 +170,12 @@ export function branchTestkit() {
     };
     return { port, url, log: () => out + err, stop, call };
   }
-  async function cleanupServers(): Promise<void> { for (const x of served) await x.stop(); }
+  // JEDER Server, und zwar jetzt (Mangel 183a): `void cleanupServers()` schickte nur dem ersten sein SIGTERM, bevor `cleanup` zurückkam,
+  // die übrigen starben erst mit der Elternwache (server/eltern-wache.ts) nach dem Testlauf, und ein Server, der beim Beenden seinen
+  // Zustand sicherte, schrieb ihn in den eben gelöschten Ordner zurück (gesehen 07.11.: fleet-branches-*/f2/state mit fleet.json).
+  // SIGKILL, weil hier niemand mehr den Zustand liest; ein Test, der ein geordnetes Ende braucht, ruft `stop` selbst.
   function cleanup(): void {
-    void cleanupServers();
+    for (const x of served) x.kill();
     for (const sock of sockets) Bun.spawnSync(["tmux", "-L", sock, "kill-server"], { env: { ...process.env, TMUX_TMPDIR: SOCKETS } });
     rmSync(TMP, { recursive: true, force: true });
     rmSync(SOCKETS, { recursive: true, force: true });

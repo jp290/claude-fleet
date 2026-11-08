@@ -58,7 +58,8 @@ export async function sendeAnNachbar(a: { nachbarn: Nachbarn; fleet: string; von
     const neighbour = { fleet: n.name, status: null };
     if (code === "UnexpectedRedirect")
       return { ok: false, status: 502, neighbour, error: `neighbour "${n.name}" answered with a redirect — Fernpost follows none; check its url in the binding; ${nichtsHier}` };
-    if (code === "ConnectionRefused")
+    // Bun names a refused connection "ConnectionRefused" (1.4.2 on Linux) or "ECONNREFUSED" (1.4.4 on macOS), measured 7.11.
+    if (code === "ConnectionRefused" || code === "ECONNREFUSED")
       return { ok: false, status: 502, neighbour, error: `neighbour "${n.name}" is not reachable (connection refused) — the message did not arrive; ${nichtsHier}` };
     // nach einer Zeitüberschreitung oder einem abgerissenen Aufruf weiß diese Fleet nicht, ob der Nachbar die Nachricht schon hat
     const frist = name === "TimeoutError" || name === "AbortError";

@@ -12,9 +12,10 @@
 # Der Mac schiebt den Commit nach ~/ci/repo.git und ruft dieses Skript auf dem Helfer auf
 # (--on-helper). Dort: Klon und bun install, dann die Sperre ~/ci/band-<n>.lock (flock), dann
 # ./e2e-isolated.sh mit FLEET_E2E_BAND=<n> und TMPDIR=/var/tmp/<lauf>, nie unter $HOME (Befund A).
-# Lauf = <MMTThhmmss>-<laufname>; Log unter ~/ci/hand/<lauf>/. Ein SSH-Abbruch beendet den Lauf NICHT
-# (ohne Terminal kommt kein HUP an, Mängel 71/87): er wartet, läuft bis zum Ende oder zur Zeitgrenze
-# und hält so lange sein Band; rc und run.log liest danach, wer will. Die Zeitgrenze ist
+# Lauf = <MMTThhmmss>-<laufname>; Log unter ~/ci/hand/<lauf>/. Ein SSH-Abbruch beendet einen LAUFENDEN Lauf
+# NICHT (ohne Terminal kommt kein HUP an, Mangel 87): er läuft bis zum Ende oder zur Zeitgrenze und hält so
+# lange sein Band; rc und run.log liest danach, wer will. Ein Lauf, der noch auf sein Band WARTET, gibt bei
+# einem SSH-Abbruch auf (exit 3) und nimmt das Band nicht mehr (Mangel 71). Die Zeitgrenze ist
 # BAND_RUN_TIMEOUT_S (Sekunden, Default 2400); auf dem Mac gesetzt, reicht band-run sie an den Helfer
 # durch (die dom-Unit mit mutants=1 braucht mehr als 2400 s).
 # Ausgabe: Zeitstempel (start, wartet, band frei, ende), eine Zeile
@@ -45,10 +46,28 @@ if [ "${1:-}" != "--on-helper" ]; then
   out=$(git push -q "ssh://${HOST}/~/ci/repo.git" "${SHA}:refs/hand/${SHA}" 2>&1) \
     || ssh "$HOST" git --git-dir=ci/repo.git cat-file -e "${SHA}^{commit}" \
     || { printf '%s\n' "$out" >&2; echo "der Commit ließ sich nicht zum Helfer $HOST schieben" >&2; exit 3; }
-  exec ssh "$HOST" ${BAND_RUN_TIMEOUT_S:+BAND_RUN_TIMEOUT_S=$BAND_RUN_TIMEOUT_S} sh -s -- --on-helper "$SHA" "$2" "$3" "$4" ${5:+"$5"} < "$0"
+  # DIE MARKE FÜR DAS BOARD (Mangel 54): solange diese Hälfte läuft, liegt im git-Verzeichnis des Repos
+  # hand-runs/<pid>.json, und der Block „Checks“ zeigt den Lauf (server/handlaeufe.ts). Ein Prozess, der ohne
+  # seinen trap starb, lässt die Marke liegen; der Server liest sie dann nicht mehr als Lauf (pid tot).
+  MARK_DIR="$(git rev-parse --path-format=absolute --git-common-dir)/hand-runs"
+  MARK="$MARK_DIR/$$.json"
+  BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr -cd 'A-Za-z0-9._/-')
+  mkdir -p "$MARK_DIR" && printf '{"pid":%s,"band":%s,"name":"%s","sha":"%s","branch":"%s","at":%s000}\n' \
+    "$$" "$2" "$3" "$SHA" "$BR" "$(date +%s)" > "$MARK"
+  trap 'rm -f "$MARK"' EXIT
+  # ssh in the background and `wait`: a shell runs its trap only after a FOREGROUND command ends, so a TERM to this
+  # half waited for the whole run (checker 7.11., X2). `wait` returns at the signal, the trap ends ssh and the mark
+  # goes with EXIT; that ends the ssh session as `exec ssh` did. The explicit `< "$0"` holds for a background command.
+  ssh "$HOST" ${BAND_RUN_TIMEOUT_S:+BAND_RUN_TIMEOUT_S=$BAND_RUN_TIMEOUT_S} sh -s -- --on-helper "$SHA" "$2" "$3" "$4" ${5:+"$5"} < "$0" &
+  SSH_PID=$!
+  trap 'kill "$SSH_PID" 2>/dev/null; exit 130' INT HUP TERM
+  wait "$SSH_PID"
+  exit $?
 fi
 
 shift
+# der Aufrufer auf dem Helfer ist die ssh-Sitzung; stirbt sie, hängt dieser Prozess an pid 1 (caller_gone)
+CALLER=$PPID
 [ $# -eq 4 ] || [ $# -eq 5 ] || usage
 SHA=$1; BAND=$2; NAME=$3; SPEC=$4; MUTANTS=0
 check "$BAND" "$NAME" "$SPEC" "${5:-}"
@@ -84,10 +103,18 @@ if [ "${SPEC%%=*}" = units ]; then
 fi
 
 exec 9> "$CI_HOME/band-$BAND.lock"
+# >>> band-wait (ci/band-run.test.ts fährt diesen Block)
+# MANGEL 71: wer noch auf das Band WARTET, wenn die ssh-Sitzung abbricht, fährt nicht mehr: er nähme die Sperre,
+# sobald sie frei wird, und liefe unbeobachtet, während ein neuer Start hinter ihm wartet. Ein laufender Lauf
+# dagegen läuft weiter bis zum Ende oder zur Zeitgrenze (Kopf, Mangel 87); sein rc und run.log bleiben lesbar.
+caller_gone() { [ "$(ps -o ppid= -p $$ 2>/dev/null | tr -d ' ')" != "$CALLER" ]; }
+gone_exit() { echo "$(ts) Aufrufer weg (ssh-Abbruch), bevor Band $BAND frei war: kein Lauf"; exit 3; }
 if ! flock -n 9; then
   echo "$(ts) wartet auf Band $BAND: $(cat "$CI_HOME/band-$BAND.active" 2>/dev/null || echo "Halter unbekannt")"
-  flock 9
+  until flock -w "${BAND_WAIT_POLL_S:-15}" 9; do caller_gone && gone_exit; done
 fi
+caller_gone && gone_exit
+# <<< band-wait
 echo "pid $$ $LAUF seit $(ts)" > "$CI_HOME/band-$BAND.active"
 trap 'rm -f "$CI_HOME/band-$BAND.active"' EXIT
 # Läufe ohne diese Sperre (ein altes Handlauf-Skript) erkennt nur ihr Environment
@@ -99,6 +126,7 @@ others() {
 seen=""
 while o=$(others); [ -n "$o" ]; do
   [ "$o" = "$seen" ] || echo "$(ts) wartet auf Band $BAND: Lauf ohne Sperre, pid $o"
+  caller_gone && gone_exit
   seen=$o; sleep 15
 done
 echo "$(ts) band $BAND frei"

@@ -24,7 +24,41 @@ import { rechteZeilen } from "../server/tuer-rechte";
 import { rechteSatz } from "../server/rechte";
 import type { Rechte } from "../session-rechte";
 
-export interface K15StartDomResult { width: number; height: number; claims: Record<string, boolean>; facts: Record<string, unknown> }
+// `judgedIn`: for each claim, the cases that judged it in this run; `*` when it was judged outside any case (as
+// `unreadable`, judged after its three cases), so only a whole walk judges it the same way.
+export interface K15StartDomResult { width: number; height: number; claims: Record<string, boolean>; facts: Record<string, unknown>; judgedIn: Record<string, string[]> }
+// The cases a mutant of `claim` runs: those that judged it in the unmutated walk. Undefined, so the whole walk
+// runs, when there is no such walk, when it never judged the claim, or when the claim was judged outside a case.
+export const casesJudging = (judgedIn: Record<string, string[]> | undefined, claim: string): ReadonlySet<string> | undefined => {
+  const by = judgedIn?.[claim];
+  return by?.length && !by.includes("*") ? new Set(by) : undefined;
+};
+// WHICH CASES EACH MUTANT RUNS (Mangel 147; checker's look at report 3, X1). `judgedIn` names the case that ASSIGNED a
+// claim, not the cases that fed it: `startChecks` is filled in `fenster` and judged in `start-normal`, `agentChecks` in
+// four agent cases and judged in the last. Run alone, such a case leaves its claim false, so every mutant of it would
+// read "killed" whatever it changed. So the cases are VOUCHED FOR: one unmutated walk per width names them, one
+// unmutated run of each distinct case set must leave the claim true, and any claim it doesn't (or whose walk or run
+// failed) keeps the whole walk, which stops after the claim's case as before. Self-checking, whatever a later case adds.
+export type K15Run = typeof runK15StartDom;
+export async function planK15Mutants(sourceRoot: string, mutants: readonly K15StartMutant[], run: K15Run = runK15StartDom):
+  Promise<{ mutant: K15StartMutant; cases?: ReadonlySet<string> }[]> {
+  const key = (c: ReadonlySet<string>) => [...c].sort().join("|");
+  const judged = new Map<number, Record<string, string[]>>();
+  for (const width of new Set(mutants.map((m) => m.width ?? 1200))) {
+    try { judged.set(width, (await run(sourceRoot, undefined, { widths: [width] }))[0]?.judgedIn ?? {}); }
+    catch { /* no map for this width: its mutants walk whole, and the dom unit's own walk reports the failure */ }
+  }
+  const plain = new Map<string, Record<string, boolean> | null>();
+  const planned = mutants.map((mutant) => ({ mutant, width: mutant.width ?? 1200, cases: casesJudging(judged.get(mutant.width ?? 1200), mutant.claim) }));
+  for (const p of planned) {
+    if (!p.cases || plain.has(`${p.width}:${key(p.cases)}`)) continue;
+    let claims: Record<string, boolean> | null = null;
+    try { claims = (await run(sourceRoot, undefined, { widths: [p.width], cases: p.cases }))[0]?.claims ?? null; } catch { /* not vouched */ }
+    plain.set(`${p.width}:${key(p.cases)}`, claims);
+  }
+  return planned.map(({ mutant, width, cases }) =>
+    cases && plain.get(`${width}:${key(cases)}`)?.[mutant.claim] === true ? { mutant, cases } : { mutant });
+}
 class K15VerdictIn extends Error {
   constructor(readonly results: K15StartDomResult[]) { super("k15 start DOM: the mutant's claim has its verdict"); }
 }
@@ -37,7 +71,7 @@ export interface K15StartMutant {
 
 export const K15_START_CLAIM = {
   open: "a click on a free place of the left bar opens the start window (#shell-found.k15sitz) titled „New session“: the repos on the left with the place's repo chosen, its agents beside them with the repo's own agent first, and no element of the old start window (.fdgo, .fdkind), of the build (.k15go) or its button („Lanes, MAIN and constellations ›“, .sfaufbau) stands anywhere",
-  openPhone: "on the phone „Neue Session“ in the Sessions sheet opens the same start window, where each ready row still shows its mark (the repo's agent „from the repo“); a tap on the repo's agent shows the session with Start, its zones „Your Claude Code“ and „Fleet on top“ and the start brief below it, nothing wider than the screen, and Start opens the session on the free place",
+  openPhone: "on the phone „Neue Session“ in the Sessions sheet opens the same start window, where each ready row still shows its mark (the repo's agent „from the repo“); a tap on the repo's agent shows the session with Start, its zones „Your Claude Code“ and „Fleet on top“ with each row of tiles across its row and the start brief below it, nothing wider than the screen, and Start opens the session on the free place",
   griffe: "every step the pack entering-fleet has the person take is a control in the real start window under the words the pack gives: a free place opens the window with its folders (and „Another folder…“), its row opens the agent's page where each block has a switch, Rule files offers „Only this repo's“, Change an agent lists the agents and opens one, a changed agent offers „Save changes“ and „Share…“, Import is a button of the window, and Start starts",
   bitteZuerst: "the Start of a ready row whose agent asks for rights it was not given (the Super FleetBot: setup.save, overview.fleet) starts nothing: it opens the agent's page, where „It asks for rights it was not given“ stands with the button „Give these rights“; the Start of a row that asks for nothing starts at once",
   rechteAnzeige: "the start brief's banner of an agent that was given rights (Builds, save an agent as its own setup, see every seat) shows them after the level in its rights chip („+ Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet“), in words and without an id; an agent given only a level shows „+ Rights: Builds“ and nothing more; the button „Give these rights“ makes the chip stand at once and says it worked in the calm sentence inside the window (role status), not in the red failure notice",
@@ -507,7 +541,8 @@ const fx0 = (): Fx => ({ head: "fixture-head", plan: "ok", ordnerStartbar: false
   branchExists: false, board: false, dirinfoHalt: false, planHalt: false, dirsHalt: [], gesperrt: false, git: true, branches: true, leer: false, pins: [], zweig: "main", modus: null, imBranch: null, regeln: "voll", kopie: false, fremd: false, bitte: false, gegeben: false, vonSitz: false, gesichert: false, occupied: new Map() });
 
 export async function runK15StartDom(sourceRoot: string, artifacts?: string,
-  only: { widths?: readonly number[]; mutate?: K15StartMutant; /** a hand run of one case: the others are skipped (each case starts on a fresh page) */ nurFall?: string } = {}): Promise<K15StartDomResult[]> {
+  only: { widths?: readonly number[]; mutate?: K15StartMutant; /** a hand run of one case: the others are skipped (each case starts on a fresh page) */ nurFall?: string;
+    /** only these cases run (each starts on a fresh page): a mutant's run of the cases that judge its claim, see judgedIn */ cases?: ReadonlySet<string> } = {}): Promise<K15StartDomResult[]> {
   const scratch = resolve(tmpdir(), `fleet-k15-start-dom-${process.pid}-${crypto.randomUUID()}`);
   mkdirSync(scratch, { recursive: true });
   if (artifacts) mkdirSync(artifacts, { recursive: true });
@@ -863,10 +898,18 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       const claims: Record<string, boolean> = Object.fromEntries(Object.values(C).filter((c) => PHONE.has(c) === phone).map((c) => [c, false]));
       const facts: Record<string, unknown> = {};
       // A MUTANT ENDS WITH ITS OWN VERDICT: every claim is assigned exactly once, so the walk stops after the case that
-      // assigned the mutated claim (K15VerdictIn), and every case before it ran as in the whole walk. A whole walk took
-      // ~74 s per mutant on the Workhorse (38 mutants, 2 797 s, hand run 1024041054-nd-main).
+      // assigned the mutated claim (K15VerdictIn). Every case starts on a fresh page with a fresh fixture, so the cases
+      // before it decide nothing: a mutant runs only the cases that judged its claim in the unmutated walk (`cases`,
+      // e2e/dom.ts#k15StartMutants). Walking up to its case had cost ~100 s per mutant on the Workhorse at 121 mutants.
       const assigned = new Set<string>();
-      const verdicts = new Proxy(claims, { set: (t, k, v) => { t[String(k)] = v; assigned.add(String(k)); return true; } });
+      const judgedIn: Record<string, string[]> = {};
+      let inCase: string | null = null;
+      const verdicts = new Proxy(claims, { set: (t, k, v) => {
+        const claim = String(k), by = inCase ?? "*";
+        t[claim] = v; assigned.add(claim);
+        if (!(judgedIn[claim] ??= []).includes(by)) judgedIn[claim]!.push(by);
+        return true;
+      } });
       // ONE CASE, A FRESH PAGE: the fixture's state, the recorded requests and the window's module state start empty
       const fresh = async (set: Partial<Fx> = {}) => {
         // an answer a case held and never let go is answered now: left open, it would keep every later idle() waiting its full time
@@ -947,9 +990,12 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       };
       const caseOf = async (name: string, run: () => Promise<void>) => {
         if (only.nurFall && name !== only.nurFall) return;
+        if (only.cases && !only.cases.has(name)) return;
+        inCase = name;
         try { await run(); } catch (e) { if (e instanceof K15VerdictIn) throw e; facts[`${name}:error`] = e instanceof Error ? e.message : String(e); }
+        finally { inCase = null; }
         if (artifacts) await shot(`k15-start-${width}-${name}`).catch(() => undefined);
-        if (only.mutate && assigned.has(only.mutate.claim)) throw new K15VerdictIn([...results, { width, height, claims, facts }]);
+        if (only.mutate && assigned.has(only.mutate.claim)) throw new K15VerdictIn([...results, { width, height, claims, facts, judgedIn }]);
       };
 
       // the picker takes a path (3.11.): typed, with ~ and a trailing slash, Enter or the Add beside the field; a refusal in one sentence under it
@@ -984,21 +1030,24 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
               return !!m && !!m.textContent.trim() && getComputedStyle(m).display !== 'none' && b.width > 0 && b.height > 0 && b.left >= a.left - 0.5 && b.right <= a.right + 0.5 && b.right <= innerWidth + 0.5; };
             return { zeilen: z.length, sichtbar: z.filter(sieht).length }; })()`) : { zeilen: 0, sichtbar: 0 };
           if (ok) await mitAgent("repo", "touch");
-          const blick = await evaluate<{ go: boolean; zonen: boolean; brief: boolean; unter: boolean; repos: boolean; breit: number; schirm: number; old: number }>(`(() => {
+          // every row of tiles in a zone spans its row: a rule that set the kind's sentence beside the tiles squeezed them (mutant 2, 7.11.)
+          const blick = await evaluate<{ go: boolean; zonen: boolean; brief: boolean; unter: boolean; repos: boolean; breit: number; schirm: number; old: number; reihen: number; voll: number }>(`(() => {
             const sieht = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
             const go = ${WIN}?.querySelector('.sfgo'), sheet = ${WIN}?.querySelector('.sfsheet'), hood = ${WIN}?.querySelector('.sfhood'), sf = ${WIN}?.querySelector('.sf');
             const r = go?.getBoundingClientRect();
             return { go: sieht(go) && !!r && r.left >= 0 && r.right <= innerWidth, zonen: sieht(${WIN}?.querySelector('.sfzone')) && sieht(${WIN}?.querySelector('.sfzone .sftiles.fl')),
               brief: sieht(hood) && !!hood.querySelector('.sfbk'), unter: !!sheet && !!hood && hood.getBoundingClientRect().top >= sheet.getBoundingClientRect().bottom - 1,
               repos: sieht(${WIN}?.querySelector('.sfrepos')), breit: Math.max(sf?.scrollWidth ?? 0, document.documentElement.scrollWidth), schirm: innerWidth,
-              old: document.querySelectorAll('.fdgo, .fdkind').length }; })()`);
+              old: document.querySelectorAll('.fdgo, .fdkind').length,
+              ...(() => { const t = [...(${WIN}?.querySelectorAll('.sfzone .sfprow > .sftiles') ?? [])];
+                return { reihen: t.length, voll: t.filter((e) => e.getBoundingClientRect().width >= e.parentElement.getBoundingClientRect().width - 1).length }; })() }; })()`);
           await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
           await tap(SFGO);
           await wait(`!${WIN}`, 6000); await idle();
           const s = starts();
           const z = { open: await open(), shown: await shown() };
           facts.openPhone = { ok, marken, blick, posts: s, ...z, started };
-          verdicts[C.openPhone] = ok && marken.zeilen > 0 && marken.sichtbar === marken.zeilen && blick.go && blick.zonen && blick.brief && blick.unter && !blick.repos && blick.breit <= blick.schirm && blick.old === 0
+          verdicts[C.openPhone] = ok && marken.zeilen > 0 && marken.sichtbar === marken.zeilen && blick.go && blick.zonen && blick.brief && blick.unter && !blick.repos && blick.breit <= blick.schirm && blick.reihen > 0 && blick.voll === blick.reihen && blick.old === 0
             && s.length === 1 && /^\/api\/slots\/\d+\/open$/.test(s[0]!.url) && (s[0]!.body as { cwd?: unknown }).cwd === REPO
             && started !== null && !z.open && z.shown === String(started);
         });
@@ -1091,7 +1140,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           facts.ordnerGewaehltPhone = faelle;
           verdicts[C.ordnerGewaehltPhone] = alle;
         });
-        results.push({ width, height, claims, facts });
+        results.push({ width, height, claims, facts, judgedIn });
         continue;
       }
 
@@ -2228,7 +2277,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       }
       verdicts[C.unreadable] = unreadable.length === 3 && unreadable.every(Boolean);
 
-      results.push({ width, height, claims, facts });
+      results.push({ width, height, claims, facts, judgedIn });
     }
     return results;
   } catch (e) {

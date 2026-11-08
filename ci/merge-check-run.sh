@@ -152,7 +152,12 @@ run() {
   # ohne die Sperren: ein Rest des Laufs (tmux-Server) hielte sonst ein Handlauf-Band oder run.lock fest
   TMPDIR="$SCRATCH/$name" FLEET_SUITE_LOCK="$RUN/$name.lock" FLEET_E2E_BAND=$band \
     timeout -k 15 "$secs" sh -c "$cmd" > "$RUN/$name.log" 2>&1 3>&- 4>&- 9>&-
-  echo "job $name rc=$? ms=$(( $(now_ms) - s ))" >> "$RUN/jobs"
+  rc=$?
+  # ein Job, den timeout beendet, kommt nicht zum cleanup seiner Testkits; ihre tmux-Server lösen sich aus der Prozessgruppe
+  # und stünden bis zum nächsten Kit, am Workhorse bis zum nächsten Check (Mangel 172). Geräumt wird nur, was einem toten Lauf gehört.
+  bun -e 'import { raeumeToteLaeufe } from "./server/branches-testkit"; raeumeToteLaeufe();' > /dev/null 2>&1 3>&- 4>&- 9>&- || true
+  # limit= ist das Zeitlimit des Jobs: ci/merge-check.ts#zeitlimitOf warnt daraus, bevor es erreicht ist (Mangel 214)
+  echo "job $name rc=$rc ms=$(( $(now_ms) - s )) limit=$(( secs * 1000 ))" >> "$RUN/jobs"
 }
 # job: dasselbe im Hintergrund
 job() { run "$@" & }

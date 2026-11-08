@@ -271,10 +271,10 @@ export async function run(): Promise<void> {
         { anchor: { id: 4 }, lanes: [fleet[2]] },
       ];
       const runModel = new Function("suiteMeter", "fleet", "stacksOf", "instanceName", "gateInfo",
-        "postLandLive", "meterSuites", "helperDevicesInfo", `${js}\nreturn meterModel();`);
+        "postLandLive", "meterSuites", "helperDevicesInfo", "meterChecks", `${js}\nreturn meterModel();`);
       bandBalls = (runModel(suiteMeter, fleet, stacksOf, "example-host",
         { lock: null, reports: [rep(17, "running"), rep(18, "running"), rep(19, "running")] },
-        null, [], []) as ReturnType<typeof suiteMeter>).balls;
+        null, [], [], []) as ReturnType<typeof suiteMeter>).balls;
     } catch (e) { meterClientError = e instanceof Error ? e.message : String(e); }
     check("(LS.meter) Checks uses each lane's full sidebar name when both stored letters are A",
       bandBalls.find((b) => b.slot === 18)?.name === "5A"

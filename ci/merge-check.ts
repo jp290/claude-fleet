@@ -30,7 +30,29 @@ const RUNNER = join(import.meta.dir, "merge-check-run.sh");
 const REPO_DIR = join(import.meta.dir, "..");
 const HELPER_REPO = "~/ci/repo.git";
 
-interface Job { name: string; rc: number; ms: number }
+interface Job { name: string; rc: number; ms: number; limitMs?: number }
+
+// DIE JOB-ZEILEN des Runners (ci/merge-check-run.sh#run): `job <name> rc=<rc> ms=<ms> limit=<ms>`; ein Runner von vor
+// dem Feld schreibt die Zeile ohne limit=.
+export function jobsOf(out: string): Job[] {
+  return [...out.matchAll(/^job (\S+) rc=(\d+) ms=(\d+)(?: limit=(\d+))?$/gm)].map((m) =>
+    ({ name: m[1]!, rc: Number(m[2]), ms: Number(m[3]), ...(m[4] ? { limitMs: Number(m[4]) } : {}) }));
+}
+// MANGEL 214: `local` lief vom 1. bis 3.11. von ~1116 s auf ~1458 s gegen sein Limit, und sichtbar wurde es erst als
+// rc=124 ohne einen FAIL, mitten in einem Testfile. Darum sagt ein grüner Check, welcher Job ab ZEITLIMIT_WARN seines
+// Limits lief, und ein roter nennt das Zeitlimit beim Namen (rc=124 ist das Ende durch `timeout`), statt nur „rot“.
+// Der Runner ruft `timeout -k 15`: lebt ein Job 15 s nach dem TERM noch, schickt timeout KILL und endet mit 137 —
+// am Limit (ms >= limit) ist das dasselbe Zeitlimit; ein 137 vor dem Limit hat etwas anderes getötet.
+export const ZEITLIMIT_WARN = 0.8;
+const amLimit = (j: Job): boolean => j.rc === 124 || (j.rc === 137 && !!j.limitMs && j.ms >= j.limitMs);
+export function zeitlimitOf(jobs: readonly Job[]): { knapp: string[]; erreicht: string[] } {
+  const s = (ms: number): number => Math.round(ms / 1000);
+  return {
+    knapp: jobs.filter((j) => j.rc === 0 && j.limitMs && j.ms >= ZEITLIMIT_WARN * j.limitMs)
+      .map((j) => `${j.name} ${s(j.ms)} von ${s(j.limitMs!)} s`),
+    erreicht: jobs.filter(amLimit).map((j) => `${j.name}${j.limitMs ? ` nach ${s(j.limitMs)} s` : ""}`),
+  };
+}
 interface MainState { red: boolean; why: string }
 
 // EIN ROTER CHECK NENNT SEINE ROTEN PRÜFUNGEN: der Runner gibt je rotem Teil die Prüfzeilen seines Logs als
@@ -43,11 +65,15 @@ export function redOf(out: string): { fails: string[]; why: string } {
     .slice(0, 10).map((m) => ({ job: m[1]!, check: m[2]!.trim() }));
   const fails = found.map((f) => `${f.job}: ${f.check}`);
   const runLine = /^merge-check (green|red) (\d+)(?: — (.*))?$/m.exec(out);
-  const jobsFallback = [...out.matchAll(/^job (\S+) rc=(\d+) ms=\d+$/gm)]
-    .filter((m) => m[2] !== "0").map((m) => m[1]!).join(", ");
+  const jobs = jobsOf(out);
+  const jobsFallback = jobs.filter((j) => j.rc !== 0).map((j) => j.name).join(", ");
   const base = (runLine?.[3] ?? jobsFallback).trim();
-  if (!found.length) return { fails, why: `rot: ${base}` };
-  return { fails, why: `rot: ${base} — ${found[0]!.check}` + (found.length > 1 ? ` (+${found.length - 1} weitere)` : "") };
+  // ein Job am Zeitlimit hat den Rest seiner Prüfungen nicht gemessen; das steht vor allem anderen
+  const { erreicht } = zeitlimitOf(jobs);
+  const rcs = [...new Set(jobs.filter(amLimit).map((j) => j.rc))].join("/");
+  const limit = erreicht.length ? `Zeitlimit ${erreicht.join(", ")} (rc=${rcs}, der Rest ungemessen) · ` : "";
+  if (!found.length) return { fails, why: `rot: ${limit}${base}` };
+  return { fails, why: `rot: ${limit}${base} — ${found[0]!.check}` + (found.length > 1 ? ` (+${found.length - 1} weitere)` : "") };
 }
 
 function git(args: string[], input?: string, dir = REPO_DIR): { ok: boolean; out: string; err: string } {
@@ -347,19 +373,50 @@ export const VORPROBE_SKRIPT = "ci/schnitte-vorprobe.ts";
 export const VORPROBE_LIMIT_MS = 110_000;
 // Die Pakete, gegen die die Schnitte laufen, sind die node_modules eines anderen Baums. Bringt der Kandidat eine andere Paketliste
 // (ein Bausitz fügt ein Paket hinzu oder hebt eins), würden die großen Jobs sie installieren, die Vorprobe aber gegen die alten
-// Module laufen: ein Rot, das mit dem Code nichts zu tun hat. Dann fährt sie nicht. Die Dateien: die, die es im Repo gibt.
-export const VORPROBE_PAKETDATEIEN = ["package.json", "bun.lock", "bun.lockb"] as const;
-export function paketAbweichung(sha: string, modulesTree: string, dir = REPO_DIR): string | null {
-  const diff: string[] = [];
-  for (const f of VORPROBE_PAKETDATEIEN) {
-    const cand = Bun.spawnSync(["git", "-C", dir, "show", `${sha}:${f}`], { stdin: "ignore" });
-    const mine = join(modulesTree, f);
-    const a = cand.exitCode === 0 ? Buffer.from(cand.stdout) : null;
-    const b = existsSync(mine) ? readFileSync(mine) : null;
-    if (a === null && b === null) continue;
-    if (a === null || b === null || !a.equals(b)) diff.push(f);
+// Module laufen: ein Rot, das mit dem Code nichts zu tun hat. Dann fährt sie nicht.
+// GEMESSEN WIRD, WAS INSTALLIERT IST (Mangel 310), nicht die Paketdateien des Baums daneben: der Vergleich mit dessen package.json
+// und bun.lock lief gegen alte Module, wenn der Baum ohne `bun install` auf ein neueres main gezogen war, fuhr nie, wenn er dahinter
+// stand, und schaltete sich bei jeder Änderung nur an `scripts` oder `version` ab. Jetzt: jedes Paket, das das bun.lock des
+// Kandidaten für diese Plattform festlegt, liegt in genau dieser Version unter `modulesDir`, oder die Vorprobe fährt nicht.
+const PAKET_ABWEICHUNG_NAMEN = 5;
+// `a/b` im Schlüssel ist `b`, das unter `a` verschachtelt liegt; ein Name mit Scope (`@s/x`) ist zwei Glieder
+function lockSchluesselPfad(modulesDir: string, key: string): string {
+  const teile = key.split("/");
+  const namen: string[] = [];
+  for (let i = 0; i < teile.length; i++) namen.push(teile[i]!.startsWith("@") && i + 1 < teile.length ? `${teile[i]}/${teile[++i]}` : teile[i]!);
+  return join(modulesDir, ...namen.flatMap((n, i) => (i ? ["node_modules", n] : [n])));
+}
+export function paketAbweichung(sha: string, modulesDir: string, dir = REPO_DIR): string | null {
+  const show = (f: string): string | null => {
+    const r = Bun.spawnSync(["git", "-C", dir, "show", `${sha}:${f}`], { stdin: "ignore" });
+    return r.exitCode === 0 ? r.stdout.toString() : null;
+  };
+  const lock = show("bun.lock");
+  if (lock === null) {
+    if (show("package.json") === null) return null; // kein Paket, nichts zu laden
+    return `der Kandidat bringt kein lesbares bun.lock mit (${show("bun.lockb") === null ? "keins" : "nur bun.lockb"}), welche Module er braucht, ist nicht lesbar; die großen Jobs installieren neu`;
   }
-  return diff.length ? `${diff.join(" und ")} des Kandidaten weicht von dem Baum ab, dessen node_modules die Vorprobe nutzt (${modulesTree}); die großen Jobs installieren neu` : null;
+  let pakete: Record<string, unknown[]>;
+  try { pakete = (Bun.JSONC.parse(lock) as { packages?: Record<string, unknown[]> }).packages ?? {}; }
+  catch (e) { return `das bun.lock des Kandidaten ist nicht lesbar (${e instanceof Error ? e.message.slice(0, 120) : "parse"}); die großen Jobs installieren neu`; }
+  const ab: string[] = [];
+  for (const [key, eintrag] of Object.entries(pakete)) {
+    const ident = Array.isArray(eintrag) && typeof eintrag[0] === "string" ? eintrag[0] : null;
+    if (!ident) continue;
+    const meta = eintrag.slice(1).find((x): x is { os?: string | string[]; cpu?: string | string[] } => !!x && typeof x === "object" && !Array.isArray(x));
+    const passt = (v: string | string[] | undefined, ist: string): boolean => v === undefined || (Array.isArray(v) ? v : [v]).some((x) => x === ist || x === "any");
+    if (!passt(meta?.os, process.platform) || !passt(meta?.cpu, process.arch)) continue; // für eine andere Plattform, hier nie installiert
+    const version = ident.slice(ident.lastIndexOf("@") + 1);
+    const pfad = lockSchluesselPfad(modulesDir, key);
+    let ist: string | null = null;
+    try { ist = String((JSON.parse(readFileSync(join(pfad, "package.json"), "utf8")) as { version?: unknown }).version ?? ""); } catch { /* fehlt */ }
+    // eine Quelle statt einer Version (file:, github:, workspace:) prüft nur, dass das Paket da ist
+    if (ist === null) ab.push(`${key} fehlt`);
+    else if (!version.includes(":") && ist !== version) ab.push(`${key} ${ist} statt ${version}`);
+  }
+  if (!ab.length) return null;
+  const namen = ab.slice(0, PAKET_ABWEICHUNG_NAMEN).join(", ") + (ab.length > PAKET_ABWEICHUNG_NAMEN ? ` und ${ab.length - PAKET_ABWEICHUNG_NAMEN} weitere` : "");
+  return `die Module unter ${modulesDir} passen nicht zum bun.lock des Kandidaten (${namen}); die großen Jobs installieren neu`;
 }
 
 export interface VorprobeResult { ran: boolean; ok: boolean; ms: number; line: string; fails: string[]; quar: string[]; na?: string }
@@ -382,17 +439,24 @@ export async function vorprobeOf(sha: string, dir = REPO_DIR, limitMs = VORPROBE
     // ein echtes Verzeichnis voller Verweise, kein Verweis auf das Verzeichnis: e2e/slots.ts#runPerfMarks liest src/client.ts dort, wohin
     // node_modules per realpath zeigt, und das soll der Auszug des Kandidaten sein, nicht der Baum, der die Module hält
     if (!modules) return skip("kein node_modules zu finden, die Module der Schnitte ließen sich nicht laden");
-    const paket = paketAbweichung(sha, dirname(modules), dir);
+    const paket = paketAbweichung(sha, modules, dir);
     if (paket) return skip(paket);
     mkdirSync(join(tree, "node_modules"));
     for (const f of readdirSync(modules)) symlinkSync(join(modules, f), join(tree, "node_modules", f));
     const env: Record<string, string> = { PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? tree };
-    const p = Bun.spawn([process.execPath, VORPROBE_SKRIPT], { cwd: tree, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: limitMs, killSignal: "SIGKILL" });
-    const [out, err, exit] = [await new Response(p.stdout).text(), await new Response(p.stderr).text(), await p.exited];
+    // EIGENE PROZESSGRUPPE (Mängel 311): das Limit beendete nur das Skript, seine Kinder (pins, bun test, das Harness-Kind, je mit 90 s
+    // eigenem Limit) liefen auf dem gleich gelöschten Auszug weiter. Am Ende, wie es auch endet, geht die ganze Gruppe.
+    const p = Bun.spawn([process.execPath, VORPROBE_SKRIPT], { cwd: tree, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: limitMs, killSignal: "SIGKILL", detached: true });
+    const lesen = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    const exit = await p.exited;
+    try { process.kill(-p.pid, "SIGKILL"); } catch { /* die Gruppe ist schon leer */ }
+    const [out, err] = await lesen;
     const ms = Date.now() - t0;
     const fails = [...new Set([...out.matchAll(/^fail (.*)$/gm)].map((m) => m[1]!))];
     const quar = [...out.matchAll(/^quar (.*)$/gm)].map((m) => m[1]!);
-    const quarText = quar.length ? ` (in Quarantäne, nicht gezählt: ${quar.join("; ")})` : "";
+    const na = [...out.matchAll(/^na (.*)$/gm)].map((m) => m[1]!);
+    const quarText = (quar.length ? ` (in Quarantäne, nicht gezählt: ${quar.join("; ")})` : "")
+      + (na.length ? ` (nicht fahrbar, nichts geprüft: ${na.join("; ").slice(0, 400)})` : "");
     // der Schluss steht immer da: ein Skript, das vorher endet (ein Modul, das beim Import process.exit(0) ruft), hat nichts geurteilt —
     // „nicht gefahren“ statt Grün, und statt Rot, denn kein Anspruch ist als falsch belegt
     const schluss = /^schnitte-vorprobe (green|red) /m.exec(out)?.[1];
@@ -501,7 +565,9 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     Object.assign(row, { bigUnits: big.run, bigUnitsWhy: big.why, bigUnitsLine: bigUnitsLine(big) });
 
     const run = await runOnHelper(helper, cand.sha, big.run, a.runner ?? RUNNER, repo);
-    const jobs: Job[] = [...run.out.matchAll(/^job (\S+) rc=(\d+) ms=(\d+)$/gm)].map((m) => ({ name: m[1]!, rc: Number(m[2]), ms: Number(m[3]) }));
+    const jobs = jobsOf(run.out);
+    const { knapp } = zeitlimitOf(jobs);
+    if (knapp.length) row.zeitlimitKnapp = knapp;
     const modules: Record<string, number> = {};
     for (const m of run.out.matchAll(/^[sa]\d module (\S+) (\d+) ms$/gm)) modules[m[1]!] = Number(m[2]);
     const units: Record<string, number> = {};
@@ -528,7 +594,9 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     // Der Audit nach dem Land fährt dann nur die Lücke (dom und was der Check ausließ). Ein Rot wird mitgeschrieben und deckt nichts.
     await siegelDesChecks(repo, row, verdict, units, helper, env);
     const d = decide(verdict, state, proof?.ok === true, proof ? proof.why : undefined);
-    return finish(verdict, d.mergeable, verdict === "red" ? red.why : d.why, d.code);
+    // grün, aber knapp am Limit: die Warnung steht in der why-Zeile, die Board und Note zeigen (Mangel 214)
+    const warn = verdict === "green" && knapp.length ? ` · knapp am Zeitlimit: ${knapp.join(", ")}` : "";
+    return finish(verdict, d.mergeable, verdict === "red" ? red.why : `${d.why}${warn}`, d.code);
   } catch (e) {
     return finish("error", false, e instanceof Error ? e.message : String(e), 3);
   }

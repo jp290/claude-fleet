@@ -8,5 +8,5 @@
     "noEmit": true
   },
   "include": ["**/*.ts", ".claude/hooks/*.ts"],
-  "exclude": ["node_modules", "attic", "docs", "graphify-out", "drops", "streams", "e2e-trail"]
+  "exclude": ["node_modules", "attic", "docs", "graphify-out", "drops", "streams", "e2e-trail", "snippet-probe", "ctl-quarantine-probe"]
 }

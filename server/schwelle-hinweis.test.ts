@@ -3,17 +3,35 @@
 // erst an der Obergrenze, mitten im Auftrag. Ein echter Testserver mit dem Übergabe-Takt (server/nachbar.drive.ts), ein Sitz bei 37 %
 // (Basis 35, Obergrenze 40) mit warmem Cache und einer gerade geschriebenen stehenden Übergabe: der Hinweis kommt.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { contextWindowFor } from "../src/protocol";
 import { branchTestkit, LIFE_DEADLINE_MS, persisted } from "./branches-testkit";
 
-const { PROJECTS, BIN, fixture, serve, cleanup } = branchTestkit();
+const { TMP, PROJECTS, BIN, fixture, serve, cleanup } = branchTestkit();
 // Sitze auf Fleets eigener Basis stehen in Fleets Repo (außerhalb startet ein Sitz im eigenen Setup, server/eigenes-setup.ts): je ein
-// Ordner in diesem Checkout, den der Test am Ende wieder entfernt
+// Ordner in einem verknüpften Worktree desselben Repos im Temp-Ordner des Kits, losgelöst, ohne Branch — derselbe Objektspeicher, für
+// den Server also Fleets Repo (server.ts#fleetBaumVon), wie in server/korrektur-leser.test.ts. NICHT in diesem Checkout (Mangel 330):
+// dort sah ein zweiter Unit-Lauf im selben Baum die Ordner, und sein ci/worktree-clean.ts wurde rot. Ein Baum ohne git (der Auszug
+// eines Audits) zählt für den Server über seinen Ordner: dort bleiben sie, wo sie waren.
+const FLEET_REPO = join(import.meta.dir, "..");
+const git = (...args: string[]) => Bun.spawnSync(["git", "-C", FLEET_REPO, ...args], { stdin: "ignore" });
 const SITZ_ORDNER: string[] = [];
-afterAll(() => { for (const d of SITZ_ORDNER) rmSync(d, { recursive: true, force: true }); cleanup(); });
+let fleetBaum: string | null = null;
+function sitzBasis(): string {
+  if (fleetBaum !== null) return fleetBaum;
+  if (git("rev-parse", "--git-common-dir").exitCode !== 0) return fleetBaum = FLEET_REPO;
+  const baum = join(TMP, "fleet-baum");
+  const r = git("worktree", "add", "-q", "--detach", baum, "HEAD");
+  if (r.exitCode !== 0) throw new Error(`kein verknüpfter Worktree für die Sitze: ${r.stderr.toString()}`);
+  return fleetBaum = realpathSync(baum); // der Server vergleicht kanonische Pfade (macOS: /var → /private/var)
+}
+afterAll(() => {
+  for (const d of SITZ_ORDNER) rmSync(d, { recursive: true, force: true });
+  if (fleetBaum !== null && fleetBaum !== FLEET_REPO) { git("worktree", "remove", "--force", fleetBaum); git("worktree", "prune"); }
+  cleanup();
+});
 // Der Ersatz-claude des Kits wird `sleep` (exec), und den hält Fleets Lebensprobe nicht für einen Agenten (server.ts#paneAgentAt: der
 // Prozessname beginnt mit „claude“): ein Hinweis ginge nie hinaus. Hier wartet sleep unter dem Namen claude-wartet, als Verweis (eine
 // Kopie eines Systemprogramms beendet macOS mit SIGKILL), und ps nennt den Namen des Verweises.
@@ -75,7 +93,7 @@ function gespraech(cwd: string, sessionId: string, anteil: number, vorMs: number
 }
 // ein freier Sitz auf Fleets eigener Basis (Art „session“, Basis aus FLEET_MIGRATE_PCT, keine eigene Schwelle), durch die Owner-Tür
 async function sitzAufFleetsBasis(srv: Awaited<ReturnType<typeof serve>>, f: ReturnType<typeof fixture>, slot: number, name: string) {
-  const cwd = join(import.meta.dir, "..", `.w16-sitz-${process.pid}-${SITZ_ORDNER.length}-${name}`);
+  const cwd = join(sitzBasis(), `.w16-sitz-${process.pid}-${SITZ_ORDNER.length}-${name}`);
   mkdirSync(cwd, { recursive: true });
   SITZ_ORDNER.push(cwd);
   const auf = await srv.call(`/api/slots/${slot}/open`, { body: { cwd, label: name } });

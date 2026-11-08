@@ -17,6 +17,13 @@ type Report = (name: string, ok: boolean, detail?: string) => void;
 // Ein Kindprozess, der am Zeitlimit oder durch ein Signal endet, hat nichts geurteilt: das ist „nicht fahrbar“ (Exit 3), nie rot.
 // Ein Kind, das normal endet — auch mit falschen Ansprüchen —, urteilt.
 export class NichtFahrbar extends Error {}
+// EIN MODUL, DAS FEHLT (Mängel 313): ein Schnitt, dessen Datei dieser Baum nicht mehr hat (umbenannt, entfernt), prüft nichts und ist
+// nicht fahrbar FÜR SICH — kein Rot, denn kein Anspruch ist falsch, und die übrigen Schnitte laufen. Die Zeile `na` nennt die Datei.
+export class ModulFehlt extends Error {}
+export function modul(root: string, rel: string): string {
+  if (!existsSync(join(root, rel))) throw new ModulFehlt(`${rel} fehlt in diesem Baum (umbenannt oder entfernt?) — dieser Schnitt prüft nichts, bis SCHNITTE in ci/schnitte-vorprobe.ts den neuen Namen kennt`);
+  return pathToFileURL(join(root, rel)).href;
+}
 // Bun gibt ein später gesetztes process.env.PATH nicht an Kinder weiter: die Umgebung geht ausdrücklich mit
 const ownEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === "string"));
 export const KIND_LIMIT_MS = 90_000;
@@ -33,7 +40,8 @@ export async function fahre(argv: string[], cwd: string, opts: { env?: Record<st
 // nur auf stderr; dieselbe Form hätte aber auch jede andere Störung, die pins beendet.
 export function ohneUrteil(wer: string, exit: number, out: string, err: string): string {
   const zeilen = `${out}\n${err}`.trim().split("\n");
-  const fehler = zeilen.find((l) => /^\w*(Error|Exception)\b/.test(l.trim()));
+  // „TypeError: …“ und Buns eigene Form „error: boom“ (ein geworfener String oder ein `throw new Error` im Hauptmodul, Mängel 317)
+  const fehler = zeilen.find((l) => /^(\w*(Error|Exception)\b|error: )/.test(l.trim()));
   return `${wer} endete mit Exit ${exit} ohne Urteilszeile — Ausgabe: ${(fehler ?? zeilen.slice(-3).join(" | ")).slice(0, 300)}`;
 }
 
@@ -85,12 +93,23 @@ export const SCHNITTE: Schnitt[] = [
     run: async (g, server, _c, report) => { for (const [claim, pass] of Object.entries(await g.codexPermissionSpawnClaims(server))) report(claim, pass); } },
   // e2e/api-stall.ts und e2e/context-plan.ts (mit e2e/context-borrow.ts) laufen im Audit im Schritt „pure“ ohne Instanz: `run(check)` genügt
   { name: "api-stall", stub: "e2e/api-stall.ts (die Stubs des Fixtures)",
-    run: async (_g, _s, _c, report, root) => { await (await import(pathToFileURL(join(root, "e2e/api-stall.ts")).href) as { run(c: Report): Promise<void> }).run(report); } },
+    run: async (_g, _s, _c, report, root) => { await (await import(modul(root, "e2e/api-stall.ts")) as { run(c: Report): Promise<void> }).run(report); } },
   { name: "context-plan, context-borrow", stub: "e2e/context-plan.ts oder e2e/context-borrow.ts (die Stubs des Fixtures)",
-    run: async (_g, _s, _c, report, root) => { await (await import(pathToFileURL(join(root, "e2e/context-plan.ts")).href) as { run(c: Report): Promise<void> }).run(report); } },
+    run: async (_g, _s, _c, report, root) => { await (await import(modul(root, "e2e/context-plan.ts")) as { run(c: Report): Promise<void> }).run(report); } },
+  // e2e/lanes-lifecycle.ts#workplacesChecks (Mangel 323): derselbe Schnitt (e2e/workplaces-schnitt.ts), gebaut und auf oberster Ebene
+  // ausgewertet, wo eine neue Modul-Konstante steht; aufgerufen wird nichts, das braucht die Repos der Instanz
+  { name: "workplaces (lanes-lifecycle)", stub: "e2e/workplaces-schnitt.ts (WORKPLACES_PARAMS, standContext) und e2e/lanes-lifecycle.ts#workplacesChecks",
+    run: async (_g, server, _c, report, root) => {
+      const w = await import(modul(root, "e2e/workplaces-schnitt.ts")) as {
+        workplacesCut(s: string): string; workplacesFactory(c: string): (...a: unknown[]) => Record<string, unknown>; workplacesLeer(): unknown[] };
+      const made = w.workplacesFactory(w.workplacesCut(server))(...w.workplacesLeer());
+      for (const k of ["repo", "read", "observations", "checks", "audits"])
+        report(`workplaces: der Schnitt liefert ${k}`, typeof made[k] === "function", typeof made[k]);
+    } },
   // was e2e/harness.ts einliest (history, host-hygiene, die Perf-Marken in slots): in einem eigenen Prozess, der die Instanz nie sieht
   { name: "history, host-hygiene, perf-marks", stub: "e2e/history.ts, e2e/host-hygiene.ts oder e2e/slots.ts#runPerfMarks",
     run: async (_g, _s, _c, report, root) => {
+      for (const f of ["e2e/harness.ts", "e2e/history.ts", "e2e/host-hygiene.ts", "e2e/slots.ts"]) modul(root, f);
       const env: Record<string, string> = { PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? "", FLEET_PORT: "1", FLEET_SOCK: "schnitte-vorprobe", FLEET_E2E_PHASES: "0" };
       const { out, err, exit } = await fahre([process.execPath, join(root, "ci/schnitte-vorprobe.ts"), "--mit-harness", "--root", root], root, { env });
       for (const m of out.matchAll(/^claims (\d+)$/gm)) for (let i = 0; i < Number(m[1]); i++) report("test", true);
@@ -102,6 +121,7 @@ export const SCHNITTE: Schnitt[] = [
   // der erste Befehl des local-Jobs; ohne Server, Sekunden
   { name: "pins", stub: "e2e/pins.ts",
     run: async (_g, _s, _c, report, root) => {
+      modul(root, "e2e/pins.ts");
       const { out, err, exit } = await fahre([process.execPath, "e2e/pins.ts"], root);
       for (const m of out.matchAll(/^PASS /gm)) report("pin", true, m[0]);
       for (const m of out.matchAll(/^FAIL  (.*)$/gm)) report(m[1]!, false);
@@ -133,7 +153,7 @@ export function schneidendeTests(root: string): string[] {
   }).sort();
 }
 
-export interface Result { schnitt: string; claims: number; ms: number; fails: string[]; quar: string[] }
+export interface Result { schnitt: string; claims: number; ms: number; fails: string[]; quar: string[]; na?: string }
 
 // `serverText` ersetzt server.ts — für den Mutanten im Test (ci/schnitte-vorprobe.test.ts): derselbe Lauf auf geändertem Text
 export async function vorprobe(root: string, schnitte: readonly Schnitt[] = SCHNITTE, serverText?: string): Promise<Result[]> {
@@ -156,6 +176,7 @@ export async function vorprobe(root: string, schnitte: readonly Schnitt[] = SCHN
     try { await s.run(gates, server, client, report, root); }
     catch (e) {
       if (e instanceof NichtFahrbar) throw e;
+      if (e instanceof ModulFehlt) { r.na = e.message; r.ms = Date.now() - t; out.push(r); continue; }
       // ein Wurf mitten im Schnitt: meist ReferenceError, weil die geschnittene Funktion einen Namen ruft, den der Stub nicht kennt
       // „neuer Name“ sagt nur, wer wirklich einen unbekannten Namen sah (ReferenceError); jeder andere Wurf nennt, was geworfen wurde
       const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
@@ -214,6 +235,7 @@ if (import.meta.main && process.argv.includes("--mit-harness")) {
     process.exit(3);
   }
   for (const r of results) {
+    if (r.na) { console.log(`na ${r.schnitt}: ${r.na}`); continue; }
     if (!r.fails.length) console.log(`ok ${r.schnitt} ${r.claims} Ansprüche ${r.ms} ms`);
     for (const q of r.quar) console.log(`quar ${r.schnitt}: ${q}`);
     // höchstens 8 je Schnitt: ein fehlender Stub bricht Dutzende Ansprüche, und die erste Zeile nennt ihn

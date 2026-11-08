@@ -5,7 +5,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { mergeCheck, vorprobeOf } from "./merge-check";
+import { mergeCheck, paketAbweichung, vorprobeOf } from "./merge-check";
+import * as vorprobeModul from "./schnitte-vorprobe";
 import { fahre, NichtFahrbar, ohneUrteil, pathMitBun, SCHNITTE, vorprobe, type Schnitt } from "./schnitte-vorprobe";
 
 // die Schnitte, die den Text von server.ts bekommen (die anderen lesen Dateien des Baums)
@@ -47,15 +48,29 @@ describe("die Schnitte, ohne Instanz gefahren", () => {
     const r = await vorprobe(ROOT, ausText, mutant("async function paneAgentAt(", "nameOhneStubPane"));
     expect(failsOf(r).length).toBeGreaterThan(0);
   });
+  // Mangel 323, wie am 06.11. im Merge-Check von branch/packs-moment-bau: eine neue Modul-Konstante im Bereich des workplaces-Schnitts
+  // (e2e/lanes-lifecycle.ts) brach das Modul nach einer Stunde ab, die Vorprobe kannte den Schnitt nicht und war grün
+  const workplaces = SCHNITTE.filter((s) => s.name.startsWith("workplaces"));
+  test("eine neue Modul-Konstante im workplaces-Schnitt ohne Stub: rot, die Zeile nennt den Namen", async () => {
+    const zeile = server.indexOf("\n", server.indexOf("\ninterface WtEntry {") + 1) + 1;
+    const text = `${server.slice(0, zeile)}const MOMENT_X = new MomentBuchOhneStub();\n${server.slice(zeile)}`;
+    expect(failsOf(await vorprobe(ROOT, workplaces, text)).join("\n")).toContain("MomentBuchOhneStub");
+  });
+  test("ein Kommentar, der die Anker des workplaces-Schnitts wörtlich nennt, verschiebt den Schnitt nicht", async () => {
+    const text = `// liest wie function knownRepos() und interface WtEntry { — bis // the real risk behind a destructive action\n${server}`;
+    const r = await vorprobe(ROOT, workplaces, text);
+    expect(failsOf(r)).toEqual([]);
+    expect(r[0]!.claims).toBe(5);
+  });
 });
 
 describe("der Merge-Check fährt die Vorprobe vor den großen Jobs", () => {
   const dirs: string[] = [];
   afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
   // ein Repo, dessen Kandidat eine Vorprobe mitbringt (`probe`: ihr Skript) oder keine; der Runner schreibt eine Marke, wenn er läuft
-  // `paket`: die Paketdateien des Kandidaten gegen die des Baums, dessen node_modules die Vorprobe nutzt (hier dieser Checkout, das
-  // Test-Repo hat keine eigenen): gleich, oder eine andere package.json / bun.lock im Kandidaten (ein Bausitz hebt ein Paket)
-  function repo(probe: string | null, paket: "gleich" | "package.json" | "bun.lock" = "gleich"): { dir: string; runner: string; marker: string; rows: () => Record<string, unknown>[] } {
+  // `paket`: die Paketdateien des Kandidaten, gleich denen dieses Checkouts (dessen node_modules die Vorprobe nutzt, das Test-Repo
+  // hat keine eigenen), oder eine davon umgeschrieben
+  function repo(probe: string | null, paket: "gleich" | { datei: "package.json" | "bun.lock"; text: (alt: string) => string } = "gleich"): { dir: string; runner: string; marker: string; rows: () => Record<string, unknown>[] } {
     const dir = mkdtempSync(join(tmpdir(), "mc-vorprobe-"));
     dirs.push(dir);
     const g = (...a: string[]): string => {
@@ -72,7 +87,7 @@ describe("der Merge-Check fährt die Vorprobe vor den großen Jobs", () => {
     g("checkout", "-q", "-b", "bau/x");
     if (probe !== null) { mkdirSync(join(dir, "ci")); writeFileSync(join(dir, "ci/schnitte-vorprobe.ts"), probe); }
     writeFileSync(join(dir, "x.txt"), "x\n");
-    if (paket !== "gleich") writeFileSync(join(dir, paket), `${readFileSync(join(ROOT, paket), "utf8")}\n`);
+    if (paket !== "gleich") writeFileSync(join(dir, paket.datei), paket.text(readFileSync(join(ROOT, paket.datei), "utf8")));
     g("add", "-A");
     g("commit", "-q", "-m", "x");
     g("checkout", "-q", "main");
@@ -116,6 +131,17 @@ describe("der Merge-Check fährt die Vorprobe vor den großen Jobs", () => {
     expect(r.row.vorprobe).toMatchObject({ ran: false, ok: true });
     expect(String(r.row.notApplicable)).toContain("kein server.ts");
   });
+  // Mängel 311: das Limit beendet die Vorprobe MIT ihren Kindern; ein Kind lief vorher bis zu 90 s auf dem gelöschten Auszug weiter
+  test("eine Vorprobe über dem Limit nimmt ihre Kinder mit", async () => {
+    const marke = `vorprobe-kind-${process.pid}-${Date.now()}`;
+    const p = repo(`Bun.spawn(["sh", "-c", "exec -a ${marke} sleep 30"], { stdout: "ignore", stderr: "ignore" });\nawait Bun.sleep(60_000);\n`);
+    const sha = Bun.spawnSync(["git", "-C", p.dir, "rev-parse", "bau/x"]).stdout.toString().trim();
+    const v = await vorprobeOf(sha, p.dir, 1_500);
+    expect(v).toMatchObject({ ran: false, ok: true });
+    await Bun.sleep(300);
+    const uebrig = Bun.spawnSync(["pgrep", "-f", marke]).stdout.toString().trim();
+    expect(uebrig).toBe("");
+  });
   test("eine Vorprobe über dem Limit wird beendet und ist nicht rot", async () => {
     const p = repo("await Bun.sleep(60_000);\n");
     const sha = Bun.spawnSync(["git", "-C", p.dir, "rev-parse", "bau/x"]).stdout.toString().trim();
@@ -126,28 +152,54 @@ describe("der Merge-Check fährt die Vorprobe vor den großen Jobs", () => {
   });
 
   // Ein Bausitz hebt ein Paket: die großen Jobs installieren es, die Vorprobe liefe gegen die alten Module. Eine Vorprobe, die dort
-  // rot würde (hier ein Skript, das immer rot ist), darf dann nicht fahren; bei gleichen Dateien fährt sie wie heute.
+  // rot würde (hier ein Skript, das immer rot ist), darf dann nicht fahren. Gemessen wird, was INSTALLIERT ist (Mangel 310): eine
+  // package.json, die nur `scripts` ändert, und ein Baum, dessen eigene Paketdateien neben seinen Modulen veraltet sind, halten sie
+  // nicht mehr auf.
   describe("eine andere Paketliste im Kandidaten", () => {
     const ROT = `console.log("fail neues Paket: Cannot find module");\n${ROTZ}process.exit(1);\n`;
     const sha = (p: { dir: string }) => Bun.spawnSync(["git", "-C", p.dir, "rev-parse", "bau/x"]).stdout.toString().trim();
-    for (const datei of ["package.json", "bun.lock"] as const) {
-      test(`andere ${datei}: nicht anwendbar mit der Datei im Grund, nicht rot`, async () => {
-        const p = repo(ROT, datei);
+    const MODULES = join(ROOT, "node_modules");
+    const qrVersion = (): string => (JSON.parse(readFileSync(join(MODULES, "qrcode-generator", "package.json"), "utf8")) as { version: string }).version;
+    const gehoben = (alt: string): string => alt.replace(`"qrcode-generator@${qrVersion()}"`, '"qrcode-generator@999.0.0"');
+    const neu = (alt: string): string => alt.replace('"packages": {', '"packages": {\n    "gibts-nicht-paket": ["gibts-nicht-paket@1.0.0", "", {}, "sha512-x"],\n');
+    for (const [fall, text, name] of [["ein gehobenes Paket", gehoben, "qrcode-generator 999.0.0"], ["ein neues Paket", neu, "gibts-nicht-paket fehlt"]] as const) {
+      test(`bun.lock mit ${fall}, das hier nicht installiert ist: nicht anwendbar, das Paket genannt, nicht rot`, async () => {
+        const p = repo(ROT, { datei: "bun.lock", text });
         const v = await vorprobeOf(sha(p), p.dir);
         expect(v).toMatchObject({ ran: false, ok: true });
-        expect(v.na).toContain(datei);
+        expect(v.na).toContain(name.split(" ")[0]!);
+        expect(v.na).toContain(name.includes("fehlt") ? "fehlt" : `statt 999.0.0`);
         const r = await ask(p);
         expect(existsSync(p.marker)).toBe(true); // die großen Jobs laufen wie bisher
         expect(r.row.vorprobe).toMatchObject({ ran: false, ok: true });
-        expect(String(r.row.notApplicable)).toContain(datei);
+        expect(String(r.row.notApplicable)).toContain(name.split(" ")[0]!);
       });
     }
+    test("package.json, die nur scripts und version ändert: die Vorprobe fährt, ein Mutant bleibt rot", async () => {
+      const p = repo(ROT, { datei: "package.json", text: (alt) => alt.replace('"scripts": {', '"version": "9.9.9",\n  "scripts": {\n    "neu": "true",') });
+      expect(await vorprobeOf(sha(p), p.dir)).toMatchObject({ ran: true, ok: false, fails: ["neues Paket: Cannot find module"] });
+      expect((await ask(p)).code).toBe(1);
+      expect(existsSync(p.marker)).toBe(false);
+    });
     test("gleiche Paketdateien: die Vorprobe fährt, ein Mutant bleibt rot", async () => {
       const p = repo(ROT);
       expect(await vorprobeOf(sha(p), p.dir)).toMatchObject({ ran: true, ok: false, fails: ["neues Paket: Cannot find module"] });
       const r = await ask(p);
       expect(r.code).toBe(1);
       expect(existsSync(p.marker)).toBe(false);
+    });
+    // Der Baum mit den Modulen steht HINTER dem Kandidaten (seine eigenen Paketdateien alt), seine Module aber passen: das zählt.
+    // Und umgekehrt: dieselben Dateien wie der Kandidat, die Module aber veraltet: dann fährt sie nicht.
+    test("gezählt werden die installierten Module, nicht die Paketdateien neben ihnen", () => {
+      const p = repo(ROT, { datei: "bun.lock", text: gehoben });
+      const mods = mkdtempSync(join(tmpdir(), "vp-mods-"));
+      dirs.push(mods);
+      for (const f of readdirSync(MODULES)) if (f !== "qrcode-generator") symlinkSync(join(MODULES, f), join(mods, f));
+      mkdirSync(join(mods, "qrcode-generator"));
+      writeFileSync(join(mods, "qrcode-generator", "package.json"), JSON.stringify({ name: "qrcode-generator", version: "999.0.0" }));
+      expect(paketAbweichung(sha(p), mods, p.dir)).toBeNull();
+      const gleich = repo(ROT);
+      expect(paketAbweichung(sha(gleich), mods, gleich.dir)).toContain(`qrcode-generator 999.0.0 statt ${qrVersion()}`);
     });
   });
 
@@ -290,6 +342,25 @@ describe("der Merge-Check fährt die Vorprobe vor den großen Jobs", () => {
       expect(m).toContain("ReferenceError: nameOhneStub is not defined"); // die Zeile, die ihn erklärt, nicht die letzten drei
       expect(m).not.toMatch(/neuer Name|Stub gehört/);
       expect(ohneUrteil("bun test", 2, "", "a\nb\nc\nd")).toContain("b | c | d"); // ohne Fehlerzeile: die letzten drei, wörtlich
+    });
+
+    // E. Mängel 317: Buns eigene Form der Fehlerzeile („error: boom“) ist die Zeile, die den Exit erklärt
+    test("E. ein pins, der „error: boom“ wirft: die Meldung nennt die Meldung, nicht nur die Stelle", () => {
+      const stderr = "12 | throw new Error(\"boom\");\n     ^\nerror: boom\n      at /tmp/x/e2e/pins.ts:12:7\n\nBun v1.4.4 (macOS arm64)";
+      expect(ohneUrteil("pins", 1, "PASS a\n", stderr)).toContain("error: boom");
+    });
+
+    // F. Mängel 313: ein umbenanntes Modul ist kein falscher Anspruch — der Schnitt ist nicht fahrbar, die übrigen laufen
+    test("F. ein Schnitt, dessen Modul fehlt: nicht fahrbar mit der Datei im Grund, kein Rot, die anderen urteilen", async () => {
+      const leer = mkdtempSync(join(tmpdir(), "vorprobe-ohne-modul-"));
+      try {
+        const apiStall = SCHNITTE.find((x) => x.name === "api-stall")!;
+        const gruen: Schnitt = { name: "gruen", stub: "-", run: async (_g, _s, _c, report) => { report("a", true); } };
+        const r = await vorprobe(ROOT, [{ ...apiStall, run: (g, sv, c, report) => apiStall.run(g, sv, c, report, leer) }, gruen]);
+        expect(r.map((x) => [x.schnitt, x.fails.length, !!x.na])).toEqual([["api-stall", 0, true], ["gruen", 0, false]]);
+        expect(r[0]!.na).toContain("e2e/api-stall.ts fehlt");
+        expect(typeof vorprobeModul.modul).toBe("function");
+      } finally { rmSync(leer, { recursive: true, force: true }); }
     });
   });
 });

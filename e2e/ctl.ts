@@ -28,7 +28,8 @@
 // FLEET_CTL_TOKEN / FLEET_CTL_HOME. Those three env overrides exist for exactly this, and their
 // absence is what a real controller runs with.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { BASE, QUARANTINE_LINE_PREFIX, REPO, ROOT, TOKEN, check, get, post, restartSrv, stopSrv, tmuxOut, results } from "./harness";
 import { openLane, setMergeMode, settleForMerge, waitMerge } from "./lane-helpers";
@@ -1391,8 +1392,8 @@ await import(pathToFileURL(process.argv[2]).href);
     // dir so the marked row can be read back.
     // MUTATIONS: count a QUAR in `failed` ⇒ failures=2 ⇒ red; match by prefix instead of exact name
     // ⇒ the neighbour prints QUAR ⇒ red; drop the trail mark ⇒ red.
-    const qRoot = `${ROOT}/ctl-quarantine-probe`;
-    rmSync(qRoot, { recursive: true, force: true });
+    // in the temp dir, not under ROOT (Mangel 104): a suite that died here left the copies in the checkout, and its typecheck read them
+    const qRoot = mkdtempSync(`${tmpdir()}/ctl-quarantine-probe-`);
     mkdirSync(`${qRoot}/e2e/trail`, { recursive: true });
     try {
       writeFileSync(`${qRoot}/fleet.json`, "{}\n");

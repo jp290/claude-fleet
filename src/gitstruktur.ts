@@ -349,10 +349,14 @@ export interface GsHead { at: "main" | "branch" | "lane" | "branch-check" | "lan
   hung: boolean; worktree: boolean; landed: boolean; mirror: boolean; live: boolean }
 // what a board branch's merge check says of its tip, in step 1 and on its diamond (`why` is the check's own words)
 // …and, in step 1 of a branch, where a session's proposal waits: its “Use it” stands on the diamond, not there
+// a green check that ran close to a job's time limit says so (ci/merge-check.ts#zeitlimitOf, Mangel 214): the warning has
+// to be seen BEFORE the limit ends a run as rc=124 with nothing measured
+const ZEITLIMIT_KNAPP = "knapp am Zeitlimit: ";
 export function mergeCheckLine(chk: BranchCheckView | null, proposedBy: string | null = null): string {
+  const knapp = chk?.why?.indexOf(ZEITLIMIT_KNAPP) ?? -1;
   return !chk ? (proposedBy ? `no check command yet — ${proposedBy} proposes one, “Use it” on the diamond` : "no check command in this repo")
     : chk.state === "running" ? "merge check running …"
-    : chk.state === "green" ? "merge check green" : chk.state === "red" ? `merge check red: ${chk.why ?? "no reason given"}`
+    : chk.state === "green" ? `merge check green${knapp >= 0 ? ` — ${chk.why!.slice(knapp)}` : ""}` : chk.state === "red" ? `merge check red: ${chk.why ?? "no reason given"}`
     : chk.state === "uncheckable" ? `nicht prüfbar: ${chk.why ?? "no reason given"}`
     : chk.state === "stale" ? "merge check on an older state — check again" : "no merge check on this state yet";
 }

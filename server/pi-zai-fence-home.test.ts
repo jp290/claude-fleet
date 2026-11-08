@@ -137,10 +137,12 @@ describe("SBPL: das pi-Agent-Home im Zaun", () => {
   test("auch ein Agent-Home außerhalb des geschlossenen Homes ist nicht beschreibbar (Standard erlaubt sonst)", () => {
     // weder unter dem Home noch unter den geschlossenen Temp-Wurzeln, sonst schlösse sie schon (A)
     const elsewhere = realpathSync(mkdtempSync(join(existsSync("/var/tmp") ? "/var/tmp" : join(import.meta.dir, ".."), "fleet-pihome-else-")));
-    process.on("exit", () => rmSync(elsewhere, { recursive: true, force: true }));
-    const p = piZaiFenceProfile({ ...input(elsewhere), darwin: false })!;
-    expect(allowed(p, "file-write*", `${elsewhere}/extensions/x.ts`)).toBe(false);
-    expect(allowed(p, "file-write*", `${elsewhere}/settings.json.lock`)).toBe(true);
+    // in der Probe selbst geräumt (Mangel 318): ein process.on("exit") hier ließ je Lauf einen Ordner in /var/tmp stehen
+    try {
+      const p = piZaiFenceProfile({ ...input(elsewhere), darwin: false })!;
+      expect(allowed(p, "file-write*", `${elsewhere}/extensions/x.ts`)).toBe(false);
+      expect(allowed(p, "file-write*", `${elsewhere}/settings.json.lock`)).toBe(true);
+    } finally { rmSync(elsewhere, { recursive: true, force: true }); }
   });
 
   test("pi-zai-unfenced nennt ein anderes Home als pi-zai: dessen Dateien sind im Zaun von pi-zai nicht beschreibbar", () => {

@@ -122,6 +122,18 @@ export interface StewardCtx {
 // main b13548f5 plus this cut, beside the measurement of the old shard 1 on band 5): 1 347, 1 185, 963
 // and 1 024 s; the 38 k15 start mutants alone take 2 797 s of them, ~74 s each. The old shard 1 on the
 // same tree took 4 874 s (hand run 1024041054-nd-main, units=dom mutants=1).
+// 2026-11-07 (Mangel 147, again): those weights had gone stale. The k15 start mutants grew from 38 to
+// 121 by 6.11. at ~100 s each, so the uneven old figures put slices 3 and 4 on one shard on 4.11.,
+// and that shard lapsed. The four slices now carry ONE equal weight, so LPT puts each on its own
+// shard when there are four. That weight, 2 760 s, is inferred, not measured: slices 1 and 2 took
+// 1 683 and 1 646 s on 4.11. (77 k15 mutants), plus the 44 mutants since then, 11 per slice at ~100 s.
+// No slice has been measured on a night since 6.11. dom 1 218 s is its nightly on 6.11.
+// 2026-11-08 (checker's look at report 3, X3): 0bfb7eae5 and 9fa23d734 cut the k15 start mutants from ~132 s to
+// ~8 s each (the 16 whose claim is gathered over several cases still walk whole), so 2 760 s was stale the day it
+// landed and the planner would have said every night that no split into 4 fits. Measured on the dev Mac, all four
+// slices in one run (FLEET_E2E_DOM_MUTANTS=1, every other unit skipped, run isolated-20261107T220411Z-34287): 1 696,
+// 1 799, 1 528 and 1 565 s, of which the k15 start mutants 1 134 / 1 211 / 992 / 1 110 s. Mac, not the workhorse:
+// a nightly's shard-unit lines replace them.
 // `plattformGebunden`: die Unit prüft etwas, das nur auf der eigenen Plattform gilt (tmux-Locale, WebKit, Pfade). Standard UNGEBUNDEN (Orchestratorin
 // 30.10.): nur eine ausdrücklich markierte Unit verlangt ein Prüf-Siegel DERSELBEN Plattform (server/pruef-siegel.ts#deckung). Heute ist keine markiert;
 // die Liste wird eine eigene Messung (dieselben Units auf beiden Plattformen, was abweicht, ist gebunden), nicht geraten.
@@ -142,11 +154,11 @@ export const SHARD_UNITS: readonly ShardUnit[] = [
   { unit: "lane-risk", seconds: 1, modules: ["lane-risk"] },
   { unit: "explorer", seconds: 1, modules: ["explorer"] },
   { unit: "drops", seconds: 3, modules: ["drops"] },
-  { unit: "dom", seconds: 1092, modules: ["dom"] },
-  { unit: "dom-mutants-1", seconds: 1347, modules: ["dom"], mutantsOf: "dom" },
-  { unit: "dom-mutants-2", seconds: 1185, modules: ["dom"], mutantsOf: "dom" },
-  { unit: "dom-mutants-3", seconds: 963, modules: ["dom"], mutantsOf: "dom" },
-  { unit: "dom-mutants-4", seconds: 1024, modules: ["dom"], mutantsOf: "dom" },
+  { unit: "dom", seconds: 1218, modules: ["dom"] },
+  { unit: "dom-mutants-1", seconds: 1696, modules: ["dom"], mutantsOf: "dom" },
+  { unit: "dom-mutants-2", seconds: 1799, modules: ["dom"], mutantsOf: "dom" },
+  { unit: "dom-mutants-3", seconds: 1528, modules: ["dom"], mutantsOf: "dom" },
+  { unit: "dom-mutants-4", seconds: 1565, modules: ["dom"], mutantsOf: "dom" },
   { unit: "ctl", seconds: 54, modules: ["ctl"] },
   { unit: "concurrency", seconds: 5, modules: ["concurrency"] },
   { unit: "lane-suite", seconds: 43, modules: ["lane-suite"] },

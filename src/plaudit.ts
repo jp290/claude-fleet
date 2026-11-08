@@ -55,6 +55,8 @@ function unknownHeadline(a: PostLandAuditInfo): string {
   }
   if (a.remoteReason === "could-not-start")
     return "POST-LAND AUDIT COULD NOT START — the suite never ran on the helper, so no verdict exists for this land";
+  if (a.remoteReason === "shutdown")
+    return "POST-LAND AUDIT STOPPED BY SHUTDOWN — the helper's machine was shut down under it, so no verdict exists for this land";
   return "POST-LAND AUDIT DID NOT MEASURE — no verdict exists for this land";
 }
 

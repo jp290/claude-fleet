@@ -172,6 +172,20 @@ export function restorePostfachVersuche(rows: readonly unknown[],
   return map;
 }
 
+// WANN EINE NACHRICHT IN DER PANE STAND, nach einem Neustart (Mangel 219): die Zeit der jüngsten `stand`-Zeile je Id, nur für Ids, die die
+// wiederhergestellte Merkliste derselben Besetzung als „stand“ führt. Der Brief einer Nachfolge (server.ts#briefMailFor) unterscheidet damit eine
+// Post, die nach der Übergabe getippt wurde, von einer, die die Besetzung lange vorher hatte; ohne sie stand so eine Post in keiner Liste.
+export function getippteZeiten(rows: readonly unknown[], map: PostfachVersuchMap): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const value of rows) {
+    if (!validRow(value) || !value.stand) continue;
+    const row = map.get(value.slot);
+    if (!row || row.openedAt !== value.openedAt) continue;
+    for (const id of value.ids) if (row.stand.has(id)) { out.delete(id); out.set(id, value.at); }
+  }
+  return out;
+}
+
 // Der laufende Prozess räumt dieselbe Grenze nach: gelesene Nachrichten und eine neue Besetzung
 // hinterlassen keine Zeile, und die Ids einer Zeile bleiben gedeckelt.
 export function prunePostfachVersuch(map: PostfachVersuchMap, slot: number, session: string,

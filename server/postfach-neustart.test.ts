@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { POSTFACH_VERSUCH_MAX_IDS, restorePostfachVersuche } from "./postfach-versuche";
+import { POSTFACH_VERSUCH_MAX_IDS, getippteZeiten, restorePostfachVersuche } from "./postfach-versuche";
 
 const ROOT = join(import.meta.dir, "..");
 const leaf = (name: string): string => {
@@ -334,5 +334,17 @@ describe("Postfach nach einem Neustart", () => {
     expect(restored.get(29)?.ids.size).toBe(POSTFACH_VERSUCH_MAX_IDS);
     expect(restored.get(29)?.ids.has("m0")).toBe(false);
     expect(restored.get(29)?.ids.has(`m${POSTFACH_VERSUCH_MAX_IDS + 6}`)).toBe(true);
+  });
+});
+describe("die Zeit des Tippens übersteht einen Neustart (Mangel 219)", () => {
+  test("je Id die jüngste stand-Zeile derselben Besetzung; ein Vielleicht und eine andere Besetzung geben keine Zeit", () => {
+    const rows = [
+      { slot: 1, openedAt: 10, session: "s1", ids: ["a", "b"], at: 100, stand: true },
+      { slot: 1, openedAt: 10, session: "s1", ids: ["a"], at: 200, stand: true },
+      { slot: 1, openedAt: 10, session: "s1", ids: ["c"], at: 300 },
+      { slot: 1, openedAt: 9, session: "s0", ids: ["d"], at: 50, stand: true },
+    ];
+    const map = restorePostfachVersuche(rows, [{ slot: 1, openedAt: 10, session: "s1" }]);
+    expect([...getippteZeiten(rows, map)]).toEqual([["b", 100], ["a", 200]]);
   });
 });

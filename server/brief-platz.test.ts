@@ -1,7 +1,7 @@
 // Owner 30.10.: die Absicht der Vorgängerin kommt ganz an. Über dem Owner-Knopf (und der Schwellen-Nachfolge) kommen Brief, Absicht und
 // Transkript-Rest zusammen; über 32 KiB kam nur eine Zeiger-Zeile an. Der Rest weicht, nie die Absicht.
 import { describe, expect, test } from "bun:test";
-import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, SUCCESSION_GRENZ_ZEILE, SUCCESSION_GRENZ_ZEILE_DE, tailThatFits, type FreshTail } from "./brief-platz";
+import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, SPAETE_WORTE_MAX, SUCCESSION_GRENZ_ZEILE, SUCCESSION_GRENZ_ZEILE_DE, tailThatFits, type FreshTail } from "./brief-platz";
 import { lineageIntentFits, LINEAGE_INTENT_MAX, LINEAGE_INTENT_MAX_BYTES, standingHandoverFrom } from "./types";
 
 const PASTE_MAX_BYTES = 32 * 1024;
@@ -138,5 +138,34 @@ describe("die Absicht hat zwei Deckel: 10 000 Zeichen und 20 000 Bytes", () => {
   test("der Lader liest dieselbe Grenze wie die Tür", () => {
     expect(standingHandoverFrom(standing("ä".repeat(10_000)), 7)?.intent).toHaveLength(10_000);
     expect(standingHandoverFrom(standing("界".repeat(10_000)), 7)).toBeNull();
+  });
+});
+
+// Prüfer pruef-2, Kurzblick F2: was nach der letzten Frage in die Schlange kam, steht am Ende des Briefs, und passt es nicht, wird es gekürzt und
+// nennt die Datei, in der es ganz steht; der Platz bleibt eingehalten.
+describe("die späten Worte am Ende des Briefs", () => {
+  const datei = "/x/projekte/s.jsonl";
+  test("keine Worte, kein Abschnitt; zwei kurze stehen ganz und in ihrer Reihenfolge", () => {
+    expect(spaeteWorte([], 10_000, datei)).toBe("");
+    const text = spaeteWorte([{ text: "erstes Wort", at: "2026-11-07T20:00:00.000Z" }, { text: "zweites", at: null }], 10_000, datei);
+    expect(text.indexOf("erstes Wort")).toBeLessThan(text.indexOf("zweites"));
+    expect(text).toContain("answer it first");
+    expect(text).toContain("[time unknown]");
+    expect(text).not.toContain("cut");
+  });
+  test("ein langes Wort wird auf den Platz gekürzt, nennt die Datei und die weiteren", () => {
+    const worte = [{ text: "ä".repeat(30_000), at: null }, { text: "danach", at: null }];
+    for (const room of [3_000, 50_000]) {
+      const text = spaeteWorte(worte, room, datei);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(Math.min(room, SPAETE_WORTE_MAX));
+      expect(text).toContain(`the rest and 1 more. All of it stands in your predecessor's conversation file: ${datei}`);
+      expect(text).not.toContain("danach");
+    }
+  });
+  test("an der Datengrenze reisen weder Text noch Datei, nur die Zahl und die Bitte, die Person zu fragen", () => {
+    const text = spaeteWorte([{ text: "GEHEIM eins", at: null }, { text: "GEHEIM zwei", at: null }], 10_000, datei, false, true);
+    expect({ text: text.includes("GEHEIM"), datei: text.includes(datei) }).toEqual({ text: false, datei: false });
+    expect(text).toContain("2 prompts waited in your predecessor's queue");
+    expect(text).toContain("Ask the person first what they wrote.");
   });
 });

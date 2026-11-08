@@ -394,3 +394,68 @@ describe("Hintergrund: was die Session neben ihrem Zug laufen hat", () => {
     });
   });
 });
+
+// DAS ANGEBOT AN DER PAUSE (Richtung Schritt 2): ob der Sitz der Person gerade eine fertige Antwort gab
+describe("answeredThePerson: der neueste Prompt ist der Person, und ein Zug mit Antworttext ist danach zu Ende", () => {
+  const u = (content: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...extra });
+  const a = (content: unknown[], stop: string | null) => JSON.stringify({ type: "assistant", message: { content, stop_reason: stop } });
+  const text = (t: string) => ({ type: "text", text: t });
+  test("getippt oder über die Owner-Tür, mit Text beantwortet und zu Ende: ja", async () => {
+    const { answeredThePerson } = await import("./live-state");
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Gut.")], "end_turn")]))).toBe(true);
+    expect(answeredThePerson(fold([u("[fleet-delivery · owner credential · Slot 3] mach weiter"), a([text("Gemacht.")], "end_turn")]))).toBe(true);
+    // ein Werkzeug im Zug, die Antwort danach: ja
+    expect(answeredThePerson(fold([u("Prüf das"), a([text("Ich prüfe.")], "tool_use"), u([{ type: "tool_result", content: "ok" }]),
+      a([text("Geprüft: grün.")], "end_turn")]))).toBe(true);
+    // Claude Code schreibt eine Antwort Block für Block: der Text in einer Zeile, das Ende in der nächsten
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Gut.")], null), a([], "end_turn")]))).toBe(true);
+  });
+  // Prüfer pruef-2 F4: nur eine fertige Antwort öffnet die Pause
+  test("ein abgeschnittener Zug (max_tokens) und Text nur vor einem Werkzeug sind keine fertige Antwort", async () => {
+    const { answeredThePerson } = await import("./live-state");
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Es steht so: erstens")], "max_tokens")]))).toBe(false);
+    expect(answeredThePerson(fold([u("Prüf das"), a([text("Ich prüfe.")], "tool_use"), u([{ type: "tool_result", content: "ok" }]),
+      a([{ type: "tool_use", id: "t", name: "x", input: {} }], "end_turn")]))).toBe(false);
+  });
+  test("der neueste echte Prompt trägt seine Zeit, wer auch immer ihn schrieb (Fleets Nachfolge in der Ruhe wartet von dort)", () => {
+    const at = "2026-11-07T20:00:00.000Z";
+    expect(fold([u("Wie steht es?", { timestamp: at }), a([text("Gut.")], "end_turn")])?.prompt?.at).toBe(Date.parse(at));
+    expect(fold([u("[fleet-delivery · mailbox message · path=postfach · Slot 1] tu X", { timestamp: at })])?.prompt?.at).toBe(Date.parse(at));
+    expect(fold([u("ohne Zeit")])?.prompt?.at).toBeNull();
+  });
+  // Orchestratorin 6ab23c74, f83f85ff: ein Nein zählt, und nur die Zeile, die das Angebot nennt; sie gilt für das Gespräch, was auch folgt
+  test("die Zeile No handover: mit Grund auf Fleets Übergabe-Angebot ist das Nein des Sitzes und bleibt; später, ein Nein ohne sie, eine andere Frage nicht", () => {
+    const angebot = "[fleet] You have just answered the person, and your context is at 30 %, at or above the mark of 25 % for a handover between two orders.";
+    const zwischen = "[fleet-delivery · mailbox message · path=postfach · Slot 1] [fleet] Your context is at 30 %, at or above the between-orders mark of 25 %. Hallo";
+    const nein = (antwort: string, vorher = angebot) => fold([u("Wie steht es?"), a([text("Gut.")], "end_turn"), u(vorher), a([text(antwort)], "end_turn")])
+      ?.angebotAbgelehnt ?? false;
+    expect(nein("No handover: die Suite läuft noch.")).toBe(true);
+    expect(nein("Verstanden.\n\n**No handover:** die Person fragt gleich weiter.")).toBe(true);
+    expect(nein("No handover: ich nehme die Nachricht selbst.", zwischen)).toBe(true);
+    expect(fold([u(angebot), a([text("No handover: gleich kommt mehr.")], "tool_use"), u("Und jetzt?"), a([text("Weiter.")], "end_turn")])
+      ?.angebotAbgelehnt).toBe(true);
+    expect(nein("Gut, ich übergebe später.")).toBe(false);
+    expect(nein("Ich übergebe nicht, weil die Suite noch läuft.")).toBe(false);
+    expect(nein("No handover:")).toBe(false);
+    expect(nein("Das Angebot sagt, ich soll No handover: schreiben, wenn ich ablehne.")).toBe(false);
+    expect(nein("No handover: die Suite läuft noch.", "Wie steht es jetzt?")).toBe(false);
+  });
+  // ...und nur die Worte der Person: die Orchestratorin und eine MAIN schicken mit derselben Owner-Berechtigung, aber mit ihrem Self-Token daneben
+  test("eine Sendung mit der Owner-Berechtigung, die ein Sitz schickte, ist nicht das Wort der Person; getippt bleibt es", async () => {
+    const { answeredThePerson } = await import("./live-state");
+    const kopf = fold([u("[fleet-delivery · owner credential · Slot 3] mach weiter"), a([text("Gemacht.")], "end_turn")]);
+    expect(answeredThePerson(kopf, true)).toBe(false);
+    expect(answeredThePerson(kopf, false)).toBe(true);
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Gut.")], "end_turn")]), true)).toBe(true);
+  });
+  test("Post, ein Hinweis, ein noch laufender Zug, ein Zug ohne Text und ein Esc: nein", async () => {
+    const { answeredThePerson } = await import("./live-state");
+    expect(answeredThePerson(fold([u("[fleet-delivery · mailbox message · path=postfach · Slot 1] tu X"), a([text("Getan.")], "end_turn")]))).toBe(false);
+    expect(answeredThePerson(fold([u("<cross-session-message from-name=\"w1\">hallo</cross-session-message>"), a([text("Hallo.")], "end_turn")]))).toBe(false);
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Ich sehe nach.")], "tool_use")]))).toBe(false);
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([{ type: "tool_use", id: "t", name: "x", input: {} }], "end_turn")]))).toBe(false);
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Gut.")], "end_turn"), u("[Request interrupted by user]")]))).toBe(false);
+    // die Person schreibt wieder: die neue Frage ist noch unbeantwortet
+    expect(answeredThePerson(fold([u("Wie steht es?"), a([text("Gut.")], "end_turn"), u("Und jetzt?")]))).toBe(false);
+  });
+});

@@ -1051,3 +1051,174 @@ describe("die neutralen Schritte und der Abschneide-Satz sind Englisch (Punkt 2)
     expect(await ohne("/repo-fixture")).toBe(neutralSteps);
   });
 });
+
+// DAS ANGEBOT AN DER PAUSE (Richtung Schritt 2): wo die Marke je Art sitzt, und wo es keins gibt
+describe("das Angebot an der Pause: die Marke je Art", () => {
+  test("Marke 25 für Bauer, freien Sitz, MAIN und eigenes Setup; die Basis für die Orchestratorin und für eine eigene Schwelle des Owners", async () => {
+    const { pauseMarkPct, pauseOfferLine, thresholdOf } = await import("./succession");
+    expect(pauseMarkPct(thresholdOf("session", null, null), "succeed", null)).toBe(25);
+    expect(pauseMarkPct(thresholdOf("bau", null, null), "succeed", null)).toBe(25);
+    expect(pauseMarkPct(thresholdOf("program-main", null, null), "hint", null)).toBe(25);
+    expect(pauseMarkPct(thresholdOf("session", null, null, true), "hint", "setup")).toBe(25);
+    expect(pauseMarkPct(thresholdOf("orchestrator", null, null), "hint", null)).toBe(45);
+    expect(pauseMarkPct(thresholdOf("session", null, 50), "hint", null)).toBe(50);
+  });
+  test("keins für eine Lane, für Compact, für einen Sitz, an dem die Übergabe aus ist, und unter 100k Tokens", async () => {
+    const { pauseMarkPct, pauseOfferLine, thresholdOf } = await import("./succession");
+    expect(pauseMarkPct(thresholdOf("lane", null, null), "hint", null)).toBeNull();
+    expect(pauseMarkPct(thresholdOf("session", null, null), "compact", null)).toBeNull();
+    expect(pauseMarkPct(thresholdOf("session", null, 0), "hint", "session")).toBeNull();
+    for (const off of ["steward", "waiting", "harness", "fleet", "rail"] as const)
+      expect(pauseMarkPct(thresholdOf("session", null, null), "hint", off)).toBeNull();
+    const t = thresholdOf("session", null, null);
+    expect(pauseOfferLine({ fillPct: 30, usedTokens: 99_999, threshold: t, choice: "hint", off: null })).toBeNull();
+    expect(pauseOfferLine({ fillPct: 24, usedTokens: 240_000, threshold: t, choice: "hint", off: null })).toBeNull();
+    expect(pauseOfferLine({ fillPct: 25, usedTokens: 250_000, threshold: t, choice: "hint", off: null })).toContain("at 25 %");
+    // ein Program-MAIN übergibt ohne intent: sein Program-Record ist die Übergabe
+    const main = pauseOfferLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("program-main", null, null), choice: "hint", off: null })!;
+    expect(main).toContain("Your Program record is your handover");
+    expect(main).not.toContain("/api/self/handover");
+  });
+});
+
+// Mangel 222: die Vorschau einer Post im Brief schneidet nach 80 Zeichen, wie ein Mensch Zeichen zählt, nie mitten in einem
+describe("die Vorschau einer Post schneidet an ganzen Zeichen", () => {
+  const zeile = (text: string): string => handoverLines({ obligations: [], intent: null, pointer: null, carry: false, now: 0, laneNow: () => null,
+    mail: [{ id: "a".repeat(24), from: "Session Slot 2", at: 0, text, late: false, named: true }] }).find((l) => l.startsWith("- "))!;
+  for (const [name, zeichen] of [["Familie", "👨‍👩‍👧‍👦"], ["Flagge", "🇩🇪"], ["kombinierter Akzent", "é"], ["Hautton", "👍🏽"]] as const)
+    test(`${name} an Stelle 80 steht ganz in der Vorschau`, () => {
+      const l = zeile(`${"x".repeat(79)}${zeichen}${"y".repeat(10)}`);
+      expect(l).toContain(`${"x".repeat(79)}${zeichen}…`);
+    });
+  test("80 Zeichen oder weniger bleiben ungeschnitten, auch mit zusammengesetzten Zeichen", () => {
+    expect(zeile(`${"x".repeat(79)}👨‍👩‍👧‍👦`)).toContain(`${"x".repeat(79)}👨‍👩‍👧‍👦"`);
+  });
+});
+
+// Mangel 219: was ein Gespräch bekam, reist durch die Zustandsdatei; nur das lebende Gespräch, nie ein laufender Anspruch, kaputte Zeilen fallen weg
+describe("der Stand des Hinweises übersteht einen Neustart", () => {
+  test("snapshot nimmt nur lebende Gespräche, restore bringt den Stand zurück und lässt kaputte Zeilen fallen", () => {
+    const a = new HintLedger(1, 15 * 60_000);
+    const c1 = a.claim(1, "s1", "hint", 1_000, "warm")!;
+    a.delivered(c1, 2_000, 37);
+    a.release(c1);
+    a.claim(2, "s2", "hint", 1_000, "warm"); // läuft noch: kein Stand
+    const c3 = a.claim(3, "s3", "hint", 1_000, "warm")!;
+    a.delivered(c3, 2_000);
+    const rows = a.snapshot((slot) => slot !== 3);
+    expect(rows).toEqual([{ slot: 1, sessionId: "s1", nudges: 1, lastAt: 2_000, gaveUp: true, pct: 37 }]);
+    const b = new HintLedger(1, 15 * 60_000);
+    b.restore([...rows, { slot: 4, sessionId: "", nudges: 1, lastAt: 0, gaveUp: false }, { slot: 5 }, null, "x"]);
+    expect(b.of(1, "s1")).toEqual({ sessionId: "s1", nudges: 1, lastAt: 2_000, gaveUp: true, pct: 37 });
+    expect(b.due(1, "s1", "due", 10_000_000, "warm")).toBe(false);
+    expect(b.snapshot(() => true)).toHaveLength(1);
+    b.restore(undefined);
+    expect(b.snapshot(() => true)).toHaveLength(1);
+  });
+});
+
+// FLEETS EIGENE NACHFOLGE IN DER RUHE (kommt auf das Angebot keine Antwort, übergibt Fleet selbst): die reine Entscheidung
+describe("ruheNachfolge: ab der Marke, nach dem einen Angebot, in der Ruhe, kurz vor kalt und ohne ein Wort seit der Ruhezeit", async () => {
+  const { ruheNachfolge, thresholdOf, cacheView } = await import("./succession");
+  const now = 10_000_000_000;
+  const min = 60_000;
+  const kuehl = cacheView(now - 56 * min, 3600, null, now); // 4 min vor kalt
+  const basis = (o: Record<string, unknown> = {}) => ({
+    threshold: thresholdOf("session", null, null, true), choice: "hint" as const, ownChoice: null, off: "setup" as const, fleetMarkPct: 25,
+    fillPct: 30, usedTokens: 300_000, keepCache: false, offeredAt: now - 20 * min, betweenGiven: false, promptAt: now - 57 * min,
+    resting: true, cache: kuehl, restSec: 15 * 60, now, ...o });
+  test("ein Sitz im eigenen Setup und einer wie Mein Agent (eigene Schwelle 35 %): ja", () => {
+    expect(ruheNachfolge(basis())).toEqual({ act: true, reason: "due" });
+    const meinAgent = thresholdOf("session", null, 35);
+    expect(meinAgent.from).toBe("session");
+    expect(ruheNachfolge(basis({ threshold: meinAgent, off: null, fillPct: 40 })).act).toBe(true);
+    expect(ruheNachfolge(basis({ threshold: meinAgent, off: null, fillPct: 30 })).reason).toBe("below-mark");
+    // ein kalter Cache zählt wie einer kurz vor kalt: das Warmhalten lohnt sich nicht mehr
+    expect(ruheNachfolge(basis({ cache: cacheView(now - 70 * min, 3600, null, now) })).act).toBe(true);
+    // die Zeile zwischen zwei Aufträgen ist das eine Angebot auch
+    expect(ruheNachfolge(basis({ offeredAt: null, betweenGiven: true })).act).toBe(true);
+  });
+  // ADDITION 8.11.: ein langes Warten senkt die Marke auf „deutlich über einem frischen Start“ (langTokens); sonst bleibt alles
+  test("langes Warten unter der Marke: ab langTokens ja, darunter und ohne Grund nein; alles andere gilt weiter", () => {
+    const unter = { fillPct: 9, usedTokens: 90_000, langTokens: 80_000 };
+    for (const lang of ["maschine-aus", "nachtruhe"] as const)
+      expect(ruheNachfolge(basis({ ...unter, lang }))).toEqual({ act: true, reason: "due" });
+    expect(ruheNachfolge(basis({ ...unter, lang: null })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", usedTokens: 70_000 })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", langTokens: 0 })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", offeredAt: null })).reason).toBe("no-offer");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", promptAt: now - 5 * min })).reason).toBe("recent");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", keepCache: true })).reason).toBe("keep-cache");
+    expect(ruheNachfolge(basis({ ...unter, lang: "maschine-aus", ownChoice: "hint" })).reason).toBe("own-choice");
+  });
+  // Orchestratorin 6ab23c74: ein Nein zählt. Wer auf das Angebot antwortete und blieb, wird nicht übergeben, auch beim langen Warten
+  test("hat der Sitz auf das Angebot geantwortet und ist geblieben: nein, bei jeder Marke", () => {
+    expect(ruheNachfolge(basis({ abgelehnt: true }))).toEqual({ act: false, reason: "declined" });
+    expect(ruheNachfolge(basis({ fillPct: 9, usedTokens: 90_000, langTokens: 80_000, lang: "nachtruhe", abgelehnt: true })).reason).toBe("declined");
+    expect(ruheNachfolge(basis({ abgelehnt: false })).act).toBe(true);
+  });
+  test("istUebergabeAngebot: jede getippte Übergabe-Zeile Fleets, auch hinter dem Kopf einer Zustellung; nicht die Person, nicht ein Zitat", async () => {
+    const { istUebergabeAngebot, pauseOfferText, betweenOrdersText, hintText, restingHandoverLine } = await import("./succession");
+    expect(istUebergabeAngebot(pauseOfferText(30, 25))).toBe(true);
+    expect(istUebergabeAngebot(pauseOfferText(9, 25, false, { warum: "nachtruhe", usedTokens: 90_000, langTokens: 80_000 }))).toBe(true);
+    expect(istUebergabeAngebot(`[fleet-delivery · mail · path=postfach · Slot 3 · a seat wrote to you] ${betweenOrdersText(30)}\n\nHallo`)).toBe(true);
+    expect(istUebergabeAngebot(hintText({ fillPct: 40, usedTokens: 400_000, windowTokens: 1_000_000, threshold: thresholdOf("bau", null, null),
+      step: "hint", cache: "warm", choice: "hint" }))).toBe(true);
+    expect(istUebergabeAngebot(restingHandoverLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("bau", null, null), cooling: true,
+      choice: "hint" })!)).toBe(true);
+    expect(istUebergabeAngebot("Wie steht der Lauf?")).toBe(false);
+    expect(istUebergabeAngebot("[fleet-delivery · owner credential · Slot 3] Bitte übergib nicht.")).toBe(false);
+    expect(istUebergabeAngebot(`Was heisst das? ${pauseOfferText(30, 25)}`)).toBe(false);
+    // jedes dieser Angebote nennt den einen Weg abzulehnen (Orchestratorin f83f85ff)
+    const { ABLEHNEN, istAblehnung } = await import("./succession");
+    for (const zeile of [pauseOfferText(30, 25), pauseOfferText(30, 25, true), betweenOrdersText(30),
+      hintText({ fillPct: 40, usedTokens: 400_000, windowTokens: 1_000_000, threshold: thresholdOf("bau", null, null), step: "hint", cache: "warm", choice: "hint" }),
+      restingHandoverLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("bau", null, null), cooling: true, choice: "hint" })!])
+      expect(zeile).toContain(ABLEHNEN);
+    expect(ABLEHNEN).not.toMatch(/['"]/);
+    expect([istAblehnung("No handover: weil X"), istAblehnung("> No handover: weil X"), istAblehnung("No handover: "), istAblehnung("Also No handover: X")])
+      .toEqual([true, true, false, false]);
+  });
+  // Orchestratorin 6ab23c74: die Nachtruhe greift über ein Angebot VOR ihrem Beginn, wenn er in die Lebensdauer des Caches fällt
+  test("nachtruheNaht: in der Nachtruhe ja; ihr Beginn innerhalb der Cache-Lebensdauer ja, danach nein; ohne Nachtruhe nie", async () => {
+    const { nachtruheNaht } = await import("./succession");
+    const um = (h: number, m: number) => new Date(2026, 10, 8, h, m).getTime();
+    const nacht = { start: 23, end: 7 };
+    expect(nachtruheNaht(um(23, 30), nacht, 300_000)).toBe(true);
+    expect(nachtruheNaht(um(3, 0), nacht, 300_000)).toBe(true);
+    expect(nachtruheNaht(um(22, 10), nacht, 3_600_000)).toBe(true);
+    expect(nachtruheNaht(um(22, 10), nacht, 300_000)).toBe(false);
+    expect(nachtruheNaht(um(22, 56), nacht, 300_000)).toBe(true);
+    expect(nachtruheNaht(um(7, 0), nacht, 3_600_000)).toBe(false);
+    expect(nachtruheNaht(um(12, 0), { start: 13, end: 14 }, 3_600_000)).toBe(true);
+    expect(nachtruheNaht(um(14, 0), { start: 13, end: 14 }, 3_600_000)).toBe(false);
+    expect(nachtruheNaht(um(23, 30), null, 3_600_000)).toBe(false);
+  });
+  test("das Angebot an der Pause unter der Marke nur bei langem Warten, und es nennt den Grund", async () => {
+    const { pauseOfferLine } = await import("./succession");
+    const f = { fillPct: 9, usedTokens: 90_000, threshold: thresholdOf("session", null, null, true), choice: "hint" as const, off: "setup" as const };
+    expect(pauseOfferLine(f)).toBeNull();
+    expect(pauseOfferLine({ ...f, lang: "nachtruhe", langTokens: 100_000 })).toBeNull();
+    const zeile = pauseOfferLine({ ...f, lang: "maschine-aus", langTokens: 80_000 });
+    expect(zeile).toContain("what you wait on will take long: the machine your job or audit waits on is off. Your context holds 90k tokens (9 %)");
+    expect(zeile).not.toMatch(/['"]/);
+  });
+  test("ein Wort innerhalb der Ruhezeit, ein Angebot vor zu kurzer Zeit, kein Angebot, kein lesbarer Prompt: nein", () => {
+    expect(ruheNachfolge(basis({ promptAt: now - 5 * min, offeredAt: now - 20 * min })).reason).toBe("recent");
+    expect(ruheNachfolge(basis({ offeredAt: now - 2 * min })).reason).toBe("recent");
+    expect(ruheNachfolge(basis({ offeredAt: null })).reason).toBe("no-offer");
+    expect(ruheNachfolge(basis({ promptAt: null })).reason).toBe("recent");
+    expect(ruheNachfolge(basis({ resting: false })).reason).toBe("working");
+    expect(ruheNachfolge(basis({ cache: cacheView(now - 10 * min, 3600, null, now) })).reason).toBe("warm");
+  });
+  test("die Wahl des Owners, Warmhalten, eine Lane, ein ausgeschalteter Sitz und Ruhezeit 0: nein", () => {
+    for (const ownChoice of ["hint", "compact", "succeed"] as const) expect(ruheNachfolge(basis({ ownChoice })).reason).toBe("own-choice");
+    expect(ruheNachfolge(basis({ keepCache: true })).reason).toBe("keep-cache");
+    expect(ruheNachfolge(basis({ threshold: thresholdOf("lane", null, null) })).reason).toBe("lane");
+    expect(ruheNachfolge(basis({ off: "steward" })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ choice: "compact" })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ restSec: 0 })).reason).toBe("off");
+    // die Marke ist eine Einstellung: bei 35 statt 25 reicht ein Füllstand von 30 nicht mehr
+    expect(ruheNachfolge(basis({ fleetMarkPct: 35 })).reason).toBe("below-mark");
+  });
+});

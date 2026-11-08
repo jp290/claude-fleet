@@ -299,6 +299,51 @@ describe("Auftrag 2: die Zeile zwischen zwei Aufträgen, einmal je Besatzer", ()
   }, LIFE_DEADLINE_MS * 3);
 });
 
+// Mangel 219: „höchstens einmal“ übersteht einen Neustart. Ein Deploy startet Fleet etwa zehnmal am Tag neu; ohne den gespeicherten Stand fragte Fleet
+// dasselbe Gespräch danach noch einmal, und dieselbe Frage mehrmals an eine Session stört.
+describe("einmal je Besatzer, auch über einen Neustart von Fleet", () => {
+  test("die Zeile zwischen zwei Aufträgen: Auftrag, Neustart, Auftrag: nur der erste trägt sie", async () => {
+    const f = fixture();
+    let srv = await serve(f, SCHNELL);
+    try {
+      const absender = await sitzAufFleetsBasis(srv, f, 1, "absender-neu");
+      const sitz = await sitzAufFleetsBasis(srv, f, 2, "empfaenger-neu");
+      gespraech(sitz.cwd, sitz.sessionId, 0.31, 60_000);
+      await nachricht(srv, absender.token, { kind: "session", slot: 2 }, "neu-1", "erster Auftrag");
+      expect((await warte(() => getippt(f, 2).find((t) => t.includes("erster Auftrag")) ?? null, 10_000)) !== null).toBe(true);
+      expect(mitZeile(f, 2)).toHaveLength(1);
+      await srv.stop();
+      srv = await serve(f, SCHNELL);
+      await nachricht(srv, absender.token, { kind: "session", slot: 2 }, "neu-2", "zweiter Auftrag");
+      expect((await warte(() => getippt(f, 2).find((t) => t.includes("zweiter Auftrag")) ?? null, 10_000)) !== null).toBe(true);
+      expect(mitZeile(f, 2)).toHaveLength(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
+  // Die Testpane behält den ersten, unbeobachteten Paste im Terminal, und Fleet tippt in so eine Pane nichts mehr: ein zweiter Hinweis wäre hier
+  // auch ohne gespeicherten Stand nicht zu sehen. Gemessen wird darum, was hintLedger.due liest und das Board zeigt: die Zahl der angekommenen
+  // Hinweise dieses Gesprächs, vor und nach dem Neustart.
+  test("der Hinweis an der Basis: angekommen, Neustart: das Gespräch zählt ihn weiter als gegeben", async () => {
+    const f = fixture();
+    const env = { FLEET_MIGRATE_PCT: "35", FLEET_TEST_MIGRATE_TICK_MS: "300" };
+    let srv = await serve(f, env);
+    try {
+      const row = await bauerMitGespraech(srv, f, 0.37, 0);
+      const gegeben = await warte(() => auditZeile(f, row.slot, "migrate_gave_up"), 8_000);
+      expect(gegeben).toBe(`gave up session=${row.sessionId} after 1 delivered nudges`);
+      const gezaehlt = async () => {
+        const b = (await srv.call(`/api/slots/${row.slot}/brief`)).body.succession as { nudges: number; gaveUp: boolean } | undefined;
+        return { nudges: b?.nudges, gaveUp: b?.gaveUp };
+      };
+      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: true });
+      await srv.stop();
+      srv = await serve(f, env);
+      expect((persisted(f).slots as Record<string, Row>)[String(row.slot)]!.sessionId).toBe(row.sessionId);
+      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: true });
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+});
+
 // Der Ersatz-claude zeigt keine Bereitschaftsmarke: die Nachfolge steht dann auf dem Slot, ihr Brief liegt als Schuld da (Antwort 500), und dort
 // ist er im Klartext zu lesen. Das ist der Brief, den eine echte Nachfolgerin als Erstes bekäme.
 async function briefDerNachfolge(srv: Awaited<ReturnType<typeof serve>>, self: string, body: unknown = {}): Promise<{ status: number; brief: string }> {

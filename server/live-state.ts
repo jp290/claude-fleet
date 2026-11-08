@@ -16,6 +16,8 @@ import { isInterruptMark } from "../src/pendingsend";
 import { ASK_TOOL } from "./conversation-read";
 import { dialogFooter, reviewFooter } from "./frage";
 import { readCommandLine, type PendingCommand } from "./model-switch";
+import { istFremdeSessionHuelle } from "./postfach-vertrag";
+import { istAblehnung, istUebergabeAngebot } from "./succession";
 
 export type Turn = "working" | "ready" | "asking" | "interrupted" | "unknown";
 export type TurnDetail = "thinking" | "hooks" | null;
@@ -113,8 +115,31 @@ export interface TailState {
   last: { n: number; text: string } | null;
   background: BackgroundTask[];
   lines: number;
+  // THE NEWEST REAL PROMPT AND ITS ANSWER (Richtung Schritt 2, the offer at the pause): whether the person wrote it, and whether a turn
+  // with answer text has ended since. Null: no prompt seen yet. server/live-state.ts#answeredThePerson reads it.
+  // `kopf`: it came through the owner's door (its head), which a seat with the owner credential uses too; `text`: answer text since the last
+  // tool result, so text before a tool call answers nothing by itself
+  // `at`: when it was written (its line's timestamp), whoever wrote it; Fleet's own succession at rest waits its rest time from here
+  // `angebot`: it is one of Fleet's handover offers (server/succession.ts#istUebergabeAngebot)
+  prompt?: { person: boolean; kopf?: boolean; text: boolean; answered: boolean; at?: number | null; angebot?: boolean } | null;
+  // THE SEAT'S NO (Orchestratorin 6ab23c74, f83f85ff): in answer to one of Fleet's handover offers it wrote the line the offer names
+  // (server/succession.ts#istAblehnung); it stays for the conversation, whatever comes after it. Fleet's own succession at rest leaves it alone.
+  angebotAbgelehnt?: boolean;
 }
 export const emptyTail = (): TailState => ({ open: [], request: false, prompts: new Map(), withdrawn: [], last: null, background: [], lines: 0 });
+// THE PERSON'S OWN WORDS: typed into the pane, or sent through the owner's door (`[fleet-delivery · owner credential …]`, the board's send). Not
+// Fleet's other deliveries (mail, hints, briefs), not another session's message, not Claude Code's plumbing. Pure.
+const PERSON_HEAD = "[fleet-delivery · owner credential";
+export const vonDerPerson = (text: string): boolean => {
+  const t = text.trimStart();
+  return t.startsWith(PERSON_HEAD) || (!t.startsWith("[fleet") && !/^<[a-z][a-z-]*>/.test(t) && !istFremdeSessionHuelle(t));
+};
+/** The seat has just given the person a complete answer: its newest real prompt is the person's, and a turn ended after it with answer text
+ *  after its last tool call and not cut off (max_tokens). `kopfVonSitz`: the newest send through the owner's door came from a seat (the
+ *  orchestrator or a MAIN send with the same credential, their self token beside it, server.ts#ownerSendVonSitz), so a prompt under that
+ *  head is not the person's word; typed into the pane it still is. Pure. */
+export const answeredThePerson = (t: TailState | null, kopfVonSitz = false): boolean =>
+  !!t?.prompt?.person && !(kopfVonSitz && t.prompt.kopf) && t.prompt.answered && !t.request;
 
 const sharedTail = (a: string, b: string): number => {
   let n = 0;
@@ -127,6 +152,8 @@ const OPENS = /^<(command-name|bash-input)>/;
 const CLOSES = /^<(local-command-(stdout|stderr)|bash-(stdout|stderr))>/;
 const PLUMBING = /^<(command-(name|message|args)|local-command-(stdout|stderr|caveat)|bash-(input|stdout|stderr)|system-reminder|task-notification)/;
 const ENDS = new Set(["end_turn", "stop_sequence", "max_tokens", "refusal"]);
+// a turn that ends cut off is over, but it answered nobody
+const CUT = "max_tokens";
 
 type Line = { type?: unknown; operation?: unknown; content?: unknown; timestamp?: unknown; isMeta?: unknown;
   toolUseResult?: { backgroundTaskId?: unknown; status?: unknown; agentId?: unknown };
@@ -196,11 +223,19 @@ export function foldLine(t: TailState, raw: string, n: number): TailState {
   if (d.type === "assistant") {
     const stop = d.message?.stop_reason;
     const ends = d.isApiErrorMessage === true || (typeof stop === "string" && ENDS.has(stop));
-    return { ...t, request: ends ? false : t.request, lines: n };
+    const c = d.message?.content;
+    const text = Array.isArray(c) && (c as { type?: unknown; text?: unknown }[]).some((b) => b?.type === "text" && typeof b.text === "string" && b.text.trim() !== "");
+    const prompt = t.prompt && d.isApiErrorMessage !== true
+      ? { ...t.prompt, text: t.prompt.text || text, answered: t.prompt.answered || (ends && stop !== CUT && (t.prompt.text || text)) } : t.prompt;
+    const angebotAbgelehnt = t.angebotAbgelehnt || (!!t.prompt?.angebot && d.isApiErrorMessage !== true && Array.isArray(c)
+      && (c as { type?: unknown; text?: unknown }[]).some((b) => b?.type === "text" && typeof b.text === "string" && istAblehnung(b.text)));
+    return { ...t, request: ends ? false : t.request, prompt, lines: n, ...(angebotAbgelehnt ? { angebotAbgelehnt } : {}) };
   }
   if (d.type !== "user" || d.isMeta === true) return { ...t, lines: n };
   const { texts, results, plain } = userParts(d);
-  if (!texts.length) return results ? { ...t, request: true, lines: n } : { ...t, lines: n };
+  // a tool result: what was written before the tool call answers nothing by itself
+  const nachWerkzeug = results && t.prompt ? { ...t.prompt, text: false } : t.prompt;
+  if (!texts.length) return results ? { ...t, request: true, prompt: nachWerkzeug, lines: n } : { ...t, lines: n };
   const first = texts[0]!;
   const interrupt = !results && texts.every(isInterruptMark);
   // THE QUEUE IS DRAINED by every line server.ts#viewEntry shows as the owner's turn: before that turn
@@ -209,13 +244,18 @@ export function foldLine(t: TailState, raw: string, n: number): TailState {
   const open = shown ? [] : t.open;
   const request = interrupt || CLOSES.test(first) ? false
     : results || OPENS.test(first) || (shown && !PLUMBING.test(first)) ? true : t.request;
-  if (!shown || results || PLUMBING.test(first)) return { ...t, open, request, lines: n };
+  // an Esc takes the answer back: what the person asked stands unanswered again
+  const promptNow = interrupt && nachWerkzeug ? { ...nachWerkzeug, answered: false } : nachWerkzeug;
+  if (!shown || results || PLUMBING.test(first)) return { ...t, open, request, prompt: promptNow, lines: n };
   // a real prompt under the same parent as an earlier one: Esc took that earlier one back before any
   // answer (measured: its line stays, the next prompt becomes its sibling — the branch is dead)
   const parent = typeof d.parentUuid === "string" ? d.parentUuid : null;
   const sibling = parent !== null ? t.prompts.get(parent) : undefined;
   const prompts = parent !== null ? new Map(t.prompts).set(parent, n) : t.prompts;
   return { open, request, prompts, lines: n, last: plain ? { n, text: first } : null, background: t.background,
+    ...(t.angebotAbgelehnt ? { angebotAbgelehnt: true } : {}),
+    prompt: { person: vonDerPerson(first), kopf: first.trimStart().startsWith(PERSON_HEAD), text: false, answered: false, angebot: istUebergabeAngebot(first),
+      at: typeof d.timestamp === "string" && Number.isFinite(Date.parse(d.timestamp)) ? Date.parse(d.timestamp) : null },
     withdrawn: sibling !== undefined && sibling !== n && !t.withdrawn.includes(sibling) ? [...t.withdrawn, sibling] : t.withdrawn };
 }
 
@@ -413,6 +453,15 @@ async function linesFrom(seat: Seat, file: string, after: number): Promise<Trans
   return { lines, total: n + 1, facts: facts.facts() };
 }
 // a file no seat holds (a past session's, server.ts#pastTranscript): read once, whole, the same way
+// WHAT AN ENDED PANE STILL HELD (Prüfer pruef-2, Kurzblick F2): the prompts that wait in Claude Code's queue of a whole conversation
+// file, oldest first, as queueOf reads them; none when the file cannot be read. A succession reads it after its kill: the door asked
+// last right before it, so a prompt open here came in between, and no turn of the predecessor read it.
+export async function liegtInDerSchlange(file: string): Promise<QueuedPrompt[]> {
+  const seat = freshSeat(null);
+  await readTail(seat, file, false);
+  return queueOf(seat.tail);
+}
+
 export async function readTranscript(file: string, after: number): Promise<TranscriptLines> {
   const seat = freshSeat(null);
   await readTail(seat, file, true);

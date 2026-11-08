@@ -346,6 +346,9 @@ type AuditEvent =
   // THE BETWEEN-ORDERS LINE WAS TYPED into a seat (server/succession.ts#betweenOrdersLine, server.ts#zwischenZeileBuchen): at most once per
   // conversation. The detail names the conversation, the path and the fill. The line stands in the paste, not in the slot history.
   | "between_orders_line"
+  // THE OFFER AT THE PAUSE WAS TYPED (server/succession.ts#pauseOfferLine): a seat at or above its mark had just answered the person and rested.
+  // It is the one hint of the conversation; the detail names the conversation and the fill.
+  | "pause_offer"
   // FLEET ACTED AT A SESSION'S THRESHOLD (K9 S3b, server.ts#tickMigrate): its choice was Compact or a new
   // session, the action was due, and the session rested. The detail names the act, the conversation, the
   // fill against base and cap, and what came of it.

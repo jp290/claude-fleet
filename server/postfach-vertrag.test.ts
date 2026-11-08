@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mainLoadMessages, type MainLoad } from "./main-lader.fixtures";
 import { MESSAGES_MAX, loadMessages } from "./types";
 import { VORLAGEN, VORLAGE_STANDARD, erlaubtDurch, gegenseiten, gegenseitenZeilen, istFremdeSessionHuelle, regelnSatz, ringKuerzen,
-  ringAnhaengen, ringFuerPlatte, droppedUnreadVonPlatte, geschichteLuecke, MESSAGES_DROPPED_UNREAD_KEY } from "./postfach-vertrag";
+  ringAnhaengen, ringFuerPlatte, droppedUnreadVonPlatte, geschichteLuecke, gehalteneVonPlatte, MESSAGES_DROPPED_UNREAD_KEY, nenntPost } from "./postfach-vertrag";
 
 const streng = VORLAGEN[VORLAGE_STANDARD]!;
 
@@ -89,6 +89,33 @@ describe("der Ring lässt zuerst tote Post, dann Gelesenes, zuletzt Ungelesenes 
     const r = ringKuerzen([z(1, { tot: true }), neu], 1, tot, neu);
     expect(r.entries).toEqual([neu]);
   });
+  // Mangel 329: Post, auf die eine Übergabe zeigt, geht erst nach der ältesten ungelesenen — und auch dann nur, wenn nichts anderes mehr da ist
+  test("gehaltene gelesene Post geht nach allem anderen, auch nach Ungelesenem, und nur Ungelesenes zählt", () => {
+    const gehalten = (e: Z) => e.id === 1;
+    const r = ringKuerzen([z(1, { readBy: {} }), z(2, { readBy: {} }), z(3), z(4)], 2, tot, undefined, gehalten);
+    expect(r.entries.map((e) => e.id)).toEqual([1, 4]);
+    expect(r).toMatchObject({ dropped: 2, droppedUnread: 1 });
+    const nur = ringKuerzen([z(1, { readBy: {} }), z(5, { readBy: {} })], 1, tot, undefined, (e) => true);
+    expect(nur).toMatchObject({ entries: [z(5, { readBy: {} })], dropped: 1, droppedUnread: 0 });
+  });
+  // Prüfer pruef-2 Probe A: auch ungelesene Post, deren Empfänger gerade weg scheint (ein Platz zwischen Kill und Open), geht nicht zuerst, wenn
+  // eine Übergabe auf sie zeigt; was dann doch geht, ist ungelesene Post und zählt
+  test("gehaltene ungelesene Post an einen Empfänger, der weg ist, geht nicht als tote zuerst", () => {
+    const gehalten = (e: Z) => e.id === 1;
+    const r = ringKuerzen([z(1, { tot: true }), z(2, { readBy: {} }), z(3)], 2, tot, undefined, gehalten);
+    expect(r.entries.map((e) => e.id)).toEqual([1, 3]);
+    expect(r).toMatchObject({ dropped: 1, droppedUnread: 0 });
+    const neu = z(4);
+    const zuletzt = ringKuerzen([z(1, { tot: true }), neu], 1, tot, neu, gehalten);
+    expect(zuletzt).toMatchObject({ entries: [neu], dropped: 1, droppedUnread: 1 });
+  });
+  test("der Eintrag der gehaltenen Post beim Boot: Unlesbares fällt weg, eine Zeile ohne gültige Kennung auch", () => {
+    const id = "0123456789abcdef01234567";
+    expect(gehalteneVonPlatte(undefined)).toEqual([]);
+    expect(gehalteneVonPlatte({ slot: 1 })).toEqual([]);
+    expect(gehalteneVonPlatte([{ slot: 1, openedAt: 5, ids: [id, "kurz", 7] }, { slot: "2", openedAt: 5, ids: [id] }, { slot: 3, openedAt: 9, ids: ["x"] }]))
+      .toEqual([{ slot: 1, openedAt: 5, ids: [id] }]);
+  });
   test("ein Ring mit 148 toten Zeilen und 52 lebenden verdrängt beim 201. nichts Ungelesenes", () => {
     const alt = [...Array.from({ length: 148 }, (_, i) => z(i, { tot: true })), ...Array.from({ length: 52 }, (_, i) => z(1000 + i))];
     let ring = alt;
@@ -160,5 +187,15 @@ describe("die Ansicht sagt, dass die Geschichte unvollständig ist, sobald eine 
   });
   test("auch ungelesene verdrängt: der Satz nennt sie", () => {
     expect(geschichteLuecke(3, 1, MESSAGES_MAX)[0]).toContain("1 of them left unread while their receiver still lived");
+  });
+});
+
+describe("eine Übergabe nennt eine Post auch mit dem Anfang ihrer Kennung (Mangel 221)", () => {
+  const id = "3f9a1c2e7b604d18a5c0e9f2";
+  test("die ganze Kennung, ihr Anfang ab 8 Zeichen als eigenes Wort, auch groß geschrieben, nennen sie", () => {
+    for (const t of [`mail ${id} offen`, "mail 3f9a1c2e offen", "(3f9a1c2e7b60…)", "Post 3F9A1C2E beantworten"]) expect(nenntPost(t, id)).toBe(true);
+  });
+  test("kürzer als 8, ein anderer Anfang oder ein Kürzel mitten in einem längeren Hex-Wort nennen sie nicht", () => {
+    for (const t of ["mail 3f9a1c2 offen", "mail 3f9a1c2f offen", "sha a3f9a1c2e7b6", "", null, undefined]) expect(nenntPost(t, id)).toBe(false);
   });
 });

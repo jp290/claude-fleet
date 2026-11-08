@@ -78,16 +78,24 @@ export function gegenseitenZeilen(v: Vorlage, paare: readonly Gegenseite[] | nul
 const FREMDE_HUELLE = new RegExp(`^(?:${OTHER_SESSION_LEAD})?<(?:cross-session-message|agent-message)(?:\\s[^>]*)?>`);
 export const istFremdeSessionHuelle = (text: string): boolean => FREMDE_HUELLE.test(text.trimStart());
 
-/** DER RING KÜRZT in dieser Reihenfolge: zuerst Post an einen Empfänger, den es nicht mehr gibt, dann Gelesenes, zuletzt die älteste ungelesene Zeile.
- *  Nur der letzte Fall kann einem lebenden Sitz Post gekostet haben; er allein zählt in `droppedUnread`. `behalte` (die neue Zeile) geht nie zuerst. Rein. */
-export function ringKuerzen<E extends { readBy: unknown }>(entries: readonly E[], max: number, empfaengerWeg: (e: E) => boolean, behalte?: E):
-  { entries: E[]; dropped: number; droppedUnread: number } {
+/** DER RING KÜRZT in dieser Reihenfolge: zuerst Post an einen Empfänger, den es nicht mehr gibt, dann Gelesenes, dann die älteste ungelesene Zeile, und
+ *  erst ganz zuletzt Post, auf die eine Übergabe zeigt (`gehalten`, auch wenn ihr Empfänger gerade weg scheint: zwischen Kill und Open einer Nachfolge,
+ *  Prüfer pruef-2 Probe A; Mangel 329: der Brief einer Nachfolgerin sagt „der ganze Text steht an der Tür“, und
+ *  ohne sie handelte sie aus einer Zusammenfassung). Gehaltenes ist wenig (die Zeilen der Briefe lebender Besetzungen), und wo ungelesene Post geht, sagt
+ *  es der Zähler `droppedUnread` in jeder Ansicht; ginge Gehaltenes, sagte es niemand. Jede ungelesene Zeile, die geht, zählt dort. `behalte` (die neue
+ *  Zeile) geht nie zuerst. Rein. */
+export function ringKuerzen<E extends { readBy: unknown }>(entries: readonly E[], max: number, empfaengerWeg: (e: E) => boolean, behalte?: E,
+  gehalten: (e: E) => boolean = () => false): { entries: E[]; dropped: number; droppedUnread: number } {
   let rest = [...entries];
   let dropped = 0, droppedUnread = 0;
   while (rest.length > max) {
-    let idx = rest.findIndex((e) => e !== behalte && e.readBy === null && empfaengerWeg(e));
-    if (idx < 0) idx = rest.findIndex((e) => e.readBy !== null);
-    if (idx < 0) { idx = 0; droppedUnread++; }
+    let idx = rest.findIndex((e) => e !== behalte && e.readBy === null && empfaengerWeg(e) && !gehalten(e));
+    if (idx < 0) {
+      idx = rest.findIndex((e) => e.readBy !== null && !gehalten(e));
+      if (idx < 0) idx = rest.findIndex((e) => e !== behalte && !gehalten(e));
+      if (idx < 0) idx = 0;
+      if (rest[idx]!.readBy === null) droppedUnread++;
+    }
     rest = rest.filter((_, i) => i !== idx);
     dropped++;
   }
@@ -105,8 +113,8 @@ export interface Ring<E> { v: 1; entries: E[]; dropped: number }
 
 /** Eine Zeile anhängen und kürzen: der neue Ring in der alten Form und der neue Zähler daneben. Rein; server.ts#appendMessage ist der eine Schreiber. */
 export function ringAnhaengen<E extends { readBy: unknown }>(ring: Ring<E>, droppedUnread: number, neu: E, max: number,
-  empfaengerWeg: (e: E) => boolean): { ring: Ring<E>; droppedUnread: number } {
-  const cut = ringKuerzen([...ring.entries, neu], max, empfaengerWeg, neu);
+  empfaengerWeg: (e: E) => boolean, gehalten?: (e: E) => boolean): { ring: Ring<E>; droppedUnread: number } {
+  const cut = ringKuerzen([...ring.entries, neu], max, empfaengerWeg, neu, gehalten);
   return { ring: { v: 1, entries: cut.entries, dropped: ring.dropped + cut.dropped }, droppedUnread: droppedUnread + cut.droppedUnread };
 }
 
@@ -131,4 +139,35 @@ export function geschichteLuecke(dropped: number, droppedUnread: number, max: nu
   const rest = dropped - droppedUnread;
   return [`${dropped} messages have fallen off the fleet-wide cap of ${max} since this record began, so this list is not the whole history`
     + (droppedUnread ? `; ${droppedUnread} of them left unread while their receiver still lived.` : `; ${rest === 1 ? "it was" : "all were"} read or addressed to a receiver that no longer exists, so no unread mail is missing.`)];
+}
+
+/** POST, AUF DIE EINE ÜBERGABE ZEIGT (Mangel 329): die Kennungen, die der Brief einer Nachfolge nannte, je Platz und Besetzung. Sie halten, solange
+ *  genau diese Besetzung den Platz hält; die nächste Nachfolge desselben Platzes ersetzt sie. Der Eintrag steht NEBEN dem Ring, als eigener Schlüssel
+ *  des Zustands (wie `messagesDroppedUnread`): ein älterer Server liest jeden Schlüssel einzeln und übergeht ihn, der Ring behält seine alte Form. */
+export const MESSAGES_HELD_KEY = "messagesHeld";
+// `unterwegs`: the succession that set it is between its kill and its open (server.ts#heldFor); never read from disk, a boot has no transit
+export interface GehaltenePost { slot: number; openedAt: number; ids: string[]; unterwegs?: true }
+const KENNUNG = /^[0-9a-f]{24}$/;
+/** Beim Boot lesen: was unlesbar ist, fällt weg (ohne den Eintrag verdrängt der Ring wie vorher; die Post selbst ist nie betroffen). Rein. */
+export function gehalteneVonPlatte(roh: unknown): GehaltenePost[] {
+  if (!Array.isArray(roh)) return [];
+  return roh.flatMap((x): GehaltenePost[] => {
+    const r = x as Record<string, unknown> | null;
+    if (!r || !Number.isInteger(r.slot) || typeof r.openedAt !== "number" || !Array.isArray(r.ids)) return [];
+    const ids = r.ids.filter((i): i is string => typeof i === "string" && KENNUNG.test(i));
+    return ids.length ? [{ slot: r.slot as number, openedAt: r.openedAt, ids }] : [];
+  });
+}
+
+// OB EIN ÜBERGABETEXT EINE POST NENNT (Mangel 221): ihre ganze Kennung, oder ein Anfang von mindestens KENNUNG_ANFANG_MIN Hex-Zeichen als eigenes
+// Wort, wie ein Sitz eine Kennung abkürzt („mail 3f9a1c2e …“). Der Brief (server.ts#briefMailFor) gibt so einer Post ihre Zeile mit der ganzen
+// Kennung, und der Ring (server.ts#messageHeld) hält sie. Ein Wort, das zufällig der Anfang einer Kennung ist (etwa ein Commit-Kürzel), trifft
+// bei 24 zufälligen Hex-Zeichen und 8 Stellen eine von 4 Milliarden: dann steht eine Zeile mehr im Brief, verloren geht nichts.
+export const KENNUNG_ANFANG_MIN = 8;
+const HEX_WORT = new RegExp(`(?<![0-9a-fA-F])[0-9a-fA-F]{${KENNUNG_ANFANG_MIN},}(?![0-9a-fA-F])`, "g");
+export function nenntPost(text: string | null | undefined, id: string): boolean {
+  if (!text) return false;
+  if (text.includes(id)) return true;
+  for (const m of text.matchAll(HEX_WORT)) if (id.startsWith(m[0].toLowerCase())) return true;
+  return false;
 }

@@ -118,4 +118,19 @@ describe("Postfach-Zustellung: von einem Sitz, nicht vom Owner und nicht von Fle
     ];
     expect(faelle.map(({ fall, an }) => ({ fall, an }))).toEqual(faelle.map(({ fall, soll }) => ({ fall, an: soll })));
   });
+  // Mangel 216: eine Owner-Antwort, die den Kopf einer Sitz-Nachricht zitiert, ist kein Wort eines Sitzes
+  test("ein zitierter Kopf im Text ist kein Absender; ein echter Sitz-Eintrag daneben bleibt einer", () => {
+    const zitat = "Danke. Du schriebst:\n\n[fleet message] a1 from Session Slot 3\n\nbitte prüfe den Lauf";
+    const texte: Record<string, string> = { o1: zitat, a1: "bitte prüfe den Lauf", a2: "noch ein Auftrag" };
+    const textOf = (id: string) => texte[id] ?? null;
+    const owner = postfachEntryText({ ...entry("o1", 1, "text", undefined, "Owner"), text: zitat });
+    const sitz = postfachEntryText({ ...entry("a2", 2, "text", undefined, "Session Slot 3"), text: texte.a2! });
+    const faelle = [
+      { fall: "Owner zitiert einen Sitz", an: postfachFromSeat(owner, () => false, textOf), soll: false },
+      { fall: "Owner zitiert, danach ein Sitz", an: postfachFromSeat(`${owner}\n\n${sitz}`, () => false, textOf), soll: true },
+      { fall: "ohne Texte: jeder Kopf zählt, wie bisher", an: postfachFromSeat(owner, () => false), soll: true },
+      { fall: "gekürzte Zustellung: wie bisher", an: postfachFromSeat(owner.slice(0, -5), () => false, textOf), soll: true },
+    ];
+    expect(faelle.map(({ fall, an }) => ({ fall, an }))).toEqual(faelle.map(({ fall, soll }) => ({ fall, an: soll })));
+  });
 });

@@ -27,9 +27,9 @@ const FAST = { FLEET_MIGRATE_PCT: "35", FLEET_INBOX_NUDGE_MS: "1000", FLEET_POST
 type Server = Awaited<ReturnType<typeof serve>>;
 type Fix = ReturnType<typeof fixture>;
 type Row = { cwd?: string; sessionId?: string; selfToken?: string; openedAt?: number };
-async function warte<T>(lies: () => T | null | undefined, ms = 12_000): Promise<T | null> {
-  for (const bis = Date.now() + ms; Date.now() < bis; await Bun.sleep(100)) { const v = lies(); if (v) return v; }
-  return lies() ?? null;
+async function warte<T>(lies: () => T | null | undefined | Promise<T | null | undefined>, ms = 12_000): Promise<T | null> {
+  for (const bis = Date.now() + ms; Date.now() < bis; await Bun.sleep(100)) { const v = await lies(); if (v) return v; }
+  return (await lies()) ?? null;
 }
 async function sitz(srv: Server, f: Fix, slot: number, name: string) {
   const cwd = join(import.meta.dir, "..", `.uebergabe-brief-${process.pid}-${SITZ_ORDNER.length}-${name}`);
@@ -86,6 +86,24 @@ describe("Post, die spät in die Pane kam, geht der Nachfolgerin nicht verloren"
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 
+  // Mangel 219: die Zeit des Tippens steht im Versuchs-Ledger und übersteht einen Neustart zwischen Tippen und Nachfolge
+  test("ein Neustart zwischen dem Tippen und der Nachfolge: die unbeobachtet getippte Post steht trotzdem im Brief", async () => {
+    const f = fixture();
+    let srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: "Nichts offen" } })).status).toBe(200);
+      const id = ((await post(srv, b.token, S(1), "neustart-1", "NEUSTART-AUFTRAG stoppe den Lauf")).body.message as { id: string }).id;
+      expect(await warte(() => verlauf(f, 1).find((t) => t.includes("NEUSTART-AUFTRAG")))).not.toBeNull();
+      await srv.stop();
+      srv = await serve(f, FAST);
+      expect(await warte(async () => (await srv.call("/api/self", { self: a.token })).status === 200 || null)).toBe(true);
+      expect(await ungelesen(srv, a.token)).toContain(id);
+      const r = await nachfolge(srv, a.token);
+      expect(mailZeilen(r.brief).find((l) => l.startsWith(`- ${id}`))).toContain("NEUSTART-AUFTRAG");
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
   // Punkt 1, zweiter Satz: getippt zwischen dem Lesen des Briefs und dem Kill. Die Besitzer-Tür parkt vor dem Kill (kill:<slot>), der Brief ist da gelesen.
   test("eine Post, die zwischen dem Lesen des Briefs und dem Kill in die Pane kommt, bleibt ungelesen und kommt zur Nachfolgerin", async () => {
     const f = fixture();
@@ -104,6 +122,30 @@ describe("Post, die spät in die Pane kam, geht der Nachfolgerin nicht verloren"
       await nachfolgeP;
       const tok2 = await warte(() => { const t = slotRow(f, 1).selfToken; return t && t !== a.token ? t : null; });
       expect(await ungelesen(srv, tok2!)).toContain(id);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // Mangel 227: scheitert das Öffnen nach dem Kill, gibt es keine Nachfolgerin, die die Post bekäme; dann gilt sie wie sonst am Ende als von der
+  // Vorgängerin gelesen, in deren Pane sie stand, statt ungelesen auf einem leeren Slot zu stehen
+  test("dieselbe Lücke, aber das Öffnen scheitert nach dem Kill: die Post gilt als von der Vorgängerin gelesen, nicht als ungelesen", async () => {
+    const f = fixture();
+    const riegel = join(f.state, "riegel"), scheitern = join(f.state, "scheitern");
+    const srv = await serve(f, { ...FAST, FLEET_TEST_KEEP_CACHE_LATCH: riegel, FLEET_TEST_SUCCESSION_RESPAWN_FAIL_LATCH: scheitern });
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: "Nichts offen" } })).status).toBe(200);
+      writeFileSync(riegel, "kill:1");
+      writeFileSync(scheitern, "");
+      const nachfolgeP = srv.call("/api/slots/1/succeed", { body: { expectedOpenedAt: a.openedAt } });
+      expect(await warte(() => existsSync(`${riegel}.reached`) ? true : null)).toBe(true);
+      const id = ((await post(srv, b.token, S(1), "zwischen-2", "ZWISCHEN-AUFTRAG vor dem Scheitern")).body.message as { id: string }).id;
+      expect(await warte(() => verlauf(f, 1).find((t) => t.includes("vor dem Scheitern")))).not.toBeNull();
+      writeFileSync(`${riegel}.release`, "");
+      expect((await nachfolgeP).status).toBeGreaterThanOrEqual(500);
+      expect(slotRow(f, 1)?.cwd ?? null).toBeNull();
+      const m = await warte(() => ((persisted(f).messages as { entries: { id: string; readBy: { slot: number; openedAt: number } | null }[] }).entries)
+        .find((x) => x.id === id && x.readBy !== null) ?? null, 5_000);
+      expect(m?.readBy && { slot: m.readBy.slot, openedAt: m.readBy.openedAt }).toEqual({ slot: 1, openedAt: a.openedAt });
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 
@@ -274,6 +316,49 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       expect(mailZeilen(r.brief).filter((l) => l.includes("RAUSCHEN"))).toHaveLength(5);
       expect(r.brief).toContain("… and 3 more I left out here");
       expect(r.brief).toContain("GET $FLEET_SELF_URL/api/self/messages");
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // Mangel 224: Fleets eigene Notizen (hier die Sätze der Kanten-Tür, Schlüssel kante:…) tragen keine Arbeit und nehmen der Post von Sitzen keinen der fünf Plätze
+  test("sechs Notizen von Fleet nach drei Posten eines Sitzes: der Brief zeigt die drei Posten, keine Notiz und nichts als ausgelassen", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      expect((await srv.call("/api/slots/3/open", { body: { cwd: f.repo, label: "🎛 Orchestratorin" } })).status).toBe(200);
+      const orch = await warte(() => slotRow(f, 3)?.selfToken ?? null);
+      await srv.call("/api/self/handover", { self: a.token, body: { intent: "Die Post von b beantworten." } });
+      await Bun.sleep(20);
+      for (let i = 0; i < 3; i++) await post(srv, b.token, S(1), `arbeit-${i}`, `ARBEIT-${i}`);
+      await srv.call("/api/self/messages?unread=1&read=1", { self: a.token });
+      for (let i = 0; i < 3; i++) {
+        const k = await srv.call("/api/self/kanten", { self: orch!, body: { between: [1, 2], why: `Kante ${i}`, minutes: 30 } });
+        expect(k.status).toBe(201);
+        expect((await srv.call(`/api/self/kanten/${(k.body.kante as { id: string }).id}`, { self: orch!, method: "DELETE" })).status).toBe(200);
+      }
+      const notizen = await srv.call("/api/self/messages?unread=1&read=1", { self: a.token });
+      expect((notizen.body.entries as unknown[]).length).toBe(6);
+      const r = await nachfolge(srv, a.token);
+      expect(mailZeilen(r.brief).map((l) => l.match(/ARBEIT-\d/)?.[0] ?? l)).toEqual(["ARBEIT-0", "ARBEIT-1", "ARBEIT-2"]);
+      expect(r.brief).not.toContain("more I left out here");
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // Mangel 226: der Body nennt den Kanal, daneben steht eine frische Übergabe; ihre Worte stehen nicht im Brief, also darf ihre Zeit kein Fenster schließen
+  test("Post gelesen, dann eine stehende Übergabe, dann succeed mit eigenem `intent`: die Post hat ihre Zeile im Zehn-Minuten-Fenster", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      const id = ((await post(srv, b.token, S(1), "vorher", "VORHER-GELESEN")).body.message as { id: string }).id;
+      await srv.call("/api/self/messages?unread=1&read=1", { self: a.token });
+      await Bun.sleep(50);
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: `mail ${id} still to do` } })).status).toBe(200);
+      await Bun.sleep(50);
+      const r = await nachfolge(srv, a.token, { intent: "Nothing open." });
+      expect(mailZeilen(r.brief).find((l) => l.startsWith(`- ${id}`))).toContain("VORHER-GELESEN");
+      expect(r.brief).toContain("In the last 10 minutes before its handover");
+      expect(r.brief).not.toContain("After the standing handover");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 

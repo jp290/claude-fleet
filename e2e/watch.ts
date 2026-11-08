@@ -8090,7 +8090,7 @@ export async function run(): Promise<void> {
           && /Kontext|context/i.test(e.text)),
       `codex=${(await migratePrompts(codexId)).length}`);
 
-    // TWO THRESHOLDS, NOT ONE KNOB WITH TWO READERS. The restart resets the process-local marker,
+    // TWO THRESHOLDS, NOT ONE KNOB WITH TWO READERS. The restart below clears the delivered-hint record,
     // so both 50% slots are eligible again; zeroing only the LANE threshold must therefore move
     // exactly one of the two counts. A shared knob (or a lane rail reading MIGRATE_PCT) would
     // either freeze both or move both, and both readings fail here.
@@ -8099,6 +8099,14 @@ export async function run(): Promise<void> {
     // it prints every 200 ms and the restart sets the old two-minute rest gate (FLEET_MIGRATE_IDLE_MS 120 000).
     // The hint waits for no rest, so the main rail sends again into the working pane.
     await tmuxOut("send-keys", "-t", `s${mainId}`, "while :; do echo busy; sleep 0.2; done", "Enter");
+    // Since Mangel 219 a restart keeps what each conversation was asked (fleet.json `hintsGiven`), so a deploy does not ask a seat again. This
+    // section needs both slots eligible again, so it clears that record while the srv is down, the same way the plants here edit the state.
+    await stopSrv();
+    const hintsCleared = JSON.parse(readFileSync(statePath, "utf8")) as Record<string, unknown>;
+    const hadHints = hintsCleared.hintsGiven !== undefined;
+    delete hintsCleared.hintsGiven;
+    writeFileSync(statePath, JSON.stringify(hintsCleared, null, 2), { mode: 0o600 });
+    check("a restart keeps what each conversation was asked: the state file names the delivered hints before this section clears them", hadHints);
     await restartSrv({ FLEET_LANE_MIGRATE_PCT: "0", FLEET_MIGRATE_IDLE_MS: "120000" });
     for (let i = 0; i < 100 && (await migratePrompts(mainId)).length < 2; i++) await Bun.sleep(100);
     const mainIdleMs = await (async () => {
@@ -8119,8 +8127,8 @@ export async function run(): Promise<void> {
       && (await succOf(mainId))?.thresholdPct === 44,
       JSON.stringify({ lane: await succOf(lane.slot), main: (await succOf(mainId))?.thresholdPct }));
 
-    // Restart resets the process-local marker. With the threshold still armed this same 50% slot
-    // would be nudged again; overriding it to zero proves the stronger default-off contract: no
+    // This restart keeps the delivered-hint record (Mangel 219), and the zero below would hold either way. With the threshold still armed a
+    // cleared record would let this same 50% slot be nudged again; overriding it to zero proves the stronger default-off contract: no
     // timer is registered, rather than a timer that merely decides not to send. The lane count is
     // read with it because MIGRATE_PCT is the MASTER switch: with no timer registered, the lane
     // rail cannot fire either, whatever its own (still non-zero) threshold says.
@@ -8142,9 +8150,8 @@ export async function run(): Promise<void> {
       (await succOf(lane.slot))?.thresholdOff === "fleet" && (await succOf(lane.slot))?.thresholdPct === null
       && (await succOf(mainId))?.thresholdOff === "fleet" && (await succOf(mainId))?.thresholdPct === null,
       JSON.stringify({ lane: await succOf(lane.slot), main: await succOf(mainId) }));
-    // …and the delivered-nudge count is honestly FORGOTTEN across that restart (migrateTried is
-    // process-local by design), while the prompt ledger still holds the nudge that was sent. A
-    // reader that persisted the count would have to move this check, not quietly pass it.
+    // …and the prompt ledger still holds the nudges that were sent. The delivered-nudge count rides the state file since Mangel 219 (the
+    // section above clears it once on purpose, and says so in its own check).
 
     const migrateToken = await paneEnv(`s${lane.slot}`, "FLEET_SELF_TOKEN") ?? "";
     const migrateHeaders = { "content-type": "application/json", "x-fleet-self-token": migrateToken };

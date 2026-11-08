@@ -144,9 +144,11 @@ const durationText = (sec: number): string => {
   const min = Math.round(sec / 60);
   return min < 120 ? `${min} min` : `${Math.round(min / 60)} h`;
 };
-// 80 characters, counted as characters: a cut never splits a pair of UTF-16 units (an emoji at the cut stays whole or goes whole)
+// 80 characters, counted as a person counts them (graphemes, Mangel 222): a cut never splits a family emoji, a flag, a skin tone or a letter
+// from its combining accent; it stays whole or goes whole
+const GRAPHEME = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const autoPreview = (text: string): string => {
-  const one = [...text.replace(/\s+/g, " ").trim()];
+  const one = Array.from(GRAPHEME.segment(text.replace(/\s+/g, " ").trim()), (g) => g.segment);
   return one.length > 80 ? `${one.slice(0, 80).join("")}…` : one.join("");
 };
 // DIE ZWEI SPRACHEN DES BRIEFS (Auftrag K8/K11 Punkt 2): der generische Brief ist Englisch, wie Fleets übrige Texte;
@@ -612,6 +614,13 @@ export function actDecision(f: ActFacts): ActDecision {
 export const MAX_NUDGES = 1;
 export interface HintAttempt { sessionId: string; nudges: number; lastAt: number; gaveUp: boolean; pct?: number }
 export interface HintClaim { slot: number; attempt: HintAttempt }
+export interface HintRow extends HintAttempt { slot: number }
+const hintRowValid = (v: unknown): v is HintRow => {
+  const r = v as Partial<HintRow> | null;
+  return !!r && typeof r === "object" && Number.isInteger(r.slot) && (r.slot as number) > 0 && typeof r.sessionId === "string" && r.sessionId !== ""
+    && Number.isInteger(r.nudges) && (r.nudges as number) >= 0 && typeof r.lastAt === "number" && Number.isFinite(r.lastAt)
+    && typeof r.gaveUp === "boolean" && (r.pct === undefined || (typeof r.pct === "number" && Number.isFinite(r.pct)));
+};
 export class HintLedger {
   private readonly tried = new Map<number, HintAttempt>();
   private readonly pending = new Set<string>();
@@ -651,12 +660,22 @@ export class HintLedger {
     this.tried.set(c.slot, { ...(this.of(c.slot, c.attempt.sessionId) ?? c.attempt), lastAt: at });
   }
   release(c: HintClaim): void { this.pending.delete(`${c.slot}:${c.attempt.sessionId}`); }
-  // der Slot wird frei: sein Stand geht mit
-  forget(slot: number): void { this.tried.delete(slot); }
   // dasselbe Gespräch unter einer neuen Kennung (Claude Codes Rollover) zählt weiter
   moveSession(slot: number, from: string, to: string): void {
     const a = this.of(slot, from);
     if (a) this.tried.set(slot, { ...a, sessionId: to });
+  }
+  // WAS EIN GESPRÄCH SCHON BEKAM, ÜBERSTEHT EINEN NEUSTART (Mangel 219: dieselbe Frage mehrmals an eine Session stört): ein Deploy startet Fleet
+  // etwa zehnmal am Tag neu, und ohne den Stand fragte Fleet ein volles Gespräch danach noch einmal. Gespeichert wird nur,
+  // was angekommen ist (`nudges`, `lastAt`, `gaveUp`, `pct`), nie ein laufender Anspruch; `live` sagt, welches Gespräch noch auf seinem Slot sitzt.
+  snapshot(live: (slot: number, sessionId: string) => boolean): HintRow[] {
+    return [...this.tried].filter(([slot, a]) => live(slot, a.sessionId)).map(([slot, a]) => ({ slot, ...a }));
+  }
+  restore(rows: unknown): void {
+    for (const r of Array.isArray(rows) ? rows : []) if (hintRowValid(r)) {
+      const { slot, ...a } = r;
+      this.tried.set(slot, a);
+    }
   }
 }
 
@@ -705,7 +724,7 @@ function hintTextOhneMoment(f: HintFacts): string {
       + `and then hand over with POST /api/self/succeed (${token}) to a fresh session on this worktree.`;
   return `${opening}: hand over ${NATURAL_BREAK}, and do not run on to the cap. ${CORRECTED_IN_A_PACK} Write a standing handover `
     + "(POST /api/self/handover, `intent` OR `pointer`) and keep it current: with it the owner can open a new session at any time "
-    + `without sending you a turn. Then call POST /api/self/succeed. Both doors take the ${token}.`;
+    + `without sending you a turn. Then call POST /api/self/succeed. Both doors take the ${token}. ${ABLEHNEN}`;
 }
 // DIE KORREKTUR GEHÖRT IN DEN PACK (Owner 5.11. ~10:45: „[Zitat entfernt]“). Zwischen
 // Korrektur und Pack fällt sie durch (Probe 5.11.: 0 von 3 Sitzen schrieben im selben Zug, mit dem Satz im Start wie ohne); die Übergabe kommt von selbst
@@ -763,7 +782,139 @@ export function betweenOrdersText(fillPct: number): string {
     + `First POST $FLEET_SELF_URL/api/self/handover with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent. `
     + "Write into intent what this message asks for, in your own words, together with its id and the sender: not the id alone, "
     + "your successor reads your intent and not this message. "
-    + `Then POST $FLEET_SELF_URL/api/self/succeed with the same header and no body.`;
+    + `Then POST $FLEET_SELF_URL/api/self/succeed with the same header and no body. ${ABLEHNEN}`;
+}
+
+// DAS ANGEBOT AN DER PAUSE (Richtung „Harden the foundation“, Schritt 2: „a full seat is offered a succession at a point where it makes sense,
+// so it saves tokens without losing work: at the pause right after a complete answer to the person, from the between-orders mark on“). Bisher
+// kam die Zeile an einen ruhenden Sitz erst kurz vor dem Kaltwerden des Caches (die ruhende Zeile unten, rund 50 Minuten später), und eine
+// Orchestratorin, ein MAIN oder ein Sitz im eigenen Setup bekam sie nie. Das Angebot ist DER EINE Hinweis des Gesprächs (MAX_NUDGES, das
+// Hinweisbuch): wer es bekam, bekommt weder den Basis-Hinweis noch die ruhende Zeile noch die Zeile zwischen zwei Aufträgen, und wer eine
+// davon bekam, bekommt es nicht. Das Wort der Person geht vor: es wird nur in ein leeres Feld eines ruhenden Sitzes getippt, nie geparkt, und
+// sagt, zuerst zu antworten, wenn die Person inzwischen schrieb (server.ts#tickMigrate, die Selbst-Tür lehnt die Nachfolge ab, solange ein
+// Prompt in Claude Codes Warteschlange steht).
+// DIE MARKE je Art: die Marke zwischen zwei Aufträgen, ausser wo ein Wort eine andere setzt — die Orchestratorin bei ihrer Basis (der Owner
+// setzt sie bei 40 bis 45 %), eine Session mit eigener Schwelle des Owners bei dieser. Keine Lane (sie gibt mit ihrem handoff-Report weiter), nicht
+// Compact, kein Sitz, an dem ein Grund ausser dem eigenen Setup die Übergabe ausschaltet (Steward, Warten, Harness, Hauptschalter, Schiene
+// aus, „Aus“ des Owners); nicht unter ZWISCHEN_AUFTRAEGEN_MIN_TOKENS.
+// `fleetMark`: the mark where no word sets one (the between-orders mark; Fleet's own succession at rest reads its setting, ruheNachfolge below)
+export function pauseMarkPct(t: Threshold, choice: ThresholdChoice, off: ThresholdOff | null, fleetMark = ZWISCHEN_AUFTRAEGEN_PCT): number | null {
+  if (t.kind === "lane" || choice === "compact" || (off !== null && off !== "setup")) return null;
+  if (t.from === "session" || t.kind === "orchestrator") return t.basePct > 0 ? t.basePct : null;
+  return fleetMark;
+}
+
+// FLEETS EIGENE NACHFOLGE IN DER RUHE: schreibt niemand mehr an einen Sitz und ist sein Kontext voll, lohnt das Warmhalten nicht, und Fleet
+// übergibt ihn, statt auf eine Antwort zu warten, die nicht kommt. Ein Sitz ab seiner Marke, der sein eines Angebot bekam,
+// ruht, dessen Cache gleich kalt wird oder es schon ist, und an den seit der Ruhezeit niemand schrieb, wird von Fleet übergeben, wenn keine
+// Antwort kam: auch mit eigener Schwelle (Mein Agent) und im eigenen Setup. Nie eine Lane (ihr handoff-Report), nie ein Sitz mit Warmhalten,
+// nie wo der Owner selbst gewählt hat, was an der Schwelle geschieht (`ownChoice`: sein Hinweis, Compact oder Nachfolge gelten wie gesetzt; die
+// Nachfolge handelt schon actDecision), nie wo ein Grund ausser dem eigenen Setup die Übergabe ausschaltet (pauseMarkPct). Marke und Ruhezeit
+// sind Einstellungen Fleets (server.ts#RUHE_NACHFOLGE_PCT/_SEC); Ruhezeit 0 schaltet es aus. Rein.
+export const RUHE_NACHFOLGE_SEC_DEFAULT = 15 * 60;
+// LANGES WARTEN (wartet ein Sitz lange, etwa aufs Workhorse, wird sein Cache kalt, und eine Nachfolge kostet weniger als ihn warm zu halten;
+// Orchestratorin fbc9d04a: aus abgeleiteten Zeichen, kein neues Feld). Wartet ein ruhender Sitz absehbar lange, senkt das die Marke
+// von seiner Basis auf „deutlich über einem frischen Start“, für das Angebot an der Pause wie für Fleets Nachfolge in der Ruhe; sonst bleibt
+// alles, wie es ist. Die zwei Zeichen liest server.ts#langesWarten: die Maschine, auf die sein Auftrag oder Audit wartet, ist aus (eine scharfe
+// job- oder audit-Wache ohne Claim, und kein Helfer nimmt gerade an); die Nachtruhe beginnt, bevor sein Cache kalt würde, oder läuft schon
+// (nachtruheNaht; Orchestratorin 6ab23c74: das Angebot kommt an der letzten Pause vor ihrem Beginn, denn in ihr tippt Fleet keinen Hinweis,
+// und die Nachfolge nach der Ruhezeit darf in sie fallen). Ein schon kalter Cache ist kein Zeichen (dieselbe Nachricht: an einem kalten Sitz
+// war gerade keine Pause; er bekommt die Postfach-Zeile, wenn ihm das nächste Mal geschrieben wird). Die Marke ist eine Einstellung
+// (server.ts#RUHE_LANG_TOKENS); ihr Vorgabewert steht gemessen 08.11. über 187 Claude-Starts in Fleets Repo, 7 Tage: erster Zug Median 33k,
+// p90 51k, Maximum 63k Tokens; 80k ist rund 1,5 × p90.
+export type LangesWarten = "maschine-aus" | "nachtruhe";
+export const RUHE_LANG_TOKENS_DEFAULT = 80_000;
+/** Die Nachtruhe (Owners lokale Stunden, server.ts#quietHours) läuft um `now`, oder sie beginnt innerhalb von `cacheMs` danach: ein Cache, der
+ *  jetzt geschrieben wurde, würde erst in ihr kalt. Ohne Nachtruhe nie. Rein (lokale Zeit wie server.ts#inQuietHours). */
+export function nachtruheNaht(now: number, quiet: { start: number; end: number } | null, cacheMs: number): boolean {
+  if (!quiet) return false;
+  const h = new Date(now).getHours();
+  if (quiet.start < quiet.end ? h >= quiet.start && h < quiet.end : h >= quiet.start || h < quiet.end) return true;
+  const beginn = new Date(now);
+  beginn.setHours(quiet.start, 0, 0, 0);
+  if (beginn.getTime() <= now) beginn.setDate(beginn.getDate() + 1);
+  return beginn.getTime() - now <= cacheMs;
+}
+// EIN NEIN ZÄHLT (Orchestratorin 6ab23c74: „a seat that declines the offer in its answer is not handed over by Fleet for that occupant“; f83f85ff:
+// „[Zitat entfernt]“). Das Angebot ist jede getippte Übergabe-Zeile Fleets, die
+// server/succession.ts schreibt: der Hinweis an der Schwelle, die Zeile zwischen zwei Aufträgen (hinter dem Kopf einer Zustellung), das Angebot an
+// der Pause und die ruhende Zeile. Jede nennt den einen Weg abzulehnen (ABLEHNEN): eine Zeile der Antwort, die mit ABLEHNUNG beginnt und einen Grund
+// gibt (istAblehnung; server/live-state.ts#TailState.angebotAbgelehnt liest sie aus dem Gespräch). Ein „später“ oder ein Nein ohne diese Zeile
+// lehnt nicht ab. Die Bremse an der Kappe (actDecision) bleibt, wie sie ist, und eine neue Besetzung bekommt ihr eigenes Angebot.
+export const ABLEHNUNG = "No handover:";
+// getippt: kein Anführungszeichen, kein Apostroph
+export const ABLEHNEN = `If you decline, write one line in your answer that starts with ${ABLEHNUNG} and gives your reason. `
+  + "Without that line Fleet may hand you over itself once you rest and nobody writes to you.";
+/** Eine Antwort lehnt ab, wenn eine ihrer Zeilen mit ABLEHNUNG beginnt (Markdown davor zählt nicht) und danach ein Grund steht. Rein. */
+export const istAblehnung = (text: string): boolean =>
+  text.split("\n").some((z) => { const r = z.replace(/^[\s>*_`#-]+/, ""); return r.startsWith(ABLEHNUNG) && /[\p{L}\p{N}]/u.test(r.slice(ABLEHNUNG.length)); });
+export const UEBERGABE_ANGEBOT_ANFAENGE = ["[fleet] Your context is at ", "[fleet] You have just answered the person"] as const;
+const ZUSTELL_KOPF = "[fleet-delivery · ";
+export function istUebergabeAngebot(text: string): boolean {
+  let t = text.trimStart();
+  if (t.startsWith(ZUSTELL_KOPF)) { const ende = t.indexOf("] "); t = ende < 0 ? "" : t.slice(ende + 2).trimStart(); }
+  return UEBERGABE_ANGEBOT_ANFAENGE.some((a) => t.startsWith(a));
+}
+export interface RuheFacts { threshold: Threshold; choice: ThresholdChoice; ownChoice: ThresholdChoice | null; off: ThresholdOff | null;
+  fleetMarkPct: number; fillPct: number; usedTokens: number; keepCache: boolean;
+  // when the one offer of this conversation arrived (the hint ledger), or null: none came; `betweenGiven`: it got the between-orders line,
+  // which is that one offer too (its time is not kept, so the rest counts from the newest prompt alone)
+  offeredAt: number | null; betweenGiven: boolean;
+  // the newest real prompt of the conversation, whoever wrote it (server/live-state.ts, prompt.at); null: none read
+  promptAt: number | null; resting: boolean; cache: CacheView; restSec: number; now: number;
+  // what makes the wait long now (server.ts#langesWarten), or null; `langTokens`: the lowered mark, in tokens
+  lang?: LangesWarten | null; langTokens?: number;
+  // the seat declined the offer with the line it names: its no (server/live-state.ts#TailState.angebotAbgelehnt)
+  abgelehnt?: boolean }
+export type RuheReason = "off" | "lane" | "keep-cache" | "own-choice" | "below-mark" | "no-offer" | "declined" | "working" | "warm" | "recent" | "due";
+export function ruheNachfolge(f: RuheFacts): { act: boolean; reason: RuheReason } {
+  const no = (reason: RuheReason) => ({ act: false, reason });
+  if (f.restSec <= 0) return no("off");
+  if (f.threshold.kind === "lane") return no("lane");
+  if (f.keepCache) return no("keep-cache");
+  if (f.ownChoice !== null) return no("own-choice");
+  const mark = pauseMarkPct(f.threshold, f.choice, f.off, f.fleetMarkPct);
+  if (mark === null || !(ueberMarke(mark, f.fillPct, f.usedTokens) || langUeber(f.lang ?? null, f.langTokens, f.usedTokens))) return no("below-mark");
+  if (f.offeredAt === null && !f.betweenGiven) return no("no-offer");
+  if (f.abgelehnt) return no("declined");
+  if (!f.resting) return no("working");
+  if (!(f.cache.state === "kalt" || cacheCooling(f.cache, f.now))) return no("warm");
+  const since = Math.max(f.offeredAt ?? 0, f.promptAt ?? 0);
+  if (f.promptAt === null || f.now - since < f.restSec * 1000) return no("recent");
+  return { act: true, reason: "due" };
+}
+const ueberMarke = (mark: number, fillPct: number, usedTokens: number): boolean => fillPct >= mark && usedTokens >= ZWISCHEN_AUFTRAEGEN_MIN_TOKENS;
+const langUeber = (lang: LangesWarten | null, langTokens: number | undefined, usedTokens: number): boolean =>
+  lang !== null && langTokens !== undefined && langTokens > 0 && usedTokens >= langTokens;
+export function pauseOfferLine(f: { fillPct: number | null; usedTokens: number | null; threshold: Threshold; choice: ThresholdChoice;
+  off: ThresholdOff | null; lang?: LangesWarten | null; langTokens?: number }): string | null {
+  const mark = pauseMarkPct(f.threshold, f.choice, f.off);
+  if (mark === null || f.fillPct === null || f.usedTokens === null) return null;
+  if (ueberMarke(mark, f.fillPct, f.usedTokens)) return pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main");
+  return langUeber(f.lang ?? null, f.langTokens, f.usedTokens)
+    ? pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main", { warum: f.lang!, usedTokens: f.usedTokens, langTokens: f.langTokens! }) : null;
+}
+const LANG_GRUND: Record<LangesWarten, string> = {
+  "maschine-aus": "the machine your job or audit waits on is off",
+  nachtruhe: "night rest begins before your cache would go cold",
+};
+// getippt: kein Anführungszeichen, kein Apostroph. Ein Program-MAIN übergibt ohne intent (sein Program-Record ist die Übergabe).
+export function pauseOfferText(fillPct: number, markPct: number, programMain = false,
+  lang: { warum: LangesWarten; usedTokens: number; langTokens: number } | null = null): string {
+  const how = programMain
+    ? "Your Program record is your handover: make your state durable there, then POST $FLEET_SELF_URL/api/self/succeed with "
+      + "-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and no body."
+    : "First POST $FLEET_SELF_URL/api/self/handover with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent: "
+      + "what is open, what comes next, and the ids of mail still to do. Then POST $FLEET_SELF_URL/api/self/succeed with the same header and no body.";
+  const k = (n: number): string => `${Math.round(n / 1000)}k`;
+  const lage = lang
+    ? `[fleet] You have just answered the person, and what you wait on will take long: ${LANG_GRUND[lang.warum]}. Your context holds `
+      + `${k(lang.usedTokens)} tokens (${fillPct} %), clearly more than a fresh start (mark ${k(lang.langTokens)}), and a cache that waits goes cold. `
+    : `[fleet] You have just answered the person, and your context is at ${fillPct} %, at or above the mark of ${markPct} % for a handover `
+      + "between two orders. ";
+  return lage + "This pause is a good point to hand over: a fresh successor starts lighter and keeps your work. "
+    + "If the person has written to you meanwhile, answer them first and hand over afterwards. "
+    + `If something runs that lives only in this conversation, let it finish first. ${CORRECTED_IN_A_PACK} ${how} Fleet offers this once. ${ABLEHNEN}`;
 }
 
 // RUHEND ÜBER DER MARKE, DER CACHE KÜHLT (W3 Auftrag 16, Punkt 5): Slot 1 wurde am 01.11. um 06:57 bei 349k Tokens im Ruhezustand
@@ -786,7 +937,7 @@ export function restingHandoverLine(f: { fillPct: number; usedTokens: number; th
     + "you are resting, and your cache goes cold in a few minutes. Rather than let this conversation be compacted while idle, "
     + "write your handover now (POST /api/self/handover) and call POST /api/self/succeed, so a fresh successor takes the next order. "
     + `${CORRECTED_IN_A_PACK} `
-    + "Both doors take the header -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command.";
+    + `Both doors take the header -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command. ${ABLEHNEN}`;
 }
 
 // DIE CONTEXT-ZEILE DER ORCHESTRATORIN (S3c; Bauleitung 14.10.: „[Zitat entfernt]“ auf 45/50

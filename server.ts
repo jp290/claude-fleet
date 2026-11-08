@@ -37,7 +37,8 @@ import { endeteLinienGeladen, fortgesetzteLinie, getrageneLinie, type GetrageneL
 import { andererSlot, beendeteKante, type Kante, kanteAbgelaufen, kanteBeruehrt, kanteGeben, kanteGeschlossen, kanteGilt, kanteLebt,
   kanteMerkt, kanteSchliessen, kantenGeladen, kantenGestutzt, kantenWunsch, lebendeKante, uhrzeit } from "./server/kanten";
 import { VORLAGEN, VORLAGE_STANDARD, erlaubtDurch, regelnSatz, gegenseiten, gegenseitenZeilen, istFremdeSessionHuelle, ringAnhaengen, ringFuerPlatte,
-  droppedUnreadVonPlatte, geschichteLuecke, MESSAGES_DROPPED_UNREAD_KEY, type RegelArt, type Zeugen } from "./server/postfach-vertrag";
+  droppedUnreadVonPlatte, geschichteLuecke, MESSAGES_DROPPED_UNREAD_KEY, MESSAGES_HELD_KEY, gehalteneVonPlatte, nenntPost, type GehaltenePost, type RegelArt,
+  type Zeugen } from "./server/postfach-vertrag";
 import { istRechtId, rechteFuerHarness, RECHT_IDS, RECHTE_STANDARD, type RechtId, type Rechte } from "./session-rechte";
 import { bundelMitRolle, mitZusage, ohneMarke, RECHT_WAS, rechteAnsicht, rechteZeilen, weitergebbareRechte, wirksameMitRolle, wirksameRechte, type RechtRolle, type RolleBundel } from "./server/tuer-rechte";
 import { anatomieFuerRolle, claudeNamen, kandidatenAus, repoMcp, waehleQuelle } from "./server/claude-code-anatomie";
@@ -242,7 +243,7 @@ import { tokenFrom, cookieToken, cookieName, secretEq, resolvePrincipal, resolve
 import { konzeptIndex, konzeptLeseansicht, konzeptOpOf, konzeptRequest, OWNER_KORREKTUREN, type KonzeptOp, type KorrekturLeser } from "./konzept-ledger";
 import { harvestStep, transcriptTailText, type HarvestCursor } from "./server/transcript-read";
 import { letzteAntworten, vorgaengerinEntscheid } from "./server/nachfolge-tuer";
-import { createLiveReader, readFrame, readTranscript } from "./server/live-state";
+import { answeredThePerson, createLiveReader, liegtInDerSchlange, readFrame, readTranscript, type QueuedPrompt } from "./server/live-state";
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
@@ -255,7 +256,7 @@ import { PostfachFehlerbremse, PostfachVersuche, postfachFehlerSignatur, postfac
   postfachNichtsGetippt, postfachVersuchSignatur,
   type PostfachFehlerwort, type PostfachWeg } from "./server/postfach-fehler";
 import { beendeteVersuche, postfachVersuchRow, prunePostfachVersuch, rememberPostfachVersuch,
-  restorePostfachVersuche, vergangeneVersuche, verlasseVersuch, type BeendeterVersuch, type PostfachVersuchMapRow } from "./server/postfach-versuche";
+  restorePostfachVersuche, getippteZeiten, vergangeneVersuche, verlasseVersuch, type BeendeterVersuch, type PostfachVersuchMapRow } from "./server/postfach-versuche";
 import { dieselbeSperre, loescheSperre, postfachHindernis,
   type PostfachGate, type PostfachHindernis } from "./server/postfach-befund";
 import { RECALL_KINDS, deliveredInField, recall, type RecallKind, type RecallResult } from "./server/recall";
@@ -277,8 +278,8 @@ import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-
 import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
 import { actDecision, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
-  betweenOrdersLine, restingHandoverLine, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
-import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, type FreshTail } from "./server/brief-platz";
+  betweenOrdersLine, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
+import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
 import { piCacheFact, piLastUsage, type PiUsage } from "./server/pi-cache";
@@ -3390,10 +3391,28 @@ function messageReceiverGone(m: Message): boolean {
   const live = slotFrom(m.to.slot);
   return !(live && messageAddressesFor(live).some((a) => sameAddress(a, m.to)));
 }
+// A HANDOVER POINTS AT IT (Mangel 329): a live occupant's succession brief named it, or a live standing handover names its id. Such mail leaves the ring
+// only after every other read mail; a successor whose brief says "the full text is at the door" finds it there.
+// ...and while the slot is in transit (pruef-2 F1): between the kill and the successor's holdBriefMail the slot is empty or already carries the
+// successor's openedAt, so no occupancy matches; the hold the succession marked `unterwegs` counts as long as laneSpawn reserves the slot
+const heldFor = (h: GehaltenePost): boolean => {
+  if (h.unterwegs && laneSpawn.has(h.slot)) return true;
+  const live = slotFrom(h.slot); return !!live?.cwd && live.openedAt === h.openedAt;
+};
+function messageHeld(m: Message): boolean {
+  for (const h of messagesHeld.values()) if (heldFor(h) && h.ids.includes(m.id)) return true;
+  return slots.some((s) => nenntPost(liveStandingHandover(s)?.intent, m.id));
+}
+// what the brief of the occupancy `openedAt` on this slot names; the next succession of the slot replaces it
+function holdBriefMail(slot: number, openedAt: number, ids: readonly string[]): void {
+  if (ids.length) messagesHeld.set(slot, { slot, openedAt, ids: [...ids] });
+  else messagesHeld.delete(slot);
+}
 // THE ONE WRITER, on appendProgramInbox's terms and pinned the same way: a second assignment to
 // `messages` is how a capped record starts disagreeing with its own `dropped`. Capped identically —
-// past MESSAGES_MAX mail to a receiver that no longer exists goes first, then the oldest READ entry, and only then the oldest unread,
-// so a full rail loses what nobody can read before it loses what somebody already saw before it loses what a live seat still owes an answer to.
+// past MESSAGES_MAX mail to a receiver that no longer exists goes first, then the oldest READ entry, then the oldest unread, and last mail a
+// handover points at (messageHeld, Mangel 329), so a full rail loses what nobody can read before it loses what somebody already saw before it loses
+// what a live seat still owes an answer to, and keeps what a successor's brief sends it to read.
 //
 // THE CALLER SAVES (saveStateNow), the same property and the same reason as appendProgramInbox.
 //
@@ -3407,10 +3426,10 @@ function appendMessage(from: MessageAddress, to: MessageAddress, payload: Messag
   idempotencyKey: string, replyTo: string | null, personal = false): Message {
   const entry: Message = { id: randomBytes(12).toString("hex"), from, to, at: Date.now(),
     payload, idempotencyKey, replyTo, readBy: null, readAt: null, ...(personal ? { personal: true as const } : {}) };
-  // WHAT LEAVES FIRST (W1, server/postfach-vertrag.ts#ringKuerzen): mail to a receiver that no longer exists, then what somebody already read, and
-  // only then the oldest unread row — the one loss the counter names (`messagesDroppedUnread`), because it is the only one that can have cost a live seat its mail.
+  // WHAT LEAVES FIRST (W1, server/postfach-vertrag.ts#ringKuerzen): mail to a receiver that no longer exists, then what somebody already read, then
+  // the oldest unread row, and last what a handover points at — an unread row is the one loss the counter names (`messagesDroppedUnread`), because it is the only one that can have cost a live seat its mail.
   // The counter lives BESIDE the record, never in it (server/postfach-vertrag.ts#ringFuerPlatte): an older server refuses any extra key in `messages`.
-  const next = ringAnhaengen(messages, messagesDroppedUnread, entry, MESSAGES_MAX, messageReceiverGone);
+  const next = ringAnhaengen(messages, messagesDroppedUnread, entry, MESSAGES_MAX, messageReceiverGone, messageHeld);
   messages = next.ring;
   messagesDroppedUnread = next.droppedUnread;
   audit("message_append", undefined, `${addressLabel(from)} -> ${addressLabel(to)} ${entry.id}`);
@@ -5214,6 +5233,9 @@ let messages: Messages = { v: 1, entries: [], dropped: 0 };
 // how many of `messages.dropped` left the ring UNREAD while their receiver still lived (W1): saved beside the record under its own key,
 // so the record keeps the shape every older server reads (server/postfach-vertrag.ts#ringFuerPlatte)
 let messagesDroppedUnread = 0;
+// the mail a succession brief named, per slot, for the occupancy that read the brief (server/postfach-vertrag.ts#GehaltenePost, Mangel 329):
+// the ring lets other read mail go first. Saved beside the record under its own key, like the counter above
+const messagesHeld = new Map<number, GehaltenePost>();
 let messagesLost: ProgramRecordLoss | undefined;
 let tasks: Task[] = [];
 // Delivery is an EVENT keyed by the audit row's `at`, not a per-session nudge. Keep its marker in
@@ -6628,9 +6650,11 @@ function stateSnapshot(): string {
       return persisted;
     }),
     ...ringFuerPlatte(messages, messagesDroppedUnread), ...(messagesLost ? { messagesLost } : {}),
+    ...([...messagesHeld.values()].some(heldFor) ? { [MESSAGES_HELD_KEY]: [...messagesHeld.values()].filter(heldFor) } : {}),
     lineageHandovers, lineageHandoverLosses,
     ...(successionDebts.length ? { successionDebts } : {}),
     ...(laneSucceedCounts.size ? { laneSucceedCounts: Object.fromEntries(laneSucceedCounts) } : {}),
+    ...hintsGivenForDisk(),
     // each waiting row's LAST observation, riding whatever save happens anyway — never a save of its
     // own (2133cacc: no clock write per tick). A restart closes an open wait section here instead of
     // at its start (waits.ts#loadBlockerHistory)
@@ -12465,9 +12489,10 @@ async function teardownSlotOccupant(s: Slot, streamOccupant: SlotStreamOccupant,
   reviewInflight.delete(s.id);
   reviewAutoTried.delete(s.id);
   inboxNudgeTried.delete(s.id);
-  endePostfachVersuch(s.id);
+  endePostfachVersuch(s.id, why === "handoff");
   postfachQueued.delete(s.id);
-  hintLedger.forget(s.id);
+  // the hint ledger and the between-orders book stay (Prüfer pruef-2 G1): both are keyed by the conversation, which an owner open may resume on
+  // this slot, and a new conversation here reads nothing from either (HintLedger#of, zwischenZeileErhalten compare the session id)
   thresholdActs.delete(s.id);
   successionStarted.delete(s.id);
   harvest.delete(s.id);
@@ -13149,16 +13174,36 @@ function deliveryHeader(path: SendPath, slot: number, text: string, s: Slot, giv
 // (server/succession.ts#betweenOrdersLine), and did this occupant not get it yet (at most once, like the threshold hint).
 function deliveryBetween(path: SendPath, given: string, s: Slot): string | null {
   const mailbox = path === "postfach" ? [given] : path === "bundle" ? bundleTextsOnPath(given, "postfach") : [];
-  if (!mailbox.some((t) => postfachFromSeat(t, postfachFleetNote))) return null;
+  // the heads are read with each entry's own text (Mangel 216): a head the owner quotes inside his reply names no sender
+  const textOf = (id: string): string | null => { const m = messages.entries.find((x) => x.id === id); return m && m.payload.kind === "text" ? m.payload.text : null; };
+  if (!mailbox.some((t) => postfachFromSeat(t, postfachFleetNote, textOf))) return null;
   return zwischenZeileGegeben(s) ? null : betweenOrdersLineFor(s);
 }
 // AT MOST ONCE PER OCCUPANT (Owner 16.10.: „[Zitat entfernt]“, server/succession.ts#MAX_NUDGES):
-// the slot -> conversation that already got the line, process-local like the hint ledger. A seat that got Fleet's hint or its resting line
+// the slot -> conversation that already got the line, saved with the hint ledger (hintsGivenForDisk). A seat that got Fleet's hint or its resting line
 // was asked already, so the line stays out as well. A new conversation (succession, /clear) starts at nothing.
 const zwischenZeileBuch = new Map<number, string>();
+// Both books ride the state file under one key (Mangel 219), only for the conversation still on its slot; a deploy no longer asks a seat again.
+const HINTS_GIVEN_KEY = "hintsGiven";
+const conversationLive = (slot: number, sessionId: string): boolean => { const s = slotFrom(slot); return !!s?.cwd && s.sessionId === sessionId; };
+function hintsGivenForDisk(): Record<string, unknown> {
+  const hints = hintLedger.snapshot(conversationLive);
+  const between = [...zwischenZeileBuch].filter(([slot, sid]) => conversationLive(slot, sid)).map(([slot, sessionId]) => ({ slot, sessionId }));
+  return hints.length || between.length ? { [HINTS_GIVEN_KEY]: { hints, between } } : {};
+}
+function hintsGivenLoad(v: unknown): void {
+  if (!v || typeof v !== "object") return;
+  const { hints, between } = v as { hints?: unknown; between?: unknown };
+  hintLedger.restore(hints);
+  for (const r of Array.isArray(between) ? between : []) {
+    const { slot, sessionId } = (r ?? {}) as { slot?: unknown; sessionId?: unknown };
+    if (Number.isInteger(slot) && (slot as number) > 0 && typeof sessionId === "string" && sessionId) zwischenZeileBuch.set(slot as number, sessionId);
+  }
+}
 function zwischenZeileBuchen(s: Slot, path: SendPath): void {
   if (!s.sessionId) return;
   zwischenZeileBuch.set(s.id, s.sessionId);
+  saveState();
   audit("between_orders_line", s.id, `session=${s.sessionId} path=${path} fill=${contextFill(s)?.pct ?? "?"}`);
 }
 function zwischenZeileGegeben(s: Slot): boolean {
@@ -15094,11 +15139,14 @@ function scheduleSuccessionRetirement(s: Slot, pending: SuccessionRetirement): v
 const SUCCESSION_RESPAWN_FAIL_LATCH = process.env.FLEET_TEST_SUCCESSION_RESPAWN_FAIL_LATCH ?? null;
 // TEST-ONLY: replace the slot record at the synchronous boundary after kill, without a live pane.
 const SUCCESSION_AFTER_KILL_OCCUPANT_LATCH = process.env.FLEET_TEST_SUCCESSION_AFTER_KILL_OCCUPANT_LATCH ?? null;
-type InPlaceRespawn = { ok: true; modelSupport?: CodexModelSupport } | { ok: false; response: Response };
+// `liegt`: what still waited in the ended pane's queue (liegtInDerSchlange), and `gespraech` the file it was read from
+type InPlaceRespawn = { ok: true; modelSupport?: CodexModelSupport; liegt: QueuedPrompt[]; gespraech: string | null }
+  | { ok: false; response: Response };
 // what a failed respawn leaves behind as a debt instead of losing it: the brief as built, and the
 // role-lineage record the rail would have written (null where the rail has none — Program-MAIN)
+// `mitWorten`: the rail's brief with what still waited in the ended pane's queue (respawnInPlace), so the debt's brief carries it too
 interface SuccessionStranded { brief: string; path: "succession" | "founding"; draft: LineageHandover | null;
-  label: string | null; openedBy?: Opener | null }
+  label: string | null; openedBy?: Opener | null; mitWorten?: (liegt: QueuedPrompt[], file: string | null) => string }
 async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentity, rail: string,
   stranded: SuccessionStranded, target: { cwd: string; model: string | null; harness: string | null },
   open: (support: CodexModelSupport | null, onCandidate: (occupant: SlotStreamOccupant) => void) => Promise<SlotOpenResult>,
@@ -15134,6 +15182,18 @@ async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentit
   const lineSetting = ownSetting(s.handover, predecessor);
   const lineOpener = s.openedBy; // ...and so is who opened it: the successor hangs where the predecessor hung
   const lineLauf = s.lauf; // ...and the run it sits in, on the same position
+  // ...and the conversation file, which outlives the pane: what waits in its queue after the kill came after the rail's last question
+  // (Prüfer pruef-2, Kurzblick F2: a word queued in the tmux window before kill-pane ended with the pane, in no brief)
+  const gespraech = harnessOf(s.harness).id === "claude" && s.cwd ? transcriptFile(s) : null;
+  const liegtNoch = async (): Promise<QueuedPrompt[]> => gespraech ? await liegtInDerSchlange(gespraech).catch(() => []) : [];
+  // ...and when no successor opens after the kill, the debt's brief carries it (Prüfer pruef-2 D2): `…/resend` delivers that brief
+  const gestrandet = async (): Promise<SuccessionStranded> => {
+    const liegt = await liegtNoch();
+    if (!liegt.length) return stranded;
+    audit("main_succession", s.id, `${rail}: ${liegt.length} prompt(s) typed after the last question waited in the ended pane; `
+      + (stranded.mitWorten ? "carried into the debt's brief" : `reached no successor (${gespraech})`));
+    return stranded.mitWorten ? { ...stranded, brief: stranded.mitWorten(liegt, gespraech) } : stranded;
+  };
   let ownEndedSlot = false;
   try {
     await killSlot(s, "handoff");
@@ -15148,11 +15208,11 @@ async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentit
   } catch (e) {
     if (sameSuccessionOccupant(s, predecessor))
       return refused(json({ error: `the predecessor could not be ended for the in-place respawn (${msg(e)}) — it is still standing and nothing was handed over` }, 500));
-    return { ok: false, response: await respawnLost(s, predecessor, rail, `teardown: ${msg(e)}`, stranded, () => onLost(e)) };
+    return { ok: false, response: await respawnLost(s, predecessor, rail, `teardown: ${msg(e)}`, await gestrandet(), () => onLost(e)) };
   }
   if (!ownEndedSlot) {
     const reason = "slot was taken by another act after the predecessor ended — nothing reopened";
-    return { ok: false, response: await respawnLost(s, predecessor, rail, reason, stranded,
+    return { ok: false, response: await respawnLost(s, predecessor, rail, reason, await gestrandet(),
       () => onLost(new Error(reason)), 409, true) };
   }
   let opened: SlotOpenResult;
@@ -15162,16 +15222,17 @@ async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentit
       throw new Error("forced respawn failure (FLEET_TEST_SUCCESSION_RESPAWN_FAIL_LATCH)");
     opened = await open(modelSupport, (occupant) => { candidate = { ...occupant }; });
   } catch (e) {
-    return { ok: false, response: await respawnLost(s, predecessor, rail, msg(e), stranded, () => onLost(e),
+    return { ok: false, response: await respawnLost(s, predecessor, rail, msg(e), await gestrandet(), () => onLost(e),
       e instanceof GameMakerTreeConflict ? 409 : 500, false, candidate) };
   }
   if (opened.superseded || s.cwd !== opened.occupant.cwd || s.openedAt !== opened.occupant.openedAt
     || s.selfToken !== opened.occupant.selfToken) {
     const reason = "slot was taken by another act during successor open — nothing handed over";
-    return { ok: false, response: await respawnLost(s, predecessor, rail, reason, stranded,
+    return { ok: false, response: await respawnLost(s, predecessor, rail, reason, await gestrandet(),
       () => onLost(new Error(reason)), 409, true, candidate) };
   }
   audit("main_succession", s.id, `${rail} respawned in place (predecessor openedAt ${predecessor.openedAt} → ${s.openedAt})`);
+  nachBriefEntschieden(s.id, true); // the successor gets what the pane took after its brief was read
   // ...and onto the successor it goes, unchanged, on the same cwd; its keepCache bookkeeping starts
   // empty, so it is not handed over again at once — its newest model call is its own
   if (lineSetting && s.cwd === predecessor.cwd) {
@@ -15192,7 +15253,8 @@ async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentit
   rebindLaneAnchors({ slot: predecessor.slot, openedAt: predecessor.openedAt }, { slot: s.id, openedAt: s.openedAt },
     `${rail} succession`);
   await laufNachfolgeWrite;
-  return { ok: true, ...(opened.modelSupport ? { modelSupport: opened.modelSupport } : {}) };
+  // read after the open, so a word Claude Code wrote while its process ended is in it too
+  return { ok: true, ...(opened.modelSupport ? { modelSupport: opened.modelSupport } : {}), liegt: await liegtNoch(), gespraech };
 }
 
 // S0 (docs/messungen/2026-09-22-slot-baender-stufen-nach-32014c79.md §2.1): a lane's anchor is the
@@ -15246,6 +15308,8 @@ function healLaneAnchorsOnLoad(): void {
 async function respawnLost(s: Slot, predecessor: SuccessionPredecessorIdentity, rail: string, reason: string,
   stranded: SuccessionStranded, onLost: () => Promise<void>, status = 500, preserveOccupant = false,
   candidate: SlotStreamOccupant | null = null): Promise<Response> {
+  // no successor reads what the succession held back from the predecessor's pane: it is read by the predecessor, as at any other end (Mangel 227)
+  nachBriefEntschieden(s.id, false);
   try {
     await onLost();
   } catch (e) {
@@ -15499,16 +15563,20 @@ const handoverFactsOf = (draft: LineageHandover, carry: string | null, mail: rea
 //  - READ by its occupant at or after `since` (the receipt of an observed delivery, or its own read of the list);
 //  - TYPED into its pane at or after `since` and never receipted (most deliveries: the paste cannot be observed). Such a mail still reads as
 //    unread here, and the end of the occupant stamps it read by the occupant, so it would stand in no list of the successor;
-//  - NAMED by the handover by id: always a row, whatever the cap.
+//  - NAMED by the handover by id or by its first 8 hex characters (server/postfach-vertrag.ts#nenntPost): always a row, whatever the cap.
+// Fleet's own notes (postfachFleetNoteKey) get a row only when named: they carry no work and would take the places of mail from seats.
 // `since` is the standing handover, or, for a succeed that carries its intent in the body (no standing handover), BRIEF_MAIL_WINDOW_MS before the
 // call. Whether the predecessor DID the mail is not known: it may have kept its handover current, so the brief says "read, done or not unknown".
 // A text marked personal never enters the brief (the successor may run on another harness, server/datengrenze.ts): its row names id, sender and time only.
 const BRIEF_MAIL_MAX = 5;
 // the window of a succeed without a standing handover; a test shortens it to seconds (FLEET_TEST_BRIEF_MAIL_WINDOW_MS), nothing else reads this
 const briefMailWindowMs = (): number => Number(process.env.FLEET_TEST_BRIEF_MAIL_WINDOW_MS) || BRIEF_MAIL_WINDOW_MS;
-function briefMailFor(s: Slot, intent: string | null, standingAt: number | null, now = Date.now()): { mail: BriefMail[]; facts: BriefMailFacts } {
-  const since = standingAt ?? now - briefMailWindowMs();
-  const facts = { since, standing: standingAt !== null, omitted: 0 };
+// `windowToo`: the body of the succeed named its own channel beside the standing handover. Then the standing words are not in the brief, and their
+// time must not close the window on mail read shortly before them (Mangel 226): `since` is the earlier of the two, and the brief names whichever it is.
+function briefMailFor(s: Slot, intent: string | null, standingAt: number | null, now = Date.now(), windowToo = false): { mail: BriefMail[]; facts: BriefMailFacts } {
+  const windowStart = now - briefMailWindowMs();
+  const since = standingAt === null ? windowStart : windowToo ? Math.min(standingAt, windowStart) : standingAt;
+  const facts = { since, standing: standingAt !== null && since === standingAt, omitted: 0 };
   const mine = messageAddressesFor(s);
   if (!mine.length) return { mail: [], facts };
   const typedIds = postfachAttempted.get(s.id);
@@ -15517,7 +15585,9 @@ function briefMailFor(s: Slot, intent: string | null, standingAt: number | null,
     const readAt = m.readBy?.slot === s.id && m.readBy.openedAt === s.openedAt && m.readAt !== null && m.readAt >= since ? m.readAt : null;
     const typedAt = m.readBy === null && typedHere?.has(m.id) ? postfachTypedAt.get(m.id) ?? null : null;
     const lateAt = readAt ?? (typedAt !== null && typedAt >= since ? typedAt : null);
-    const named = !!intent && intent.includes(m.id);
+    const named = nenntPost(intent, m.id);
+    // Fleet's own notes carry no work (postfachFleetNoteKey, Mangel 224): only a handover that names one gives it a row
+    if (!named && postfachFleetNoteKey(m.idempotencyKey)) return [];
     return lateAt !== null || named ? [{ id: m.id, from: postfachSenderLabel(m.from), at: lateAt ?? m.at,
       text: m.personal === true || m.payload.kind !== "text" ? "" : m.payload.text, late: lateAt !== null, named }] : [];
   }).sort((a, b) => a.at - b.at);
@@ -15692,11 +15762,23 @@ function lineageStateOf(s: Slot): LineageState | null {
 
 // THE READER, served on GET /api/self — the session's OWN line, record body included, because this
 // is the one route whose reader is the occupant the record is addressed to.
-function lineageSelfView(s: Slot): Record<string, unknown> | null {
+// THE DATA BOUNDARY (Prüfer pruef-2 F3): a predecessor's session id is the file name of its conversation, so a seat that runs no Anthropic
+// model does not read an Anthropic predecessor's id, as GET /api/self/vorgaengerin refuses it. The same verdict (vorgaengerinEntscheid) on the
+// predecessor's start row: a pi seat after a pi seat reads it, and a predecessor whose start is unknown counts as Anthropic.
+async function lineageSelfView(s: Slot): Promise<Record<string, unknown> | null> {
   const l = lineageStateOf(s);
   if (!l) return null;
-  return { lineageId: l.lineageId, state: l.state, record: l.record, handoverLost: l.handoverLost,
-    losses: l.losses.length, records: l.line.length };
+  const from = l.record?.from;
+  let daheim = false;
+  if (from?.sessionId && !istAnthropic(s.harness, s.model)) {
+    const start = (await liesHistorie(STATE_DIR, Number.MAX_SAFE_INTEGER).catch(() => [])).find((e) => e.slot === from.slot && e.openedAt === from.openedAt) ?? null;
+    daheim = vorgaengerinEntscheid({ successor: { harness: s.harness, model: s.model },
+      predecessor: start ? { harness: start.harness, model: start.model } : null }).status === 409;
+  }
+  const record = daheim ? { ...l.record!, from: { ...from!, sessionId: null } } : l.record;
+  return { lineageId: l.lineageId, state: l.state, record, handoverLost: l.handoverLost,
+    losses: l.losses.length, records: l.line.length,
+    ...(daheim ? { withheld: "record.from.sessionId: the predecessor's conversation stays with its provider (data boundary)" } : {}) };
 }
 
 async function handoffCommittedAfterOpen(s: Slot): Promise<boolean> {
@@ -16329,6 +16411,19 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
     return json({ error: "succession already started for this session" }, 409);
   successionInflight.add(identity);
   try {
+    // THE PERSON'S NEXT WORD COMES FIRST (Richtung Schritt 2): a prompt that waits in Claude Code's own queue (typed by the person while this turn
+    // ran, or a delivery typed into it) would end with this pane, and no successor reads it. The seat answers it first and calls again.
+    // Asked here and once more right before the kill (pruef-2 F2: a word queued 33 ms after the call ended with the pane), as the owner door asks.
+    const wortWartet = async (): Promise<Response | null> => {
+      if (harnessOf(s.harness).id !== "claude") return null;
+      const waiting = (await liveReader.read(s.id)).queued;
+      return waiting.length
+        ? json({ error: `${waiting.length === 1 ? "a message waits" : `${waiting.length} messages wait`} in your queue, typed while you worked: `
+          + "answer first, then call succeed again — nothing was handed over", reason: "queued", queued: waiting.length }, 409)
+        : null;
+    };
+    const frueh = await wortWartet();
+    if (frueh) return frueh;
     const body = await readJson(req);
     if (body?.label !== undefined && typeof body.label !== "string")
       return json({ error: "label must be a string" }, 400);
@@ -16451,12 +16546,15 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
         return json({ error: "game-maker succession takes no carry — the committed \"## Current game checkpoint\" section is the one handover channel, and its Next: line is where the first act belongs. Put it there and succeed without a carry" }, 409);
       const checkpoint = await gameMakerCheckpointError(bound[0]!, s);
       if (checkpoint) return json({ error: checkpoint }, 409);
-      return await succeedProgramMain(bound[0]!, s, label, carry, spawn, predecessorIdentity, bound.slice(1));
+      // ...and asks Claude Code's queue once more right before the kill, as the generic rail below does (Prüfer pruef-2, Kurzblick F2)
+      return await succeedProgramMain(bound[0]!, s, label, carry, spawn, predecessorIdentity, bound.slice(1), null,
+        async () => { await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); });
     }
     return await succeedGeneric(s, { label, carry, channel: lineChannel, spawn, predecessorIdentity,
       appendix: standing ? (_room, de) => selfStandingNote(standing.at, de) : null,
       // the mail reference is the LIVE standing handover even when the body names its own channel: the words win for the channel, not for the time
-      standingAt: bound.length === 0 ? liveStandingHandover(s)?.at ?? null : null, beforeKill: null });
+      standingAt: bound.length === 0 ? liveStandingHandover(s)?.at ?? null : null, mailWindowToo: standing === null,
+      beforeKill: async () => { await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); } });
   } finally {
     successionInflight.delete(identity);
   }
@@ -16502,9 +16600,11 @@ interface GenericSuccession {
   // the standing handover's time when the channel IS the standing handover (null: the body named it, or none exists); the brief's mail
   // reference (briefMailFor)
   standingAt: number | null;
-  // the owner door's LAST question before the kill, asked after every await of the brief build: a
-  // turn that started while the brief was built keeps its pane (null on the self door — its caller
-  // is the predecessor itself, mid-turn by definition)
+  // the body named its own channel beside a live standing handover (briefMailFor's `windowToo`); false on the owner door
+  mailWindowToo: boolean;
+  // the LAST question before the kill, asked after every await of the brief build: on the owner door a
+  // turn that started while the brief was built keeps its pane; on the self door (whose caller is the
+  // predecessor itself, mid-turn by definition) a word that came into Claude Code's queue meanwhile
   beforeKill: (() => Promise<Response | null>) | null;
 }
 async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Response> {
@@ -16525,7 +16625,9 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // nobody; the same read after the kill would be a handover built on a slot already emptied.
   // ...and the moment it was read: a mail typed to the pane after this and before the kill is not in the brief, so the end must not take it from the
   // successor (endePostfachVersuch leaves it unread)
-  const briefMail = briefMailFor(s, draft.intent, opts.standingAt);
+  const briefMail = briefMailFor(s, draft.intent, opts.standingAt, Date.now(), opts.mailWindowToo);
+  // ...and held from here on: first for the predecessor that still stands, after the open for the successor that reads the brief
+  holdBriefMail(s.id, predecessorIdentity.openedAt, briefMail.mail.map((m) => m.id));
   successionBriefAt.set(s.id, { openedAt: predecessorIdentity.openedAt, at: Date.now(), held: new Set() });
   const lineageFacts = handoverFactsOf(draft, carry, briefMail.mail, briefMail.facts);
   // THE ORCHESTRATOR TWIN of this founding: same rail, same gate, same record — one extra text
@@ -16557,8 +16659,18 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // with, a harness without that system prompt gets it in the brief (server/selbst-sitze.ts#rolleImBrief), as a purpose does
   const rolleBrief = claudeZiel ? null : rolleImBrief(s.rolleStein, rolleSteinBlock(s.rolleStein));
   const mitSelbst = [ritual, selbstZeile, steineBlock, rolleBrief].filter(Boolean).join("\n\n");
-  const appendix = typeof opts.appendix === "function" ? opts.appendix(briefRoom(PASTE_MAX_BYTES, mitSelbst), orchestrator && orchStart !== null) : opts.appendix;
-  const brief = appendix === null ? mitSelbst : `${mitSelbst}\n\n${appendix}`;
+  // `spaet`: what waited in the ended pane's queue (respawnInPlace), last in the brief; the appendix is built with the room behind it
+  const deBrief = orchestrator && orchStart !== null;
+  const briefMit = (spaet: string): string => {
+    const raum = briefRoom(PASTE_MAX_BYTES, mitSelbst) - (spaet ? Buffer.byteLength(spaet, "utf8") + 2 : 0);
+    const appendix = typeof opts.appendix === "function" ? opts.appendix(raum, deBrief) : opts.appendix;
+    return [mitSelbst, appendix, spaet || null].filter((t) => t !== null).join("\n\n");
+  };
+  let brief = briefMit("");
+  // at the data boundary the late word stays home with the Claude conversation it stands in (server/brief-platz.ts#spaeteWorte)
+  const wortDaheim = nachfolgeGespraechDaheim(s.harness, harness, spawn.model);
+  const mitWorten = (liegt: QueuedPrompt[], file: string | null): string =>
+    briefMit(spaeteWorte(liegt, briefRoom(PASTE_MAX_BYTES, mitSelbst), file, deBrief, wortDaheim));
   // the predecessor's box; another agent takes it along only where it has one (as switchLaneHarness carries it)
   const box: BoxPin = harnessOf(harness).id === harnessOf(s.harness).id || harnessOf(harness).supports.container
     ? { container: s.container, containerContext: s.containerContext } : NO_BOX;
@@ -16593,20 +16705,28 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
     if (refused) { dropBriefMark(s); return refused; }
   }
   laneSpawn.add(s.id); // the slot is empty between the kill and the open — see laneSpawn
+  // ...and the brief's mail stays held through that window (heldFor), until the successor's own hold replaces it below
+  const haltUnterwegs = messagesHeld.get(s.id);
+  if (haltUnterwegs) messagesHeld.set(s.id, { ...haltUnterwegs, unterwegs: true });
   const transit = holdSuccessionPaths([predecessor.cwd]); // ...and so is its worktree: no landed branch ends under it
   try {
     // the line is handed on, not ended (gibLinieWeiter): no owner open takes it in the window
     const respawned = await gibLinieWeiter(s, () => respawnInPlace(s, predecessorIdentity, "generic",
-      { brief, path: "succession", draft, label, openedBy: s.openedBy },
+      { brief, path: "succession", draft, label, openedBy: s.openedBy, mitWorten },
       { cwd: predecessor.cwd, model: spawn.model, harness },
       (preObservedSupport, onCandidate) => openSlot(s, predecessor.cwd, null, spawn.model, label, harness, spawn.effort, box,
         null, false, null, false, spawn.permissions, false, preObservedSupport, onCandidate, undefined, undefined, carriedMcp,
         undefined, carriedRechte, carriedAgentMd, carriedZustellung, carriedBibliothek, undefined, carriedSitz, null, carriedNotizbuch, carriedPermissionMode, carriedWeglassen, carriedUmgebung, carriedTools, carriedAgent, carriedSelbst, carriedBoardBranch, carriedRolle, carriedLinie, null, carriedGrenze),
       async () => {}));
     if (!respawned.ok) { dropBriefMark(s); return respawned.response; }
+    if (respawned.liegt.length) {
+      brief = mitWorten(respawned.liegt, respawned.gespraech);
+      audit("main_succession", s.id, `generic: ${respawned.liegt.length} prompt(s) typed after the last question carried into the successor's brief`);
+    }
     // THE LINE MOVES WITH THE OPEN. The predecessor is gone, so a record that waited for the brief
     // would leave the successor's GET /api/self without its handover on every delivery failure.
     const openedAt = s.openedAt;
+    holdBriefMail(s.id, openedAt, briefMail.mail.map((m) => m.id));
     // ...and the successor's start row names its opener and its goal, as the predecessor's did (server/start-historie.ts#merkeNachfolge)
     await merkeNachfolge(s.id, predecessorIdentity.openedAt, openedAt, s.openedBy, STATE_DIR).catch((e) => logError("merkeNachfolge", e));
     // ...and so does the predecessor's start, the comparison of Info → Setup — whether or not the brief arrives
@@ -17007,7 +17127,7 @@ async function handleOwnerSucceed(s: Slot, stillWanted: (() => string | null) | 
         spawn: pick ? { model: pick.model, effort: pick.effort, permissions: pick.permissions, harness: pick.harness }
           : { model: s.model, effort: s.effort, permissions: pe.permissions }, predecessorIdentity,
         appendix: (room, de) => freshSuccessionAppendix(standing, tail, now, "generic", summary, stillWanted ? "threshold" : "owner", room, gespraechDaheim, de),
-        standingAt: standing?.at ?? null, beforeKill });
+        standingAt: standing?.at ?? null, mailWindowToo: false, beforeKill });
     return done;
   } finally {
     successionInflight.delete(identity);
@@ -27300,6 +27420,8 @@ function rekeyOccupantSession(s: Slot, from: string, to: string, own: FleetEvent
     if (hit?.sessionId === from) m.set(s.id, { ...hit, sessionId: to });
   };
   hintLedger.moveSession(s.id, from, to); moved(thresholdActs); moved(keepCacheRuns); moved(apiStallTried); moved(rateLimitTried);
+  // ...and the between-orders book beside the hint ledger (Prüfer pruef-2 G2): the conversation that got the line was asked, under its new id too
+  if (zwischenZeileBuch.get(s.id) === from) zwischenZeileBuch.set(s.id, to);
   const oldHold = `${s.id}:${s.openedAt}:${from}`;
   for (const [id, h] of composerHolds) if (h.occupant === oldHold) composerHolds.set(id, { ...h, occupant: holdOccupant(s) });
   // the continuation REPLAYS the conversation (measured: 726f0471 opens with 9cf65120's turns), and
@@ -29133,6 +29255,16 @@ const LANE_MIGRATE_PCT_ENV = process.env.FLEET_LANE_MIGRATE_PCT === undefined ? 
   : Number(process.env.FLEET_LANE_MIGRATE_PCT) | 0;
 const MIGRATE_IDLE_MS = Number(process.env.FLEET_MIGRATE_IDLE_MS ?? 120_000) | 0;
 const MIGRATE_COOLDOWN_MS = Number(process.env.FLEET_MIGRATE_COOLDOWN_MS ?? 900_000) | 0;
+// FLEETS EIGENE NACHFOLGE IN DER RUHE (server/succession.ts#ruheNachfolge): the mark where no word of the owner sets one (default: the
+// between-orders mark) and the rest time without a word after the offer and the newest prompt (default 15 min; 0 = off)
+const envZahl = (name: string, fallback: number, min: number, max: number): number => {
+  const v = Number(process.env[name]);
+  return process.env[name] !== undefined && Number.isInteger(v) && v >= min && v <= max ? v : fallback;
+};
+const RUHE_NACHFOLGE_PCT = envZahl("FLEET_RUHE_NACHFOLGE_PCT", ZWISCHEN_AUFTRAEGEN_PCT, 5, 95);
+const RUHE_NACHFOLGE_SEC = envZahl("FLEET_RUHE_NACHFOLGE_SEC", RUHE_NACHFOLGE_SEC_DEFAULT, 0, 24 * 3600);
+// the mark of a long wait, in tokens: clearly above a fresh start (server/succession.ts#RUHE_LANG_TOKENS_DEFAULT, measured); 0 = never lowered
+const RUHE_LANG_TOKENS = envZahl("FLEET_RUHE_LANG_TOKENS", RUHE_LANG_TOKENS_DEFAULT, 0, 1_000_000);
 const MIGRATE_TICK_MS = Number(process.env.FLEET_MIGRATE_TICK_MS ?? 60_000) | 0;
 const MIGRATE_GRACE_MS = Number(process.env.FLEET_MIGRATE_GRACE_MS ?? 120_000) | 0;
 // `stalled`'s own threshold, deliberately NOT the one above (lane-signals.ts, STALLED_RULES).
@@ -30258,9 +30390,9 @@ async function tickMessageNudge(): Promise<void> {
 // Program-inbox hints. The window here is about a minute, so several messages that arrive together are
 // typed together. An occupied composer parks the paste (parkFleetSend) instead of dropping it.
 const postfachAttempted = new Map<number, PostfachVersuchMapRow>();
-// WHEN a message was typed into its receiver's pane (message id -> time), process-local like the attempt map beside it. The attempt row keeps no time per
-// id; the succession brief needs it to tell a mail typed after the handover from one the occupant had long before (briefMailFor). A restart forgets
-// it, and then such a mail is named by neither list: the same limit as "at most once" (the hint's model).
+// WHEN a message was typed into its receiver's pane (message id -> time). The succession brief needs it to tell a mail typed after the handover from
+// one the occupant had long before (briefMailFor). The attempt ledger's `stand` rows carry the same time, and the boot rebuilds this map from them
+// (server/postfach-versuche.ts#getippteZeiten, Mangel 219).
 const postfachTypedAt = new Map<string, number>();
 const POSTFACH_TYPED_AT_MAX = 2000;
 // The moment a succession read the mail for its brief (slot -> occupant and time). A mail typed into the leaving pane after it is in no brief, so
@@ -30387,14 +30519,26 @@ const rememberPostfachAttempt = (s: Slot, ids: readonly string[], stand = false)
 // WAS NACH DEM LESEN DES BRIEFS GETIPPT WURDE, bekommt die Nachfolgerin (Auftrag 3, Punkt 1): der Brief wird gelesen, solange die Vorgängerin steht;
 // was danach und vor dem Ende in ihre Pane kam, steht in keiner Zeile des Briefs und bliebe, als von ihr gelesen gestempelt, in keiner Liste der
 // Nachfolgerin. Das bleibt ungelesen und kommt mit dem Takt zu ihr (die Besetzung ist weg, ihre Versuchszeile auch).
-function endePostfachVersuch(slot: number): void {
+// NUR DIE EIGENE NACHFOLGE HÄLT SIE ZURÜCK (Mangel 227): `handoff` ist der Kill der Nachfolge (respawnInPlace). Jedes andere Ende in der Lücke (ein
+// Owner-Kill, ein Neustart, ein Kill nach einer Ausnahme) hat keine Nachfolgerin, und die Post gilt wie sonst als von der Besetzung gelesen. Was die
+// Nachfolge zurückhielt, steht in nachBriefOffen, bis sie entschieden ist: öffnet die Nachfolgerin, bekommt sie es; scheitert das Öffnen, gilt es als
+// von der Vorgängerin gelesen (nachBriefEntschieden).
+const nachBriefOffen = new Map<number, BeendeterVersuch>();
+function endePostfachVersuch(slot: number, handoff = false): void {
   const b = verlasseVersuch(postfachAttempted, slot);
   const brief = successionBriefAt.get(slot);
   successionBriefAt.delete(slot);
-  const nachBrief = b && brief && brief.openedAt === b.openedAt && Date.now() - brief.at < SUCCESSION_BRIEF_AT_TTL_MS
+  const nachBrief = handoff && b && brief && brief.openedAt === b.openedAt && Date.now() - brief.at < SUCCESSION_BRIEF_AT_TTL_MS
     ? (id: string): boolean => brief.held.has(id) || (postfachTypedAt.get(id) ?? 0) > brief.at : () => false;
   const stempeln = b ? { ...b, ids: b.ids.filter((id) => !nachBrief(id)) } : null;
+  const offen = b ? b.ids.filter(nachBrief) : [];
+  if (b && offen.length) nachBriefOffen.set(slot, { ...b, ids: offen });
   if (stempeln && erledigeGetipptes([stempeln])) void saveStateNow().catch((e) => logError("postfachNachfolge", e));
+}
+function nachBriefEntschieden(slot: number, nachfolgerinDa: boolean): void {
+  const offen = nachBriefOffen.get(slot);
+  nachBriefOffen.delete(slot);
+  if (offen && !nachfolgerinDa && erledigeGetipptes([offen])) void saveStateNow().catch((e) => logError("postfachNachfolge", e));
 }
 function erledigeGetipptes(beendet: readonly BeendeterVersuch[]): boolean {
   let stamped = 0;
@@ -30640,6 +30784,8 @@ async function ladePostfachVersuche(): Promise<void> {
   }));
   postfachAttempted.clear();
   for (const [slot, row] of restorePostfachVersuche(rows, besetzungen)) postfachAttempted.set(slot, row);
+  for (const [id, at] of getippteZeiten(rows, postfachAttempted)) { postfachTypedAt.delete(id); postfachTypedAt.set(id, at); }
+  while (postfachTypedAt.size > POSTFACH_TYPED_AT_MAX) postfachTypedAt.delete(postfachTypedAt.keys().next().value!);
   // eine Besetzung, die vor dem Neustart endete: was ihr getippt wurde, bekommt ihre Nachfolgerin nicht noch einmal
   if (erledigeGetipptes(vergangeneVersuche(rows, besetzungen))) await saveStateNow();
   if (postfachAttempted.size)
@@ -30697,10 +30843,9 @@ interface SuccessionFacts {
   fill: ContextFill | null;
   thresholdPct: number | null;
   thresholdOff: ThresholdOff | null;
-  // nudges DELIVERED to THIS conversation. hintLedger is keyed by sessionId and process-local, so
-  // a restart honestly forgets them instead of carrying automation intent into a new process — which
-  // means 0 here reads "none since this server booted", the same bargain successionReasonFor makes.
-  // `nudgedPct`: the fill the newest of them was written at, as process-local as the count
+  // nudges DELIVERED to THIS conversation. hintLedger is keyed by sessionId; what arrived rides the state file (Mangel 219, hintsGivenForDisk),
+  // so a restart does not ask the same conversation again. A claim in flight is never saved.
+  // `nudgedPct`: the fill the newest of them was written at
   nudges: number; nudgedAt: number | null; nudgedPct: number | null; gaveUp: boolean; maxNudges: number;
   // which session of this line holds the pane (the founding one is 1), and how much of the lid the
   // line has spent. `taken`/`cap` are null where no lid exists to spend: FLEET_LANE_SUCCEED_MAX is
@@ -31360,11 +31505,18 @@ async function vorgaengerinTuer(s: Slot): Promise<Response> {
 //  So the hint waits for no
 // rest: Claude Code takes a prompt typed during a turn as a queued command, and the session picks the
 // point. THE ACT (S3b) does wait: Fleet compacts or opens a new session only at a resting session.
+// the newest send through the owner's door to this slot came from a seat (POST /send): slot → the occupant it was typed to. Only the pause
+// offer reads it (answeredThePerson); process-local, a restart forgets it and the head counts as the person's again
+const ownerKopfVonSitz = new Map<number, number>();
 let migrateTickBusy = false;
 async function tickMigrate(): Promise<void> {
   const now = Date.now();
-  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string }[] = [];
+  // `pause`: the offer at the pause (server/succession.ts#pauseOfferLine), typed only if the seat rests right after answering the person;
+  // otherwise the item is what it would have been without it (`nurPause`: nothing)
+  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string; pause?: string; nurPause?: boolean }[] = [];
   const acts: { s: Slot; sessionId: string; facts: HintFacts }[] = [];
+  // Fleet's own succession at rest (ruheNachfolge): asked in full below, after the hints, with the rest probe
+  const ruhe: { s: Slot; sessionId: string; fillPct: number; usedTokens: number }[] = [];
   for (const s of slots) {
     if (!s.cwd || s.label === STEWARD_LABEL || s.awaiting === "owner" || !s.sessionId) continue;
     // THE HARNESSES ON FLEET'S BAND, on both rails (server/succession.ts#onHandoverBand): Claude and the
@@ -31379,17 +31531,45 @@ async function tickMigrate(): Promise<void> {
     // `awaiting === "owner"` above covers the clarify lane: it was told to stop and wait
     const threshold = thresholdFor(s);
     const fill = contextFill(s);
-    if (fill === null || threshold.basePct <= 0) continue; // cannot tell is never 0
+    if (fill === null) continue; // cannot tell is never 0
+    // DAS ANGEBOT AN DER PAUSE (Richtung Schritt 2, server/succession.ts#pauseOfferLine): auf jeder Art ausser der Lane, auch ohne Basis (eigenes
+    // Setup), ab der Marke; es ist der eine Hinweis des Gesprächs. Ob der Sitz gerade der Person geantwortet hat und ruht, fragt der zweite Teil.
+    // Nur Claude: Claude Codes Gespräch sagt, wessen Prompt der letzte war (server/live-state.ts#answeredThePerson)
+    const pauseChoice = thresholdChoiceOf(s, threshold.kind);
+    const pauseLine = handoverNudgeOn(s) && harnessOf(s.harness).id === "claude" && !zwischenZeileErhalten(s)
+      ? pauseOfferLine({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice: pauseChoice, off: successionThresholdOff(s, threshold),
+        lang: RUHE_NACHFOLGE_SEC > 0 ? langesWarten(s, now) : null, langTokens: RUHE_LANG_TOKENS }) : null;
+    const pauseCache = pauseLine ? cacheStateOf(s, now).state : "warm";
+    const pause = pauseLine && hintLedger.due(s.id, s.sessionId, "hint", now, pauseCache) ? pauseLine : undefined;
+    const pauseFacts: HintFacts = { fillPct: fill.pct, usedTokens: fill.usedTokens, windowTokens: fill.windowTokens, threshold, step: "hint",
+      cache: pauseCache, choice: pauseChoice };
+    if (RUHE_NACHFOLGE_SEC > 0 && harnessOf(s.harness).id === "claude" && threshold.kind !== "lane" && !keepCacheOn(s) && ownAtThreshold(s) === null
+      && !(thresholdActOf(s) && now - thresholdActOf(s)!.at < MIGRATE_COOLDOWN_MS))
+      ruhe.push({ s, sessionId: s.sessionId, fillPct: fill.pct, usedTokens: fill.usedTokens });
+    if (threshold.basePct <= 0) {
+      if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+      continue;
+    }
     if (fill.pct < threshold.basePct) {
       // UNTER DER BASIS nur die ruhende Übergabe-Zeile (W3 Auftrag 16, Punkt 5, server/succession.ts#restingHandoverLine); der Cache
       // wird erst ab der Marke gelesen, und sie zählt im selben einen Hinweis je Gespräch
-      if (threshold.kind === "lane" || fill.pct < ZWISCHEN_AUFTRAEGEN_PCT || !handoverNudgeOn(s)) continue;
+      if (threshold.kind === "lane" || fill.pct < ZWISCHEN_AUFTRAEGEN_PCT || !handoverNudgeOn(s)) {
+        if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+        continue;
+      }
       const cache = cacheStateOf(s, now);
       const choice = thresholdChoiceOf(s, threshold.kind);
       const ruhend = restingHandoverLine({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice,
         cooling: !keepCacheOn(s) && cacheCooling(cache, now) });
-      if (ruhend && hintLedger.due(s.id, s.sessionId, "due", now, cache.state))
-        due.push({ s, sessionId: s.sessionId, lane: false, ruhend, facts: { fillPct: fill.pct, usedTokens: fill.usedTokens,
+      const ruhendDue = !!ruhend && hintLedger.due(s.id, s.sessionId, "due", now, cache.state);
+      if (pause) {
+        due.push(ruhendDue ? { s, sessionId: s.sessionId, lane: false, ruhend: ruhend!, pause, facts: { fillPct: fill.pct, usedTokens: fill.usedTokens,
+          windowTokens: fill.windowTokens, threshold, step: "due", cache: cache.state, choice } }
+          : { s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+        continue;
+      }
+      if (ruhendDue)
+        due.push({ s, sessionId: s.sessionId, lane: false, ruhend: ruhend!, facts: { fillPct: fill.pct, usedTokens: fill.usedTokens,
           windowTokens: fill.windowTokens, threshold, step: "due", cache: cache.state, choice } });
       continue;
     }
@@ -31403,18 +31583,19 @@ async function tickMigrate(): Promise<void> {
     // a session the owner switched the hint off for gets none (Slot.handover); its act still comes
     // ...and a seat that already got the between-orders line is not asked a second time at the base (step "hint"); at the due step the hint stays
     if (handoverNudgeOn(s) && hintLedger.due(s.id, s.sessionId, step, now, cache.state) && !(step === "hint" && zwischenZeileErhalten(s)))
-      due.push({ s, sessionId: s.sessionId, lane: threshold.kind === "lane", facts });
+      due.push({ s, sessionId: s.sessionId, lane: threshold.kind === "lane", facts, ...(pause ? { pause } : {}) });
+    else if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
     const acted = thresholdActOf(s);
     // cold under the cap is no act but the owner's offer (actDecision „[Zitat entfernt]“): no rest probe for it
     if (choice !== "hint" && step === "due" && !(cache.state === "kalt" && fill.pct < threshold.capPct)
       && !(acted && now - acted.at < MIGRATE_COOLDOWN_MS))
       acts.push({ s, sessionId: s.sessionId, facts });
   }
-  if (!due.length && !acts.length) return; // common case: no tmux/ps calls
+  if (!due.length && !acts.length && !ruhe.length) return; // common case: no tmux/ps calls
   if (migrateTickBusy) return;
   migrateTickBusy = true;
   try {
-    for (const { s, sessionId, lane, facts, ruhend } of due) {
+    for (const { s, sessionId, lane, facts, ruhend, pause, nurPause } of due) {
       const pendingKey = `${s.id}:${sessionId}`;
       if (fleetSendParked(`migrate:${pendingKey}`)) continue;
       // no idle gate (above); quiet hours and a live pane still hold
@@ -31425,29 +31606,41 @@ async function tickMigrate(): Promise<void> {
       if (!verdict.ok || s.sessionId !== sessionId || !s.cwd || (s.worktree !== null) !== lane
         || !onHandoverBand(harnessOf(s.harness).id)) continue;
       if (s.sessionId !== sessionId || !s.cwd) continue;
+      // DAS ANGEBOT AN DER PAUSE nur an einen Sitz, der ruht, ein leeres Feld hat und dessen letzter Prompt der Person beantwortet ist; sonst
+      // geht der Eintrag den Weg, den er ohne das Angebot ginge
+      // ...und hat er der Person eben geantwortet, ruht aber noch nicht (die Stille nach dem Ende des Zugs), wartet der Eintrag auf die Pause
+      const geantwortet = !!pause && (await liveReader.read(s.id), answeredThePerson(liveReader.tailOf(s.id), ownerKopfVonSitz.get(s.id) === s.openedAt));
+      const amPause = geantwortet && await ruhtZwischenAuftraegen(s);
+      if (geantwortet && !amPause) continue;
+      if (nurPause && !amPause) continue;
       // die ruhende Zeile nur an einen Sitz, der wirklich ruht: kühlt sein Cache unter einem langen Werkzeuglauf, wartet sie
-      if (ruhend && !(await ruhtZwischenAuftraegen(s))) continue;
+      if (!amPause && ruhend && !(await ruhtZwischenAuftraegen(s))) continue;
       // ASKED AFTER THE AWAITS, in one step with the reservation: a hint that landed or is still on its
       // way meanwhile (the previous tick's send) is not typed a second time
-      const claim = hintLedger.claim(s.id, sessionId, facts.step, Date.now(), facts.cache);
+      const claim = hintLedger.claim(s.id, sessionId, amPause ? "hint" : facts.step, Date.now(), amPause ? "warm" : facts.cache);
       if (!claim) continue;
       // der erste Hinweis an dieses Gespräch bringt den Moment von nachfolge-klug mit (server/pack-moment.ts); ein späterer nicht mehr. Auch die
       // ruhende Zeile: sie verbraucht den einen Hinweis (MAX_NUDGES) und verlangt die Übergabe, für die „make durable first“ geschrieben ist.
       // Nur an einen Harness, für den der Pack gilt (seine Zahlen sind Claudes Cache)
       const moment = claim.attempt.nudges === 0 ? ereignisMoment(REPO_DIR, "succession-threshold", s.harness) : undefined;
-      const text = ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
+      const text = amPause ? mitMoment(pause!, moment) : ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
       const beforeSend = async (current: Slot): Promise<void> => {
         if (current !== s || s.sessionId !== sessionId)
           throw new DeliveryCancelled(`migration target ${pendingKey} changed before paste`);
         if (nachfolgeUnterwegs(current)) throw new DeliveryCancelled(`succession of ${pendingKey} in flight — no hint into the leaving pane`);
+        // DAS WORT DER PERSON GEHT VOR: hat sie inzwischen geschrieben oder schreibt sie gerade, kommt das Angebot nicht
+        if (amPause && (!(await ruhtZwischenAuftraegen(current)) || !answeredThePerson(liveReader.tailOf(current.id), ownerKopfVonSitz.get(current.id) === current.openedAt)))
+          throw new DeliveryCancelled(`pause offer for ${pendingKey}: the person wrote again or the seat works`);
         // DIE RUHENDE ZEILE NIE IN EINEN SITZ, DER ARBEITET (W16-5): gefragt direkt vor dem Paste, wie compactAtThreshold es tut
-        if (ruhend && (!(await ruhtZwischenAuftraegen(current)) || keepCacheOn(current) || !cacheCooling(cacheStateOf(current, Date.now()), Date.now())))
+        if (!amPause && ruhend && (!(await ruhtZwischenAuftraegen(current)) || keepCacheOn(current) || !cacheCooling(cacheStateOf(current, Date.now()), Date.now())))
           throw new DeliveryCancelled(`resting line for ${pendingKey}: the seat works again or its cache is no longer cooling`);
       };
       // a delivered hint, typed at once or out of the parked list: counted, kept, logged
       const migrateDelivered = (current: Slot, acceptance: Acceptance): void => {
         const sentAt = Date.now();
         const counted = hintLedger.delivered(claim, sentAt, facts.fillPct);
+        saveState(); // the count rides the state file (hintsGivenForDisk): a restart does not ask this conversation again
+        if (amPause) audit("pause_offer", current.id, `session=${sessionId} fill=${facts.fillPct}%`);
         if (counted.gaveUp)
           audit("migrate_gave_up", current.id, `gave up session=${sessionId} after ${counted.nudges} delivered nudges`);
         current.history = [...current.history, { text, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
@@ -31464,7 +31657,7 @@ async function tickMigrate(): Promise<void> {
           // needed, and the cooldown kept it away). It waits as a parked Fleet send instead.
           // ...nur nicht die ruhende Zeile (W16-5): ein besetztes Feld heißt, jemand schreibt gerade den nächsten Auftrag hinein, und eine
           // geparkte Zeile käme später mitten in diesen Auftrag. Sie fällt weg, ungezählt; ruht der Sitz wieder, fragt der nächste Takt neu.
-          if (e instanceof SendComposerOccupied && ruhend) return;
+          if (e instanceof SendComposerOccupied && (ruhend || amPause)) return;
           if (e instanceof SendComposerOccupied && parkFleetSend(s, e, text, { key: `migrate:${pendingKey}`,
             send: (current) => sendText(current, text, true, { path: "migrate-nudge", rollbackOwnPayload: true,
               requireAgent: true, beforeSend }),
@@ -31479,8 +31672,28 @@ async function tickMigrate(): Promise<void> {
         }
       }).finally(() => { hintLedger.release(claim); });
     }
+    for (const { s, sessionId, fillPct, usedTokens } of ruhe) {
+      if (s.sessionId !== sessionId || !s.cwd || nachfolgeUnterwegs(s)) continue;
+      const threshold = thresholdFor(s);
+      // the cheap questions first, rest assumed: most seats stop here without a rest probe
+      const facts = ruheFacts(s, sessionId, fillPct, usedTokens, threshold, true);
+      if (!ruheNachfolge(facts).act) continue;
+      if (!(await ruhtZwischenAuftraegen(s)) || !(await ohneHintergrund(s)) || s.sessionId !== sessionId) continue;
+      const decision = ruheNachfolge(ruheFacts(s, sessionId, fillPct, usedTokens, threshold, true));
+      if (!decision.act) continue;
+      const run: ThresholdActRun = { sessionId, at: Date.now(), act: "succeed", outcome: "läuft" };
+      thresholdActs.set(s.id, run);
+      const detail = `succeed at rest session=${sessionId} fill=${fillPct}% rest=${RUHE_NACHFOLGE_SEC}s cache=${facts.cache.state}`;
+      void succeedAtRest(s, sessionId)
+        .then((outcome) => { run.outcome = outcome; audit("threshold_act", s.id, `${detail}: ${outcome}`); })
+        .catch((e: unknown) => {
+          run.outcome = `Fehler: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+          logError("restAct", e);
+          audit("threshold_act", s.id, `${detail}: ${run.outcome}`);
+        });
+    }
     for (const { s, sessionId, facts } of acts) {
-      const resting = s.sessionId === sessionId && await thresholdResting(s);
+      const resting = s.sessionId === sessionId && await thresholdResting(s) && await ohneHintergrund(s);
       const acted = thresholdActOf(s);
       const decision = actDecision({ choice: facts.choice, step: facts.step, resting, hintOn: handoverNudgeOn(s),
         cold: facts.cache === "kalt", atCap: facts.fillPct >= facts.threshold.capPct,
@@ -31522,6 +31735,27 @@ async function ruhtZwischenAuftraegen(s: Slot): Promise<boolean> {
   if (!(await thresholdResting(s))) return false;
   return !(await liveReader.read(s.id)).composer;
 }
+// NICHTS LÄUFT IM HINTERGRUND (Prüfer pruef-2 D3): eine Shell oder ein Subagent, den der Sitz in den Hintergrund schickte, endet mit seiner Pane,
+// und seine Meldung fände keine mehr. Fleets eigene Taten (die Nachfolge in der Ruhe, die an der Schwelle, /compact) warten darum, bis er
+// gemeldet ist; das Angebot an den Sitz nicht, denn über das entscheidet er selbst. Beide Zeugen, Fußzeile und Gespräch (live-state#backgroundOf).
+async function ohneHintergrund(s: Slot): Promise<boolean> {
+  const { background } = await liveReader.read(s.id);
+  return background.agents === 0 && background.shells === 0;
+}
+// WARTET DER SITZ ABSEHBAR LANGE (server/succession.ts#LangesWarten, Orchestratorin fbc9d04a: abgeleitet, kein neues Feld)? Seine eigene
+// scharfe Wache auf einen Auftrag (job) oder ein Audit, dem noch keine Maschine zugesagt hat, während keine Helfer-Maschine gerade annimmt
+// (isHelperClaimCandidate: vom Owner aktiv gewollt und frisch gesehen) — die Maschine, auf die er wartet, ist aus; sonst die Nachtruhe, die
+// läuft oder beginnt, bevor sein Cache kalt würde (server/succession.ts#nachtruheNaht mit der Lebensdauer seines Caches; Orchestratorin
+// 6ab23c74: ein schon kalter Cache ist kein Zeichen mehr). Null: nichts davon.
+function langesWarten(s: Slot, now: number): LangesWarten | null {
+  const eigene = watches.filter((w) => w.slot === s.id && w.armed && w.slotOpenedAt === s.openedAt);
+  const ohneMaschine = eigene.some((w) => {
+    if (w.kind === "job") { const j = commandJobs.get(w.jobId); return !!j && j.state === "open" && j.claim === null; }
+    return w.kind === "audit" && !helperClaims.has(w.repo);
+  });
+  if (ohneMaschine && ![...helperDevices.values()].some((d) => isHelperClaimCandidate(d, now))) return "maschine-aus";
+  return nachtruheNaht(now, quietHours, deliveryCacheReading(s, false).ttlSec * 1000) ? "nachtruhe" : null;
+}
 // eine Nachfolge dieser Besetzung ist begonnen oder unterwegs (dieselbe Frage wie ownerSucceedRailRefusal)
 const nachfolgeUnterwegs = (s: Slot): boolean => successionStarted.get(s.id) === s.selfToken || successionInflight.has(s.selfToken);
 async function thresholdResting(s: Slot): Promise<boolean> {
@@ -31538,6 +31772,7 @@ async function compactAtThreshold(s: Slot, sessionId: string): Promise<string> {
     if (current !== s || s.sessionId !== sessionId) throw new DeliveryCancelled("the session changed before /compact");
     if (thresholdChoiceOf(s, sessionKindOf(s)) !== "compact") throw new DeliveryCancelled("the choice at the threshold changed before /compact");
     if (!(await thresholdResting(s))) throw new DeliveryCancelled("the session works again — /compact waits");
+    if (!(await ohneHintergrund(s))) throw new DeliveryCancelled("a background task of the session still runs — /compact waits");
   };
   try {
     const { acceptance } = await sendText(s, "/compact", true, { path: "threshold-compact", beforeSend: still });
@@ -31551,6 +31786,33 @@ async function compactAtThreshold(s: Slot, sessionId: string): Promise<string> {
     logPrompt(s, "/compact", "auto", Date.now(), undefined, sendFailureDelivery(e));
     throw e;
   }
+}
+// THE FACTS OF FLEET'S OWN SUCCESSION AT REST (server/succession.ts#ruheNachfolge), read now; `resting` is the caller's probe
+function ruheFacts(s: Slot, sessionId: string, fillPct: number, usedTokens: number, threshold: Threshold, resting: boolean) {
+  const now = Date.now();
+  const hint = hintLedger.of(s.id, sessionId);
+  return { threshold, choice: thresholdChoiceOf(s, threshold.kind), ownChoice: ownAtThreshold(s), off: successionThresholdOff(s, threshold),
+    fleetMarkPct: RUHE_NACHFOLGE_PCT, fillPct, usedTokens, keepCache: keepCacheOn(s),
+    offeredAt: hint && hint.nudges > 0 ? hint.lastAt : null, betweenGiven: zwischenZeileErhalten(s),
+    promptAt: liveReader.tailOf(s.id)?.prompt?.at ?? null, resting, cache: cacheStateOf(s, now), restSec: RUHE_NACHFOLGE_SEC, now,
+    lang: langesWarten(s, now), langTokens: RUHE_LANG_TOKENS, abgelehnt: liveReader.tailOf(s.id)?.angebotAbgelehnt === true };
+}
+// the owner's own choice at the threshold for this occupant, as he set it; null = Fleet's value
+const ownAtThreshold = (s: Slot): ThresholdChoice | null =>
+  s.handover && s.handover.occupant.openedAt === s.openedAt ? s.handover.atThreshold : null;
+// ...and the act: the owner's door without a turn, as succeedAtThreshold. `stillWanted` asks again with every question of that door, the
+// last time right before the kill: the same conversation, still no choice of the owner, still no warm keeping, and no new prompt since
+async function succeedAtRest(s: Slot, sessionId: string): Promise<string> {
+  const promptAt = liveReader.tailOf(s.id)?.prompt?.at ?? null;
+  const stillWanted = (): string | null => s.sessionId !== sessionId ? "the session changed"
+    : ownAtThreshold(s) !== null ? "the owner chose what happens at the threshold"
+    : keepCacheOn(s) ? "the session is kept warm now"
+    : liveReader.tailOf(s.id)?.angebotAbgelehnt === true ? "the session declined the offer"
+    : (liveReader.tailOf(s.id)?.prompt?.at ?? null) !== promptAt || (liveReader.tailOf(s.id)?.open.length ?? 0) > 0 ? "someone wrote to the session" : null;
+  const res = await handleOwnerSucceed(s, stillWanted);
+  if (res.ok) return "neue Session (Ruhe)";
+  const body = await res.json().catch(() => ({})) as { reason?: string; error?: string };
+  return `abgewiesen: ${body.reason ?? body.error ?? res.status}`.slice(0, 200);
 }
 // A NEW SESSION: the owner's door without a turn for the predecessor (handleOwnerSucceed), which asks
 // `stillWanted` with every other question, the last time right before the kill
@@ -48217,7 +48479,9 @@ async function repoSheetView(rawRepo: string): Promise<Response> {
 async function succeedProgramMain(program: Program, s: Slot, label: string | null, carry: string | null,
   spawn: SuccessionSpawn, predecessor: SuccessionPredecessorIdentity,
   companions: readonly Program[] = [],
-  owner: { appendix: string | ((room: number) => string); beforeKill: () => Promise<Response | null> } | null = null): Promise<Response> {
+  owner: { appendix: string | ((room: number) => string); beforeKill: () => Promise<Response | null> } | null = null,
+  // the self door's last question before the kill (its own `wortWartet`); the owner door asks in owner.beforeKill
+  selfBeforeKill: (() => Promise<Response | null>) | null = null): Promise<Response> {
   const all = [program, ...companions];
   // the one cut every settle below names, so each Program keeps the events of its own lanes
   const cutIds: ReadonlySet<string> = new Set(all.map((p) => p.id));
@@ -48338,8 +48602,15 @@ async function succeedProgramMain(program: Program, s: Slot, label: string | nul
     const ritual = buildProgramMainSuccessionBrief(program, carry, preflight.value.frame, anchorBlock, retained,
       companionRecords, owner === null && !isGameMaker(program) ? liveStandingHandover(s) : null,
       await ownerKorrekturenText(korrekturLeserOf(preflight.value.repoRoot, "program-main", harness)));
-    const deliveredBrief = owner === null ? ritual
-      : `${ritual}\n\n${typeof owner.appendix === "function" ? owner.appendix(briefRoom(PASTE_MAX_BYTES, ritual)) : owner.appendix}`;
+    // `spaet`: what waited in the ended pane's queue (respawnInPlace), last in the brief; the owner appendix is built with the room behind it
+    const briefMit = (spaet: string): string => {
+      const raum = briefRoom(PASTE_MAX_BYTES, ritual) - (spaet ? Buffer.byteLength(spaet, "utf8") + 2 : 0);
+      const appendix = owner === null ? null : typeof owner.appendix === "function" ? owner.appendix(raum) : owner.appendix;
+      return [ritual, appendix, spaet || null].filter((t) => t !== null).join("\n\n");
+    };
+    let deliveredBrief = briefMit("");
+    const mitWorten = (liegt: QueuedPrompt[], file: string | null): string =>
+      briefMit(spaeteWorte(liegt, briefRoom(PASTE_MAX_BYTES, ritual), file, false, nachfolgeGespraechDaheim(s.harness, harness, spawn.model)));
     const planned = await carrySlotPlan(s.plan, { harness, model: spawn.model, effort: spawn.effort }, "Nachfolge");
     const plannedNone = planned && "none" in planned ? { plan: "none", planGrund: planned.none, planHash: planned.hash } : {};
     const selected = contextReceiptSelections(plan.selected);
@@ -48353,9 +48624,10 @@ async function succeedProgramMain(program: Program, s: Slot, label: string | nul
     const openRoot = isGameMaker(program) ? preflight.value.repoRoot : predecessor.cwd;
     if (!predecessorCurrent())
       return await refuse(409, "Program-MAIN predecessor authority changed before successor open", "predecessor-revoked-before-open");
-    if (owner) {
+    const lastQuestion = owner?.beforeKill ?? selfBeforeKill;
+    if (lastQuestion) {
       // a refusal here ends nothing: only the marker falls, exactly like every refusal above
-      const refused = await owner.beforeKill();
+      const refused = await lastQuestion();
       if (refused || !predecessorCurrent()) {
         try {
           await rollbackProgramFounding(program, founding, "owner-door-refused-before-open");
@@ -48370,7 +48642,7 @@ async function succeedProgramMain(program: Program, s: Slot, label: string | nul
     const transit = holdSuccessionPaths([s.cwd, openRoot]); // ...and so are both worktrees: no landed branch ends under them
     try {
       const respawned = await gibLinieWeiter(s, () => respawnInPlace(s, predecessor, `program ${program.id}`,
-        { brief: deliveredBrief, path: "founding", draft: null, label },
+        { brief: deliveredBrief, path: "founding", draft: null, label, mitWorten },
         { cwd: openRoot, model: spawn.model, harness },
         (preObservedSupport, onCandidate) => openSlot(s, openRoot, null, spawn.model, label, harness, spawn.effort, box, treeLease,
           false, null, false, spawn.permissions, false, preObservedSupport, onCandidate, undefined, undefined,
@@ -48397,6 +48669,10 @@ async function succeedProgramMain(program: Program, s: Slot, label: string | nul
         // refused before the kill: the predecessor stands and stays bound, only the marker falls
         async () => { await rollbackProgramFounding(program, founding, "predecessor-revoked-before-open"); }));
       if (!respawned.ok) return respawned.response;
+      if (respawned.liegt.length) {
+        deliveredBrief = mitWorten(respawned.liegt, respawned.gespraech);
+        audit("main_succession", s.id, `program ${program.id}: ${respawned.liegt.length} prompt(s) typed after the last question carried into the successor's brief`);
+      }
       try {
         await waitForSuccessionTestLatch(SUCCESSION_AFTER_OPEN_LATCH, program.id);
       } catch (e) {
@@ -49611,6 +49887,7 @@ if (existsSync(file)) {
         messages = read.messages;
         const counter = droppedUnreadVonPlatte((persisted as Record<string, unknown>)[MESSAGES_DROPPED_UNREAD_KEY], messages.dropped);
         messagesDroppedUnread = counter.wert;
+        for (const h of gehalteneVonPlatte((persisted as Record<string, unknown>)[MESSAGES_HELD_KEY])) messagesHeld.set(h.slot, h);
         if (counter.fehler) {
           console.error(`messages counter unreadable: ${counter.fehler}`);
           audit("messages_counter_unreadable", undefined, counter.fehler);
@@ -50097,6 +50374,9 @@ if (existsSync(file)) {
         return d ? [d] : [];
       }).slice(-SUCCESSION_DEBTS_MAX);
     endeteLinien = endeteLinienGeladen((persisted as { endeteLinien?: unknown }).endeteLinien);
+    // WHAT EACH CONVERSATION WAS ASKED ALREADY (Mangel 219): the hint, the resting line, the offer at the pause and the between-orders line stay
+    // once per occupant across a restart. A malformed row is dropped: the worst is one more ask, never a seat that is never asked.
+    hintsGivenLoad((persisted as Record<string, unknown>)[HINTS_GIVEN_KEY]);
     // THE SUCCESSION DECKEL'S COUNTER, per originId. Absent loads as empty; a malformed entry is
     // dropped rather than repaired — an under-count only re-opens the gate, never locks a row.
     const plsc = (persisted as { laneSucceedCounts?: unknown }).laneSucceedCounts;
@@ -54442,7 +54722,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         watches: watches.filter((w) => w.slot === s.id),
         events: fleetEvents.filter((e) => fleetEventReceiverIs(e, s)),
         // the role-lineage handover addressed to THIS occupant (null = this session holds no line)
-        lineage: lineageSelfView(s),
+        lineage: await lineageSelfView(s),
         // the handover THIS occupant wrote ahead for the owner's door (null = none written)
         standingHandover: s.standingHandover?.openedAt === s.openedAt ? s.standingHandover : null,
       });
@@ -60350,6 +60630,11 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           occupant: { slot: s.id, openedAt: s.openedAt, sessionId: s.sessionId, label: s.label, lane: s.worktree?.branch ?? null } }, 409);
       if (body.clientId !== undefined && !validClientId(body.clientId)) return json({ error: "bad clientId" }, 400);
       const t: string = body.text;
+      // WHO SPOKE under the owner's head (Prüfer pruef-2 F4): a seat that sends with the owner credential carries its own self token beside it
+      // (ctl.sh#ownerH; server/auth.ts#resolvePrincipal names it `session`), the board and the owner's own shell do not
+      const principal = resolvePrincipal(req);
+      if (principal?.kind === "owner" && principal.session) ownerKopfVonSitz.set(s.id, s.openedAt);
+      else ownerKopfVonSitz.delete(s.id);
       const typeIt = async (): Promise<Response> => {
         // The owner has spoken to this pane, so an OWNER wait has arrived — it holds automation back, never
         // the person it waits for. A "main" wait is a different debt (Program-MAIN's answer to a
@@ -60575,7 +60860,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { armeEinrichtenJetzt, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

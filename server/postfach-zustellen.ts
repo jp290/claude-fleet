@@ -64,9 +64,31 @@ export const postfachFleetNoteKey = (key: string): boolean => /^kante:[^:]+:[^:]
 // writes: `[fleet message] <id> from <label>` at the start of a line; `isNote` says by the id whether Fleet wrote the entry itself. A text that
 // holds no such head at all counts as from a seat (the safe side for a delivery of unknown shape is the old one: the line came for every
 // mailbox message).
-export function postfachFromSeat(text: string, isNote: (id: string) => boolean = () => false): boolean {
-  const heads = [...text.matchAll(/^\[fleet message\] (\S+) from (.+)$/gm)].map((m) => ({ id: m[1]!, label: m[2]!.trim() }));
+// `textOf` (Mangel 216): the text of the message an id names. With it the heads are read in the order postfachEntryText wrote them, and each
+// entry's own text is stepped over, so a head QUOTED inside a text (an owner's reply that cites „[Zitat entfernt]“) is
+// no sender. Where the typed text does not follow that grammar (a shortened delivery, an unknown id) every head counts, as before.
+export function postfachFromSeat(text: string, isNote: (id: string) => boolean = () => false,
+  textOf?: (id: string) => string | null): boolean {
+  const heads = (textOf && entryHeads(text, textOf))
+    ?? [...text.matchAll(/^\[fleet message\] (\S+) from (.+)$/gm)].map((m) => ({ id: m[1]!, label: m[2]!.trim() }));
   return heads.length === 0 || heads.some((h) => h.label !== POSTFACH_OWNER_LABEL && h.label !== POSTFACH_FLEET_LABEL && !isNote(h.id));
+}
+function entryHeads(text: string, textOf: (id: string) => string | null): { id: string; label: string }[] | null {
+  const head = /^\[fleet message\] (\S+) from ([^\n]+)\n\n/;
+  const out: { id: string; label: string }[] = [];
+  let at = text.indexOf(`${POSTFACH_BODY_PREFIX} `);
+  if (at < 0 || (at > 0 && text[at - 1] !== "\n")) return null;
+  while (at < text.length) {
+    const m = head.exec(text.slice(at));
+    const body = m ? textOf(m[1]!) : null;
+    if (!m || body === null || !text.startsWith(body, at + m[0].length)) return null;
+    out.push({ id: m[1]!, label: m[2]!.trim() });
+    at += m[0].length + body.length;
+    if (at >= text.length) break;
+    if (!text.startsWith("\n\n", at)) return null;
+    at += 2;
+  }
+  return out;
 }
 
 // A role is a session-side principal (the Orchestratorin) just as a session and a lane are. A Program

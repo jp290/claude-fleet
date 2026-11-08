@@ -155,3 +155,44 @@ export function freshSuccessionAppendix(standing: StandingHandover | null, tailR
     ...standingLines, ...(keepsHome ? [w.grenze] : []), ...summaryLines,
     ...(keepsHome ? [] : [tailHead, ...(tail.text ? [tail.text] : [])])].join("\n");
 }
+
+// WAS NACH DER LETZTEN FRAGE IN DIE SCHLANGE KAM (Prüfer pruef-2, Kurzblick F2): ein Wort, das zwischen der letzten Frage der Tür und
+// kill-pane in Claude Codes Schlange kam, endete mit der Pane und stand in keinem Brief. Das Gespräch überlebt die Pane als Datei: was dort
+// nach dem Kill noch wartet, steht am Ende des Briefs, als Wort, das zuerst beantwortet wird. Es weicht nie dem Transkript-Rest (der wird
+// mit dem Platz dahinter gebaut); passt es nicht ganz, wird es gekürzt und nennt die Datei, in der es ganz steht.
+// AN DER DATENGRENZE (server/datengrenze.ts#nachfolgeGespraechDaheim, Prüfer pruef-2 D1): das Wort steht im Gespräch der Claude-Vorgängerin, und
+// das Gespräch bleibt daheim, wenn die Nachfolgerin nicht Anthropic ist. Dann reisen weder sein Text noch die Datei (ihr Pfad trägt die
+// Session-Id); die Nachfolgerin liest nur, wie viele Worte warteten, und fragt die Person.
+export const SPAETE_WORTE_MAX = 8_000;
+export function spaeteWorte(worte: readonly { text: string; at: string | null }[], room: number, file: string | null, de = false,
+  daheim = false): string {
+  if (!worte.length) return "";
+  if (daheim) {
+    const n = worte.length;
+    return de
+      ? `--- ${n === 1 ? "Ein Wort wartete" : `${n} Worte warteten`} in der Schlange deiner Vorgängerin, nachdem Fleet zuletzt fragte, und sie las es nie: die Pane endete damit. Es bleibt mit ihrem Gespräch daheim (Datengrenze: ein Claude-Gespräch reist nicht zu einem Sitz, der nicht Anthropic ist). Frag die Person zuerst, was sie geschrieben hat. ---`
+      : `--- ${n === 1 ? "One prompt" : `${n} prompts`} waited in your predecessor's queue after Fleet last asked, and it never read ${n === 1 ? "it" : "them"}: the pane ended with ${n === 1 ? "it" : "them"}. ${n === 1 ? "It stays" : "They stay"} home with its conversation (data boundary: a Claude conversation does not travel to a non-Anthropic seat). Ask the person first what they wrote. ---`;
+  }
+  const kopf = de
+    ? `--- In die Schlange deiner Vorgängerin getippt, nachdem Fleet zuletzt fragte, und von ihr nie gelesen: die Pane endete damit. Es ist das nächste Wort der Person oder eine Zustellung; beantworte es zuerst. ---`
+    : `--- Typed into your predecessor's queue after Fleet last asked, and never read by it: the pane ended with it. It is the person's next word or a delivery; answer it first. ---`;
+  const budget = Math.min(room, SPAETE_WORTE_MAX);
+  const bytes = (t: string): number => Buffer.byteLength(t, "utf8");
+  let out = kopf;
+  for (const [i, w] of worte.entries()) {
+    const eintrag = `\n\n[${w.at ?? (de ? "Zeit unbekannt" : "time unknown")}]\n${w.text}`;
+    if (bytes(out) + bytes(eintrag) <= budget) { out += eintrag; continue; }
+    // the first entry that does not fit is cut to the room left, and the ones after it are named by count
+    const mehr = worte.length - i - 1;
+    const rest = de ? `der Rest${mehr ? ` und ${mehr} weitere` : ""}` : `the rest${mehr ? ` and ${mehr} more` : ""}`;
+    const gekuerzt = de
+      ? `… [gekürzt: ${rest}. ${file ? `Alles steht im Gespräch deiner Vorgängerin: ${file}` : "Das Gespräch ist nicht mehr lesbar."}]`
+      : `… [cut: ${rest}. ${file ? `All of it stands in your predecessor's conversation file: ${file}` : "The conversation file cannot be read."}]`;
+    let text = eintrag;
+    const frei = budget - bytes(out) - bytes(gekuerzt) - 1;
+    while (text.length && bytes(text) > frei) text = text.slice(0, Math.max(0, Math.floor(text.length * Math.min(0.9, frei / bytes(text)))));
+    out += `${text}\n${gekuerzt}`;
+    break;
+  }
+  return out;
+}

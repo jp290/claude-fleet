@@ -611,6 +611,8 @@ export async function checkCodexSpawnFixtures(source: string,
           carriedGrenze: null,
           // the owner's setting rides on in respawnInPlace (server/succession.ts); these slots carry none
           ownSetting: () => null,
+          // what the succession held back from the predecessor's pane (server.ts#nachBriefEntschieden, Mangel 227); these slots hold none
+          nachBriefEntschieden: () => {},
         });
         const at = source.indexOf("async function respawnInPlace(");
         const end = source.indexOf("\n}\n", at);
@@ -718,7 +720,7 @@ export async function checkCodexSpawnFixtures(source: string,
       slotTeardownInflight: new Map(), slotSpawnInflight: new Map(), laneSpawn: new Set([17]), restarting: new Set(),
       killSlot: async () => { effects.push("kill"); Object.assign(slot, { cwd: null, openedAt: 0 }); },
       SUCCESSION_RESPAWN_FAIL_LATCH: null, SUCCESSION_AFTER_KILL_OCCUPANT_LATCH: null,
-      audit: () => {}, rebindLaneAnchors: () => {}, ownSetting: () => null,
+      audit: () => {}, rebindLaneAnchors: () => {}, ownSetting: () => null, nachBriefEntschieden: () => {},
     };
     const respawn = new Function("scope", `with (scope) { ${respawnCode}; return respawnInPlace; }`)(scope) as
       (s: unknown, predecessor: unknown, rail: string, stranded: unknown, target: unknown,
@@ -770,6 +772,7 @@ export async function checkCodexSpawnFixtures(source: string,
         endedState = JSON.stringify(slot);
       },
       audit: () => {}, rebindLaneAnchors: () => {}, logError: () => {}, saveStateNow: async () => {}, ownSetting: () => null,
+      nachBriefEntschieden: () => {},
       recordSuccessionDebt: (_s: unknown, _rail: string, _pred: unknown, _successor: unknown, _reason: string, debt: unknown) => {
         retained = debt; return { id: "fixture-debt", at: 99 };
       },

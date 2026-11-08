@@ -343,11 +343,21 @@ describe("Was der unabhängige Blick fand", () => {
       sh(repo, "add", "-A"); sh(repo, "commit", "-q", "-m", "latin1");
       expect((await urteil(repo, kurz(), von)).stop).toContain("alt.txt:1:6");
     });
-    test("zufällige Bytes von 5 MB mit den kurzen Einträgen sind grün", async () => {
+    // FESTE BYTES, NICHT FRISCHER ZUFALL: ein Eintrag aus drei Buchstaben steht in frischem Zufall wirklich in einem zählenden Lauf, im Mittel
+    // 5,5e-3 Mal je 5 MB (gemessen 8.11. auf 300 MB mit der Regel von land-pruefung.ts: jedes Buchstaben-Trigramm in einem Lauf ab 12 Zeichen),
+    // also wurde dieser Test etwa jeder sechzigste Lauf rot, ohne dass die Prüfung irrte (Merge-Check 1108160514). Die echte Liste hat keinen
+    // so kurzen Eintrag; ein gesäter Generator gibt jedem Lauf dasselbe Rauschen derselben Form, und das ist grün.
+    const rauschen = (saat: number, bytes: number): Buffer => {
+      let x = saat >>> 0 || 1;
+      const out = new Uint8Array(bytes);
+      for (let i = 0; i < bytes; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; out[i] = x & 0xff; }
+      return Buffer.from(out);
+    };
+    test("Rauschen von 5 MB mit den kurzen Einträgen ist grün", async () => {
       const d = kurz();
       for (let i = 0; i < 3; i++) {
         const repo = repoMit(start), von = sh(repo, "rev-parse", "HEAD");
-        writeFileSync(join(repo, "shot.png"), Buffer.concat(Array.from({ length: 77 }, () => Buffer.from(crypto.getRandomValues(new Uint8Array(65536))))));
+        writeFileSync(join(repo, "shot.png"), rauschen(0x5eed + i, 77 * 65536));
         sh(repo, "add", "-A"); sh(repo, "commit", "-q", "-m", "bild");
         expect((await urteil(repo, d, von)).stop).toBeNull();
       }

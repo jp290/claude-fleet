@@ -4,7 +4,7 @@
 // Orchestratorin über ihrer Basis bekam den Hinweis mitten in der Arbeit wie in der Pause. Auf einem echten Testserver mit Ersatz-Panes; das
 // Gespräch steht, wie Claude Code es schreibt, im Projektordner des Kits.
 import { afterAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contextWindowFor } from "../src/protocol";
 import { branchTestkit, LIFE_DEADLINE_MS, persisted } from "./branches-testkit";
@@ -266,6 +266,29 @@ describe("was ein Gespräch gefragt wurde, bleibt bei ihm", () => {
         ?? fuer(buecher(f), slot, neu)).toEqual({ hinweis: true, zwischen: true });
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
+  // DIESELBE MTIME (Merge-Check 1108163510): auf Linux teilen zwei Schreiber in einem Takt der groben Uhr des Kernels ihre mtime, und Fortsetzen nahm
+  // dann, was das Verzeichnis zuerst nannte. Ein Gespräch, das anderswo weiterging, ist nie das letzte (server.ts#lastConversationIn), in beiden Ordnungen.
+  for (const [ordnung, kopf] of [["vor", "00000000-0000-4000-8000-"], ["hinter", "ffffffff-ffff-4fff-8fff-"]] as const)
+    test(`Fortsetzen nach einem Rollover mit derselben mtime: die neue Kennung, sortiert sie ${ordnung} der alten`, async () => {
+      const f = fixture();
+      const srv = await serve(f, TAKT);
+      try {
+        expect((await srv.call("/api/branches", { body: { repo: f.repo, name: "Gleich" } })).status).toBe(201);
+        const offen = await srv.call("/api/branches/open", { body: { repo: f.repo, branch: "branch/gleich" } });
+        expect(offen.status).toBe(200);
+        const slot = Number(offen.body.slot), pfad = String(offen.body.cwd);
+        const alt = await warte(() => ((persisted(f).slots ?? {}) as Record<string, Row>)[String(slot)]?.sessionId ?? null, 10_000);
+        expect(alt).not.toBeNull();
+        const neu = `${kopf}${crypto.randomUUID().slice(-12)}`;
+        schreibe(pfad, alt!, [prompt("Weiter."), { type: "continued-in", sessionId: alt, continuedInSessionId: neu }]);
+        schreibe(pfad, neu, [prompt("Wie steht es?")]);
+        const takt = new Date(Math.floor(Date.now() / 4) * 4);
+        utimesSync(datei(pfad, alt!), takt, takt); utimesSync(datei(pfad, neu), takt, takt);
+        expect((await srv.call(`/api/slots/${slot}/kill`, { body: {} })).status).toBe(200);
+        const wieder = await srv.call("/api/branches/open", { body: { repo: f.repo, branch: "branch/gleich" } });
+        expect({ resumed: wieder.body.resumed, slot: Number(wieder.body.slot) }).toEqual({ resumed: neu, slot });
+      } finally { await srv.stop(); }
+    }, LIFE_DEADLINE_MS * 3);
 });
 
 // FLEETS EIGENE NACHFOLGE IN DER RUHE: kommt auf das Angebot keine Antwort, übergibt Fleet den Sitz selbst, auch mit eigener Schwelle (Mein Agent),

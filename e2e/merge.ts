@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, ut
 import { WORKER_CONTRACTS } from "../src/protocol";
 import { AUTOS_TICK_MS, BASE, REPO, REPO2, REPO3, ROOT, check, get, paneEnv, plogRead, post, restartSrv, stopSrv, tmuxOut, until } from "./harness";
 import type { LaneCtx } from "./ctx";
-import { authorFallbackGates, exists, fakeClaudeInPane, landedAsOne, serverLogMark, setMergeMode, settleForAuthorMerge,
+import { authorFallbackGates, decisionCarried, exists, fakeClaudeInPane, landedAsOne, serverLogMark, setMergeMode, settleForAuthorMerge,
   settleForMerge, waitMerge } from "./lane-helpers";
 import { projectPromotionPolicyFacts } from "../land-candidate";
 
@@ -2832,13 +2832,14 @@ export async function run(lc: LaneCtx): Promise<void> {
     let ready = false;
     try {
       ready = await until(async () => {
-        const brief = (await plogRead()).some((e) => e.cwd === lane?.cwd && e.source === "auto");
+        const log = await plogRead();
+        const brief = log.some((e) => e.cwd === lane?.cwd && e.source === "auto");
         const sx = (await (await get("/api/sessions")).json()) as {
           now: number; slots: { id: number; lastOutput: number; git: { dirty: number; ahead: number } | null }[];
         };
         const current = sx.slots.find((s) => s.id === laneSlot);
         return brief && !!current?.lastOutput && current.git?.dirty === 0 && current.git.ahead === 3
-          && sx.now - current.lastOutput >= 1500;
+          && sx.now - current.lastOutput >= 1500 && decisionCarried(log, lane?.cwd, reportId, sx.now);
       }, { timeoutMs: 30_000, stepMs: 100, what: "squash lane done-looking with three commits" });
     } catch { /* the setup check names the missing precondition */ }
     check("squash land setup: a green-only MAIN, a lane with three commits and a complete report the MAIN accepted",
@@ -2978,6 +2979,7 @@ export async function run(lc: LaneCtx): Promise<void> {
         spawnSync("git", ["-C", lane.cwd, "commit", "-qm", msg]);
       }
       const filed: { status: number; accept: number | null }[] = [];
+      const accepted: string[] = [];
       for (const r of l.reports) {
         const reportR = await fetch(`${BASE}/api/self/fleet-report`, { method: "POST",
           headers: { "x-fleet-self-token": tokenOf(laneSlot), "content-type": "application/json" },
@@ -2986,17 +2988,19 @@ export async function run(lc: LaneCtx): Promise<void> {
         const acceptR = r.accept && id ? await fetch(`${BASE}/api/self/fleet-report/${id}/accept`, { method: "POST",
           headers: { "x-fleet-self-token": mainToken, "content-type": "application/json" }, body: "{}" }) : null;
         filed.push({ status: reportR.status, accept: acceptR?.status ?? null });
+        if (acceptR?.ok) accepted.push(id);
       }
       let ready = false;
       try {
         ready = await until(async () => {
-          const brief = (await plogRead()).some((e) => e.cwd === lane?.cwd && e.source === "auto");
+          const log = await plogRead();
+          const brief = log.some((e) => e.cwd === lane?.cwd && e.source === "auto");
           const sx = (await (await get("/api/sessions")).json()) as {
             now: number; slots: { id: number; lastOutput: number; git: { dirty: number; ahead: number } | null }[];
           };
           const current = sx.slots.find((s) => s.id === laneSlot);
           return brief && !!current?.lastOutput && current.git?.dirty === 0 && current.git.ahead === l.commits.length
-            && sx.now - current.lastOutput >= 1500;
+            && sx.now - current.lastOutput >= 1500 && accepted.every((id) => decisionCarried(log, lane?.cwd, id, sx.now));
         }, { timeoutMs: 30_000, stepMs: 100, what: `one-commit lane ${l.name} done-looking` });
       } catch { /* the land check names the missing precondition */ }
       const landR = rowId && mainToken ? await fetch(`${BASE}/api/self/tasks/${rowId}/land`, {
@@ -3086,19 +3090,20 @@ export async function run(lc: LaneCtx): Promise<void> {
       const reportId = reportR.ok ? ((await reportR.json()) as { report?: { id?: string } }).report?.id ?? "" : "";
       const acceptR = reportId ? await fetch(`${BASE}/api/self/fleet-report/${reportId}/accept`, { method: "POST",
         headers: { "x-fleet-self-token": mainToken, "content-type": "application/json" }, body: "{}" }) : null;
-      return { rowId, slot, cwd, branch: lane?.worktree?.branch ?? "",
+      return { rowId, slot, cwd, reportId, branch: lane?.worktree?.branch ?? "",
         setup: { task: taskR.status, dispatch: dispatchR?.status ?? null, report: reportR.status, accept: acceptR?.status ?? null } };
     };
-    const readyAhead = async (slot: number, cwd: string, ahead: number, what: string): Promise<boolean> => {
+    const readyAhead = async (slot: number, cwd: string, reportId: string, ahead: number, what: string): Promise<boolean> => {
       try {
         return await until(async () => {
-          const brief = (await plogRead()).some((e) => e.cwd === cwd && e.source === "auto");
+          const log = await plogRead();
+          const brief = log.some((e) => e.cwd === cwd && e.source === "auto");
           const sx = (await (await get("/api/sessions")).json()) as {
             now: number; slots: { id: number; lastOutput: number; git: { dirty: number; ahead: number } | null }[];
           };
           const current = sx.slots.find((s) => s.id === slot);
           return brief && !!current?.lastOutput && current.git?.dirty === 0 && current.git.ahead === ahead
-            && sx.now - current.lastOutput >= 1500;
+            && sx.now - current.lastOutput >= 1500 && decisionCarried(log, cwd, reportId, sx.now);
         }, { timeoutMs: 30_000, stepMs: 100, what });
       } catch { return false; }
     };
@@ -3122,7 +3127,7 @@ export async function run(lc: LaneCtx): Promise<void> {
     const ls = await openLane("subject", "Ein Land heisst nach seiner Arbeit. Der Docs-Commit benennt es nicht.",
       [["subj-1.txt", "feat(land): die Arbeit der Lane"], ["subj-2.txt", "docs(self-api): die Beschreibung danach"]],
       "SUBJ-ACCEPTED: feat und docs, ein Commit.");
-    const lsReady = await readyAhead(ls.slot, ls.cwd, 2, "subject lane done-looking with two commits");
+    const lsReady = await readyAhead(ls.slot, ls.cwd, ls.reportId, 2, "subject lane done-looking with two commits");
     const lsLand = await land(ls.rowId, ls.slot);
     const lsDone = await rowDone(ls.rowId, "subject lane row done");
     const subjFirstParent = git2("log", "--first-parent", "--format=%s", `${subjBefore}..main`).split("\n").filter(Boolean);
@@ -3135,7 +3140,7 @@ export async function run(lc: LaneCtx): Promise<void> {
     const lr = await openLane("reland", "Ein zweites Land behaelt die Beschreibung des ersten. Der Rest bleibt draussen.",
       [["reland-1.txt", "fix(reland): erste Stufe"], ["reland-2.txt", "fix(reland): zweite Stufe"]],
       "RELAND-ACCEPTED: der Text des angenommenen Reports.");
-    const lrReady = await readyAhead(lr.slot, lr.cwd, 2, "reland lane done-looking with two commits");
+    const lrReady = await readyAhead(lr.slot, lr.cwd, lr.reportId, 2, "reland lane done-looking with two commits");
     // the list a squash writes: each lane commit as <sha8> <subject>, oldest first
     const original = lr.cwd ? spawnSync("git", ["-C", lr.cwd, "log", "--reverse", "--format=%H %s", "-2"]).stdout.toString().trim()
       .split("\n").map((l) => `${l.slice(0, 8)}${l.slice(40)}`).join("\n") : "";
@@ -3155,7 +3160,7 @@ export async function run(lc: LaneCtx): Promise<void> {
       first.ok && parked && !v1.gone && v1.last?.errorReason === "ff-lost" && git2("rev-parse", "main") === intruder
         && sBody.startsWith("RELAND-ACCEPTED: der Text des angenommenen Reports.") && sBody.includes("Lane-Commits (2, "),
       JSON.stringify({ setup: lr.setup, ready: lrReady, first, parked, verdict: v1.last, sBody: sBody.slice(0, 400) }));
-    const lrReady2 = await readyAhead(lr.slot, lr.cwd, 1, "reland lane done-looking on its squash commit");
+    const lrReady2 = await readyAhead(lr.slot, lr.cwd, lr.reportId, 1, "reland lane done-looking on its squash commit");
     const second = await land(lr.rowId, lr.slot);
     const lrDone = await rowDone(lr.rowId, "reland lane row done");
     const mainBody = git2("log", "-1", "--format=%b", "main");
@@ -3467,9 +3472,11 @@ export async function run(lc: LaneCtx): Promise<void> {
       let ready = false;
       try {
         ready = await until(async () => {
-          const brief = (await plogRead()).some((e) => e.cwd === cwd && e.source === "auto");
+          const log = await plogRead();
+          const brief = log.some((e) => e.cwd === cwd && e.source === "auto");
           const { now, slot } = await laneNow();
-          return brief && !!slot?.lastOutput && slot.git?.dirty === 0 && slot.git.ahead === 1 && now - slot.lastOutput >= 1500;
+          return brief && !!slot?.lastOutput && slot.git?.dirty === 0 && slot.git.ahead === 1 && now - slot.lastOutput >= 1500
+            && decisionCarried(log, cwd, id, now);
         }, { timeoutMs: 30_000, stepMs: 100, what: `charge ${n} lane done-looking` });
       } catch { /* the check names the missing precondition */ }
       const landR = rowId && mainToken ? await fetch(`${BASE}/api/self/tasks/${rowId}/land`, { method: "POST",
@@ -3572,19 +3579,21 @@ export async function run(lc: LaneCtx): Promise<void> {
       spawnSync("git", ["-C", cwd, "add", file]);
       spawnSync("git", ["-C", cwd, "commit", "-qm", msg]);
     };
-    const reportAccept = async (text: string): Promise<{ status: number; accept: number | null; outsideSurface: string[] | null | undefined }> => {
+    const reportAccept = async (text: string): Promise<{ id: string; status: number; accept: number | null; outsideSurface: string[] | null | undefined }> => {
       const r = await self(laneToken, "/api/self/fleet-report", { status: "complete", text });
       const rec = r.ok ? (await r.json()) as { report?: { id?: string; outsideSurface?: string[] | null } } : {};
       const id = rec.report?.id ?? "";
       const a = id ? await self(mainToken, `/api/self/fleet-report/${id}/accept`, {}) : null;
-      return { status: r.status, accept: a?.status ?? null, outsideSurface: rec.report?.outsideSurface };
+      return { id, status: r.status, accept: a?.status ?? null, outsideSurface: rec.report?.outsideSurface };
     };
-    const readyFor = async (ahead: number, what: string): Promise<boolean> => {
+    const readyFor = async (ahead: number, reportId: string, what: string): Promise<boolean> => {
       try {
         return await until(async () => {
-          const brief = (await plogRead()).some((e) => e.cwd === cwd && e.source === "auto");
+          const log = await plogRead();
+          const brief = log.some((e) => e.cwd === cwd && e.source === "auto");
           const { now, slot } = await laneNow();
-          return brief && !!slot?.lastOutput && slot.git?.dirty === 0 && slot.git.ahead === ahead && now - slot.lastOutput >= 1500;
+          return brief && !!slot?.lastOutput && slot.git?.dirty === 0 && slot.git.ahead === ahead && now - slot.lastOutput >= 1500
+            && decisionCarried(log, cwd, reportId, now);
         }, { timeoutMs: 30_000, stepMs: 100, what });
       } catch { return false; }
     };
@@ -3613,7 +3622,7 @@ export async function run(lc: LaneCtx): Promise<void> {
     // charge 1 lands with keep — the lane is held from here
     if (cwd) commitIn("rebrief1.txt", "rebrief1\n", "feat(rebrief): erste Charge");
     const r1 = await reportAccept("REBRIEF-CHARGE-1");
-    const ready1 = await readyFor(1, "rebrief charge 1 done-looking");
+    const ready1 = await readyFor(1, r1.id, "rebrief charge 1 done-looking");
     const land1 = await keepLand("rebrief charge 1 land");
     // (3b-card) the next batch, as a rebrief with the filing headers
     const headers = ["ROLLE: claude/claude-opus-5-5[1m]/high", "GROESSE: klein", "FLAECHE: code.txt",
@@ -3634,7 +3643,7 @@ export async function run(lc: LaneCtx): Promise<void> {
     // (3b-note) charge 2: one path on the card's surface, one beside it
     if (cwd) { commitIn("code.txt", "root\nzweite Charge\n", "feat(rebrief): zweite Charge"); commitIn("stray3b.txt", "stray\n", "feat(rebrief): daneben"); }
     const r2 = await reportAccept("REBRIEF-CHARGE-2");
-    const ready2 = await readyFor(2, "rebrief charge 2 done-looking");
+    const ready2 = await readyFor(2, r2.id, "rebrief charge 2 done-looking");
     const land2 = await keepLand("rebrief charge 2 land");
     type RbNote = { card?: { taskId: string; at: number; briefAt: number | null; verboten: string[]; outsideSurface: string[] | null } };
     let note2: RbNote | null = null;

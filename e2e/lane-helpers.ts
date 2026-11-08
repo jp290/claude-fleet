@@ -4,7 +4,19 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { check, get, post, tmuxOut, REPO, ROOT } from "./harness";
+import { check, get, post, tmuxOut, REPO, ROOT, type PromptLogEntry } from "./harness";
+
+// A land waits for Fleet's own last word to its lane. A report the MAIN accepts while its lane is
+// busy is typed into the lane's pane at the lane's next REPORT_DECISION_IDLE_MS (3 s) of quiet
+// (server.ts#deliverFleetReportDecision). A ready wait that asks only for 1.5 s of quiet passes
+// inside that window, the paste then lands between the wait and the land, and the door reads the
+// pane idle for ~60 ms and answers 409 "not done-looking (no signal)" (e2e/merge.ts reland and
+// 3b-note, red on and off on the workhorse and the Mac, 2026-11-08). So a wait after an accept also
+// asks for the carried decision itself: its line in the prompt log, at least `quietMs` old.
+export const decisionCarried = (log: PromptLogEntry[], cwd: string | null | undefined, reportId: string,
+  now: number, quietMs = 1500): boolean =>
+  !!cwd && !!reportId && log.some((e) => e.cwd === cwd && e.source === "auto"
+    && e.text.includes(`[fleet-report ${reportId}]`) && now - e.ts >= quietMs);
 
 export const exists = (p: string): boolean => { try { statSync(p); return true; } catch { return false; } };
 export const setMergeMode = (m: string) => Bun.write(`${REPO.replace(/\/[^/]+$/, "")}/mergemode`, m);

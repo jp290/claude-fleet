@@ -9156,17 +9156,35 @@ async function ownBranchOf(cwd: string): Promise<{ ok: true; repo: string; branc
 
 // The newest conversation of a branch's worktree, by transcript mtime — whichever session, slot or
 // succession wrote it. "Fortsetzen" resumes it; null = nothing to continue.
+// ...and a conversation that continued elsewhere is never the last one: the picked transcript's `continued-in` line leads to its target
+// when that file is here, up to ROLLOVER_HOPS, read by the rollover tick's own reader (scanContinuedIn) in the transcript's last
+// LAST_CONVERSATION_TAIL bytes, where Claude Code writes that line as it ends. Without it a tie went to whichever file the directory
+// listed first: on Linux two writes inside one tick of the kernel's coarse clock share an mtime (pause-angebot.test.ts, merge check 1108163510).
+const LAST_CONVERSATION_TAIL = 1_048_576;
 function lastConversationIn(cwd: string): string | null {
+  const dir = projDir(cwd);
   let newest: { id: string; at: number } | null = null;
   try {
-    for (const f of readdirSync(projDir(cwd))) {
+    for (const f of readdirSync(dir)) {
       const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(f);
       if (!m?.[1]) continue;
-      const at = statSync(`${projDir(cwd)}/${f}`).mtimeMs;
+      const at = statSync(`${dir}/${f}`).mtimeMs;
       if (!newest || at > newest.at) newest = { id: m[1], at };
     }
   } catch { return null; } // no project directory: the tree never had a conversation
-  return newest?.id ?? null;
+  let id = newest?.id ?? null;
+  for (let hop = 0; id !== null && hop < ROLLOVER_HOPS; hop++) {
+    const file = `${dir}/${id}.jsonl`;
+    let size: number;
+    try { size = statSync(file).size; } catch { break; }
+    const offset = Math.max(0, size - LAST_CONVERSATION_TAIL);
+    const c: RolloverCursor = { openedAt: 0, sessionId: id, ino: null, offset, skipping: offset > 0, targets: [], reported: null };
+    // one target, and its file here: anything else (no line, two candidates, a target not yet written) keeps the picked one
+    const to = scanContinuedIn(c, file) && c.targets.length === 1 ? c.targets[0]! : null;
+    if (to === null || to === id || !existsSync(`${dir}/${to}.jsonl`)) break;
+    id = to;
+  }
+  return id;
 }
 // The goal the owner gave a branch session, as its first message once the pane is ready — the same
 // boot grace, gates and readiness as a founding card. Not delivered is an answer, never a retry.
@@ -15582,16 +15600,17 @@ function briefMailFor(s: Slot, intent: string | null, standingAt: number | null,
   if (!mine.length) return { mail: [], facts };
   const typedIds = postfachAttempted.get(s.id);
   const typedHere = typedIds && typedIds.openedAt === s.openedAt ? typedIds.stand : null;
-  const rows = messages.entries.filter((m) => messageInboundFor(s, m, mine)).flatMap((m): BriefMail[] => {
+  const rows = messages.entries.filter((m) => messageInboundFor(s, m, mine)).flatMap((m): { row: BriefMail; ankunft: number }[] => {
     const readAt = m.readBy?.slot === s.id && m.readBy.openedAt === s.openedAt && m.readAt !== null && m.readAt >= since ? m.readAt : null;
     const typedAt = m.readBy === null && typedHere?.has(m.id) ? postfachTypedAt.get(m.id) ?? null : null;
     const lateAt = readAt ?? (typedAt !== null && typedAt >= since ? typedAt : null);
     const named = nenntPost(intent, m.id);
     // Fleet's own notes carry no work (postfachFleetNoteKey, Mangel 224): only a handover that names one gives it a row
     if (!named && postfachFleetNoteKey(m.idempotencyKey)) return [];
-    return lateAt !== null || named ? [{ id: m.id, from: postfachSenderLabel(m.from), at: lateAt ?? m.at,
-      text: m.personal === true || m.payload.kind !== "text" ? "" : m.payload.text, late: lateAt !== null, named }] : [];
-  }).sort((a, b) => a.at - b.at);
+    return lateAt !== null || named ? [{ row: { id: m.id, from: postfachSenderLabel(m.from), at: lateAt ?? m.at,
+      text: m.personal === true || m.payload.kind !== "text" ? "" : m.payload.text, late: lateAt !== null, named }, ankunft: m.at }] : [];
+  // ...in the order they were read, and mail read at the same moment in the order it arrived
+  }).sort((a, b) => a.row.at - b.row.at || a.ankunft - b.ankunft).map((r) => r.row);
   const named = rows.filter((m) => m.named), rest = rows.filter((m) => !m.named);
   const kept = rest.slice(-BRIEF_MAIL_MAX);
   facts.omitted = rest.length - kept.length;
@@ -19969,10 +19988,12 @@ function messageRetentionUnknown(): string[] {
 // THE ONE RECEIPT, shared by POST /api/self/messages/:id/read and the read-on-GET form, so the two
 // doors cannot drift: the occupant triplet, the time, and the audit line are written in one place.
 // Returns whether THIS call wrote the receipt — the first reader is the fact, a second writes nothing.
-function stampMessageRead(entry: Message, s: Pick<Slot, "id" | "openedAt" | "sessionId">): boolean {
+// `at`: one read is one moment — a list read stamps all its rows with the same time, so no row reads as read before another of the same call
+// (the GET walks newest first, and a clock tick inside the loop made the newest the first read; the brief orders by it, briefMailFor)
+function stampMessageRead(entry: Message, s: Pick<Slot, "id" | "openedAt" | "sessionId">, at = Date.now()): boolean {
   if (entry.readBy !== null) return false;
   entry.readBy = { slot: s.id, openedAt: s.openedAt, sessionId: s.sessionId };
-  entry.readAt = Date.now();
+  entry.readAt = at;
   // eine Quittung ist die Ankunft, und die Sperre ist ihr Fehlen: beide am Eintrag lässt den Loader den Record ablehnen
   loescheSperre(entry);
   audit("message_read", s.id, `${entry.id} ${addressLabel(entry.to)}`);
@@ -20016,7 +20037,8 @@ async function messageViewFor(s: Slot, unreadParam: string | null = null, readPa
   // and counting it would make an idle MAIN look like it owes an answer to its own question.
   const unreadCount = unread.length;
   if (readParam === "1" && unread.length) {
-    for (const m of unread) stampMessageRead(m, s);
+    const gelesenAt = Date.now();
+    for (const m of unread) stampMessageRead(m, s, gelesenAt);
     await saveStateNow();
   }
   // `history` says the list is partial once any row left the ring; `unknown` says the unread COUNT may miss mail — only then is it unknown
@@ -30543,9 +30565,10 @@ function nachBriefEntschieden(slot: number, nachfolgerinDa: boolean): void {
 }
 function erledigeGetipptes(beendet: readonly BeendeterVersuch[]): boolean {
   let stamped = 0;
+  const at = Date.now();
   for (const b of beendet) for (const id of b.ids) {
     const entry = messages.entries.find((m) => m.id === id && m.readBy === null);
-    if (entry && stampMessageRead(entry, { id: b.slot, openedAt: b.openedAt, sessionId: b.sessionId })) stamped++;
+    if (entry && stampMessageRead(entry, { id: b.slot, openedAt: b.openedAt, sessionId: b.sessionId }, at)) stamped++;
   }
   if (stamped) console.log(`postfach: ${stamped} Nachrichten, die in die Pane einer beendeten Besetzung getippt waren, gelten als von ihr gelesen`);
   return stamped > 0;

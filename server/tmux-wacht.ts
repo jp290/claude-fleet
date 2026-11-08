@@ -37,6 +37,7 @@
 //   another user's process is never Fleet's tmux server (U1). Every line that waits names its reason and the record's file.
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, basename } from "node:path";
+import { seatMark, seatOfLine } from "./selbst-zeile";
 
 export interface TmuxHost { pid: number; start: number | null; socket: string }
 export type TmuxLage =
@@ -160,12 +161,12 @@ async function hostState(h: TmuxHost): Promise<HostState> {
   return { st: "alive" };
 }
 /** FLEET'S OWN SEATS, by identity (rounds 3 and 4): a seat is a pane whose process line carries Fleet's self export,
- * `export FLEET_SELF_TOKEN='<token>'; export FLEET_SELF_SLOT='<n>'` (server.ts#ensureSlot's selfExport, in every seat's line), and
- * where Fleet hands over its slots, that token is the CURRENT credential of slot <n>. A session name (`s1`) or the bare text
+ * `export FLEET_SELF_MARK='<fingerprint>'; export FLEET_SELF_SLOT='<n>'` (server/selbst-zeile.ts#selfExport, in every seat's line; a seat
+ * started before step 13 still carries `export FLEET_SELF_TOKEN='<token>'; …` there), and where Fleet hands over its slots, that
+ * fingerprint is the one of the CURRENT credential of slot <n>. A session name (`s1`) or the bare text
  * `FLEET_SELF_SLOT=` is no identity, and neither is the line of an orphaned Fleet server whose credentials are stale (round 4's R4).
  * A server without a path still shows its panes: every pane's process is a child of its tmux server. The table is read in memory
  * and never printed or kept: those lines carry the panes' self credentials. */
-const SEAT_LINE = /FLEET_SELF_TOKEN='([^'\s]+)';\s*export FLEET_SELF_SLOT='(\d+)'/;
 interface Tabelle {
   /** a server's panes, and how many of Fleet's seats they hold: slots, not panes (R4e: a credential copied into two panes is one seat) */
   kinder: (pid: number) => { panes: number; seats: number };
@@ -178,7 +179,7 @@ interface Tabelle {
 async function prozesse(): Promise<Tabelle | null | "unbekannt"> {
   const current = cfg.sitze ? cfg.sitze() : null;
   if (cfg.sitze && current === null) return "unbekannt";
-  const own = current ? new Set(current.map((x) => `${x.slot}\t${x.token}`)) : null;
+  const own = current ? new Set(current.map((x) => `${x.slot}\t${seatMark(x.token)}`)) : null;
   const r = await run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], PS_MS);
   if (r.code !== 0) return null;
   const eltern = new Map<number, number>();
@@ -187,8 +188,8 @@ async function prozesse(): Promise<Tabelle | null | "unbekannt"> {
     const m = /^\s*(\d+)\s+(\d+)\s?(.*)$/.exec(l);
     if (!m) continue;
     eltern.set(Number(m[1]), Number(m[2]));
-    const seat = SEAT_LINE.exec(m[3]);
-    if (seat && (!own || own.has(`${seat[2]}\t${seat[1]}`))) marked.set(Number(m[1]), seat[2]);
+    const seat = seatOfLine(m[3] ?? "");
+    if (seat && (!own || own.has(`${seat.slot}\t${seat.mark}`))) marked.set(Number(m[1]), seat.slot);
   }
   const kinder = (pid: number): { panes: number; seats: number } => {
     let panes = 0;

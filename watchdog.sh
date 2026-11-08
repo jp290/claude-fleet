@@ -186,8 +186,8 @@ tmux_host() {
 }
 held_by=""
 # N5 and W1, by identity (rounds 3 and 4): when the record names a live server X and another server A answers on the path, the path
-# goes to the one holding Fleet's own seats: panes whose line carries Fleet's self export, FLEET_SELF_TOKEN='…'; export
-# FLEET_SELF_SLOT='<n>' (server.ts#ensureSlot). A session name or the bare text is no seat. Read from the process table, so X without
+# goes to the one holding Fleet's own seats: panes whose line carries Fleet's self export, FLEET_SELF_MARK='<fingerprint>'; export
+# FLEET_SELF_SLOT='<n>' (server/selbst-zeile.ts#selfExport; a seat started before step 13 carries FLEET_SELF_TOKEN='…' there). A session name or the bare text is no seat. Read from the process table, so X without
 # a path shows them too and nothing has to be remembered across a restart of this loop. A keeps the path when it holds more of them
 # than X; X gets SIGUSR1 when it holds at least as many and at least one. Only when neither holds a seat do panes and age decide: A
 # keeps it when it holds a pane besides srv, no fewer than X, and is the older (within one second the lower pid). This loop has no
@@ -197,7 +197,8 @@ held_by=""
 PROC_T="$WD_STATE/.tmux-proc.$$"
 proc_table() {
   rm -f "$PROC_T" "$PROC_T.w"
-  ( ps -A -o pid= -o ppid= -o args= 2>/dev/null | awk -v q="'" '{ seat = ($0 ~ ("FLEET_SELF_TOKE" "N=" q "[^" q " ]+" q "; *export FLEET_SELF_SLOT=" q "[0-9]+" q)) ? 1 : 0
+  ( ps -A -o pid= -o ppid= -o args= 2>/dev/null | awk -v q="'" '{ seat = ($0 ~ ("FLEET_SELF_MARK=" q "[0-9a-f]+" q "; *export FLEET_SELF_SLOT=" q "[0-9]+" q) \
+      || $0 ~ ("FLEET_SELF_TOKE" "N=" q "[^" q " ]+" q "; *export FLEET_SELF_SLOT=" q "[0-9]+" q)) ? 1 : 0
       print $1, $2, seat }' > "$PROC_T.w" && mv "$PROC_T.w" "$PROC_T" ) &
   pt=$!; end=$(( $(date +%s) + 3 )) # by the clock: one `sleep 0.1` round costs about 0.2 s here
   while [ ! -f "$PROC_T" ] && [ "$(date +%s)" -lt "$end" ] && kill -0 "$pt" 2>/dev/null; do sleep 0.1; done

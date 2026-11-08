@@ -2419,7 +2419,7 @@ async function memoryDoor(): Promise<void> {
       nativeLaneRules[0]?.text.includes("Empfaenger: program-main Slot 1") === true
         && !nativeLaneRules[0].prompt.includes("Empfaenger: program-main Slot 1"));
     check("the native lane footer points to GET /api/self position.receiver with its self-token header as the live receiver",
-      nativeLaneRules[0]?.text.includes("Live-Quelle fuer den aktuellen Empfaenger: GET /api/self mit Header x-fleet-self-token: $FLEET_SELF_TOKEN, Feld position.receiver. Die Slotnummer oben ist ein Snapshot.") === true
+      nativeLaneRules[0]?.text.includes("Live-Quelle fuer den aktuellen Empfaenger: GET /api/self mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), Feld position.receiver. Die Slotnummer oben ist ein Snapshot.") === true
         && !nativeLaneRules[0].prompt.includes("Feld position.receiver"));
 
     await memStop(i);

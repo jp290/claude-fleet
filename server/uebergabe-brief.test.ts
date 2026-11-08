@@ -303,7 +303,7 @@ describe("der erste Schritt der Nachfolgerin hat eine Adresse", () => {
       const r = await nachfolge(srv, a.token);
       expect(mailZeilen(r.brief)).toEqual([]);
       expect(r.brief).toContain("$FLEET_SELF_URL");
-      expect(r.brief).toContain("x-fleet-self-token: $FLEET_SELF_TOKEN");
+      expect(r.brief).toContain("-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
       // der Schritt 1 nennt die Adresse selbst, nicht nur die Tür oben
       expect(r.brief).toMatch(/1\. Read GET \$FLEET_SELF_URL\/api\/self/);
     } finally { await srv.stop(); }

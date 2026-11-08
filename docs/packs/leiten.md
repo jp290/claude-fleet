@@ -4,7 +4,7 @@ Read this when you lead a constellation: you open builders and a checker, brief 
 decide what lands. It is the MAIN's role card (`server/rollenkarten.ts#MAIN_ROLE_CARD`) for a seat without a Program:
 the same work, done through the self doors instead of Program rows and lanes.
 
-Every door here is on Fleet, not on the project: `curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "$FLEET_SELF_URL/api/self/…"`
+Every door here is on Fleet, not on the project: `curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "$FLEET_SELF_URL/api/self/…"`
 (add `-H "content-type: application/json" -d '{…}'` for a POST). Both variables are in your shell; never print the token.
 
 ## What you are

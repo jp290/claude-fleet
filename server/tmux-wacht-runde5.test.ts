@@ -44,7 +44,9 @@ delete process.env.TMUX;
 const sh = (...a: string[]) => { const r = Bun.spawnSync(a, { env: envN, stdout: "pipe", stderr: "pipe" }); return { code: r.exitCode, out: r.stdout.toString().trim() }; };
 const info = () => ({ pid: Number(sh("tmux", "-N", "-L", SOCK, "display", "-p", "#{pid}").out), start: sh("tmux", "-N", "-L", SOCK, "display", "-p", "#{start_time}").out });
 const sess = (name: string, cmd: string) => sh("tmux", "-L", SOCK, "new-session", "-d", "-s", name, cmd);
-const line = (token: string, n: number) => "export FLEET_SELF_TOKEN='" + token + "'; export FLEET_SELF_SLOT='" + n + "'; sleep 300; true";
+// a seat's line as ensureSlot writes it since step 13 (server/selbst-zeile.ts#selfExport): the token's fingerprint, never the token
+const { seatMark } = await import(${JSON.stringify(join(import.meta.dir, "selbst-zeile.ts"))});
+const line = (token: string, n: number) => "export FLEET_SELF_MARK='" + seatMark(token) + "'; export FLEET_SELF_SLOT='" + n + "'; sleep 300; true";
 const answering = () => { const r = sh("tmux", "-N", "-L", SOCK, "display", "-p", "#{pid}"); return r.code === 0 ? Number(r.out) : null; };
 const rec = (pid: number, start: string) => writeFileSync(file, pid + "\\t" + start + "\\t" + path + "\\n");
 const recorded = () => { try { return Number(readFileSync(file, "utf8").split("\\t")[0]); } catch { return null; } };

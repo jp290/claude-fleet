@@ -22,6 +22,7 @@ import { sourceSection } from "../context-sections";
 // NOT what this file is for: e2e/dirs-pins.ts, an unrelated neighbour, tests the directory picker's
 // bookmark list. "Pin" there is a UI feature; "pin" here is a fastener between two files.
 import { createHash } from "node:crypto";
+import { selfExport } from "../server/selbst-zeile";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -2168,8 +2169,9 @@ export default function (pi) {
 {
   const RULE_CTL = "ctl.sh's verb list, its usage block and docs/controller.md §Werkzeuge are one set";
   const ctl = read("ctl.sh");
-  // TOKEN HYGIENE, as a fastener rather than a habit (AGENTS.md §Hard limits): ensureSlot bakes
-  // every pane's self-credential into its zsh line, so a `ps` that prints COMMANDS prints foreign
+  // TOKEN HYGIENE, as a fastener rather than a habit (AGENTS.md §Hard limits): ensureSlot baked
+  // every pane's self-credential into its zsh line until step 13 (server/selbst-zeile.ts), and a seat
+  // started before it still carries one there, so a `ps` that prints COMMANDS prints foreign
   // slots' tokens into whatever reads the output. ctl.sh may COUNT processes and must never render
   // one — so `command` may appear in a ps invocation only where it is piped straight into `grep -c`.
   // COMMENTS ARE NOT CODE, and this file's own prose names the forbidden form to explain it — a
@@ -2255,7 +2257,16 @@ export default function (pi) {
 
   // the two pane facts the hook reads are the two ensureSlot bakes, and the route it posts to is served
   const srvHook = read("server.ts");
-  const bakesLane = srvHook.includes("export FLEET_SELF_URL='http://${HOST}:${PORT}'; ${s.worktree ? \"export FLEET_SELF_LANE='1'; \" : \"\"}");
+  // ensureSlot hands the address and the lane flag to the pane's line (server/selbst-zeile.ts#selfExport, step 13), and the shell that
+  // runs that line exports FLEET_SELF_URL, and FLEET_SELF_LANE='1' for a lane only
+  const passesLane = srvHook.includes("url: `http://${HOST}:${PORT}`, lane: !!s.worktree");
+  const laneDir = mkdtempSync(join(tmpdir(), "pins-selbst-zeile-"));
+  const shellOf = (lane: boolean): string => {
+    const w = selfExport({ dir: join(laneDir, "pane-env"), slot: 1, openedAt: 1, token: "pins-token", url: "http://h:1", lane, stewardToken: null });
+    return spawnSync("/bin/sh", ["-c", `${w.line}printf '%s|%s' "$FLEET_SELF_URL" "\${FLEET_SELF_LANE-unset}"`], { encoding: "utf8" }).stdout;
+  };
+  const bakesLane = passesLane && shellOf(true) === "http://h:1|1" && shellOf(false) === "http://h:1|unset";
+  rmSync(laneDir, { recursive: true, force: true });
   const hookSrc = read(HOOK_REL);
   pin(`${RULE_HOOK} — ensureSlot bakes FLEET_SELF_LANE from s.worktree and FLEET_SELF_URL, the hook reads exactly those, and the server serves its route`,
     bakesLane && hookSrc.includes('env.FLEET_SELF_LANE === "1"') && hookSrc.includes("env.FLEET_SELF_URL")

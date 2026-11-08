@@ -422,7 +422,7 @@ describe("der Hinweis", () => {
   test("die Zeile nennt die Tür (Adresse, Header, Feld intent), verlangt den Inhalt der Nachricht in der Übergabe und bleibt getippt", () => {
     const zeile = betweenOrdersLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("session", null, null), choice: "hint", off: null, nudge: true })!;
     expect(zeile).toContain("POST $FLEET_SELF_URL/api/self/handover");
-    expect(zeile).toContain("the header x-fleet-self-token: $FLEET_SELF_TOKEN");
+    expect(zeile).toContain("with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
     expect(zeile).toContain("the body field intent");
     expect(zeile).toContain("POST $FLEET_SELF_URL/api/self/succeed");
     expect(zeile).toContain("what this message asks for");
@@ -466,7 +466,7 @@ describe("der Hinweis", () => {
     expect(text).not.toContain("in keiner Liste Ungelesener");
     expect(text).toContain(`- aaaaaaaaaaaaaaaaaaaaaaaa from Session Slot 3 at 12:34 UTC: "bitte stoppe den Lauf und melde dich"`);
     expect(text).toContain("The handover names this mail:\n- 0123456789abcdef01234567 from Orchestrator at 12:00 UTC");
-    expect(text).toContain("GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN");
+    expect(text).toContain("GET $FLEET_SELF_URL/api/self/messages with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
     // die Post steht vor dem, was die Vorgängerin vorhatte; die genannte vor der übrigen
     expect(text.indexOf("After the standing handover")).toBeLessThan(text.indexOf("What your predecessor intended"));
     expect(text.indexOf("The handover names this mail")).toBeLessThan(text.indexOf("After the standing handover"));
@@ -498,7 +498,7 @@ describe("der Hinweis", () => {
       const brief = successionBriefText(["1. Lies das Handbuch des Repos."], null, f);
       expect(brief).toContain(DOOR_LINE);
       expect(brief).toContain("$FLEET_SELF_URL");
-      expect(brief).toContain("x-fleet-self-token: $FLEET_SELF_TOKEN");
+      expect(brief).toContain("-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
       expect(brief.indexOf(DOOR_LINE)).toBeLessThan(brief.indexOf("Begin exactly in this order"));
       // der Übernahme-Satz und der Hinweis (Auftrag K8/K11 Punkt 1+4) stehen hinter den Schritten, auch bei eigenen Schritten des Repos
       expect(brief.indexOf(`Begin exactly in this order:\n1. Lies das Handbuch des Repos.\n\n${SUCCESSION_TAKEOVER}\n${SUCCESSION_PREDECESSOR_HINT}`)).toBeGreaterThanOrEqual(0);
@@ -1028,7 +1028,7 @@ describe("die neutralen Schritte und der Abschneide-Satz sind Englisch (Punkt 2)
   test("SUCCESSION_NEUTRAL_STEPS: dieselben drei Schritte, Englisch, keine deutsche Zeile", () => {
     const steps = new Function(`${konstante("SUCCESSION_NEUTRAL_STEPS")}\nreturn SUCCESSION_NEUTRAL_STEPS;`)() as string[];
     expect(steps).toEqual([
-      "1. Read GET $FLEET_SELF_URL/api/self (header x-fleet-self-token: $FLEET_SELF_TOKEN) → `lineage.record` — that is your handover.",
+      "1. Read GET $FLEET_SELF_URL/api/self (with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)) → `lineage.record` — that is your handover.",
       "2. Read the top section of HANDOFF.md, if present: history, not a handover channel.",
       "3. Read README.md or AGENTS.md, if present, and ground on git (HEAD, branch, working tree).",
     ]);

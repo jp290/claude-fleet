@@ -10,9 +10,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { seatMark } from "./selbst-zeile";
 import { branchTestkit, type Answer, type Fixture, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
 
-const { fixture, life, cleanup, SOCKETS } = branchTestkit();
+const { fixture, life, cleanup, STEWARD_MARKS } = branchTestkit();
 afterAll(cleanup);
 
 export const ORCH = 1, MAIN = 2, FREE = 3, STEWARD = 4, OTHER_MAIN = 5;
@@ -23,9 +24,11 @@ const seat = (f: Fixture, slot: number): Seat => {
   if (!s?.openedAt || !s.selfToken) throw new Error(`Slot ${slot} ist in fleet.json nicht besetzt`);
   return s;
 };
-// wie viele Panes des Fixtures den Steward-Token in ihrem Startbefehl exportieren (gezählt, nie gedruckt)
-const stewardPanes = (f: Fixture): number => Bun.spawnSync(["tmux", "-L", f.sock, "list-panes", "-a", "-F", "#{pane_start_command}"],
-  { env: { ...process.env, TMUX_TMPDIR: SOCKETS } }).stdout.toString().split("\n").filter((l) => l.includes("FLEET_STEWARD_TOKEN")).length;
+// wie viele Sitze des Fixtures eine Pane hatten, die den Steward-Token in ihrer Shell trug (gezählt, nie gedruckt): seit Schritt 13 steht
+// er in keinem Startbefehl mehr, er kommt über eine Datei (server/selbst-zeile.ts); der claude-Ersatz legt das Zeichen seines Sitzes ab
+// (server/branches-testkit.ts, FLEET_SELF_MARK)
+const stewardPanes = (f: Fixture): number =>
+  Object.values(seats(f)).filter((s) => s.selfToken && existsSync(join(STEWARD_MARKS, seatMark(s.selfToken)))).length;
 const as = (self: string, step: { method: string; path: string; body?: unknown }) => ({ ...step, token: null, self });
 const PROGRAM = { title: "Probe", intent: "Probe", successCriterion: "Probe", nonGoals: [], decisions: [], evidence: [],
   openQuestions: [] };

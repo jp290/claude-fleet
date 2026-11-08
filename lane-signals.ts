@@ -493,7 +493,7 @@ export function laneWatchMessage(slot: number, branch: string, event: LaneWatchE
   word: LaneSelfWord | null): string {
   const { id, kind, payload: p } = event;
   const ack = `After reading, acknowledge event ${id}: POST /api/self/events/${id}/ack with `
-    + `x-fleet-self-token from the FLEET_SELF_TOKEN environment variable.`;
+    + `the header x-fleet-self-token from the FLEET_SELF_TOKEN environment variable, sent through printf into curl -H @<(…) as your start shows, never the token itself in a command.`;
   if (kind === "host-commit-ready") {
     return `[fleet] ${laneSubject(slot, branch, event.subjectName)} [event ${id}] now LOOKS ready for a host commit — pane idle, `
       + `${p.ahead} ahead / ${p.dirty} dirty. The work is UNCOMMITTED, 0 ahead is expected `
@@ -511,7 +511,7 @@ export function laneWatchMessage(slot: number, branch: string, event: LaneWatchE
 
 const eventAck = (id: string): string =>
   `After reading, acknowledge event ${id}: POST /api/self/events/${id}/ack with `
-  + `x-fleet-self-token from the FLEET_SELF_TOKEN environment variable.`;
+  + `the header x-fleet-self-token from the FLEET_SELF_TOKEN environment variable, sent through printf into curl -H @<(…) as your start shows, never the token itself in a command.`;
 
 export function mergeWatchMessage(slot: number, cwd: string, event: MergeWatchEventView): string {
   const p = event.payload;
@@ -668,7 +668,7 @@ export function clarificationWatchMessage(
     // NO SIGIL before the token name, deliberately: `$FLEET_SELF_TOKEN` is the Codex mention
     // picker's trigger, and a pane whose overlay is open gives the Enter to the popup instead of
     // to the payload. Every sibling template names the env var bare; this one was the last `$`.
-    + `using x-fleet-self-token from FLEET_SELF_TOKEN and JSON {"text":"..."}. `
+    + `using the header x-fleet-self-token from the FLEET_SELF_TOKEN environment variable, sent through printf into curl -H @<(…) as your start shows, never the token itself in a command, and JSON {"text":"..."}. `
     + `Acknowledging event ${event.id} does NOT answer this question.`;
 }
 

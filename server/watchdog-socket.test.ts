@@ -5,6 +5,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { seatMark } from "./selbst-zeile";
 
 const dir = mkdtempSync("/tmp/fws-");
 const SOCK = `wd-sock-${process.pid}`;
@@ -58,7 +59,8 @@ const up = await waitFor(() => alive(holder()) && answering() !== null, 15_000);
 const a = answering() ?? 0;
 const first = holder();
 started.push(first);
-tmux("new-session", "-d", "-s", "s1", "export FLEET_SELF_TOKEN='wd-1'; export FLEET_SELF_SLOT='1'; sleep 600; true"); // a seat's line, as ensureSlot's
+// a seat's line, as ensureSlot writes it since step 13 (server/selbst-zeile.ts#selfExport): the token's fingerprint, never the token
+tmux("new-session", "-d", "-s", "s1", `export FLEET_SELF_MARK='${seatMark("wd-1")}'; export FLEET_SELF_SLOT='1'; sleep 600; true`);
 writeFileSync(join(dir, "tmux-server"), `${a}\t\t${sockPath}\n`);
 
 // 1 · the path vanishes while srv runs on in A

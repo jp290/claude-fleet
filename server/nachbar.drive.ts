@@ -8,7 +8,7 @@ import { stirbMitEltern } from "./eltern-wache";
 const eltern = Number(process.env.FLEET_NACHBAR_ELTERN) || process.ppid;
 const stateDir = process.env.FLEET_STATE_DIR;
 if (!stateDir || !process.env.FLEET_PORT || !process.env.FLEET_TOKEN) throw new Error("FLEET_STATE_DIR, FLEET_PORT und FLEET_TOKEN fehlen");
-const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, armeEinrichtenJetzt, tickPostfachZustellung, slotFrom, meldeNachbarProbleme, abnahmeTick, tickGit, GIT_TICK_MS, tickMigrate, tickParkedSends, pollStreams } = await import("../server");
+const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, armeEinrichtenJetzt, tickPostfachZustellung, slotFrom, meldeNachbarProbleme, abnahmeTick, tickGit, GIT_TICK_MS, tickMigrate, tickParkedSends, pollStreams, healAlleSlots } = await import("../server");
 await loadStateAndReap(join(stateDir, "fleet.json"));
 await settleBranchBook();
 adoptTokens();
@@ -19,6 +19,8 @@ const server = Bun.serve(serveOptions as Parameters<typeof Bun.serve>[0]);
 stirbMitEltern(eltern);
 // wie der echte Start: was an der Bindung nicht stimmt, steht im Log
 meldeNachbarProbleme();
+// THE HEAL TICK OF THE REAL START, on request (FLEET_NACHBAR_HEAL=1): a pane that went away is built again every 2 s (server/token-datei-zeit.test.ts)
+if (process.env.FLEET_NACHBAR_HEAL === "1") setInterval(healAlleSlots, 2000);
 let tick = false;
 setInterval(() => {
   // der poll-Takt des echten Starts hält fest, wann eine Pane zuletzt etwas ausgab; hier gilt jede besetzte Pane als seit zehn Sekunden still

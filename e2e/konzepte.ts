@@ -1300,7 +1300,7 @@ async function privatePackHandover(): Promise<void> {
         r?.pointer === `${i.base}${door}` && r.status === 200 && r.tag === (harness === "pi-zai" ? "pi" : harness)
         && r.body?.bindung?.rolle === role && r.body.bindung.harness === harness
         && JSON.stringify(r.body.geltendeEintraege?.map((entry) => entry.id)) === JSON.stringify([`start-${role}`])
-        && (r.text + r.native).includes('"x-fleet-self-token: $FLEET_SELF_TOKEN"')
+        && (r.text + r.native).includes("x-fleet-self-token:%s") && !(r.text + r.native).includes("x-fleet-self-token: $FLEET_SELF_TOKEN")
         && (folds(role, harness)
           ? (r.text + r.native).includes(`- synthetische Startkorrektur ${role} [start-${role}]`)
             && roles.every((other) => other === role || !(r.text + r.native).includes(`synthetische Startkorrektur ${other}`))

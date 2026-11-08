@@ -319,7 +319,7 @@ describe("Auftrag 2: ein Nachfolger erfährt, was zwischen Übergabe und Ende an
       expect(brief).toContain("your predecessor read this mail or had it typed into its pane. Whether it was handled is not known");
       expect(brief).toContain(`- ${id} from Orchestrator at `);
       expect(brief).toContain('"bitte stoppe den Lauf und melde dich"');
-      expect(brief).toContain("GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN");
+      expect(brief).toContain("GET $FLEET_SELF_URL/api/self/messages with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
   test("Post, die vor der Übergabe quittiert wurde, steht nicht als nachgekommen im Brief; die Kennung in der Übergabe bringt Zeile und Tür", async () => {

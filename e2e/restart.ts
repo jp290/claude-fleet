@@ -779,7 +779,12 @@ export async function run(ctx: Ctx): Promise<void> {
     }
     return seen;
   };
-  const maskSelfToken = (cmd: string): string => cmd.replace(/FLEET_SELF_TOKEN='[^']*'/g, "FLEET_SELF_TOKEN=…");
+  // what is per occupant or per spawn by design: the token's fingerprint, and the token file the line reads and its miss marker, both
+  // named by slot, openedAt and (the file) a random tail (server/selbst-zeile.ts#selfExport). Everything else must match byte for byte.
+  const maskSelfToken = (cmd: string): string => cmd
+    .replace(/FLEET_SELF_MARK='[0-9a-f]*'/g, "FLEET_SELF_MARK=…")
+    .replace(/\/pane-env\/self-\d+-\d+-[0-9a-f]+\.env/g, "/pane-env/self-….env")
+    .replace(/\/pane-env\/missing-\d+-\d+/g, "/pane-env/missing-…");
   const plainCtxOpen = await post("/api/slots/15/open", { cwd: codexCwd, harness: "codex", model: "gpt-5-codex", effort: "high" });
   const plainCtxCmd = await paneStartCmd(15, CODEX_FRESH);
   const plainCtxRow = await ctxSlotRow(15);

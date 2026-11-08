@@ -15,6 +15,10 @@ export const AUDIT_FILE = `${STATE_DIR}/audit.jsonl`;
 // Fire-and-forget like its neighbors: a wedged disk must never block the request path.
 type AuditEvent =
   | "slot_open" | "slot_kill"
+  // a seat's pane started without its self token (its file was gone) and exited before its agent; the next start books it (server/selbst-zeile.ts)
+  | "self_token_missing"
+  // the same, TOKEN_MISS_LIMIT starts in a row: Fleet stopped starting the seat until a new open, a restart or a wake
+  | "self_token_stopped"
   | "share_create" | "share_revoke"
   | "share_auth_ok" | "share_auth_fail" | "share_auth_lock"
   | "guest_ws_connect" | "guest_ws_disconnect"

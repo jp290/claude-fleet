@@ -266,6 +266,7 @@ import { CHARGE_REWRITTEN, chargeRewritten as chargeRewrittenBy, landCharge, typ
 import { readZusagen, setZusage, zusageOn, zusageView, type LandZusagen } from "./server/land-zusage";
 import { istFleet, landPruefung, type Urteil as LandPruefungUrteil } from "./server/land-pruefung";
 import { agentDirOf, paneVars, readLoginEnv, removeEnvFile, writeEnvFile } from "./server/login-umgebung";
+import { selfExport, sweepSelfFiles, takeMissing, tokenMissStep, tokenStoppedAt, TOKEN_MISS_LIMIT, type TokenMiss } from "./server/selbst-zeile";
 import { checkCmdProblem, confirmedCheck, OWN_MERGE_CHECK, proposeCheck, readRepoChecks, repoCheckView, setCheck, type RepoChecks } from "./server/pruefbefehl";
 import { endLandedBranches, endParkedInstances, heldBy, type BranchEnd, type EndDeps, type EndHolds, type Instance } from "./server/branch-ende";
 import { landedIn, tickRounds, type RoundDeps } from "./server/runde";
@@ -5121,7 +5122,7 @@ audit state (queued/running/terminal/unknown), each naming its basis; view=sourc
 delivered context refs; view=evidence&task=<id>: retained reports and lands, archive included.
 Read it, never copy it into a handover. Its stated limits: readByAgent is
 unknown, a row without provenance stays unknown, coverage=incomplete is not absence.`
-    : `YOUR MEMORY: ${door}?view=work with header "x-fleet-self-token: $FLEET_SELF_TOKEN"
+    : `YOUR MEMORY: ${door}?view=work with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 gives your task's status, hold.grund, land and audit state, each naming its basis; view=sources:
 declared vs delivered context refs; view=evidence: your task's retained reports and lands, archive
 included. Read it, never copy it. Its stated limits: readByAgent is
@@ -11045,6 +11046,8 @@ function healAlleSlots(): void {
   }
 }
 const healInflight = new Set<number>();
+// per slot, its occupant's starts in a row without the self token (server/selbst-zeile.ts#tokenMissStep)
+const tokenMisses = new Map<number, TokenMiss>();
 // Prüfhaken der Tests (wie waitForGameMakerOpenTestLatch): zwischen der Prüfung der Tür und openSlot, und zwischen dem Stempel und dem Halten der Fassung
 const fassungTestHaken: { nachPruefung?: () => Promise<void>; vorHalten?: () => Promise<void> } = {};
 
@@ -11571,6 +11574,10 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
   if (s.sleeping) return;
   let occupant = slotSpawnOccupant(s);
   if (!occupant) return;
+  // ITS TOKEN DOES NOT REACH THE PANE (server/selbst-zeile.ts#tokenMissStep): the heal leaves the slot standing; a restart or a wake
+  // is the person's act and tries again
+  if (cause === "heal" && tokenStoppedAt(tokenMisses, s.id, occupant.openedAt) !== null) return;
+  if (cause === "restart" || cause === "wake") tokenMisses.delete(s.id);
   const po = slotPermissionsOf(occupant);
   if (!po.ok) {
     if (cause === "heal") return;
@@ -11634,12 +11641,11 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     // this server listens — the pane has no other host source, and none may be written into a
     // tracked file — and WHETHER this is a lane, read from `s.worktree`, the predicate every lane-only
     // /api/self route answers 409 on. FLEET_SELF_SLOT is in every pane and says nothing about it.
-    const selfExport = `export FLEET_SELF_TOKEN='${occupant.selfToken}'; export FLEET_SELF_SLOT='${occupant.slot}'; `
-      + `export FLEET_SELF_URL='http://${HOST}:${PORT}'; ${s.worktree ? "export FLEET_SELF_LANE='1'; " : ""}`;
+    // The tokens themselves travel in a file the pane reads and deletes, written right before the pane starts (server/selbst-zeile.ts,
+    // direction step 13): no token stands in the pane's command line, which tmux and the shell show to every `ps`.
     // the steward token is keyed on the steward LABEL, not the worktree flag. Env is only injectable
     // at spawn, so a live relabel takes effect on the pane's next (re)spawn, never patched in.
-    const stewardExport = occupant.label === STEWARD_LABEL && stewardToken
-      ? `export FLEET_STEWARD_TOKEN='${stewardToken}'; ` : "";
+    const stewardSelf = occupant.label === STEWARD_LABEL && stewardToken ? stewardToken : null;
     // A second ensure may have reached the same absent pane while the probes above ran. Join its
     // exact spawn instead of issuing a duplicate. No await separates this check from map.set.
     const concurrentSpawn = slotSpawnInflight.get(s.id);
@@ -11801,13 +11807,36 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         if (v.art === "fehler" || v.art === "nicht-lesbar" || v.art === "gesperrt") logError("ensureSlot:pi-trust", new Error(`${v.art}: ${v.grund ?? ""}`));
         if (!current()) return;
       }
+      // THE SELF CREDENTIALS, in a 0600 file the line reads and deletes; the timer takes it when the pane never starts. A pane of this
+      // occupant that started without it (the file was gone) exited and left a marker: the audit trail says so (server/selbst-zeile.ts)
+      let selfLine: { file: string; line: string };
+      try {
+        const step = tokenMissStep(tokenMisses, s.id, occupant.openedAt, takeMissing(`${STATE_DIR}/pane-env`, occupant.slot, occupant.openedAt));
+        if (step === "stop") {
+          audit("self_token_stopped", s.id, `${TOKEN_MISS_LIMIT} starts in a row without its self token; Fleet stopped starting it until a new open, a restart or a wake`);
+          logError("ensureSlot:self-token", new Error(`slot ${s.id}: ${TOKEN_MISS_LIMIT} starts in a row without its self token; stopped (a non-POSIX $SHELL?)`));
+          if (paneEnv) removeEnvFile(paneEnv.file);
+          return;
+        }
+        if (step === "missing") {
+          audit("self_token_missing", s.id, "a pane started without its self token and exited before its agent; started again with a new file");
+          logError("ensureSlot:self-token", new Error(`slot ${s.id}: a pane started without its self token; started again`));
+        }
+        selfLine = selfExport({ dir: `${STATE_DIR}/pane-env`, slot: occupant.slot, openedAt: occupant.openedAt, token: occupant.selfToken,
+          url: `http://${HOST}:${PORT}`, lane: !!s.worktree, stewardToken: stewardSelf });
+      } catch (e) {
+        if (paneEnv) removeEnvFile(paneEnv.file);
+        if (cause === "heal") { logError("ensureSlot:self-file", e); return; }
+        throw e;
+      }
+      setTimeout(() => removeEnvFile(selfLine.file), 60_000).unref?.();
       const startBesetzer = occupant; // narrowed here; the closure below would lose it
       const starte = ((occupant: typeof startBesetzer) => () => tmuxNewSession("-d", "-P", "-F", "#{pane_id}\t#{window_id}",
         "-s", name, "-x", "200", "-y", "50", "-c", occupant.cwd,
       // `cwd: occupant.cwd` is the SAME value tmux is given with `-c` two arguments up, and passing the
       // one variable to both is the point: Pi's write fence is anchored at it, so a fence built
       // from anything else would grant a directory the pane is not in.
-        `${selfExport}${stewardExport}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, model: occupant.model,
+        `${selfLine.line}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, model: occupant.model,
           effort: occupant.effort, cwd: occupant.cwd, ...boxFor(occupant),
           // the pane-inbox folder of THIS occupant: the fence reads it (pi-zai alone), so a seat can
           // read the overlong deliveries stored for it — the succession brief included
@@ -11836,6 +11865,8 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
             else if (v.art !== "schon") logError(`ensureSlot:claude-trust-${wann}`, new Error(`${v.art}: ${v.grund ?? ""}`));
           } })).ergebnis
         : await starte();
+      // a timeout keeps the token file: a slow tmux may still start the pane, and it reads it then (the timer takes it otherwise)
+      if (created.code !== 0 && !created.timedOut) removeEnvFile(selfLine.file);
       if (paneEnv && (created.code !== 0 || created.timedOut)) removeEnvFile(paneEnv.file);
       // openSlot and killSlot wait on this barrier before changing occupant identity. The equality
       // remains defence in depth for other same-process mutations; a mismatch authorizes neither a
@@ -15399,7 +15430,7 @@ const SUCCESSION_INIT_MAX = 2000;
 // ENGLISCH wie Fleets übrige Texte (Auftrag K8/K11 Punkt 2), gleiche Bedeutung, keine neue Anweisung — der Übernahme-Satz
 // und der Hinweis stehen hinter den Schritten (successionBriefText).
 const SUCCESSION_NEUTRAL_STEPS = [
-  "1. Read GET $FLEET_SELF_URL/api/self (header x-fleet-self-token: $FLEET_SELF_TOKEN) → `lineage.record` — that is your handover.",
+  "1. Read GET $FLEET_SELF_URL/api/self (with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)) → `lineage.record` — that is your handover.",
   "2. Read the top section of HANDOFF.md, if present: history, not a handover channel.",
   "3. Read README.md or AGENTS.md, if present, and ground on git (HEAD, branch, working tree).",
 ];
@@ -17894,7 +17925,7 @@ function fleetReportMessage(event: FleetReportFleetEvent): string {
   return `[fleet] WORKER REPORT from ${laneSubject(event.subjectSlot, event.subjectBranch, event.subjectName)} `
     + `[event ${event.id}; report ${event.payload.reportId}]. Read the typed row with `
     + `GET /api/self/fleet-report, then acknowledge receipt with POST /api/self/events/${event.id}/ack using `
-    + `x-fleet-self-token from the FLEET_SELF_TOKEN environment variable.`;
+    + `the header x-fleet-self-token from the FLEET_SELF_TOKEN environment variable, sent through printf into curl -H @<(…) as your start shows, never the token itself in a command.`;
 }
 
 // The lane's own word at the moment its lane-ready event is typed (lane-signals.ts#LaneSelfWord).
@@ -19322,7 +19353,7 @@ function konzeptKontextFor(s: Slot, p: Extract<Principal, { kind: "session" }>, 
 type KorrekturLeserAnswer = { ok: true; leser: KorrekturLeser } | { ok: false; error: string };
 const KORREKTUR_DOOR = "/api/self/konzepte/k-owner-korrekturen/leseansicht";
 function ownerKorrekturenPointer(): string {
-  return `OWNER-KORREKTUREN: Lies vor deinem ersten Akt GET http://${HOST}:${PORT}${KORREKTUR_DOOR} mit Header "x-fleet-self-token: $FLEET_SELF_TOKEN".
+  return `OWNER-KORREKTUREN: Lies vor deinem ersten Akt GET http://${HOST}:${PORT}${KORREKTUR_DOOR} mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN).
 Projekt, Rolle und Harness bestimmt der Server aus deiner Position (korrekturLeserFor); verwende keine Scope-Parameter.
 Die Eintraege sind Owner-Korrekturen; eine Abweisung oder fehlende Fassung ist unknown, kein leeres Heft. Ein ausloeser gilt nur in seinem Modus; trifft er deine Arbeit: volllesen.`;
 }
@@ -19354,7 +19385,7 @@ function ownerKorrekturenFolded(f: KorrekturFaltung, leser: KorrekturLeser): str
     ...(whole.length ? whole.map((e) => `- ${e.aussage} [${e.id}]`) : ["- (kein Eintrag gilt in jedem Modus)"]),
     ...(triggers.length ? ["Ausloeser — gilt nur in seinem Modus; trifft er deine Arbeit, lies den Eintrag ganz unter <Live-Quelle>/<id>:",
       ...triggers.map((t) => `- ${t.id} · ${t.wann}`)] : []),
-    `Live-Quelle: GET http://${HOST}:${PORT}${KORREKTUR_DOOR} mit Header "x-fleet-self-token: $FLEET_SELF_TOKEN".`].join("\n");
+    `Live-Quelle: GET http://${HOST}:${PORT}${KORREKTUR_DOOR} mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN).`].join("\n");
 }
 async function ownerKorrekturenText(leser: KorrekturLeser | null): Promise<string> {
   if (!leser || leser.harness !== CLAUDE_HARNESS.id) return ownerKorrekturenPointer();
@@ -23894,7 +23925,7 @@ async function fassungKorrekturZeiger(rolle: FassungRolle, cwd: string, harness:
   const stein = await korrekturSteinFuer(harness);
   if (stein) return [textAbschnitt("korrekturen", "konzept k-owner-korrekturen · server/korrektur-stein.ts#korrekturStein", stein, false)];
   return [textAbschnitt("korrekturen", "AGENTS.md (What applies here) · server.ts#korrekturLeserFor",
-    `Zeiger, nicht im Start: GET ${KORREKTUR_DOOR} mit Header "x-fleet-self-token: $FLEET_SELF_TOKEN" — die Owner-Korrekturen, die für eine Lane in Fleets Repo gelten.`, false)];
+    `Zeiger, nicht im Start: GET ${KORREKTUR_DOOR} mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) — die Owner-Korrekturen, die für eine Lane in Fleets Repo gelten.`, false)];
 }
 
 // WIE EIN SLOT STARTET, so wie ensureSlot ihn liest: die Fassung (fassungFuerSlot) und die Prüfung der Tür (weglassenDateienDesStarts) rechnen damit
@@ -24156,7 +24187,7 @@ function laneExitFooter(harness: string | null, receiver: { role: string; slot: 
 --- HOW THIS LANE ENDS (three acts, in this order — they are the deliverable, not paperwork)
 
 Empfaenger: ${receiver ? `${receiver.role} Slot ${receiver.slot}` : "unbekannt"}
-Live-Quelle fuer den aktuellen Empfaenger: GET /api/self mit Header x-fleet-self-token: $FLEET_SELF_TOKEN, Feld position.receiver. Die Slotnummer oben ist ein Snapshot.
+Live-Quelle fuer den aktuellen Empfaenger: GET /api/self mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), Feld position.receiver. Die Slotnummer oben ist ein Snapshot.
 
 1. COMMIT. A lane that stops with uncommitted work cannot be landed, and NO untracked files may
    remain in the worktree — they block the land outright. Scratch files belong in the session
@@ -24165,7 +24196,7 @@ Live-Quelle fuer den aktuellen Empfaenger: GET /api/self mit Header x-fleet-self
 2. FILE ONE TYPED FLEET-REPORT — this is how your result leaves the pane:
 
    curl -s -X POST http://${HOST}:${PORT}/api/self/fleet-report \\
-     -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \\
+     -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \\
      -d '{"status":"<${FLEET_REPORT_STATUSES.join("|")}>","text":"<summary + quoted verification result>"}'
 
    status is exactly one of: ${FLEET_REPORT_STATUSES.join(" · ")} — complete = the slice is done and
@@ -30000,7 +30031,7 @@ async function tickFastProgramInbox(): Promise<void> {
         || program.main?.slot !== occupant.slot || program.main.openedAt !== occupant.openedAt
         || entry.readBy !== null || fastInboxNotified.has(entry.id)) continue;
       const message = `[fleet inbox] ${entry.kind} ${entry.id} in Program ${program.id} — `
-        + "Self-Token aus $FLEET_SELF_TOKEN im Header x-fleet-self-token: "
+        + "Self-Token als -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN): "
         + "GET /api/self/inbox, dann POST /api/self/inbox/<id>/read.";
       fastInboxPending.add(entry.id);
       void (async () => {
@@ -30073,7 +30104,7 @@ async function tickInboxNudge(): Promise<void> {
       // a standing rule either way. The credential's origin still belongs here; its POSITION moved.
       const text = `[fleet inbox] ${unreadIds.length} ungelesene Eintraege in der Inbox deines Programs ${program.id}`
         + `${quietKinds ? " (audit-red nicht mitgezaehlt: es tippt nie in eine Pane)" : ""} — `
-        + "Self-Token aus $FLEET_SELF_TOKEN im Header x-fleet-self-token: "
+        + "Self-Token als -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN): "
         + "GET /api/self/inbox, dann POST /api/self/inbox/<id>/read.";
       pendingInboxNudges.add(program.id);
       void (async () => {
@@ -45561,6 +45592,9 @@ async function loadStateAndReap(file: string): Promise<void> {
     if (fest.length) { console.log(`eigenes Setup: Slot ${fest.join(", ")} behält permissionMode auto, Fleets Bibliothek und autoModeEnvironment als Wahl`); saveState(); }
   }
   reapSeatSkills();
+  // every token file a server before this one wrote: no pane of this process waits for one yet, and a pane of the old one that comes
+  // too late finds none, exits and is started again by the heal (server/selbst-zeile.ts)
+  sweepSelfFiles(`${STATE_DIR}/pane-env`, 0);
 }
 // BESTANDSSCHUTZ (Orchestratorin 23.10., über Slot 16: der Owner soll an seinen globalen Einstellungen nichts ändern müssen, damit seine Sitze
 // weiterlaufen wie heute). Ein Sitz, der vor dem eigenen Setup außerhalb von Fleets Repo lief, behält als Wahl am Slot, was sein Start trug:
@@ -47088,8 +47122,8 @@ const RAIL_HEAD = `
 --- HOW THIS PROGRAM IS EXECUTED (the rail Fleet already runs — read it before your first act)
 
 WHERE FLEET IS. The Self API answers this pane at http://${HOST}:${PORT} and every call
-authenticates with the header "x-fleet-self-token: $FLEET_SELF_TOKEN", already exported in this
-shell. Never search sources, the process table or a state file for an
+authenticates with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) (the token is already exported in this
+shell; never put it itself in a command). Never search sources, the process table or a state file for an
 address or a credential. The token is scoped to this one slot and can touch nothing else.
 
 YOUR LIFECYCLE PROJECTION is GET /api/self/program-execution. It is the server's own reading of
@@ -56607,6 +56641,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             })(),
             // asleep on purpose (sleepSlot): omitted while awake, the common case on this 2 s poll
             ...(s.sleeping ? { sleeping: { at: s.sleeping.at, sessionId: s.sleeping.sessionId } } : {}),
+            // its self token does not reach its pane, and the heal stopped starting it (tokenMissStep); omitted otherwise
+            ...(() => { const at = s.cwd ? tokenStoppedAt(tokenMisses, s.id, s.openedAt) : null; return at !== null ? { selfTokenStopped: { at } } : {}; })(),
             // when this occupant last wrote its standing handover (handleSelfHandover); omitted when none
             ...(liveStandingHandover(s) ? { standingHandover: { at: s.standingHandover!.at } } : {}),
             // Codex binds its rollout lazily after the first prompt. This typed advisory is the

@@ -1238,8 +1238,8 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
       const zeile = "\n\n";
       expect(kopf(4)).toContain("· path=postfach · Slot 4 · next step: read the message and answer if needed · limit: no new authority] ");
       expect(kopf(4)).toContain("[fleet] Your context is at 30 %, at or above the between-orders mark of 25 %. Before you start on this message, "
-        + "hand over, so a fresh successor takes it. Before you do: is everything you were corrected on in a pack, not only in your notebook? First POST $FLEET_SELF_URL/api/self/handover with the header x-fleet-self-token: "
-        + "$FLEET_SELF_TOKEN and the body field intent.");
+        + "hand over, so a fresh successor takes it. Before you do: is everything you were corrected on in a pack, not only in your notebook? First POST $FLEET_SELF_URL/api/self/handover with "
+        + "-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent.");
       expect(kopf(4).endsWith(zeile)).toBe(true);
       expect(kopf(8)).toContain("[fleet] Your context is at 25 %, at or above the between-orders mark of 25 %.");
       // der Kopf selbst bleibt, was die Leser an „] “ schneiden: die Zeile ist die erste des Körpers

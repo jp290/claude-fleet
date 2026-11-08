@@ -28,7 +28,7 @@ export function buildClarifyBrief(text: string, baseUrl: string): string {
     "2. Work out what a finished version of each part would look like, and how it would be VERIFIED (which command, which check, what output proves it).",
     "3. Report back in this pane with: one proposed done-criterion per part, what you would cut or split off, and the questions only the owner can answer — as few as you can manage, each with concrete options rather than an open field.",
     "4. Record the criterion durably, so it outlives this pane (it is a PROPOSAL until the owner confirms it in the queue — you cannot confirm your own):",
-    `   curl -s -X POST ${baseUrl}/api/self/criterion -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' -d '{"text": "…"}'`,
+    `   curl -s -X POST ${baseUrl}/api/self/criterion -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' -d '{"text": "…"}'`,
     "   Re-post to refine it while it is still unconfirmed. The URL is spelled out because a lane pane carries FLEET_SELF_TOKEN and FLEET_SELF_SLOT and no other FLEET variable — there is no $FLEET_HOST to expand.",
     "",
     "Then STOP and wait. Do not write code, do not commit, do not open other lanes, until the owner has confirmed the criterion. Once they have, implement it under this repo's normal discipline (verify before reporting done).",

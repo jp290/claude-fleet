@@ -669,7 +669,9 @@ export interface SlotInfo {
   codexRecovery?: { state: "pending" | "bound" | "ambiguous" | "lost";
     sessionId: string | null; disconnectSeenAt: number | null };
   // when this occupant last wrote its standing handover (server.ts sessions row); omitted when none
-  standingHandover?: { at: number } }
+  standingHandover?: { at: number };
+  // its self token does not reach its pane, and Fleet stopped starting it (server/selbst-zeile.ts#tokenMissStep). ABSENT = none
+  selfTokenStopped?: { at: number } }
 interface CodexCandidateInfo { id: string; timestamp: number }
 interface CodexCandidatesView {
   state: "pending" | "bound" | "ambiguous" | "lost";
@@ -8050,6 +8052,15 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
         need.onclick = (e) => { e.stopPropagation(); openCodexDlg(s.id); };
         row.appendChild(need);
       }
+      // ITS TOKEN DOES NOT REACH THE PANE: Fleet stopped starting it after a few tries (server/selbst-zeile.ts#tokenMissStep), and the
+      // slot would otherwise stand silent. What happened, then what to do, on a line of its own like the Codex line above
+      if (s.selfTokenStopped) {
+        const need = el("div", "needline", "Its token does not reach the pane, so Fleet stopped starting it");
+        need.title = "Each start of this pane came up without its Fleet token, so Fleet stopped trying."
+          + "\nThe likeliest cause is a login shell that is not POSIX ($SHELL fish or nu); Fleet's start line needs sh, bash or zsh."
+          + "\nOnce the cause is fixed, restart or open the slot again.";
+        row.appendChild(need);
+      }
       // THE ROLE ADDRESS RESOLVES TO NOBODY — a line on EVERY slot that carries an Orchestrator label,
       // because none of them is "the" one: the server picks no winner, so neither does the board.
       // The click renames this one; which to rename is the owner's call (server.ts#roleConflictFor).
@@ -8526,7 +8537,7 @@ async function readSessions(): Promise<void> {
         // repo moves null → toplevel after the slow git tick; omitting it freezes a subdirectory
         // main's lanes under the orphan header even after the poll has learned the truthful join.
         s.openedAt, s.repo, s.worktree?.anchor?.slot, s.worktree?.anchor?.openedAt,
-        s.codexRecovery?.state, s.codexRecovery?.sessionId, s.codexRecovery?.disconnectSeenAt,
+        s.codexRecovery?.state, s.codexRecovery?.sessionId, s.codexRecovery?.disconnectSeenAt, s.selfTokenStopped?.at,
         JSON.stringify(s.codexFirstTurn ?? null),
         // the context chip, at the SAME resolution the row paints it (whole percent). The raw pct
         // moves on nearly every poll; keying on it would rebuild the sidebar continuously, and
@@ -9129,7 +9140,7 @@ const AUDIT_CAT: Record<string, string> = {
   auto_fire: "automation", auto_skip: "automation", autos_quiet: "automation", autos_switch: "automation",
   steward_send: "steward", steward_journal: "steward",
   steward_send_capped: "steward", steward_journal_capped: "steward",
-  owner_auth_fail: "security", share_auth_ok: "security", share_create: "security", share_revoke: "security",
+  owner_auth_fail: "security", self_token_missing: "security", self_token_stopped: "security", share_auth_ok: "security", share_create: "security", share_revoke: "security",
   guest_ws_connect: "security", guest_ws_disconnect: "security",
   land_note_fail: "repo",
 };

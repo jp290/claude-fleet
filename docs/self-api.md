@@ -5,6 +5,15 @@ Prinzipal-/Scope-Regeln (wer welche Route bekommt, 409-Semantik) und die Diszipl
 `CLAUDE.md`; hier liegen Feldformen, Deckel, Ablehnungen und die curl-Beispiele. Bei Widerspruch
 gilt der Code.
 
+**Der Self-Token steht nie in einem Befehl.** Jedes Beispiel schickt ihn als
+`-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)` (zsh, bash): `printf` ist eingebaut, der Wert steht in keiner
+Prozesszeile, und die Form trägt keine Anführungszeichen, damit sie auch in einem getippten Brief steht. Ein
+`-H` mit `$FLEET_SELF_TOKEN` in seinen Anführungszeichen setzt den Wert in curls Argumente, die jedes `ps` liest
+(Richtung, Schritt 13; Prüfung `server/token-im-befehl.test.ts`). `./ctl.sh` liest ihn aus der Umgebung.
+Eine Shell ohne `<(…)` (sh, dash, ksh) bricht diese Form mit einem Fehler ab, ohne Anfrage und ohne Leck; dort trägt
+`printf x-fleet-self-token:%s $FLEET_SELF_TOKEN | curl -sS -H @- …` den Header in jeder POSIX-Shell, ebenso ohne Prozesszeile. Ihr Preis: curls stdin ist belegt, also kein
+`-d @-`.
+
 Owner-Credentials behalten ihre Berechtigung unabhängig vom Audit-Actor: ein Cookie wird als
 `{kind:"owner"}` erfasst (`?token=` in der Adresse gilt nur für den Login auf `/`, keine API-Route nimmt es); ein Owner-Bearer mit gültigem `x-fleet-self-token` derselben
 Anfrage als `{kind:"session",slot,openedAt,role,label,via:"owner-bearer"}`. `label` ist der Klartext
@@ -217,7 +226,7 @@ something:
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/autos \
   -H "content-type: application/json" \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -d '{"text":"check whether the CI run finished and report", "everySec":null, "inSec":1800, "idleSec":60}'
 ```
 
@@ -268,7 +277,7 @@ Das Prinzip (EIN Slot, GENAU EIN Weckruf auf `laneWatchSignal`; seit `5da9c4d` a
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/watch \
   -H "content-type: application/json" \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -d '{"target": 5, "idleSec": 60}'
 ```
 
@@ -444,7 +453,7 @@ Slot-`target` ist eine Zahl, und zwei Bedeutungen auf einem Feld sind der Weg, w
 falsche Subjekt feuert.
 
 ```
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"kind":"job","target":"<jobId>","idleSec":0}' \
   http://<fleet-host>:<port>/api/self/watch
 ```
@@ -484,7 +493,7 @@ Checkpoint (und folgt nie im Verbund mit anderen Programs: 409 mit Namen). Dann:
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/succeed \
   -H "content-type: application/json" \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -d '{"intent":"Absicht, Korrekturen, Reihenfolge — höchstens 10 000 Zeichen"}'
 ```
 
@@ -964,7 +973,7 @@ git-Struktur. Der Owner drückt `Looks good` im Menü des Branches (`POST /api/b
 zeigt); danach landet die Session die Charge selbst:
 
 ```sh
-curl -X POST http://<fleet-host>:<port>/api/self/branches/land -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -X POST http://<fleet-host>:<port>/api/self/branches/land -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -H 'content-type: application/json' -d '{"subject": "Kurzer Betreff der Charge"}'
 ```
 
@@ -1028,9 +1037,9 @@ der Owner-Türen `POST /api/branches` und `/api/branches/open` (`server.ts#creat
 `repo` ist optional und meint dann das eigene Repo:
 
 ```sh
-curl -X POST "$FLEET_SELF_URL/api/self/branches" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -X POST "$FLEET_SELF_URL/api/self/branches" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -H 'content-type: application/json' -d '{"name":"Partner"}'
-curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -H 'content-type: application/json' -d '{"branch":"branch/partner","goal":"…"}'
 ```
 
@@ -1136,10 +1145,10 @@ null`; was der Import selbst füllt (Modus `auto`, der Standard-Plan, der Rollen
 als Wahl zurück.
 
 ```sh
-curl -X POST "$FLEET_SELF_URL/api/self/agenten/pruefer/kopie" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -X POST "$FLEET_SELF_URL/api/self/agenten/pruefer/kopie" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -H 'content-type: application/json' -d '{"wahlen":{"model":"claude-haiku-5-5"}}'
-curl -s "$FLEET_SELF_URL/api/self/setups/pruefer-haiku/datei" -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
-curl -X POST "$FLEET_SELF_URL/api/self/setups/import" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s "$FLEET_SELF_URL/api/self/setups/pruefer-haiku/datei" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
+curl -X POST "$FLEET_SELF_URL/api/self/setups/import" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -H 'content-type: application/json' -d '{"datei":{…}}'
 ```
 
@@ -1189,7 +1198,7 @@ eigenen Aufbau wollte er nicht, darum zeigt diese nie die eigenen Steine). Self-
   Kind (höchstens zehn, aus `start-historie.jsonl`) bleibt mit `state: "ended"` in der Liste. Ein Sitz außerhalb jeder Konstellation bekommt `seats: []`.
 
 ```sh
-curl -s "$FLEET_SELF_URL/api/self/constellation" -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
+curl -s "$FLEET_SELF_URL/api/self/constellation" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 ```
 
 ## seats und roles — `POST /api/self/seats/open`, `POST /api/self/roles`, `GET /api/self/roles`, `GET /api/self/roles/:id/datei` (seit 2026-10-30, Richtung Schritt 5)
@@ -1259,11 +1268,11 @@ lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
   beim Import erbittet sie ihre Rechte beim neuen Owner (Schritt 4).
 
 ```sh
-curl -X POST "$FLEET_SELF_URL/api/self/roles" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -X POST "$FLEET_SELF_URL/api/self/roles" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"name":"Prüfer","text":"Du prüfst unabhängig und baust nichts um.","rights":["text.pack"]}'
-curl -X POST "$FLEET_SELF_URL/api/self/seats/open" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -X POST "$FLEET_SELF_URL/api/self/seats/open" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"cwd":"~/arbeit/projekt","role":"prufer","goal":"Prüfe, was der Bauer baut."}'
-curl -X POST "$FLEET_SELF_URL/api/self/messages" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -X POST "$FLEET_SELF_URL/api/self/messages" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"to":{"kind":"role","role":"prufer"},"payload":{"kind":"text","text":"Bitte prüfen."},"idempotencyKey":"p1"}'
 ```
 
@@ -1376,7 +1385,7 @@ Rund 12 KB davon sind fester Text (Rail, Rollenkarte, Anker, Korrekturen-Zeiger,
 **Was er sagt** (Reihenfolge ist die Schiene, nicht eine Empfehlung):
 
 - **Adresse und Credential zuerst.** `http://<fleet-host>:<port>` — der Server rendert seine EIGENEN
-  `HOST`/`PORT` in den Brief — und der Header `x-fleet-self-token: $FLEET_SELF_TOKEN`, der in jeder
+  `HOST`/`PORT` in den Brief — und der Header x-fleet-self-token, gesendet als `-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)`, nie das Token selbst in einem Befehl, der in jeder
   Pane schon exportiert ist. Der Falsifikator, den das schließt: eine frische MAIN, die Quelltext,
   Prozessliste oder State-Datei nach Fleets Adresse durchsucht.
 - **`GET /api/self/memory` ist das Gedächtnis** (seit 2026-09-23, §memory unten) — ein Absatz
@@ -1530,7 +1539,7 @@ verschwindet, ist genau die stille Entscheidung, die diese Fläche unmöglich ma
 
 ```
 curl -s -X POST http://<fleet-host>:<port>/api/self/attention/<id>/withdraw \
-  -H "content-type: application/json" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+  -H "content-type: application/json" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -d '{"reason":"warum ziehst du die Frage zurück (Pflicht, bis 4000 Zeichen)"}'
 ```
 
@@ -1584,7 +1593,7 @@ MAIN schreibt sie.
 bleibt.
 
 ```sh
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   http://<fleet-host>:<port>/api/self/program-context-packs \
   -d '{"packs":[{"id":"grok-antwort-1","useWhen":"Bevor du eine Delegations-Zeile baust","sources":[{"path":"docs/messungen/INDEX.md","anchor":"# Index der Messnotizen"}]}]}'
 ```
@@ -1694,7 +1703,7 @@ die Tür, die die Einträge liest.
 unlesbarer Record laedt als abwesend (Meldung im Server-Log), das Program bleibt.
 
 ```sh
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   http://<fleet-host>:<port>/api/self/program-text-proposals \
   -d '{"reason":"Das Ziel sagt nicht mehr, was wir bauen","intent":"…neuer Text…"}'
 ```
@@ -1762,7 +1771,7 @@ Ein fehlender Eintrag beweist keine Nicht-Ausleihe; fehlerhafte Zeilen machen di
 `incomplete`. `readByAgent` bleibt `unknown`.
 
 ```sh
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/context/portable-core
 ```
 
@@ -1855,8 +1864,8 @@ Generationen — aktiv, `.1`, `.archive` — rückwärts in Append-Reihenfolge (
   verworfen. `inLiveTail` sagt je Report, ob der Live-Tail (`FLEET_REPORT_KEEP`) ihn noch hält.
 
 ```
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "http://<fleet-host>:<port>/api/self/memory?view=work"
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "http://<fleet-host>:<port>/api/self/memory?view=evidence&task=<id>"
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "http://<fleet-host>:<port>/api/self/memory?view=work"
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "http://<fleet-host>:<port>/api/self/memory?view=evidence&task=<id>"
 # weiter: …&cursor=<nextCursor>, bis coverage "complete" ist
 ```
 
@@ -1974,10 +1983,10 @@ Ablehnungen, die alle Tueren teilen:
 
 ```
 curl -s http://<fleet-host>:<port>/api/self/konzepte/<konzept>/versionen \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 
 curl -s -X POST http://<fleet-host>:<port>/api/self/konzepte/<konzept>/versionen \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"sha256":"<sha256 von v<N>.md>","anlass":"<warum, ≤500>","geltung":"<wofuer, ≤200>",
        "ebene":"projekt","arbeitetEin":["<anmerkung-id>"],"quellen":{"neu":[]}}'
 ```
@@ -2040,7 +2049,7 @@ Karte 2 (Leseseite), Entwurf §Dieselbe Lesetuer fuer Claude, Codex und pi-zai. 
 
 ```sh
 curl -s http://<fleet-host>:<port>/api/self/konzepte/k-owner-korrekturen/leseansicht \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 ```
 
 **Antwort (200):** `{konzept, version, sha256, geltendeEintraege, ausloeser, volllesen, status, bindung}` aus
@@ -2110,7 +2119,7 @@ die Orchestratorin bekommen weiter nur den Zeiger. Gruendungsfenster und Plan-Re
 
 ```
 curl -s -X POST http://<fleet-host>:<port>/api/self/konzepte/<konzept>/anmerkungen \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"version":<N>,"text":"<≤4000>","anker":{"abschnitt":"<≤200>"}}'
 ```
 
@@ -2126,7 +2135,7 @@ Ablehnungen: **400** `version must be an integer ≥ 1` · **400** `text must be
 
 ```
 curl -s -X POST http://<fleet-host>:<port>/api/self/konzepte/<konzept>/anmerkungen/<aid>/verwerfen \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"grund":"<≤500>"}'
 ```
 
@@ -2555,7 +2564,7 @@ freigeben darf. Sie weitet nichts daran, was unbeaufsichtigt laufen darf.
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/release \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 ```
 
 **Sie nimmt KEINEN Body**, und das ist eine Eigenschaft, keine Sparsamkeit: `programId` und `repo`
@@ -2736,7 +2745,7 @@ Audit. Die Route startet keine Lane und ändert weder Status noch Hold, Karte od
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/spawn \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"harness":"codex"}'
 ```
 
@@ -2762,7 +2771,7 @@ Nicht-Lane-only wie `release`.
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/hold \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"grund":"wartet auf das Land von <id>, danach prüfen","until":{"kind":"land","task":"<id>"}}'
 ```
 
@@ -2845,7 +2854,7 @@ an der Owner-Tuer) sowie `hours` als ganze Zahl `1..REVIEW_PARK_MAX_HOURS`; ohne
 
 ```sh
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/park \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"note":"spaeter reviewen","hours":2}'
 ```
 
@@ -2869,7 +2878,7 @@ Handler: `server.ts#confirmCardsForMain`.
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/confirm-cards \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"ids":["<taskId>","<taskId>"]}'
 ```
 
@@ -2896,7 +2905,7 @@ eine Lane nur über die Datei-Fläche: ein Hinweis, nie ein Auftrag — und ein 
 für JEDE benachbarte Lane. Eine Anheftung ist der fehlende Satz: *diese Quelle, unter dieser Zeile.*
 
 ```
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"note":"<notiz-id>","attach":true}' \
   http://<fleet-host>:<port>/api/self/tasks/<taskId>/notes
 ```
@@ -3013,7 +3022,7 @@ auf einer Land-Notiz. Der bisherige Ausweg (die Herkunft als erste Zeile IN den 
 muss aber jede Session neu einhalten; ein Feld muss das nicht.
 
 ```
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"text":"<die exakten Bytes, die die Lane bekommen soll>"}' \
   http://<fleet-host>:<port>/api/self/tasks/<taskId>/brief
 ```
@@ -3118,7 +3127,7 @@ Vorschlag liegt NEBEN der Fläche, nie darin.
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/files-proposal \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"files":["server.ts","src/client.ts"]}'
 ```
 
@@ -3200,9 +3209,9 @@ vereinigen, sonst stünde der abgewählte Pfad nach dem nächsten Boot wieder da
 + erster Satz + geteilte Dateien); hier stehen sie ganz.
 
 ```
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/notes
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"verdict":"erledigt","text":"<ein Satz, warum>"}' \
   http://<fleet-host>:<port>/api/self/notes/<id>/verdict
 ```
@@ -3295,7 +3304,7 @@ und landet wie geplant.
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/wave/split \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"ids":["<zeile>"],"reason":"<warum sie nicht in diese Welle gehört>"}'
 ```
 
@@ -3371,8 +3380,8 @@ Zwillings — und die Zeilen zählen gegen IHREN Deckel von 5 offenen. Ein Owner
 `succeed` und refused weiter; eine recycelte Slot-Nummer ist kein Occupant und erbt nichts.
 
 ```
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" http://<fleet-host>:<port>/api/self/inbox
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) http://<fleet-host>:<port>/api/self/inbox
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/inbox/<entry-id>/read
 ```
 
@@ -3619,8 +3628,8 @@ den Owner, eine MAIN fragt nie eine fremde Lane. Transport ist der bestehende `F
 kein eigener Kanal.
 
 ```
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" http://<fleet-host>:<port>/api/self/clarifications
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) http://<fleet-host>:<port>/api/self/clarifications
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"text":"<deine Antwort>"}' \
   http://<fleet-host>:<port>/api/self/clarifications/<id>/reply
 ```
@@ -3680,14 +3689,14 @@ Eintrag ausdrücklich empfängerlos).
   geerbten Nachricht die Nachfolgerin.
 
 ```
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" http://<fleet-host>:<port>/api/self/messages
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) http://<fleet-host>:<port>/api/self/messages
 
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"to":{"kind":"program","id":"<24-hex>"},"payload":{"kind":"text","text":"…"},
        "idempotencyKey":"<frei gewählt>","replyTo":null}' \
   http://<fleet-host>:<port>/api/self/messages
 
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/messages/<message-id>/read
 ```
 
@@ -3862,7 +3871,7 @@ am fälligen Schritt (Obergrenze, kühlender Cache) kommt er, und Fleets eigene 
 bei einem Wort des Owners, nicht bei Fleets eigenen Notizen (ein Kantensatz, die Warte-Notiz), nicht zu einer Lane, einem MAIN, einem Sitz mit
 eigener Schwelle oder der Wahl Compact und nicht, wenn der Hinweis für den Sitz aus ist.
 
-Jeder Brief der Nachfolgerin gibt gleich unter dem Kopf die Tür: `$FLEET_SELF_URL` und den Header `x-fleet-self-token: $FLEET_SELF_TOKEN`; sein
+Jeder Brief der Nachfolgerin gibt gleich unter dem Kopf die Tür: `$FLEET_SELF_URL` und den Header x-fleet-self-token, gesendet als `-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)`, nie das Token selbst in einem Befehl; sein
 erster Schritt liest `GET $FLEET_SELF_URL/api/self`. Er nennt außerdem Post, die sie sonst nicht fände, mit Absender, Zeit, Anfang des Textes und
 der Tür, an der der ganze Text liegt (`GET $FLEET_SELF_URL/api/self/messages`, gelesene und ungelesene): (1) was die Vorgängerin nach ihrer stehenden
 Übergabe gelesen oder in ihre Pane getippt bekam, ohne dass es quittiert wurde (die meisten Zustellungen sind unbeobachtet; das Ende der Besetzung
@@ -4519,13 +4528,13 @@ eine **erlaubte Kommandozeile** an ein Helfer-Gerät; zurück kommt ein Exit-Cod
 Quittung NENNT die Dateien, sie liefert sie nicht.
 
 ```
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"cmd":"bun run build","timeoutMs":900000,"artifacts":["dist/*.js"]}' \
   http://<fleet-host>:<port>/api/self/jobs
 # -> {"jobId":"<12 hex>","job":{...}}
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/jobs/<jobId>        # Zustand + Quittung
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{}' http://<fleet-host>:<port>/api/self/jobs/<jobId>/withdraw
 ```
 
@@ -4620,14 +4629,14 @@ einen Suite-Mutex dieser Maschine dafür zu halten. Anlass und Messungen:
 `docs/attic/helper-lane-suiten-entwurf-2026-08-26.md`.
 
 ```
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/suite-offer
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"modules":["lane-suite","security"]}' \
   http://<fleet-host>:<port>/api/self/suite-offer          # eingeengte Vorschau
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/suite-offer          # Zustand + Verdikt
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{}' http://<fleet-host>:<port>/api/self/suite-offer/withdraw
 ```
 
@@ -4967,9 +4976,9 @@ messen will, konnte über `jobs` nur ihren EIGENEN Baum weitergeben. Zwei Türen
 ```
 curl -s -X POST -H "Authorization: Bearer <owner-token>" -H 'content-type: application/json' \
   -d '{"modules":["lane-suite"]}' http://<fleet-host>:<port>/api/slots/<lane-slot>/suite-offer
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{}' http://<fleet-host>:<port>/api/self/lanes/<lane-slot>/suite-offer
-curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/lanes/<lane-slot>/suite-offer      # Zustand + Verdikt
 ```
 
@@ -5005,7 +5014,7 @@ Eine Clarify-Lane ist ausgenommen — sie soll STOPPEN, nicht fertig werden.
 
 ```
 curl -s -X POST http://<fleet-host>:<port>/api/self/fleet-report \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"status":"complete","text":"<Zusammenfassung + zitiertes Verifikationsergebnis>"}'
 ```
 
@@ -5237,7 +5246,7 @@ Report nicht von einem ungelesenen unterscheiden.
 
 ```
 curl -s -X POST http://<fleet-host>:<port>/api/self/fleet-report/<report-id>/accept \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"reason":"Diff gelesen, Verify zitiert, Scheibe uebernommen"}'
 ```
 
@@ -5897,7 +5906,7 @@ wurde, trägt beides nicht — der Hook reicht dort `ask` durch, bis zum nächst
 
 ```
 curl -s -X POST "$FLEET_SELF_URL/api/self/harness-block" \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '{"signal":"denied","tool":"Bash","detail":"for v in a; do rm -rf $SP/$v; done"}'
 ```
 
@@ -5945,10 +5954,10 @@ Aufrufstellen, beide Routen, kein Tick).
 
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/land \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN"
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
 # eine Live-Bau-Lane: sie landet als EIN Commit (Default, §squash) und läuft weiter (§keep):
 curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/land \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' -d '{"keep":true}'
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' -d '{"keep":true}'
 ```
 
 Erfolg: `{running:true, task, laneSlot, candidate, sessionIdMatch, selfLand, squash,

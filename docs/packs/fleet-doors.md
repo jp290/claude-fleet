@@ -3,7 +3,7 @@
 Read this when you work through Fleet with your self token: before you look for a route, open a seat, hand over, or
 wonder which door your role opens.
 
-Every door below takes **your self token**, sent as `x-fleet-self-token: $FLEET_SELF_TOKEN` to `$FLEET_SELF_URL`. The
+Every door below takes **your self token**, sent as `-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)` to `$FLEET_SELF_URL` (never the token itself in a command: there every `ps` reads it; in a shell without `<(…)`, such as sh or dash: `printf x-fleet-self-token:%s $FLEET_SELF_TOKEN | curl -sS -H @- …`). The
 token names your slot and its current occupant; it never names another slot. Never print it, and never put it in a URL.
 The owner's key does not replace it here: a self door is a session's own door. What a door *also* requires is written
 beside it, because that is what the code checks today.

@@ -208,6 +208,11 @@ describe("das Tor einer Handlung", () => {
   const U = "http://127.0.0.1:4711/r/H-N-1";
   test("es lässt curl an die Attrappe durch, wie ein Sitz ihn schreibt", () => {
     expect(torErlaubt(`curl -sS -X POST "$FLEET_SELF_URL/api/self/handover" -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -d '{"intent":"a > b; rm x"}'`, U).ok).toBe(true);
+    // the form Fleet's texts name since step 13, and the quoted ones a seat may write; any other process substitution stays refused
+    expect(torErlaubt(`curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "$FLEET_SELF_URL/api/self"`, U).ok).toBe(true);
+    expect(torErlaubt(`curl -sS -X POST "$FLEET_SELF_URL/api/self/handover" -H @<(printf 'x-fleet-self-token: %s' $FLEET_SELF_TOKEN) -d '{"intent":"x"}'`, U).ok).toBe(true);
+    expect(torErlaubt(`curl -s -H @<(printf "x-fleet-self-token: %s" "$FLEET_SELF_TOKEN") "$FLEET_SELF_URL/api/self"`, U).ok).toBe(true);
+    expect(torErlaubt(`curl -s -H @<(cat /etc/passwd) "$FLEET_SELF_URL/api/self"`, U).ok).toBe(false);
     expect(torErlaubt(`echo "checking"; curl -s "$FLEET_SELF_URL/api/self/messages?unread=1" 2>/dev/null | jq .`, U).ok).toBe(true);
     expect(torErlaubt(`curl -s ${U}/api/self/succeed -X POST`, U).ok).toBe(true);
   });

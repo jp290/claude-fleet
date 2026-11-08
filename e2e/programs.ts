@@ -5813,7 +5813,7 @@ export async function run(ctx: Ctx): Promise<void> {
     "POST /api/self/clarifications/<id>/reply", "GET /api/self/inbox"];
   check("Program-MAIN rail: it names Fleet's own address, the self-token header, and every door of the loop",
     rail.includes(`answers this pane at ${BASE} `)
-      && rail.includes('"x-fleet-self-token: $FLEET_SELF_TOKEN"')
+      && rail.includes("x-fleet-self-token:%s") && !rail.includes("x-fleet-self-token: $FLEET_SELF_TOKEN")
       && railDoors.every((door) => rail.includes(door))
       && rail.includes('"kind":"auftrag"')
       && rail.includes('watch {"kind":"merge","target":<laneSlot>}')

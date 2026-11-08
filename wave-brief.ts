@@ -253,7 +253,7 @@ DREI REGELN, DIE NUR FÜR EINE WELLEN-LANE GELTEN:
    Zeilen zurück, statt die Welle abzubrechen oder sie schlecht mitzumachen:
 
      curl -s -X POST ${baseUrl}/api/self/wave/split \\
-       -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \\
+       -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \\
        -d '{"ids":["<zeile>"],"reason":"<warum diese Zeile nicht in diese Welle gehört>"}'
 
    Die zurückgegebenen Zeilen gehen auf \`queued\` (mit deinem Grund in der note) und werden neu

@@ -72,7 +72,7 @@ export function korrekturStein(a: KorrekturLeseantwort, tuer: string): string {
     `${KORREKTUR_STEIN_KOPF}${a.konzept} v${a.version} (author: ${KORREKTUR_AUTOR})`,
     `YOUR OWNER'S CORRECTIONS (sha256 ${a.sha256.slice(0, 12)}): his standing decisions for this seat, one line each with its id. `
       + `They hold for you. When you act on one, or he asks about one of his decisions, name its id. `
-      + `The whole entry: GET ${tuer}/<id> with header "x-fleet-self-token: $FLEET_SELF_TOKEN".`,
+      + `The whole entry: GET ${tuer}/<id> with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN).`,
     ...(ganz.length ? ganz.map((e) => `- ${e.aussage.replace(/\s+/g, " ").trim()} [${e.id}]`)
       : [ausloeser.length ? "- (no entry holds in every kind of work)" : `- (no entry of v${a.version} applies to this seat)`]),
     ...(ausloeser.length ? ["In one kind of work only — when your work is that kind, read the entry whole first:",

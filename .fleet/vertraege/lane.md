@@ -204,7 +204,7 @@ More: borrow `verify-e2e` for its section "More" and the knowledge parts `gate-v
 The offer of rule 7:
 
 ```bash
-curl -s -X POST -H "x-fleet-self-token: $FLEET_SELF_TOKEN" -H 'content-type: application/json' \
+curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'content-type: application/json' \
   -d '<localProof.offerBody>' "$FLEET_SELF_URL/api/self/suite-offer"
 ```
 

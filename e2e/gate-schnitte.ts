@@ -844,6 +844,8 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const tmuxNewSession = async (...args) => {commands.push(args.at(-1)); return {code:0,out:"%1\\t@1",timedOut:false};};
       // the login environment of a claude seat in its own setup (server/login-umgebung.ts): never read for this codex seat, so the line stays as is
       const withPaneEnv=(env,cmd)=>env ? env.line + cmd : cmd;
+      // the self credentials travel in a file the line reads and deletes (server/selbst-zeile.ts#selfExport): here only its non-secret part
+      const selfExport=(o)=>({file:"/fixture-state/pane-env/self-"+o.slot,line:"export FLEET_SELF_MARK='fixture'; export FLEET_SELF_SLOT='"+o.slot+"'; "}),removeEnvFile=()=>{},takeMissing=()=>false,tokenMisses=new Map(),tokenMissStep=(m,slot,o,missed)=>missed?"missing":"start",tokenStoppedAt=()=>null,TOKEN_MISS_LIMIT=5;
       // the folder trust ensureSlot sets before the pane (server/claude-vertrauen.ts) is claude's and pi's: a codex seat has no trust home. The
       // claude and pi names are stubbed too, so a claude or pi fixture cut from the same source finds them: the folder counts as trusted
       // already, and the looks around the start hand the start through unchanged

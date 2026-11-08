@@ -201,7 +201,7 @@ const WORTE_EN: BriefWorte = {
   mailUnknown: " your predecessor read this mail or had it typed into its pane. Whether it was handled is not known "
     + "(a predecessor who keeps its handover current has done much of it): check the state before you repeat anything.",
   mailOmitted: (n) => `- … and ${n} more I left out here (the brief shows the newest); all of them, read and unread, are in GET $FLEET_SELF_URL/api/self/messages`,
-  mailDoor: "The full text is at the door: GET $FLEET_SELF_URL/api/self/messages with the header x-fleet-self-token: $FLEET_SELF_TOKEN; the message is in this list, "
+  mailDoor: "The full text is at the door: GET $FLEET_SELF_URL/api/self/messages with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN); the message is in this list, "
     + "read or not.",
   mailRow: (m) => `- ${m.id} from ${m.from} at ${clock(m.at)}${m.text === "" ? "" : `: ${WORTE_EN.quote(autoPreview(m.text))}`}`,
   intentOn: "What your predecessor intended and what comes next, it wrote down for you:",
@@ -239,7 +239,7 @@ const WORTE_DE: BriefWorte = {
   mailUnknown: " hat sie diese Post gelesen oder in ihre Pane getippt bekommen. Ob sie erledigt ist, ist nicht bekannt "
     + "(eine Vorgängerin, die ihre Übergabe laufend hält, hat vieles davon schon getan): prüfe am Stand, bevor du etwas wiederholst.",
   mailOmitted: (n) => `- … und ${n} weitere ließ ich hier aus (der Brief zeigt die neuesten); alle stehen, gelesen und ungelesen, in GET $FLEET_SELF_URL/api/self/messages`,
-  mailDoor: "Den ganzen Text liest du an der Tür: GET $FLEET_SELF_URL/api/self/messages mit dem Header x-fleet-self-token: $FLEET_SELF_TOKEN; die Nachricht steht in dieser Liste, "
+  mailDoor: "Den ganzen Text liest du an der Tür: GET $FLEET_SELF_URL/api/self/messages mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN); die Nachricht steht in dieser Liste, "
     + "gelesen oder nicht.",
   mailRow: (m) => `- ${m.id} von ${m.from} um ${clock(m.at)}${m.text === "" ? "" : `: ${WORTE_DE.quote(autoPreview(m.text))}`}`,
   intentOn: "Was sie vorhatte und was als Nächstes kommt, hat sie dir aufgeschrieben:",
@@ -280,10 +280,10 @@ const countText = (n: number, one: string, many: string): string => `${n} ${n ==
 const clock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 // Die Tür steht in jedem Brief mit Adresse und Header: ohne sie schickte eine Nachfolgerin im eigenen Setup ihr Token an eine geratene Adresse
 // (`GET /api/self` allein hat keine) und fand die Nachricht nicht, die ihre Übergabe nur bei der Kennung nannte.
-export const DOOR_LINE = "Your door to Fleet: $FLEET_SELF_URL (the address) and the header x-fleet-self-token: $FLEET_SELF_TOKEN; both are in your "
-  + "shell environment. Never guess an address and never send the token anywhere else.";
-export const DOOR_LINE_DE = "Deine Tür zu Fleet: $FLEET_SELF_URL (die Adresse) und der Header x-fleet-self-token: $FLEET_SELF_TOKEN; beide stehen in deiner "
-  + "Shell-Umgebung. Rate keine Adresse und schicke das Token nirgends sonst hin.";
+export const DOOR_LINE = "Your door to Fleet: $FLEET_SELF_URL with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN); both are in your "
+  + "shell environment. Never guess an address, and never put the token anywhere else, a command line included.";
+export const DOOR_LINE_DE = "Deine Tür zu Fleet: $FLEET_SELF_URL mit -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN); beide stehen in deiner "
+  + "Shell-Umgebung. Rate keine Adresse, und setze das Token nirgends sonst hin, auch in keine Befehlszeile.";
 export function mailLines(mail: readonly BriefMail[], facts: BriefMailFacts | undefined, w: BriefWorte): string[] {
   const omitted = facts?.omitted ?? 0;
   if (!mail.length && !omitted) return [];
@@ -340,7 +340,7 @@ export const SUCCESSION_TAKEOVER = "When you have read your handover, tell the p
 // (server/brief-paste.test.ts tippt ihn in eine echte zsh).
 // Jedes Byte zählt gegen die Brief-Diät des Program-MAIN (e2e/programs.ts, BRIEF_SUCCESSION_ONE_MAX).
 export const SUCCESSION_PREDECESSOR_HINT = "After your handover, read the last two large answers your predecessor gave the person: "
-  + "GET $FLEET_SELF_URL/api/self/vorgaengerin (header x-fleet-self-token: $FLEET_SELF_TOKEN). Each answer carries its ts there, "
+  + "GET $FLEET_SELF_URL/api/self/vorgaengerin (with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)). Each answer carries its ts there, "
   + "predecessor.handoverWrittenAt the time your handover was written; where they differ, the younger one counts. "
   + "If the door refuses or finds nothing, carry on from your handover.";
 // WAS MIT DEM ORDNER DES SITZES GESCHIEHT (Richtung Schritt 11: „ein Ende eines Sitzes sagt, was
@@ -686,7 +686,7 @@ function hintTextOhneMoment(f: HintFacts): string {
     : " Your cache will be cold soon.";
   const head = `[fleet] Your context is at ${f.fillPct}% (${f.usedTokens} of ${f.windowTokens} tokens in the window). `
     + `The threshold of ${lane ? "this lane" : "this session"} is ${f.threshold.basePct} %, the cap ${f.threshold.capPct} %.${why} `;
-  const token = "x-fleet-self-token from the environment variable FLEET_SELF_TOKEN";
+  const token = "the header -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command";
   const handover = `a standing handover (POST /api/self/handover, \`intent\` OR \`pointer\`, ${token})`;
   const when = `From ${f.threshold.capPct} % or shortly before your cache goes cold`;
   if (f.choice === "compact")
@@ -760,7 +760,7 @@ export function betweenOrdersLine(f: { fillPct: number | null; usedTokens: numbe
 export function betweenOrdersText(fillPct: number): string {
   return `[fleet] Your context is at ${fillPct} %, at or above the between-orders mark of ${ZWISCHEN_AUFTRAEGEN_PCT} %. `
     + `Before you start on this message, hand over, so a fresh successor takes it. ${CORRECTED_IN_A_PACK} `
-    + `First POST $FLEET_SELF_URL/api/self/handover with the header x-fleet-self-token: $FLEET_SELF_TOKEN and the body field intent. `
+    + `First POST $FLEET_SELF_URL/api/self/handover with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent. `
     + "Write into intent what this message asks for, in your own words, together with its id and the sender: not the id alone, "
     + "your successor reads your intent and not this message. "
     + `Then POST $FLEET_SELF_URL/api/self/succeed with the same header and no body.`;
@@ -786,7 +786,7 @@ export function restingHandoverLine(f: { fillPct: number; usedTokens: number; th
     + "you are resting, and your cache goes cold in a few minutes. Rather than let this conversation be compacted while idle, "
     + "write your handover now (POST /api/self/handover) and call POST /api/self/succeed, so a fresh successor takes the next order. "
     + `${CORRECTED_IN_A_PACK} `
-    + "Both doors take the x-fleet-self-token from the environment variable FLEET_SELF_TOKEN.";
+    + "Both doors take the header -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command.";
 }
 
 // DIE CONTEXT-ZEILE DER ORCHESTRATORIN (S3c; Bauleitung 14.10.: „[Zitat entfernt]“ auf 45/50

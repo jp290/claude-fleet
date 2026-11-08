@@ -85,7 +85,7 @@ export function laneExitLiveBauAct(base: string): string {
 ./testinstanz.sh refresh, keine Suite, keine Vorschau (docs/testinstanz.md, Abschnitt Live-Bau).
 Erst auf das Owner-Wort zum Land, das dir deine MAIN schickt, leihst du die Pruef- und Land-Regeln aus:
 
-   curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" ${base}/api/self/context/verify-e2e
+   curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) ${base}/api/self/context/verify-e2e
 
 dann die Beweismenge aus GET /api/self/gate, drift pruefen, dann die drei Akte oben.`;
 }

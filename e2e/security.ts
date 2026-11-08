@@ -20,6 +20,7 @@
 // non-owner-readable payload.
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
+import { envFileText } from "../server/login-umgebung";
 import { afterTick, AUTOS_TICK_MS, BASE, H, REPO, ROOT, TOKEN, check, get, post, readText, tmuxOut } from "./harness";
 import type { Ctx, StewardCtx } from "./ctx";
 import { PRE_AUTH_ROUTES, pathAliases, routeSet, unrecognized } from "./pre-auth-routes";
@@ -1104,14 +1105,19 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   // vacuous green is why the marker must also stand on a line of its own below.
   const pzRaw = (await tmuxOut("display-message", "-p", "-t", `s${HARNESS_SLOT}`, "#{pane_start_command}")).out.trimEnd();
   const pzExact = /^".*"$/s.test(pzRaw) ? pzRaw.slice(1, -1).replace(/\\(.)/gs, "$1") : pzRaw;
+  // THE TOKEN FILE THE LINE READS (server/selbst-zeile.ts#selfExport, step 13): the pane read and deleted its own at its start, and a
+  // line without one exits before the fence. The replay gets what the pane had, a 0600 file at the same path, with a stand-in token.
+  const pzTokenFile = /\. '([^']*\/pane-env\/self-[^']+\.env)'/.exec(pzExact)?.[1] ?? "";
+  if (pzTokenFile) writeFileSync(pzTokenFile, envFileText({ FLEET_SELF_TOKEN: "pi-zai-fence-stand-in" }), { mode: 0o600 });
   const pzBroken = spawnSync("/bin/sh", ["-c", pzExact.replaceAll(`'${pzSbx}'`, "'/nonexistent/sandbox-exec'")],
     { encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
+  if (pzTokenFile) rmSync(pzTokenFile, { force: true });
   const pzBrokenOut = `${pzBroken.stdout ?? ""}${pzBroken.stderr ?? ""}`;
   check("§6a a pi-zai fence that cannot run prints its named marker and never starts pi",
     /^pi-zai: pi was NOT started - its read fence \(sandbox-exec\) failed its self-test\. This pane is a plain shell, not an agent\.$/m.test(pzBrokenOut)
       && pzBroken.status === 0 && pzBroken.error === undefined,
     `${pzBroken.error?.message ?? `exit ${pzBroken.status}`} / ${pzBrokenOut.slice(-200)}`
-      + ` / exact line runnable=${pzExact.includes(`'${pzSbx}'`) && !pzExact.startsWith('"')}`);
+      + ` / exact line runnable=${pzExact.includes(`'${pzSbx}'`) && !pzExact.startsWith('"')}, token file ${pzTokenFile ? "named" : "NOT named"}`);
   // measurable only where the REAL seatbelt runs: darwin, and not inside a seatbelt already
   // (e2e-isolated.sh then names a pass-through stand-in, exactly as it does off darwin)
   if (process.platform === "darwin" && pzSbx === "/usr/bin/sandbox-exec") {

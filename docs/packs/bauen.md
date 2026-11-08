@@ -3,7 +3,7 @@
 Read this when a lead opened you to build one piece of work and you report to it. It is the lane's role card
 (`server/rollenkarten.ts#LANE_ROLE_CARD`) for a seat without a card: the goal you were given is your scope.
 
-Every door here is on Fleet, not on the project: `curl -s -H "x-fleet-self-token: $FLEET_SELF_TOKEN" "$FLEET_SELF_URL/api/self/…"`
+Every door here is on Fleet, not on the project: `curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "$FLEET_SELF_URL/api/self/…"`
 (add `-H "content-type: application/json" -d '{…}'` for a POST). Both variables are in your shell; never print the token.
 
 ## Your scope

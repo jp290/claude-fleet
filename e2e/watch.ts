@@ -7880,7 +7880,7 @@ export async function run(): Promise<void> {
         && nudge.includes("Fleet does not hand over itself, you choose the point")
         && nudge.indexOf("POST /api/self/handover") >= 0 && nudge.indexOf("POST /api/self/handover") < nudge.indexOf("POST /api/self/succeed")
         && nudge.includes("`intent` OR `pointer`")
-        && nudge.includes("x-fleet-self-token from the environment variable FLEET_SELF_TOKEN")
+        && nudge.includes("the header -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command")
         && !/Linien-Record|Watches|HANDOFF\.md/.test(nudge), nudge);
     // THE LANE RAIL, 2026-09-12. Until this cut the check here asserted that a lane received
     // NOTHING — its only exit was to land, which is precisely what a lane too full to work well is

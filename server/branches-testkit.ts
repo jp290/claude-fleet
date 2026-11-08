@@ -83,7 +83,14 @@ export function branchTestkit() {
   writeFileSync(join(KIT_HOME, ".claude.json"), JSON.stringify({ projects: {} }, null, 2), { mode: 0o600 });
   const BIN = join(TMP, "bin");
   mkdirSync(BIN);
-  writeFileSync(join(BIN, "claude"), "#!/bin/sh\nexec sleep 600\n", { mode: 0o755 });
+  // A PANE THAT CARRIES THE STEWARD TOKEN leaves its seat's mark (FLEET_SELF_MARK, the token's fingerprint) here, never the value: since
+  // step 13 the token reaches the shell through a file (server/selbst-zeile.ts), so only the shell knows it, and Fleet hands a pane no
+  // other FLEET_ variable from its own environment (server/tmux.ts#paneEnv). Counted by ohne-owner-token.test.ts#stewardPanes.
+  const STEWARD_MARKS = join(TMP, "steward-marks");
+  mkdirSync(STEWARD_MARKS);
+  writeFileSync(join(BIN, "claude"), "#!/bin/sh\n"
+    + `[ -n "\${FLEET_STEWARD_TOKEN-}" ] && [ -n "\${FLEET_SELF_MARK-}" ] && : > '${STEWARD_MARKS}/'"$FLEET_SELF_MARK"\n`
+    + "exec sleep 600\n", { mode: 0o755 });
   const TOOLS = ["git", "tmux"].map((tool) => Bun.which(tool)).map((found) => (found ? dirname(found) : null));
   const PANE_PATH = [BIN, ...new Set(TOOLS.filter((d): d is string => d !== null)), "/usr/bin", "/bin"].join(":");
   if (Bun.which("claude", { PATH: PANE_PATH }) !== join(BIN, "claude")) throw new Error(`PATH der Panes fände ein echtes claude: ${PANE_PATH}`);
@@ -170,5 +177,5 @@ export function branchTestkit() {
     rmSync(TMP, { recursive: true, force: true });
     rmSync(SOCKETS, { recursive: true, force: true });
   }
-  return { TMP, PROJECTS, BIN, SOCKETS, KIT_HOME, fixture, life, serve, cleanup };
+  return { TMP, PROJECTS, BIN, SOCKETS, KIT_HOME, STEWARD_MARKS, fixture, life, serve, cleanup };
 }

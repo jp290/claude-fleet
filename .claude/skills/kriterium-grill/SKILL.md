@@ -61,7 +61,7 @@ Dann ablegen und STOPPEN:
 ```
 curl -X POST http://<fleet-host>:<port>/api/self/criterion \
   -H "content-type: application/json" \
-  -H "x-fleet-self-token: $FLEET_SELF_TOKEN" \
+  -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   -d '{"text":"<Kriterium + Verify-Weg je Teil>"}'
 ```
 

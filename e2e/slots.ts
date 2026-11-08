@@ -521,13 +521,20 @@ export async function run(): Promise<void> {
     const failed = await post("/api/slots/3/open", { cwd: "~", label: "tmux-fail-A" });
     const failedText = await failed.text();
     const argv = existsSync(argvFile) ? readFileSync(argvFile, "utf8") : "";
-    const paneToken = argv.match(/FLEET_SELF_TOKEN='([^']+)'/)?.[1] ?? "";
-    check("tmux-fail fixture: the failing new-session ran and its argv carries the pane's self-credential",
-      paneToken.length > 0, argv ? `${argv.length} bytes, token ${paneToken ? "present" : "absent"}` : "the fake new-session never ran");
-    check("a failing tmux new-session answers 503 'exited 1' and never its child output (the argv holds the pane credential)",
+    // since step 13 the argv names the seat by its token's fingerprint and reads the token from a 0600 file (server/selbst-zeile.ts)
+    const paneMark = argv.match(/FLEET_SELF_MARK='([0-9a-f]+)'/)?.[1] ?? "";
+    const tokenFile = argv.match(/\. '([^']*\/pane-env\/self-[^']+\.env)'/)?.[1] ?? "";
+    // the line names the variable (it unsets and tests it) but never a value: no assignment, and no 32-hex self token anywhere
+    const tokenInArgv = /FLEET_SELF_TOKEN=/.test(argv) || /(^|[^0-9a-f])[0-9a-f]{32}([^0-9a-f]|$)/.test(argv);
+    check("tmux-fail fixture: the failing new-session ran, its argv names the seat by its mark and carries no self token",
+      paneMark.length > 0 && !tokenInArgv,
+      argv ? `${argv.length} bytes, mark ${paneMark ? "present" : "absent"}, token ${tokenInArgv ? "PRESENT" : "absent"}` : "the fake new-session never ran");
+    check("a failing tmux new-session removes the token file its line would have read",
+      tokenFile !== "" && !existsSync(tokenFile), tokenFile ? `file ${existsSync(tokenFile) ? "stays" : "gone"}` : "no token file in the argv");
+    check("a failing tmux new-session answers 503 'exited 1' and never its child output (the argv names the pane)",
       failed.status === 503 && failedText.includes("tmux new-session unavailable (exited 1)")
-        && !failedText.includes("FLEET_SELF_TOKEN") && (paneToken === "" || !failedText.includes(paneToken)),
-      `${failed.status} ${failedText.replaceAll(paneToken || "\u0000", "<token>").slice(0, 200)}`);
+        && !failedText.includes("FLEET_SELF") && (paneMark === "" || !failedText.includes(paneMark)),
+      `${failed.status} ${failedText.slice(0, 200)}`);
     await post("/api/slots/3/kill", {});
     const failKillPersisted = await waitForPersistedSlot3((row) => row === null);
     check("tmux-fail fixture: the failed occupant's kill is durable before restoring PATH",

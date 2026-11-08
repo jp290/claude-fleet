@@ -182,8 +182,12 @@ function curlPlan(woerter: string[], basis: string, stumm: boolean, nach: Nach):
 /** Liest einen Befehl des Kindes als Plan: jedes Stück ist curl an die Attrappe, echo (das Skript gibt den Text aus), true oder sleep
  *  (nichts), oder hinter einer Leitung jq (nicht ausgeführt; die Antwort kommt ganz). && und || gelten wie in der Shell, ein curl gilt
  *  als gescheitert, wenn er nicht ankommt oder mit -f einen Fehler bekommt. Alles andere: kein Plan, mit Grund. */
+// DER KOPF AUS DER STANDARDEINGABE DER SHELL (Schritt 13): Fleets Texte nennen den Self-Token als
+// `-H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)` (ohne Anführungszeichen: ein getippter Brief trägt keine), damit er in keiner Prozesszeile steht. Genau diese Form liest das Tor als
+// den Kopf, den es kennt; jede andere Prozessersetzung bleibt eine Ablehnung, und ausgeführt wird vom Kind weiterhin nichts.
+const SELF_KOPF = /-H @<\(printf (["']?)x-fleet-self-token: ?%s\1 ("?)\$FLEET_SELF_TOKEN\2\)/g;
 export function torPlan(befehl: string, basis: string): Ergebnis & { plan: Plan | null } {
-  const stuecke = zerlege(befehl);
+  const stuecke = zerlege(befehl.replace(SELF_KOPF, '-H "x-fleet-self-token: $FLEET_SELF_TOKEN"'));
   if (typeof stuecke === "string") return nein(stuecke);
   const schritte: Schritt[] = [];
   for (const s of stuecke) {

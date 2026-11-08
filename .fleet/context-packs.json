@@ -122,7 +122,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude"],
     "modes": ["read-only", "mutating", "monitoring"],
-    "estimatedBytes": 8432,
+    "estimatedBytes": 8895,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

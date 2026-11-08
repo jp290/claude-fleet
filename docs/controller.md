@@ -415,6 +415,11 @@ Make durable first: commit; put result, evidence, open work and the next act int
 subagents finish and secure their results; read your unread mail (GET /api/self/messages?unread=1) and check watches
 and open reports. Then hand over by the way the hint names.
 
+Write the handover so that its reader takes nothing for settled that is not. A point that waits for a yes from the person
+stays in it word for word as waiting until they answer; compressed, it turns into done or to do, and a successor acts
+on an answer never given. A time in it comes from the clock (date), never from a guess. Before you hand over, the
+person has the answer to their last message, in the language you speak with them: a succession is no reply.
+
 ## Kontext-Hinweis des Servers
 
 Der Tick `server.ts#tickMigrate` (nur registriert bei `FLEET_MIGRATE_PCT > 0`) stupst ausschließlich

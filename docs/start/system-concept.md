@@ -72,14 +72,15 @@ and the start brief says where Fleet sets no fence.
 - **The project's own rules.**
 - **Its notebook:** what it learned, for its successor.
 
-Knowledge is the unit that flows between people. Every pack and concept has an id, a hash and an author. Packs, roles
-and concepts are shared building blocks: any setup can use them, your own or someone else's, one seat or a
-constellation. A setup points
-to the knowledge it reads and carries its text when it travels, so a second Fleet needs nothing but the file, and the
-same pack is recognisable by its hash in every setup that uses it. Whether knowledge is personal is a property it
-carries wherever it goes, not an entry in a list: personal knowledge has a place in a shared setup, never a text, and
-whoever takes the setup fills the place with their own. A text a seat reads may be written only by someone with the
-right to write it.
+Knowledge is the unit that flows between people. Every pack and concept has an id, a hash and an author. What a seat
+reads stays lean; what Fleet knows about a text lives beside it, not in it: its history with the reason of every
+change and the text before, its evidence, who changed it. The start brief shows the text; the rest is there when a
+seat works on a text rather than with it. Packs, roles and concepts are shared building blocks: any setup can use
+them, your own or someone else's, one seat or a constellation. A setup points to the knowledge it reads and carries
+its text when it travels, so a second Fleet needs nothing but the file, and the same pack is recognisable by its hash
+in every setup that uses it. Whether knowledge is personal is a property it carries wherever it goes, not an entry in
+a list: personal knowledge has a place in a shared setup, never a text, and whoever takes the setup fills the place
+with their own. A text a seat reads may be written only by someone with the right to write it.
 
 **Agents write agents.** An agent may write setups, purposes and context packs, give its successor new stones and open
 the seats its rights allow. Everything it adds shows in the start brief as a + line with its author. Costs, anything

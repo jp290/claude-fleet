@@ -175,6 +175,12 @@ export function umfeldZeilen(teile: readonly UmfeldTeil[], cwd: string | null = 
     zeilen.push({ label: "Plugins", gruppe: "eigen", titel: titel(plugins), wert: plugins.text === null ? plugins.grund ?? "unknown" : liste(an),
       ziel: an.length ? ziel("eigen:plugins") : null });
   }
+  // YOUR OWN CLASSIFIER ENTRIES (server/klassifizierer.ts): the seat runs with them from your Claude Code settings; they stay home when you share
+  const kl = alle.get("klassifizierer-eigene");
+  if (kl?.text) {
+    const [satz = "", ...eintraege] = kl.text.split("\n");
+    zeilen.push({ label: "Classifier", gruppe: "eigen", titel: [satz, ...eintraege].join("\n"), wert: liste(eintraege.map((z) => z.replace(/^- /, ""))), ziel: ziel(eigenEinst) });
+  }
   const einst = alle.get("cc-einstellungen-eigene");
   if (einst) zeilen.push({ label: "Settings", gruppe: "eigen", titel: titel(einst),
     wert: einst.dateien?.length ? einst.dateien.map((d) => `${d.pfad} · ${kB(d.bytes)}`).join(", ") : "none", ziel: ziel(eigenEinst) });

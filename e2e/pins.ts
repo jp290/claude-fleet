@@ -1577,6 +1577,10 @@ export default function (pi) {
   // its node:fs import names readers only, and no write call stands in it. Tests are not Fleet's runtime and build their
   // ~/.claude in a temp home (server/fassung-umfeld.test.ts#welt), so *.test.ts is outside this rule.
   const SETTINGS_READER = "server/fassung-umfeld.ts";
+  // ...and ONE more reader under the same two checks (direction step 4): the person's own classifier entries are autoMode.allow in that file
+  // (server/klassifizierer.ts#nutzerKlassifizierer), read for the Fassung and the share preview; the entries a seat runs with reach its
+  // command line as --settings, never a file. The module imports fs readers only and calls no write, as the reader above.
+  const KLASSIFIZIERER_READER = "server/klassifizierer.ts";
   const FS_READERS = new Set(["readFileSync", "readdirSync", "statSync", "existsSync", "lstatSync", "realpathSync"]);
   // ...and the module that builds a start's --settings (server/weglassen.ts, a door's choice to leave plugins out) names enabledPlugins for
   // that flag only: it imports nothing from node:fs and calls no write or spawn, so the key reaches a command line and never a file.
@@ -1586,14 +1590,16 @@ export default function (pi) {
   // is this module and this name only: any other mention of settings.json there, or the same name anywhere else, still fails the pin.
   const SANDBOX_LOCK_FILE = "server/pi-zai-fence.ts";
   const naming = (file: string, line: string): boolean => /settings\.json|enabledPlugins/.test(file === SANDBOX_LOCK_FILE ? line.replaceAll("settings.json.lock", "") : line);
-  const runtimeNaming = serverU.files.filter((f) => !f.file.endsWith(".test.ts") && f.file !== SETTINGS_READER && f.file !== LINE_BUILDER)
+  const runtimeNaming = serverU.files.filter((f) => !f.file.endsWith(".test.ts") && f.file !== SETTINGS_READER && f.file !== KLASSIFIZIERER_READER && f.file !== LINE_BUILDER)
     .flatMap((f) => f.text.split("\n").filter((l) => !l.trim().startsWith("//") && naming(f.file, l))
       .map((l) => `${f.file}: ${l.trim().slice(0, 80)}`));
-  const reader = serverU.module(SETTINGS_READER);
-  const readerFs = [...reader.matchAll(/^import \{([^}]*)\} from "node:fs(?:\/promises)?";/gm)]
+  const reader = serverU.module(SETTINGS_READER), klReader = serverU.module(KLASSIFIZIERER_READER);
+  const fsOf = (mod: string): string[] => [...mod.matchAll(/^import \{([^}]*)\} from "node:fs(?:\/promises)?";/gm)]
     .flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
+  const readerFs = fsOf(reader), klReaderFs = fsOf(klReader);
   const WRITE_CALL = /\b(write\w*|append\w*|rename\w*|copyFile\w*|unlink\w*|rm\w*|mkdir\w*|truncate\w*|symlink\w*|createWriteStream|Bun\.write|spawn\w*|child_process)\b/;
   const readerWrites = reader.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
+  const klReaderWrites = klReader.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
   const builder = serverU.module(LINE_BUILDER);
   const builderFs = builder.split("\n").filter((l) => /from "(node:)?fs(\/promises)?"|require\(|import\(/.test(l));
   const builderWrites = builder.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
@@ -1602,6 +1608,9 @@ export default function (pi) {
   pin("Fleet writes no global plugin settings: the Fassung reader imports only fs readers and calls no write",
     reader !== "" && readerFs.every((n) => FS_READERS.has(n)) && readerWrites.length === 0,
     JSON.stringify({ fs: readerFs, writes: readerWrites.map((l) => l.trim().slice(0, 80)) }));
+  pin("Fleet writes no global plugin settings: the classifier reader imports only fs readers and calls no write",
+    klReader !== "" && klReaderFs.every((n) => FS_READERS.has(n)) && klReaderWrites.length === 0,
+    JSON.stringify({ fs: klReaderFs, writes: klReaderWrites.map((l) => l.trim().slice(0, 80)) }));
   pin("Fleet writes no global plugin settings: the start-line builder imports no fs and calls no write",
     builder !== "" && builderFs.length === 0 && builderWrites.length === 0,
     JSON.stringify({ fs: builderFs.map((l) => l.trim().slice(0, 80)), writes: builderWrites.map((l) => l.trim().slice(0, 80)) }));

@@ -21,6 +21,7 @@ import { rechteAus, type RechtId } from "../session-rechte";
 import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
 import { kanon, type Fassung } from "./fassung";
 import { weiterAlsManual } from "./eigenes-setup";
+import { klassifiziererDerTuer } from "./klassifizierer";
 
 export const AGENTEN_DATEI = "agenten.json";
 export const AGENTEN_ROUTE = "/api/agenten";
@@ -29,7 +30,7 @@ export const MAX_AGENTEN = 100;
 
 /** Die Wahlen, die jede Tür liest, mit ihrem Türnamen. */
 export const WAHL_FELDER = ["harness", "model", "effort", "permissionMode", "rechte", "tools", "weglassen", "bibliothek", "konzepte", "notizbuch",
-  "remote", "autoModeEnvironment", "schwelle"] as const;
+  "remote", "autoModeEnvironment", "schwelle", "klassifizierer"] as const;
 /** Bezüge auf einen Ort dieser Fleet: ein Profil oder eine Position des Fensters, oder die Rolle (nur die Orchestratorin ist eingebaut). */
 export const BEZUG_FELDER = ["profil", "sitz", "rolle"] as const;
 export type WahlFeld = (typeof WAHL_FELDER)[number] | (typeof BEZUG_FELDER)[number];
@@ -80,6 +81,8 @@ export interface Agent {
   readonly ziel?: string;
   readonly ordner?: { readonly hint: string | null };
   readonly erbeten?: Readonly<Record<string, unknown>>;
+  /** die Einträge für den Klassifizierer, die die Datei erbat (server/klassifizierer.ts): ein Sitz startet ohne sie, bis die Person sie im Fenster gibt */
+  readonly klassifiziererErbeten?: readonly string[];
   readonly am: number;
   readonly hash: string;
 }
@@ -114,14 +117,17 @@ export function wahlenSauber(w: Wahlen): Wahlen {
 /** Ein Ordner-Hinweis reist nur als relativer Pfad ohne `..`: ein Pfad dieser Maschine gehört nicht in eine Datei, die hinausgeht. */
 export const relativerHinweis = (h: string): boolean => h.length > 0 && h.length <= 200 && !/^[/\\~]|^[A-Za-z]:|\0/.test(h) && !h.split(/[/\\]/).includes("..");
 /** Was ein Agent über Wahlen und Zweck hinaus trägt; nur was da ist, geht in den Hash ein, so behalten alle Agenten ohne diese Felder ihren Hash. */
-export interface AgentMit { readonly ziel?: string; readonly ordner?: { readonly hint: string | null }; readonly erbeten?: Readonly<Record<string, unknown>> }
+export interface AgentMit { readonly ziel?: string; readonly ordner?: { readonly hint: string | null }; readonly erbeten?: Readonly<Record<string, unknown>>;
+  /** die Einträge für den Klassifizierer, die eine Datei erbat und hier noch nicht gegeben sind (server/klassifizierer.ts): die Person gibt sie im Fenster wie Rechte */
+  readonly klassifiziererErbeten?: readonly string[] }
 export const agentHash = (wahlen: Wahlen, agentMd: AgentMdTeil | null, mit: AgentMit = {}): string =>
   sha(JSON.stringify(kanon({ wahlen: wahlenSauber(wahlen), agentMd,
-    ...(mit.ziel !== undefined ? { ziel: mit.ziel } : {}), ...(mit.ordner ? { ordner: mit.ordner } : {}), ...(mit.erbeten ? { erbeten: mit.erbeten } : {}) })));
+    ...(mit.ziel !== undefined ? { ziel: mit.ziel } : {}), ...(mit.ordner ? { ordner: mit.ordner } : {}), ...(mit.erbeten ? { erbeten: mit.erbeten } : {}),
+    ...(mit.klassifiziererErbeten?.length ? { klassifiziererErbeten: mit.klassifiziererErbeten } : {}) })));
 /** Die drei Felder aus einem Eingang (Speicher oder Import), geprüft: ein Satz, wenn eines nicht lesbar ist. */
 export function agentMitAus(v: unknown): AgentMit | string {
   const r = rec(v) ?? {};
-  const out: { ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown> } = {};
+  const out: { ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown>; klassifiziererErbeten?: string[] } = {};
   if (r.ziel !== undefined && r.ziel !== null) {
     if (typeof r.ziel !== "string" || !r.ziel.trim() || r.ziel.length > 8000) return "ziel is text of 1 to 8000 characters";
     out.ziel = r.ziel;
@@ -137,9 +143,13 @@ export function agentMitAus(v: unknown): AgentMit | string {
     if (!norm) return "erbeten is the rights as a file asks for them";
     out.erbeten = { ...norm };
   }
+  const ke = klassifiziererDerTuer(r.klassifiziererErbeten);
+  if (!ke.ok) return `klassifiziererErbeten: ${ke.error}`;
+  if (ke.wahl) out.klassifiziererErbeten = ke.wahl;
   return out;
 }
-const mitVon = (a: AgentMit): AgentMit => ({ ...(a.ziel !== undefined ? { ziel: a.ziel } : {}), ...(a.ordner ? { ordner: a.ordner } : {}), ...(a.erbeten ? { erbeten: a.erbeten } : {}) });
+const mitVon = (a: AgentMit): AgentMit => ({ ...(a.ziel !== undefined ? { ziel: a.ziel } : {}), ...(a.ordner ? { ordner: a.ordner } : {}), ...(a.erbeten ? { erbeten: a.erbeten } : {}),
+  ...(a.klassifiziererErbeten?.length ? { klassifiziererErbeten: a.klassifiziererErbeten } : {}) });
 /** DIE KETTE IST EINE REINE REGEL (Schritt 3, Runde 3): ein Import (und eine Kopie) legt die Herkunft ab; ein Export rechnet
  *  aus ihr und dem aktuellen Körper, was „derived from“ sagt. Kein Speichern schreibt einen Link, kein Export schreibt etwas. */
 export interface Herkunft {
@@ -276,6 +286,13 @@ export function eigenerAgent(eingang: unknown, pruefe: WahlenPruefung, vergeben:
     const gedeckelt = rechteAus(wahlen.rechte);
     if (gedeckelt) wahlen.rechte = rechteGedeckelt(gedeckelt, herkunft.sitzRechte).rechte;
   }
+  // DIE EINTRÄGE FÜR DEN KLASSIFIZIERER SETZT NUR DIE HAND DER PERSON (server/klassifizierer.ts): eine Session, die speichert oder kopiert, trägt keinen
+  if (herkunft.vonSitz !== undefined) delete wahlen.klassifizierer;
+  else if (wahlen.klassifizierer !== undefined) {
+    const k = klassifiziererDerTuer(wahlen.klassifizierer);
+    if (!k.ok) return k.error;
+    if (k.wahl) wahlen.klassifizierer = k.wahl; else delete wahlen.klassifizierer;
+  }
   const { sitzRechte: _sitzRechte, packHashes: roh, mit: mitRoh, ...marken } = herkunft; // die Rechte der Speichernden gelten nur hier, sie gehören nicht zum Agenten
   // ein Hash gilt nur für eine Kennung, die die Liste dieses Agenten wirklich wählt
   const liste = Array.isArray(wahlen.bibliothek) ? wahlen.bibliothek : [];
@@ -317,6 +334,13 @@ export function kopie(original: AgentAnsicht, aenderung: unknown, pruefe: Wahlen
 /** Hat eine Änderung den Modus anders gesetzt als er stand (`gesetzt`: das Feld stand in der Änderung; null nimmt die Wahl weg)? Ohne das Feld: nein. */
 function modusGeaendert(alt: unknown, neu: unknown, gesetzt: boolean): boolean {
   return gesetzt && (alt ?? null) !== (neu ?? null);
+}
+/** Hat eine Änderung (`wahlen` der PUT-Tür) die Einträge für den Klassifizierer anders gesetzt als sie standen? Ohne das Feld: nein. */
+function klassifiziererGeaendert(alt: unknown, wahlen: unknown): boolean {
+  const w = rec(wahlen);
+  if (!w || !("klassifizierer" in w)) return false;
+  const n = klassifiziererDerTuer(w.klassifizierer), v = klassifiziererDerTuer(alt);
+  return JSON.stringify(v.ok ? v.wahl : null) !== JSON.stringify(n.ok ? n.wahl : null);
 }
 /** Hat eine Änderung (`wahlen` der PUT-Tür) die Rechte des Agenten anders gesetzt als sie standen? Ohne `wahlen` oder ohne `rechte` darin: nein. */
 function rechteGeaendert(alt: unknown, wahlen: unknown): boolean {
@@ -483,6 +507,8 @@ export interface SlotWahlen {
   readonly harness: string | null; readonly model: string | null; readonly effort: string | null; readonly permissionMode: string | null;
   readonly rechte: unknown; readonly tools: readonly string[] | null; readonly weglassen: unknown; readonly bibliothek: boolean | readonly string[] | null;
   readonly notizbuchWahl: string | null; readonly remote: boolean; readonly autoModeEnvironment: boolean | null; readonly schwelle: number | null;
+  /** die Einträge für den Klassifizierer, mit denen der Slot startete (Slot.klassifizierer); speichert eine Session, fallen sie weg (eigenerAgent) */
+  readonly klassifizierer?: readonly string[] | null;
   readonly agentMd: AgentMd | null; readonly sitz: { konst: string; pos: string } | null; readonly rolle: string | null;
   readonly packMcp: readonly string[]; readonly worktree: boolean;
   /** der Sitz kam aus einer fremden Datei (ein Agent fremder Herkunft oder eine importierte Konstellation): was daraus gespeichert wird, bleibt fremd */
@@ -506,7 +532,8 @@ export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel
   }
   const wahlen = wahlenSauber({ harness: s.harness, model: s.model, effort: s.effort, permissionMode: s.permissionMode, rechte: (s.rechte as { nurMarke?: true } | null)?.nurMarke ? null : s.rechte,
     tools: s.tools, weglassen: s.weglassen, bibliothek, notizbuch: s.notizbuchWahl, remote: s.remote || null,
-    autoModeEnvironment: s.autoModeEnvironment, schwelle: s.schwelle, sitz: s.sitz ? `${s.sitz.konst}/${s.sitz.pos}` : null, rolle: s.rolle });
+    autoModeEnvironment: s.autoModeEnvironment, schwelle: s.schwelle, klassifizierer: s.klassifizierer?.length ? [...s.klassifizierer] : null,
+    sitz: s.sitz ? `${s.sitz.konst}/${s.sitz.pos}` : null, rolle: s.rolle });
   let agentMd = s.agentMd && !s.sitz ? { titel: s.agentMd.titel, text: s.agentMd.text, profil: s.agentMd.profil } : null;
   if (s.selbstZweck && !s.sitz) {
     agentMd = agentMd ? { ...agentMd, text: `${agentMd.text}\n\n${s.selbstZweck}` } : { titel: "Purpose", text: s.selbstZweck, profil: "" };
@@ -522,7 +549,9 @@ export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel
 export function agentDatei(a: AgentAnsicht): { datei: Record<string, unknown>; hinweise: string[] } | string {
   if (a.wahlen.sitz !== undefined) return `agent „${a.id}“ is a seat of a constellation — share it with its constellation (GET /api/k15/konst/<id>/datei)`;
   if (a.wahlen.rolle !== undefined) return `agent „${a.id}“ is a role of this Fleet — a file never carries a role`;
-  const { profil: _p, ...wahlen } = a.wahlen;
+  const { profil: _p, ...gewaehlt } = a.wahlen;
+  // was die Datei erbat und hier nicht gegeben wurde, reist weiter, wie sie es schrieb (wie die Rechte einer Setup-Datei)
+  const wahlen = gewaehlt.klassifizierer === undefined && a.klassifiziererErbeten?.length ? { ...gewaehlt, klassifizierer: [...a.klassifiziererErbeten] } : gewaehlt;
   const datei: Record<string, unknown> = { format: AGENT_FORMAT, name: a.name, wahlen,
     // der Name der Agent-MD reist mit: er steht im Systemprompt, also im Hash; ein Import behält ihn, wo er frei ist
     ...(a.agentMd ? { agentMd: { titel: a.agentMd.titel, text: a.agentMd.text, profil: a.agentMd.profil } } : {}),
@@ -557,12 +586,16 @@ export function agentAusDatei(datei: unknown, ueber: unknown, pruefe: WahlenPrue
   const recht = wahlen.rechte === undefined ? null : rechteAus(wahlen.rechte);
   if (wahlen.rechte !== undefined && !recht) return "the rechte of the file are not readable";
   const deckel = recht ? rechteGedeckelt(recht) : null;
+  // EINE DATEI GIBT KEINE EINTRÄGE FÜR DEN KLASSIFIZIERER: sie erbittet sie, und die Person gibt sie im Fenster (server/klassifizierer.ts)
+  const kl = klassifiziererDerTuer(wahlen.klassifizierer);
+  if (!kl.ok) return kl.error;
+  delete wahlen.klassifizierer;
   const u = rec(ueber) ?? {};
   // „copy of“ der Datei nennt ein Original der anderen Fleet; hier zählt, wovon der Import abgeleitet ist
   const a = eigenerAgent({ id: u.id, name: typeof u.name === "string" ? u.name : d.name, wahlen: { ...wahlen, ...(deckel ? { rechte: deckel.rechte } : {}) },
     agentMd: md ? { titel: md.titel, text: md.text, ...(typeof md.profil === "string" && !profileHier.includes(md.profil) ? { profil: md.profil } : {}) } : null },
-  pruefe, vergeben, am, { abgeleitetVon: d.abgeleitetVon, importiert: true });
-  return typeof a === "string" ? a : { agent: a, gedeckelt: deckel?.gedeckelt ?? [] };
+  pruefe, vergeben, am, { abgeleitetVon: d.abgeleitetVon, importiert: true, ...(kl.wahl ? { mit: { klassifiziererErbeten: kl.wahl } } : {}) });
+  return typeof a === "string" ? a : { agent: a, gedeckelt: [...(deckel?.gedeckelt ?? []), ...(kl.wahl ? ["klassifizierer"] : [])] };
 }
 
 // WAS DER ORT DAZUGIBT (für das Startfenster: „hier dazu · Fleets Repo“): derselbe Agent startet in Fleets Repo mit mehr als in einem fremden.
@@ -679,7 +712,8 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     if (typeof a === "string") return antwort({ error: a }, 400);
     schreibAgenten(q.dir, [...eigene, a]);
     // DIE SELF-TÜR LEGT IHREN DECKEL DARÜBER (nichtVomOwner): die Antwort nennt, was er sperrte, wie es der Import tut
-    const gedeckelt = q.vonSitz === undefined ? [] : deckelDerWahl((rec(eingang)?.wahlen as Wahlen | undefined)?.rechte, q.sitzRechte);
+    const gedeckelt = q.vonSitz === undefined ? [] : [...deckelDerWahl((rec(eingang)?.wahlen as Wahlen | undefined)?.rechte, q.sitzRechte),
+      ...((rec(eingang)?.wahlen as Wahlen | undefined)?.klassifizierer !== undefined ? ["klassifizierer"] : [])];
     return antwort({ agent: eigeneAnsicht(a), ...(mitgenommen.length ? { mitgenommen } : {}), ...(nichtGetragen.length ? { nichtGetragen } : {}), ...(gedeckelt.length ? { gedeckelt } : {}) }, 201);
   }
   if (rest.length === 1 && rest[0] === "import" && req.method === "POST") {
@@ -708,7 +742,8 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
         ...(a.vorlage && q.vonSitz === undefined ? { vorlage: a.vorlage } : {}), ...(a.fremd ? { fremd: true as const } : {}),
         ...(a.fragtErst && (q.vonSitz !== undefined || !modusGeaendert(a.wahlen.permissionMode, rec(body?.wahlen)?.permissionMode, !!rec(body?.wahlen) && "permissionMode" in rec(body?.wahlen)!)) ? { fragtErst: true as const } : {}),
         // erste Nachricht und Ordner-Hinweis bleiben; was die Datei erbat, bleibt, bis die Person die Rechte ändert (gibt sie, ist es erfüllt)
-        mit: { ...mitVon(a), ...(a.erbeten && !rechteGeaendert(a.wahlen.rechte, body?.wahlen) ? {} : { erbeten: undefined }) } });
+        mit: { ...mitVon(a), ...(a.erbeten && !rechteGeaendert(a.wahlen.rechte, body?.wahlen) ? {} : { erbeten: undefined }),
+          ...(a.klassifiziererErbeten && !klassifiziererGeaendert(a.wahlen.klassifizierer, body?.wahlen) ? {} : { klassifiziererErbeten: undefined }) } });
     if (typeof neu === "string") return antwort({ error: neu }, 400);
     // ein Speichern ändert nur den Körper; die abgelegte Herkunft bleibt, bis ein Import oder eine Kopie sie ersetzt
     schreibAgenten(q.dir, eigene.map((x) => x.id === a.id ? neu : x));

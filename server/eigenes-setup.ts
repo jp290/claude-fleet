@@ -122,6 +122,8 @@ export interface EigenesSetupWahl {
   readonly purpose?: boolean;
   readonly bibliothek: boolean | readonly string[]; readonly notizbuch: "aus" | "branch" | null; readonly remote: boolean; readonly packMcp: readonly string[];
   readonly autoModeEnvironment: boolean; readonly tools: readonly string[] | null;
+  /** die Einträge der Person für den Klassifizierer, die die Tür wählte (server/klassifizierer.ts) */
+  readonly klassifizierer?: readonly string[] | null;
 }
 
 /** Je Zugabe eine Zeile, in der Reihenfolge der Türfelder; leer = nichts gewählt. Rein. */
@@ -139,6 +141,7 @@ export function eigenesSetupGewaehlt(o: EigenesSetupWahl): string[] {
     o.remote ? "remote: on" : null,
     o.packMcp.length ? `mcp: ${o.packMcp.join(", ")}` : null,
     o.autoModeEnvironment ? "autoModeEnvironment: on" : null,
+    o.klassifizierer?.length ? `klassifizierer: ${o.klassifizierer.length === 1 ? "1 entry" : `${o.klassifizierer.length} entries`}` : null,
   ].filter((z): z is string => z !== null);
 }
 

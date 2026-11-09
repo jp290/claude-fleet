@@ -26,7 +26,19 @@ export const PERMISSION_MODE: Readonly<Record<ClaudeStartRole, ClaudePermissionM
 
 // the brief sentence every auto session reads at its start (befunde/18 §3.2)
 export const AUTO_MODE_BRIEF = "AUTO-MODE: You run in auto mode. When the classifier blocks an action, that is an answer: "
-  + "don't work around it and don't repeat it unchanged. If your task depends on it, tell your lead and give the reason for the block.";
+  + "don't work around it and don't repeat it unchanged. If your task depends on it, tell your lead and give the reason for the block. "
+  // the known cases, and the person's step for each (direction step 4): a lane and a MAIN borrow it, a seat also has it as a skill
+  + "The cases Fleet knows, and the person's step for each: GET /api/self/context/classifier-in-fleet.";
+
+// THE SENTENCE FOLLOWS THE MODE THE LINE REALLY SETS (Mängel 144): a door's choice (manual, plan …) beats the role's auto, so a seat
+// started in manual never reads "You run in auto mode". `mode` is the --permission-mode of the line (server.ts#startMode), null = none.
+// agentCmd and the Fassung (fassungFleetStart) read this one.
+export const autoModeZeile = (mode: string | null): string | null => mode === "auto" ? AUTO_MODE_BRIEF : null;
+// A SEAT IN ITS OWN SETUP reads no AUTO-MODE brief (its line stays the person's own), but in auto it meets the same classifier: one pointer
+// to the known cases, through the door every seat has (checker step 4 round 2, D3: a seat with its own or no library had no way to them)
+export const KLASSIFIZIERER_ZEIGER = "AUTO-MODE: When the classifier blocks an act in Fleet, GET /api/self/context/classifier-in-fleet names "
+  + "the known cases, what to do instead and, for each, the step only the person can take.";
+export const eigenAutoZeile = (mode: string | null): string | null => mode === "auto" ? KLASSIFIZIERER_ZEIGER : null;
 
 export interface StartFacts {
   role: ClaudeStartRole;
@@ -71,10 +83,6 @@ export const MCP_CONFIG_KEINE = "--mcp-config keine";
 
 export const REAL_SEAT_DENY: readonly string[] = ["Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"];
 
-// THE AUTO-MODE LINE FOLLOWS THE MODE ON THE LINE (Mangel 144): a mode chosen at the door wins over the role's, and only a seat that
-// really runs in auto mode reads the sentence about its classifier. agentCmd and the Fassung (fassungFleetStart) read this one.
-export const autoModeZeile = (mode: string | null): string | null => mode === "auto" ? AUTO_MODE_BRIEF : null;
-
 export function startAspects(f: StartFacts, template: readonly string[] = AUTOMODE_ENVIRONMENT): StartAspects {
   const mode: ClaudePermissionMode = f.noBypass ? "auto" : PERMISSION_MODE[f.role];
   return {
@@ -82,7 +90,7 @@ export function startAspects(f: StartFacts, template: readonly string[] = AUTOMO
     settings: { autoMode: { environment: fillEnvironment(template, f) },
       ...(f.handoverOn ? { autoCompactEnabled: false as const } : {}),
       ...(f.noBypass ? { permissions: { deny: [...REAL_SEAT_DENY] } } : {}) },
-    briefLine: mode === "auto" ? AUTO_MODE_BRIEF : null,
+    briefLine: autoModeZeile(mode),
   };
 }
 

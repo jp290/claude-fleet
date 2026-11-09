@@ -20,12 +20,12 @@ describe("Ausleihen wie ein Sitz", () => {
     const f = fixture();
     schreibEigenenPack(f.state, { id: "your-own-agent", useWhen: "When you build your own agent.", text: "# Your own agent\n\nEin eigener Pack der Probe." }, "test");
     // f.repo ist ein eigenes git-Repo ohne Fleet: der Sitz in Slot 2 arbeitet in einem fremden Ordner
-    await life(f, [post("/api/slots/6/open", { cwd: f.repo, label: "Orchestratorin" }), post("/api/slots/4/open", { cwd: f.repo, label: "Orchestrator (Opus)" }),
+    await life(f, [post("/api/slots/6/open", { cwd: f.repo, label: "Orchestratorin" }),
       post("/api/slots/7/open", { cwd: f.repo, label: "⚙ steward" }), post("/api/slots/2/open", { cwd: f.repo, label: "Frei" }), "save"]);
-    const [fleets, eigen, fremd, gedaechtnis, unbekannt, opus, steward] = await life(f, [
+    const [fleets, eigen, fremd, gedaechtnis, unbekannt, steward] = await life(f, [
       als(f, 6, "/api/self/context/making-a-pack"), als(f, 6, "/api/self/context/your-own-agent"),
       als(f, 2, "/api/self/context/making-a-pack"), als(f, 6, "/api/self/memory"), als(f, 6, "/api/self/context/what-a-session-gets"),
-      als(f, 4, "/api/self/context/making-a-pack"), als(f, 7, "/api/self/context/making-a-pack")]);
+      als(f, 7, "/api/self/context/making-a-pack")]);
     expect([fleets?.status, fleets?.body.origin]).toEqual([200, "fleet-manifest"]);
     expect(JSON.stringify(fleets?.body.sources)).toContain("# Making a pack");
     expect([eigen?.status, eigen?.body.origin]).toEqual([200, "own-pack"]);
@@ -34,8 +34,12 @@ describe("Ausleihen wie ein Sitz", () => {
     expect(JSON.stringify(fremd?.body.sources)).toContain("# Making a pack");
     expect([gedaechtnis?.status, gedaechtnis?.body.refusal]).toEqual([409, "no-scope"]);
     expect([unbekannt?.status, unbekannt?.body.refusal]).toEqual([404, "unknown-id"]);
-    // die andere Schreibweise ihres Etiketts ist dieselbe Rolle; der Steward ist eine andere Rolle und leiht weiter nicht wie ein Sitz
-    expect([opus?.status, opus?.body.origin]).toEqual([200, "fleet-manifest"]);
+    // der Steward ist eine andere Rolle und leiht weiter nicht wie ein Sitz
     expect([steward?.status, steward?.body.refusal]).toEqual([409, "no-scope"]);
+    // die andere Schreibweise ihres Etiketts ist dieselbe Rolle; eine Rolle hat einen Träger (Mängel 196), also in einer eigenen Fleet
+    const g = fixture();
+    await life(g, [post("/api/slots/4/open", { cwd: g.repo, label: "Orchestrator (Opus)" }), "save"]);
+    const [opus] = await life(g, [als(g, 4, "/api/self/context/making-a-pack")]);
+    expect([opus?.status, opus?.body.origin]).toEqual([200, "fleet-manifest"]);
   }, LIFE_DEADLINE_MS * 2);
 });

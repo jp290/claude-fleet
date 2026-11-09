@@ -115,11 +115,15 @@ export function branchTestkit() {
     return { repo, state, token: `owner-${process.pid}-${fixtures}`, sock, suiteLock: join(state, "suite-lock") };
   }
   // `extra`: Umgebung nur für dieses Leben, etwa ein Tier-2-Audit-Befehl (FLEET_POSTLAND_AUDIT_CMD)
+  let lives = 0;
   async function life(f: Fixture, steps: unknown[], extra: Record<string, string> = {}): Promise<Answer[]> {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env))
       if (value !== undefined && !key.startsWith("FLEET_") && key !== "CLAUDE_CONFIG_DIR") env[key] = value;
-    const proc = Bun.spawn([process.execPath, DRIVE, JSON.stringify(steps)], { cwd: f.state, stdout: "pipe", stderr: "pipe",
+    // the steps go as a file: Linux caps one argv string at 128 KiB (MAX_ARG_STRLEN), and a shared agent with its packs is larger (E2BIG on the workhorse)
+    const stepsFile = join(f.state, `steps-${++lives}.json`);
+    writeFileSync(stepsFile, JSON.stringify(steps));
+    const proc = Bun.spawn([process.execPath, DRIVE, `@${stepsFile}`], { cwd: f.state, stdout: "pipe", stderr: "pipe",
       env: { ...env, FLEET_HOST: "127.0.0.1", FLEET_PORT: String(freePort()), FLEET_SOCK: f.sock, TMUX_TMPDIR: SOCKETS, FLEET_CMD: "claude", HOME: KIT_HOME,
         PATH: PANE_PATH, FLEET_CLAUDE_PROJECTS_DIR: PROJECTS, FLEET_STATE_DIR: f.state, FLEET_TOKEN: f.token, FLEET_DISPATCH_REPO: f.repo,
         FLEET_SUITE_LOCK: f.suiteLock,

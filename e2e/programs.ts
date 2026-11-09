@@ -4770,7 +4770,20 @@ export async function run(ctx: Ctx): Promise<void> {
       && broken.error.includes(`from ${kind} must contain exactly kind, slot, openedAt`), JSON.stringify(broken));
   }
   const secondOrch = (await sessions()).slots.find((x) => !x.cwd)?.id ?? 0;
-  const secondOpen = await post(`/api/slots/${secondOrch}/open`, { cwd: REPO, label: "🎛 second receiver" });
+  // A SECOND HOLDER: the open door refuses it and names the holder (Mängel 196); the ambiguous binding can still come from older stored
+  // state, so the seat opens under a plain label and its row gets the role's label there, read again at a restart
+  const refusedOpen = await post(`/api/slots/${secondOrch}/open`, { cwd: REPO, label: "🎛 second receiver" });
+  const refusedBody = await refusedOpen.json().catch(() => null) as { holder?: number } | null;
+  check("A second Orchestrator open is refused and names the holder's slot",
+    refusedOpen.status === 409 && refusedBody?.holder === orchFree, `open=${refusedOpen.status} ${JSON.stringify(refusedBody)}`);
+  const plainOpen = await post(`/api/slots/${secondOrch}/open`, { cwd: REPO, label: "second receiver" });
+  await stopSrv();
+  const olderState = readState();
+  const olderRow = (olderState.slots as Record<string, { label?: string | null }> | undefined)?.[String(secondOrch)];
+  if (olderRow) olderRow.label = "🎛 second receiver";
+  writeFileSync(`${ROOT}/fleet.json`, JSON.stringify(olderState, null, 2), { mode: 0o600 });
+  await restartSrv();
+  const secondOpen = { ok: plainOpen.ok && !!olderRow, status: plainOpen.status };
   const ambiguousOrchView = await selfMessages(slotToken(orchFree));
   const ambiguousOrchSend = await selfSend(slotToken(orchFree), { to: orchAddress,
     payload: { kind: "text", text: "ambiguous role stays refused" }, idempotencyKey: "ambiguous-orchestrator" });

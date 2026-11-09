@@ -359,7 +359,10 @@ stand-in (siehe den Kopf von `testinstanz.sh`). Im Modus `snapshot` heißt der S
 `cat`: `true` endet sofort, die Pane fällt auf die Shell zurück, und jede Zustellung stünde dort
 als „command not found“ — die Instanz sähe kaputt aus. `cat` liest das tty und gibt Eingefügtes
 als Text wieder, es führt nichts aus. Die State-Datei trägt den Token nicht — der
-bleibt in `.testinstanz.token`, und `list` druckt die URL OHNE Token.
+bleibt in `.testinstanz.token`, und `list` druckt die URL OHNE Token. Die Instanz lauscht auf der
+Tailscale-Adresse der Maschine (`testinstanz.sh#ti_addr`), nicht auf 127.0.0.1, auf die sie nur ohne
+Tailscale zurückfällt: Wer ihre Türen per Skript ruft, auch die Self-Tür eines Sitzes der Instanz, nimmt
+Host und Port aus der URL, die `up` oder `list` druckt.
 
 Von einem anderen Gerät kommt der Owner an den Link über das Board: in Info → Arbeitsorte steht
 unter dem Worktree jeder laufenden Instanz die Zeile `Testinstanz läuft bis …` mit `Öffnen`

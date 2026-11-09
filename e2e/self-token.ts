@@ -2451,11 +2451,23 @@ async function memoryDoor(): Promise<void> {
       JSON.stringify(restoredMain));
     check("position fixture: the second Orchestrator slot is free before opening",
       !readState().slots["9"]?.cwd, JSON.stringify(readState().slots["9"] ?? null));
+    // A SECOND HOLDER: every door refuses it (Mängel 196), naming the holder; the ambiguous state can still come from older stored state,
+    // so the fixture writes it there and boots, and the MAIN's receiver is judged on that
     const secondOrchestrator = await opost("/api/slots/9/open", { cwd: rA, label: "🎛 Orchestrator (second)" });
-    check("position fixture: a second labelled Orchestrator occupies a distinct live slot",
-      secondOrchestrator.ok && !!readState().slots["9"]?.cwd
-        && !readState().slots["9"]?.worktree && !readState().slots["5"]?.worktree,
-      `open=${secondOrchestrator.status}`);
+    const secondBody = await secondOrchestrator.json().catch(() => null) as { holder?: number } | null;
+    check("position fixture: the door refuses a second labelled Orchestrator and names the holder's slot",
+      secondOrchestrator.status === 409 && secondBody?.holder === 5 && !readState().slots["9"]?.cwd,
+      `open=${secondOrchestrator.status} ${JSON.stringify(secondBody)}`);
+    await memStop(i);
+    const olderState = structuredClone(positionBaseline);
+    olderState.slots["9"] = { ...olderState.slots["5"]!, label: "🎛 Orchestrator (second)", openedAt: (olderState.slots["5"]!.openedAt ?? 0) + 1,
+      selfToken: randomBytes(24).toString("hex") } as MemSlotRow;
+    delete (olderState.slots["9"] as Record<string, unknown>).sessionId;
+    writeFileSync(`${dir}/fleet.json`, JSON.stringify(olderState, null, 2), { mode: 0o600 });
+    check("position fixture: older state with a second labelled Orchestrator boots", await memBoot(i), i.log.slice(-300));
+    check("position fixture: a second labelled Orchestrator from older state occupies a distinct live slot",
+      !!readState().slots["9"]?.cwd && !readState().slots["9"]?.worktree && !readState().slots["5"]?.worktree,
+      JSON.stringify(readState().slots["9"] ?? null).slice(0, 200));
     const ambiguousMainRes = await getPosition(mainTok[0]!);
     const ambiguousMain = ((await ambiguousMainRes.json()) as { position: Position }).position;
     check("GET /api/self position: two non-lane Orchestrator-labelled slots leave the MAIN receiver null",

@@ -55,6 +55,17 @@ export function ohneOwnerRechte(r: Rechte | null): Rechte | null {
 export type RechtRolle = "orchestrator" | "program-main" | "lane" | "steward" | "generic";
 export const RECHT_ROLLEN: readonly RechtRolle[] = ["orchestrator", "program-main", "lane", "steward"];
 
+// DAS ÜBERGABERECHT TRÄGT JEDES BUNDEL FLEETS, AUCH `buendel: "none"`, AUSSER DEM STEWARD (FALTE S5; Richtung Schritt 4; Orchestratorin 8.11.):
+// ein Sitz, der sich nicht übergeben darf, läuft voll und verliert Arbeit; wer einen Sitz enden lassen will, hat `retire`. Übergabe ist keine
+// Macht über andere: der Nachfolger startet an derselben Stelle mit denselben Grenzen. Ein Recht bleibt es trotzdem. Der Steward ist eine
+// stehende Rolle, die nicht wandert: er trägt das Recht nicht, so sagen Zeile, GET /api/self und Tür dasselbe (missingRight).
+export const UEBERGABE_RECHT: RechtId = "text.handover";
+const uebergabeFuer = (rollen: readonly RechtRolle[]): RechtId[] => rollen.includes("steward") ? [] : [UEBERGABE_RECHT];
+// ...auch nicht, wenn er zugleich eine Lane ist (deren Bundel es trägt) oder der Owner es ihm zusagte (Prüfer Runde 5, D6): die Tür weist ihn
+// als stehende Rolle ab, also führt es kein Bundel und keine Zusage als wirksam
+const ohneUebergabeDesStewards = (ids: readonly RechtId[], rollen: readonly RechtRolle[]): RechtId[] =>
+  rollen.includes("steward") ? ids.filter((x) => x !== UEBERGABE_RECHT) : [...ids];
+
 // Jede Zelle stammt aus einer Prüfung, die heute schon an der Tür steht; die Matrix in
 // server/rechte-tueren.test.ts hält sie fest. Nichts, was eine Rolle heute tut, fehlt hier.
 export const ROLLEN_BUENDEL: Readonly<Record<RechtRolle, readonly RechtId[]>> = {
@@ -66,44 +77,46 @@ export const ROLLEN_BUENDEL: Readonly<Record<RechtRolle, readonly RechtId[]>> = 
   generic: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation"],
 };
 
-// Das Rollenbundel eines Sitzes: `none` ersetzt es (nur der Owner wählt ihn beim Öffnen), sonst die Vereinigung
-// aller Ansprüche. Ein Sitz ohne Anspruch ist generic, genau wie server.ts#isSeat ihn liest.
+// Das Rollenbundel eines Sitzes: `none` ersetzt es bis auf das Übergaberecht, das kein Bundel außer dem des Stewards verliert (Owner-Korrektur
+// kein-brief-verbietet-uebergabe; Richtung Schritt 4, Entwurf rechte.md 1), sonst die Vereinigung aller Ansprüche.
+// Ein Sitz ohne Anspruch ist generic, genau wie server.ts#isSeat ihn liest.
 export function buendelFuer(rollen: readonly RechtRolle[], rechte: Rechte | null | undefined): RechtId[] {
-  if (rechte?.buendel === "none") return [];
+  if (rechte?.buendel === "none") return uebergabeFuer(rollen);
   const claims = rollen.length ? rollen : ["generic" as const];
-  return [...new Set(claims.flatMap((r) => ROLLEN_BUENDEL[r]))];
+  return ohneUebergabeDesStewards([...new Set(claims.flatMap((r) => ROLLEN_BUENDEL[r]))], rollen);
 }
 
 // Die eine additive Regel: ein Recht des Rollenbundels oder eine Zusage des Owners. Zusagen nehmen nichts weg.
 export function wirksameRechte(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[]): Set<RechtId> {
-  return new Set([...buendelFuer(rollen, rechte), ...(rechte?.recht ?? [])]);
+  return new Set(ohneUebergabeDesStewards([...buendelFuer(rollen, rechte), ...(rechte?.recht ?? [])], rollen));
 }
 
 /** Die Rolle eines Sitzes, wie die Türen sie lesen: Kennung und die Rechte ihres Steins auf dem Regal
  *  (server.ts#rolleBundelVon — gebildet, eingebaut oder vom Owner bestätigt). */
 export interface RolleBundel { id: string; rechte: readonly RechtId[] }
 
-// DAS ÜBERGABERECHT TRÄGT JEDES ROLLENBUNDEL (FALTE S5; die Wahl war, ob text.handover in jedem
-// Rollenbündel steht oder die Tür es anders hält): es steht in jedem — ein Sitz, der sich nicht übergeben darf,
-// läuft voll. Fleets eigene Bundel tragen es ohnehin; ein Recht ist es trotzdem, der Owner vergibt es je Sitz weiter.
-export const UEBERGABE_RECHT: RechtId = "text.handover";
 
 // DAS BUNDEL EINES SITZES IN EINER REGAL- ODER GEBILDETEN ROLLE (FALTE S5: „die Rolle IST das Bundel des Kindes“):
 // die Rechte der Rolle und das Übergaberecht, daneben die Ansprüche aus Fleets eigenen Rollen, falls der Platz
 // so eine trägt (ein Worktree, das Steward-Label). Kein Bundel generic mehr: was die Rolle nicht trägt, ruht,
-// bis der Owner es zusagt. `buendel: „[Zitat entfernt]“` ersetzt auch dieses Bundel wie jedes andere. Ohne Rolle gilt das
-// Bundel der Ansprüche (buendelFuer), wie bisher.
+// bis der Owner es zusagt. `buendel: „[Zitat entfernt]“` ersetzt auch dieses Bundel wie jedes andere, bis auf das Übergaberecht.
+// Ohne Rolle gilt das Bundel der Ansprüche (buendelFuer), wie bisher.
 export function bundelMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): RechtId[] {
   if (!rolle) return buendelFuer(rollen, rechte);
-  if (rechte?.buendel === "none") return [];
+  if (rechte?.buendel === "none") return uebergabeFuer(rollen);
   const ansprueche = rollen.filter((r) => r !== "generic");
-  return [...new Set([...rolle.rechte, UEBERGABE_RECHT, ...(ansprueche.length ? buendelFuer(ansprueche, rechte) : [])])];
+  return ohneUebergabeDesStewards([...new Set([...rolle.rechte, ...uebergabeFuer(rollen), ...(ansprueche.length ? buendelFuer(ansprueche, rechte) : [])])], rollen);
 }
 
 // Die eine additive Regel, mit der Rolle des Sitzes: wirksam = Bundel (der Rolle oder der Ansprüche) ∪ Zusagen.
 export function wirksameMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): Set<RechtId> {
-  return new Set([...bundelMitRolle(rechte, rollen, rolle), ...(rechte?.recht ?? [])]);
+  return new Set(ohneUebergabeDesStewards([...bundelMitRolle(rechte, rollen, rolle), ...(rechte?.recht ?? [])], rollen));
 }
+
+// DIE HARNESSES MIT FLEETS EIGENEM LESEZAUN: pi-zai und pi-deepseek startet Fleet hinter einem Lesezaun (server/pi-zai-fence.ts, sandbox-exec
+// auf macOS, bwrap auf Linux); baut er sich nicht, startet kein pi (server.ts#PI_ZAI_FENCE_FAILED). Mängel 342: ihr Startbrief sagte, es gebe keinen.
+// je Harness der Zaun, den die Plattform wirklich baut (pi-deepseek nur bwrap: server.ts#PI_DEEPSEEK_HARNESS)
+const FLEET_LESEZAUN: ReadonlyMap<string, string> = new Map([["pi-zai", "sandbox-exec on macOS, bwrap on Linux"], ["pi-deepseek", "bwrap, on Linux only"]]);
 
 // Was GET /api/self und der Startbrief lesen: dieselbe Rechnung, getrennt nach Herkunft, damit ein Sitz sieht,
 // was seine Rolle gibt und was der Owner ihm zusätzlich zugesagt hat.
@@ -114,7 +127,7 @@ export function rechteAnsicht(rechte: Rechte | null | undefined, rollen: readonl
   // es nicht doppelt: granted bleibt, was über das Bundel der Rolle hinaus zugesagt wurde.
   const granted = rolle ? zusagen.filter((id) => !bundle.includes(id)) : zusagen;
   const effective = [...new Set([...bundle, ...zusagen])];
-  return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" };
+  return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" && !FLEET_LESEZAUN.has(harness) };
 }
 
 // Die Zeilen des Startbriefs. Die erste nennt jedes wirksame Recht mit seiner Bedeutung, nicht nur seine Id; setzt der Start die
@@ -132,8 +145,10 @@ export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly
   // ändert die Regeln dieses Starts, also nennt der Brief sie. Ohne diese Zeile trüge eine Vorschau mit „Nur lesen“ denselben
   // „darf“-Satz wie eine ohne Wahl, und der Startbrief fiele über `rj !== rn` auf keinen Rechte-Block (src/start-brief.ts:182f;
   // main rot am 28.10., „[Zitat entfernt]“). Der Satz ist der, den die Session selbst im Systemprompt liest.
-  const schalter = rechte && !view.noFence && !rechte.nurMarke ? [rechteSatz(rechte)] : [];
-  const fence = view.noFence
+  const schalter = rechte && harness === "claude" && !rechte.nurMarke ? [rechteSatz(rechte)] : [];
+  const fence = FLEET_LESEZAUN.has(harness)
+    ? `FLEET'S READ FENCE: Fleet starts ${harness} behind its own read fence (${FLEET_LESEZAUN.get(harness)}), which closes the owner's home except your working folder and pi's own state; if the fence cannot be built, pi does not start. Only the server rights above are checked at Fleet's doors.`
+    : view.noFence
     ? `FLEET SETS NO HARNESS FENCE for this seat: ${harness} applies its own rules; only the server rights above are checked at Fleet's doors.`
     : "FLEET'S FENCE: the four start switches are Claude Code permission rules, not server checks; file edits and shell commands beyond them are held only by Claude Code. The owner's key bypasses them.";
   return [rightsLine, ...schalter, fence];

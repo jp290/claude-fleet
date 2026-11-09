@@ -5,7 +5,10 @@
 // (server.ts#sendMessageFor), also gilt sie sofort in den laufenden Sessions und erlischt von selbst.
 // Rein: kein Holder, keine Route, keine Uhr außer der übergebenen.
 
-export interface KantenEnde { slot: number; cwd: string }
+// `linie`: die Linie des Sitzes (server/opener.ts), die eine Nachfolge weiterträgt und ein Fremder im selben Slot und Ordner nicht
+// (Richtung Schritt 4, Mängel 182). Eine Kante von vor der Linie trägt keine und gilt nach Slot und Ordner, bis sie abläuft (höchstens
+// einen Tag).
+export interface KantenEnde { slot: number; cwd: string; linie?: string | null }
 export interface Kante {
   id: string;
   a: KantenEnde; b: KantenEnde;
@@ -24,7 +27,8 @@ const KANTE_NACHRICHTEN_MAX = 200;
 // eine beendete Kante bleibt einen Tag im Buch: die Abweisung nennt ihr Ende, die Orchestratorin liest nach
 const KANTE_NACHHALL_MS = 24 * 60 * 60 * 1000;
 
-const gleich = (x: KantenEnde, y: KantenEnde): boolean => x.slot === y.slot && x.cwd === y.cwd;
+// x ist das Ende der Kante, y der Sitz, der fragt: trägt das Ende eine Linie, muss der Sitz dieselbe tragen
+const gleich = (x: KantenEnde, y: KantenEnde): boolean => x.slot === y.slot && x.cwd === y.cwd && (!x.linie || x.linie === y.linie);
 const verbindet = (k: Kante, x: KantenEnde, y: KantenEnde): boolean =>
   (gleich(k.a, x) && gleich(k.b, y)) || (gleich(k.a, y) && gleich(k.b, x));
 export const kanteEnde = (k: Kante): number => k.endedAt ?? k.until;
@@ -39,6 +43,26 @@ export function lebendeKante(book: readonly Kante[], x: KantenEnde, y: KantenEnd
 export function beendeteKante(book: readonly Kante[], x: KantenEnde, y: KantenEnde, now: number): Kante | null {
   return book.filter((k) => verbindet(k, x, y) && !kanteLebt(k, now))
     .sort((p, q) => kanteEnde(q) - kanteEnde(p))[0] ?? null;
+}
+
+// eine lebende Kante, deren Ende Slot und Ordner trifft, aber einer anderen Linie gehörte: ein Fremder hat den Slot seither (Mängel 182).
+// Die Abweisung nennt sie, damit der Sitz weiß, warum seine Kante nicht mehr trägt.
+export function kanteEinesFrueheren(book: readonly Kante[], x: KantenEnde, y: KantenEnde, now: number): Kante | null {
+  const ohneLinie = (e: KantenEnde): KantenEnde => ({ slot: e.slot, cwd: e.cwd });
+  return book.find((k) => kanteLebt(k, now) && !verbindet(k, x, y)
+    && ((gleich(ohneLinie(k.a), x) && gleich(ohneLinie(k.b), y)) || (gleich(ohneLinie(k.a), y) && gleich(ohneLinie(k.b), x)))) ?? null;
+}
+// Wer sich geändert hat, sagt das eigene Ende: trägt es eine andere Linie als der Schreibende, ist er der Fremde (Prüfer Runde 2 D2)
+export function kanteFremd(k: Kante, du: KantenEnde): string {
+  const amSlot = (e: KantenEnde): boolean => e.slot === du.slot && e.cwd === du.cwd;
+  const mein = amSlot(k.a) ? k.a : amSlot(k.b) ? k.b : null;
+  if (mein && !gleich(mein, du)) {
+    const anderer = mein === k.a ? k.b.slot : k.a.slot;
+    return `the edge between slot ${du.slot} and slot ${anderer} was given to the seat that held slot ${du.slot} before you — you are another seat, `
+      + "and an edge joins two seats, not two slots: ask the Orchestrator for an edge of your own";
+  }
+  return `your edge to slot ${andererSlot(k, du)} was given to the seat that held it before — slot ${andererSlot(k, du)} holds another seat now, `
+    + "and an edge joins two seats, not two slots: ask the Orchestrator for an edge to this one";
 }
 
 export type KantenWunsch = { ok: true; slots: [number, number]; why: string; minutes: number } | { ok: false; error: string };
@@ -82,7 +106,8 @@ export const kantenGestutzt = (book: readonly Kante[], now: number): Kante[] =>
 
 const ende = (raw: unknown): KantenEnde | null => {
   const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
-  return r && Number.isInteger(r.slot) && typeof r.cwd === "string" && r.cwd ? { slot: r.slot as number, cwd: r.cwd } : null;
+  if (!r || !Number.isInteger(r.slot) || typeof r.cwd !== "string" || !r.cwd) return null;
+  return { slot: r.slot as number, cwd: r.cwd, ...(typeof r.linie === "string" && r.linie ? { linie: r.linie } : {}) };
 };
 // aus fleet.json: nur ganze Datensätze
 export function kantenGeladen(raw: unknown, now: number): Kante[] {

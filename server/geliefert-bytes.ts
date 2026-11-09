@@ -2,13 +2,15 @@
 // a pi builder 24.4 KB in the window, 4.9 KB in the Fassung; a Claude seat in its folder 34.7 KB against 51.5 KB). Who meets it: the
 // person who reads one start number before a seat starts. The number now counts what the spawn's line carries (server.ts#spawnZeile):
 // the start file in full, Fleet's own text on --append-system-prompt, and one line per skill or subagent its skills folder lists, the
-// line the model sees until it opens the file. Claude Code's own appended rows (the list cut, the auto-mode sentence, the habits file)
-// stay in Claude Code's part, and the repo's rule files in theirs (src/k15-startzahl.ts). Beside the hash, never in it.
+// line the model sees until it opens the file. Claude Code's own appended rows (the list cut and the auto-mode sentence beside it, the habits
+// file) stay in Claude Code's part, and the repo's rule files in theirs (src/k15-startzahl.ts); the auto line of a start without a cut has
+// no Claude Code row and counts here (server.ts#claudeAppend). Beside the hash, never in it.
 
 export interface GelieferteBytes {
   /** the start file the line names, whole */
   readonly start: number;
-  /** Fleet's own text on the line's --append-system-prompt (server rights, rights sentence, Agent-MD), without Claude Code's rows */
+  /** Fleet's own text on the line's --append-system-prompt (server rights, rights sentence, Agent-MD, the auto line of a start without a cut),
+   *  without Claude Code's rows */
   readonly anhang: number;
   /** the skill list the model sees: `- name: description` per file of the skills folder, as server/sitz-wissen.ts#seatPacks counts it */
   readonly skills: number;

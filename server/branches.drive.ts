@@ -47,7 +47,8 @@ interface Abrechnen { abrechnen: { repo: string; trigger?: string; bewege?: { da
 interface Background { background: Step }
 interface Touch { touch: string }
 // "abwarten": bis jede `background`-Anfrage geantwortet hat, Antwort 200
-const steps = JSON.parse(arg) as (Step | Until | Rohr | Background | Touch | Datei | Warte | Postfach | Geparkt | Ausgabe | Abrechnen | "end" | "save" | "abwarten")[];
+// "@<path>": the steps stand in a file (server/branches-testkit.ts#life), because Linux caps one argv string at 128 KiB (E2BIG)
+const steps = JSON.parse(arg.startsWith("@") ? readFileSync(arg.slice(1), "utf8") : arg) as (Step | Until | Rohr | Background | Touch | Datei | Warte | Postfach | Geparkt | Ausgabe | Abrechnen | "end" | "save" | "abwarten")[];
 
 const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, endLandedBranchesNow, saveStateNow, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, settleQueuedFromSeals, slotFrom }
   = await import("../server");

@@ -609,6 +609,8 @@ export async function checkCodexSpawnFixtures(source: string,
           carriedRolle: null, carriedBoardBranch: null,
           // ...and the limit its door remembered (server/sitz-reise.ts#modusGrenzeVon); a fixture slot was opened under none
           carriedGrenze: null,
+          // ...and the classifier entries it was opened with (server/klassifizierer.ts), claude only — a codex fixture carries none
+          carriedKlassifizierer: null,
           // the owner's setting rides on in respawnInPlace (server/succession.ts); these slots carry none
           ownSetting: () => null,
           // what the succession held back from the predecessor's pane (server.ts#nachBriefEntschieden, Mangel 227); these slots hold none

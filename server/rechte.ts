@@ -39,12 +39,14 @@ export const rechteGeladen = (raw: unknown, harness: string): Rechte | null => {
 export const rechteSettings = (r: Rechte | null): { permissions?: { allow: string[]; deny: string[] } } =>
   r && !r.nurMarke ? { permissions: rechteRegeln(r) } : {};
 
-// der Satz, den die Session im Systemprompt liest, damit sie weiß, was sie selbst erledigen darf
+// der Satz, den die Session im Systemprompt liest, damit sie weiß, was sie selbst erledigen darf. Er nennt, wer ihn hält
+// (Systemkonzept „where only the harness's fence holds a limit, the start brief says so“; Richtung Schritt 4, Entwurf
+// rechte.md 2): Claude Codes permissions aus dem `--settings`, nicht Fleets Türen — neben FLEET SERVER RIGHTS, die die Türen prüfen.
 export function rechteSatz(r: Rechte): string {
   if (r.nurMarke) return ""; // die Marke „mein Bot“ ist keine Stufe: eine Zeile ohne sie bleibt Byte für Byte
   const stufe = STUFE_IM_SATZ[r.stufe] ?? r.stufe;
   const erlaubt = RECHTE_BEFEHLE.filter((b) => befehlAn(r, b.id)).map((b) => b.befehl);
   const gesperrt = RECHTE_BEFEHLE.filter((b) => !befehlAn(r, b.id)).map((b) => b.befehl);
-  return `FLEET RIGHTS (level “${stufe}”, set at start): allowed ${erlaubt.length ? erlaubt.join(", ") : "none of these"}; `
+  return `FLEET RIGHTS (level “${stufe}”, held by Claude Code's permission rules, not by Fleet's doors): allowed ${erlaubt.length ? erlaubt.join(", ") : "none of these"}; `
     + `blocked ${gesperrt.length ? gesperrt.join(", ") : "none of these"}. If you need something that is blocked, ask the owner.`;
 }

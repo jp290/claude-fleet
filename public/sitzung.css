@@ -366,6 +366,10 @@
 .k15sitz .sfpt b { color: var(--sf-ink); font-weight: 500; overflow-wrap: anywhere; }
 .k15sitz .sfpw { color: var(--sf-ink3); font-size: 12.5px; }
 .k15sitz .sfpreihe.daheim .sfpw { color: var(--sf-amber); }
+/* a ticked or unticked own classifier entry: the box, the sentence beside it, the word at the end */
+.k15sitz label.sfpreihe input { flex: none; margin: 0; }
+.k15sitz label.sfpreihe .sfpt { flex: 1; }
+.k15sitz label.sfpreihe .sfpw { flex: none; }
 .k15sitz .sfpblock { padding: 7px 0; border-top: 1px solid #1b2540; }
 .k15sitz .sfpblock b { color: var(--sf-ink); font-weight: 500; }
 .k15sitz .sfpzeile { color: var(--sf-ink2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }

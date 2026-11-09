@@ -29,6 +29,8 @@ export interface AgentZeile {
   abgeleitetVon?: string; importiert?: true; vonSitz?: number; vorlage?: string; zuletzt?: number | null;
   // what a file brought beside the choices (server/agenten.ts): its first message, its folder hint, the rights it asked and was not given; the setup hash of the file it came from
   setupHash?: string; ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown>; fragtErst?: true;
+  // the classifier entries the file asked for and that are not given here (server/klassifizierer.ts): they start when the person gives them
+  klassifiziererErbeten?: string[];
   // a position of a saved team: its name, its seat count, and whether it stands on top
   team?: { konst: string; name: string; sitze: number; spitze: boolean };
   // the saved role as the person reads it ("Orchestrator", "Checker" — server.ts#rollenName), never the raw id (Zeile 151);
@@ -37,9 +39,11 @@ export interface AgentZeile {
 }
 // the share preview (GET /api/setups/:id/datei) and the import preview (POST /api/setups/import without schreiben)
 interface PackVorschau { id: string; titel: string | null; quelle: "own" | "library" | "carried"; reist: boolean; marke: "shared" | "personal" | "unmarked"; umschaltbar: boolean; bytes: number | null }
-interface TeilenStand { datei: unknown; hinweise: string[]; packs: PackVorschau[]; laedt: boolean; fehler: string | null }
+// `klassifizierer`: the agent's classifier entries that travel, and the person's own from their settings with whether she ticked each; `mitKl`: the ticked ones
+interface KlVorschau { reisen: string[]; eigene: { satz: string; mit: boolean }[] }
+interface TeilenStand { datei: unknown; hinweise: string[]; packs: PackVorschau[]; laedt: boolean; fehler: string | null; klassifizierer?: KlVorschau; mitKl?: string[] }
 interface EinfuhrVorschau { name: string; setupHash: string; seats: number; seatList: { id: string; name: string; goal: string | null; purpose?: { titel: string; text: string } | null; ownFile?: { titel: string; text: string } | null; mode?: string | null; threshold?: number | null }[]; requestedRights: Record<string, unknown>[];
-  requestedRoles: { id: string; name: string; rights: string[]; text?: string }[]; emptyPlaces: string[]; hinweise: string[] }
+  requestedRoles: { id: string; name: string; rights: string[]; text?: string }[]; requestedClassifier?: string[]; emptyPlaces: string[]; hinweise: string[] }
 interface EinfuhrStand { datei: unknown; dateiname: string; vorschau: EinfuhrVorschau; busy: boolean }
 type Liste = AgentZeile[] | "laedt" | { fehler: string };
 export interface FensterStand {
@@ -569,7 +573,7 @@ async function startDirekt(s: St, b: Bereit): Promise<void> {
   }
   // AN AGENT THAT ASKS FOR RIGHTS IS NOT STARTED PAST THEM (Prüfung Stück 6, D6; Orchestratorin: „Auch der FleetBot bittet, und sie gibt sie mit dem Knopf“): the one-click start
   // opens its page first, where „Give these rights“ stands; an agent that asks for nothing starts at once, as before
-  if (agent?.erbeten && erbetenWorte(agent.erbeten).length) { z.busy = false; z.startet = null; oeffne(s, agent); return; }
+  if ((agent?.erbeten && erbetenWorte(agent.erbeten).length) || agent?.klassifiziererErbeten?.length) { z.busy = false; z.startet = null; oeffne(s, agent); return; }
   const n = planUrl(repo, "nur-ordner", {}, {}, sitz ? { sitz } : {});
   const p = await lies(agent ? `${n}&agent=${encodeURIComponent(agent.id)}` : n);
   if (S !== s) return;
@@ -647,8 +651,8 @@ async function schreibeImport(s: St, geben: boolean): Promise<void> {
   if (j.agent) {
     let agent = j.agent;
     // the button of the preview gives the rights the file asked for; the file itself gave none
-    if (geben && agent.erbeten) {
-      const g = await post(`/api/agenten/${encodeURIComponent(agent.id)}`, { wahlen: { ...agent.wahlen, rechte: agent.erbeten } }, "PUT");
+    if (geben && (agent.erbeten || agent.klassifiziererErbeten?.length)) {
+      const g = await post(`/api/agenten/${encodeURIComponent(agent.id)}`, { wahlen: gebeneWahlen(agent) }, "PUT");
       const k = g?.ok ? await g.json().catch(() => null) as { agent?: AgentZeile } | null : null;
       if (S !== s) return;
       if (k?.agent) agent = k.agent;
@@ -697,6 +701,15 @@ function einfuhrPanel(s: St): HTMLElement | null {
   for (const w of [...new Set(worte)]) rechte.append(el("div", "sfpzeile", w));
   rechte.append(el("div", "sfpwort", "A setup you import asks first. It asks for its rights and gets none until you grant them, and its agent asks before it acts until you change that."));
   b.append(rechte);
+  // THE CLASSIFIER ENTRIES IT ASKS FOR (server/klassifizierer.ts): sentences the receiver reads before any of them reaches a seat
+  if (v.requestedClassifier?.length) {
+    const kl = el("div", "sfpblock");
+    kl.dataset.klassifizierer = "erbeten";
+    kl.append(el("b", "", "It asks for classifier entries"));
+    for (const w of v.requestedClassifier) kl.append(el("div", "sfpzeile", `“${w}”`));
+    kl.append(el("div", "sfpwort", "Each one would let auto mode's classifier allow what it describes. Its seat starts without them until you give them."));
+    b.append(kl);
+  }
   if (v.emptyPlaces.length) {
     const leer = el("div", "sfpblock");
     leer.append(el("b", "", "Left for you to fill"));
@@ -759,8 +772,15 @@ function held(s: St, p: ReturnType<typeof plaene>): HTMLElement {
   if (a?.erbeten && erbetenWorte(a.erbeten).length) {
     const b = el("div", "sfbitte");
     b.dataset.bitte = a.id;
-    b.append(el("b", "", "It asks for rights it was not given"), el("span", "", `: ${erbetenWorte(a.erbeten).join(" · ")}. A file gives no rights; they start when you give them.`),
+    b.append(el("b", "", "It asks for rights it was not given:"), el("span", "", `${erbetenWorte(a.erbeten).join(" · ")}. A file gives no rights; they start when you give them.`),
       knopf("sfsec", ["Give these rights"], () => void gibRechte(s, a)));
+    links.append(b);
+  }
+  if (a?.klassifiziererErbeten?.length) {
+    const b = el("div", "sfbitte");
+    b.dataset.bitteKlassifizierer = a.id;
+    b.append(el("b", "", "It asks for classifier entries it was not given:"), el("span", "", `${a.klassifiziererErbeten.map((x) => `“${x}”`).join(" · ")}. A file gives none; they start when you give them.`),
+      knopf("sfsec", ["Give these entries"], () => void gibRechte(s, a)));
     links.append(b);
   }
   if (a?.ordner?.hint) links.append(el("div", "sflineage", `The file suggests the folder ${a.ordner.hint}`));
@@ -1587,13 +1607,24 @@ async function teile(s: St): Promise<void> {
 async function ladeTeilen(s: St): Promise<void> {
   const z = s.sitz, a = z.agent;
   if (!a || !z.teilen) return;
-  // ONE FILE FOR A SETUP (server/setup-datei.ts, format fleet-setup/1): its packs travel with their text and hash
-  const r = await api(`/api/setups/${encodeURIComponent(a.id)}/datei`).catch(() => null);
-  const j = r ? await r.json().catch(() => null) as { datei?: unknown; hinweise?: string[]; packs?: PackVorschau[]; error?: string } | null : null;
+  // ONE FILE FOR A SETUP (server/setup-datei.ts, format fleet-setup/1): its packs travel with their text and hash; of the person's own classifier entries only the ticked ones
+  const mitKl = z.teilen.mitKl ?? [];
+  const frage = mitKl.length ? `?${mitKl.map((x) => `klassifizierer=${encodeURIComponent(x)}`).join("&")}` : "";
+  const r = await api(`/api/setups/${encodeURIComponent(a.id)}/datei${frage}`).catch(() => null);
+  const j = r ? await r.json().catch(() => null) as { datei?: unknown; hinweise?: string[]; packs?: PackVorschau[]; klassifizierer?: KlVorschau; error?: string } | null : null;
   if (S !== s || !z.teilen) return;
-  z.teilen = !r?.ok || !j?.datei ? { datei: null, hinweise: [], packs: [], laedt: false, fehler: j?.error ?? "The file could not be made." }
-    : { datei: j.datei, hinweise: j.hinweise ?? [], packs: j.packs ?? [], laedt: false, fehler: null };
+  z.teilen = !r?.ok || !j?.datei ? { datei: null, hinweise: [], packs: [], laedt: false, fehler: j?.error ?? "The file could not be made.", mitKl }
+    : { datei: j.datei, hinweise: j.hinweise ?? [], packs: j.packs ?? [], laedt: false, fehler: null, mitKl, ...(j.klassifizierer ? { klassifizierer: j.klassifizierer } : {}) };
   render();
+}
+// TICK ONE OF THE PERSON'S OWN CLASSIFIER ENTRIES INTO THE FILE, or take it out again: the file is made anew, so what is downloaded is what was shown
+async function schalteKlassifizierer(s: St, satz: string): Promise<void> {
+  const z = s.sitz;
+  if (!z.teilen) return;
+  const mitKl = z.teilen.mitKl ?? [];
+  z.teilen = { ...z.teilen, laedt: true, mitKl: mitKl.includes(satz) ? mitKl.filter((x) => x !== satz) : [...mitKl, satz] };
+  render();
+  await ladeTeilen(s);
 }
 async function schaltePackMarke(s: St, p: PackVorschau): Promise<void> {
   const z = s.sitz, a = z.agent;
@@ -1637,6 +1668,27 @@ function teilenPanel(s: St): HTMLElement | null {
       if (p.umschaltbar) row.append(knopf("sfsec", [p.reist ? "Keep it home" : "Let it travel"], () => void schaltePackMarke(s, p)));
       b.append(row);
     }
+    // THE CLASSIFIER ENTRIES (server/klassifizierer.ts): the agent's travel; the person's own stay home unless she ticks one, one by one
+    const kl = t.klassifizierer;
+    if (kl && (kl.reisen.length || kl.eigene.length)) {
+      const k = el("div", "sfpblock");
+      k.dataset.klassifizierer = "teilen";
+      k.append(el("b", "", "Classifier entries"));
+      for (const x of kl.reisen) { const row = el("div", "sfpreihe"); row.append(el("span", "sfpt", `“${x}”`), el("span", "sfpw", "travels: this agent's entry; the receiver gives it after reading it")); k.append(row); }
+      if (kl.eigene.length) k.append(el("div", "sfpwort", "From your own Claude Code settings. They stay home; tick one to take it into the file."));
+      for (const x of kl.eigene) {
+        const row = el("label", `sfpreihe${x.mit ? "" : " daheim"}`);
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = x.mit;
+        cb.disabled = t.laedt;
+        cb.dataset.klEigen = x.satz;
+        cb.addEventListener("change", () => void schalteKlassifizierer(s, x.satz));
+        row.append(cb, el("span", "sfpt", `“${x.satz}”`), el("span", "sfpw", x.mit ? "take into the file" : "stays home"));
+        k.append(row);
+      }
+      b.append(k);
+    }
     if (t.hinweise.length) b.append(el("p", "sfhinw", t.hinweise.join(" · ")));
     // THE HASH OF THE FILE THAT WOULD BE MADE: the person can read it out, and the receiver sees the same one in the import preview
     const h = dateiHash(t.datei);
@@ -1650,18 +1702,25 @@ function teilenPanel(s: St): HTMLElement | null {
   return b;
 }
 // GIVE THE RIGHTS A FILE ASKED FOR: the owner's own change of the agent (PUT), the one grip for overview.fleet
+// ...and the classifier entries it asked for, in the same change: the person's own click, after she read them on its page
+const gebeneWahlen = (a: AgentZeile): Record<string, unknown> => ({ ...a.wahlen, ...(a.erbeten ? { rechte: a.erbeten } : {}),
+  ...(a.klassifiziererErbeten?.length ? { klassifizierer: [...a.klassifiziererErbeten] } : {}) });
 async function gibRechte(s: St, a: AgentZeile): Promise<void> {
-  if (!a.erbeten) return;
-  const k = await agentAntwort(s, await post(`/api/agenten/${encodeURIComponent(a.id)}`, { wahlen: { ...a.wahlen, rechte: a.erbeten } }, "PUT"));
+  if (!a.erbeten && !a.klassifiziererErbeten?.length) return;
+  const k = await agentAntwort(s, await post(`/api/agenten/${encodeURIComponent(a.id)}`, { wahlen: gebeneWahlen(a) }, "PUT"));
   if (!k) return;
   s.plaene.clear();
   const z = s.sitz;
   Object.assign(z, { agent: k, name: k.name });
   // the page shows the level the agent now carries, so its rights chip stands at once; a level the person chose on the page and has
   // not saved stays theirs (Zeile 309) — only the named rights arrive, the level follows only where they had not touched it
-  rechteGegeben(z.wahl, z.basis, wahlAus(k.wahlen).wahl);
+  const { wahl: g, fremd } = wahlAus(k.wahlen);
+  // ...but an agent that now carries what the page can't set (its classifier entries) is held as it was saved, as a fresh load shows it:
+  // a save of this page would write its choices without them
+  if (fremd.length) Object.assign(z, { fremd, wahl: g, basis: structuredClone(g) });
+  else rechteGegeben(z.wahl, z.basis, g);
   render();
-  toast(`„${k.name}“ now has the rights it asked for.`);
+  toast(`„${k.name}“ now has ${a.erbeten && a.klassifiziererErbeten?.length ? "the rights and classifier entries" : a.erbeten ? "the rights" : "the classifier entries"} it asked for.`);
 }
 async function loesche(s: St): Promise<void> {
   const z = s.sitz, a = z.agent;

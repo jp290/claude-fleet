@@ -225,8 +225,9 @@ describe("die Linie eines Sitzes", () => {
     expect(nachfolge?.status).toBeGreaterThanOrEqual(400);
     const [drei] = await life(f, [post("/api/slots/3/open", { cwd: f.repo, label: ORCH })], env);
     expect(drei?.status).toBe(200);
-    const [eins] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: ORCH })], env);
-    expect(eins?.status).toBe(200);
+    // eine zweite Orchestratorin neben Platz 3 öffnet nicht (Mängel 196); Platz 1 öffnet als Sitz ohne Rolle und übernimmt den Brief
+    const [zweite, eins] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: ORCH }), post("/api/slots/1/open", { cwd: f.repo, label: "Platz eins" })], env);
+    expect([zweite?.status, zweite?.body.holder, eins?.status]).toEqual([409, 3, 200]);
     await life(f, [post("/api/slots/1/rechte", { grant: ["seat.open"] }), post("/api/slots/3/rechte", { grant: ["seat.open"] })], env);
     const [ausEins] = await life(f, [as(tokenOf(f, 1), post(`/api/self/seats/${K}/end`, {}))], env);
     const [ausDrei] = await life(f, [as(tokenOf(f, 3), post(`/api/self/seats/${K}/end`, {}))], env);

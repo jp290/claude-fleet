@@ -7599,7 +7599,13 @@ export function startRename(row: HTMLElement, s: SlotInfo) {
     // restore the label BEFORE refreshing — renderSlots skips any rebuild while a
     // .renamein exists, so a leftover input would wedge the sidebar forever
     input.replaceWith(lbl);
-    if (save && input.value.trim() !== (s.label ?? "")) await post(`/api/slots/${s.id}/rename`, { label: input.value });
+    if (save && input.value.trim() !== (s.label ?? "")) {
+      // the server's one sentence: a refused second Orchestrator, or what renaming into the role means for the successor (Mängel 196)
+      const res = await post(`/api/slots/${s.id}/rename`, { label: input.value });
+      const j = (await res.json().catch(() => null)) as { error?: string; roleNote?: string } | null;
+      if (!res.ok && j?.error) toast(j.error, 6000);
+      else if (j?.roleNote) toast(j.roleNote, 6000);
+    }
     lastRender = ""; // force the sidebar rebuild even if nothing else changed
     await refresh();
   };

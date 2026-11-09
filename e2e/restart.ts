@@ -1612,10 +1612,20 @@ export async function run(ctx: Ctx): Promise<void> {
       const openA = await post(`/api/slots/${roleA}/open`, { cwd: ROOT });
       const openB = await post(`/api/slots/${roleB}/open`, { cwd: ROOT });
       const nameA = await post(`/api/slots/${roleA}/rename`, { label: "🎛 Orchestratorin · e2e auto" });
+      // A SECOND HOLDER: the rename door refuses it (Mängel 196); the two labels can still come from older stored state, so the
+      // section writes B's label there and restarts, as the state a Fleet from before the rule left behind
       const nameB = await post(`/api/slots/${roleB}/rename`, { label: "Orchestrator zwei · e2e auto" });
+      await stopSrv();
+      const older = JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as { slots?: Record<string, { label?: string | null }> };
+      const rowB = older.slots?.[String(roleB)];
+      if (rowB) rowB.label = "Orchestrator zwei · e2e auto";
+      writeFileSync(`${ROOT}/fleet.json`, JSON.stringify(older, null, 2), { mode: 0o600 });
+      await restartSrv({ FLEET_DELIVERY_BUNDLE_SEC: "2" });
+      const labels = (JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as { slots?: Record<string, { label?: string | null }> }).slots ?? {};
       check("precondition: two non-lane slots carry an Orchestratorin label (role address resolves to nobody)",
-        openA.ok && openB.ok && nameA.ok && nameB.ok,
-        `${openA.status} ${openB.status} ${nameA.status} ${nameB.status}`);
+        openA.ok && openB.ok && nameA.ok && nameB.status === 409 && !!rowB
+          && labels[String(roleA)]?.label === "🎛 Orchestratorin · e2e auto" && labels[String(roleB)]?.label === "Orchestrator zwei · e2e auto",
+        `${openA.status} ${openB.status} ${nameA.status} ${nameB.status} ${JSON.stringify([labels[String(roleA)]?.label, labels[String(roleB)]?.label])}`);
       const selfToken = (JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as
         { slots?: Record<string, { selfToken?: string }> }).slots?.[String(roleA)]?.selfToken ?? "";
       const selfAuto = async (text: string, inSec: number): Promise<AutoRow | null> => {

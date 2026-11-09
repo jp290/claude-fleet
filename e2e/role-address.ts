@@ -5,10 +5,11 @@
 // module. What is under test is that the moment a SECOND holder appears, it is said out loud:
 //   (1) one holder: no conflict anywhere, the poll shows label and role apart, the message rail
 //       answers the holder — today's behaviour, unchanged.
-//   (2) a second holder by RENAME and a third by OPEN: the route that made it names the conflict
-//       with every holder, the poll carries the same set once, and the holder's own message rail
-//       says why it is a 409.
-//   (3) renaming all but one resolves it again, with no slot closed or renamed by Fleet.
+//   (2) a second holder by RENAME or by OPEN is refused (Mängel 196): a 409 naming the
+//       holder's slot, the label stays as it was, no seat opens, and the address keeps resolving.
+//   (3) the role moves one seat after the other: A gives the label up, B renames into it and is told
+//       its successor starts as the Orchestrator; the address resolves to B.
+//   A conflict can still come from older state; server.ts#roleConflictFor names it there.
 //
 // Every slot is one this module opened itself, on vacant slots, and killed again at the end.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,8 +42,6 @@ const inbox = async (slot: number): Promise<{ status: number; body: SlotAnswer }
   const r = await fetch(BASE + "/api/self/messages", { headers: { "x-fleet-self-token": selfTokenOf(slot) } });
   return { status: r.status, body: await answer(r) };
 };
-const sameSet = (got: number[] | undefined, want: number[]): boolean =>
-  !!got && got.length === want.length && want.every((id, i) => got[i] === id);
 
 export async function messageDeliveryChecks(): Promise<void> {
   type Occupant = { id: number; cwd: string; openedAt: number; sessionId: string;
@@ -463,55 +462,38 @@ export async function run(): Promise<void> {
         && JSON.stringify(rowA1?.addresses) === JSON.stringify(inboxA1.body.addresses) && !!rowB1 && rowB1.addresses === undefined,
       JSON.stringify({ poll: rowA1?.addresses ?? null, rail: inboxA1.body.addresses ?? null, plain: rowB1?.addresses ?? null }));
 
-    // --- (2a) a SECOND holder by rename ---
+    // --- (2) a SECOND holder is refused, by rename and by open (Mängel 196) ---
     const nameB = await post(`/api/slots/${b}/rename`, { label: "Orchestrator zwei · role-address" });
-    const nameBBody = await answer(nameB);
-    check("second holder by rename: the rename itself still succeeds (no refusal, no auto-rename)",
-      nameB.ok && nameBBody.label === "Orchestrator zwei · role-address", `${nameB.status} ${JSON.stringify(nameBBody)}`);
-    check("second holder by rename: the answer names the conflict with BOTH slots",
-      nameBBody.roleConflict?.address === "orchestrator" && sameSet(nameBBody.roleConflict.slots, [a, b])
-        && (nameBBody.roleConflict.note ?? "").includes(`slots ${a}, ${b}`),
-      JSON.stringify(nameBBody.roleConflict ?? null));
-    const two = await sessions();
-    check("second holder: the poll carries the conflict once, with both slots",
-      two.roleConflict?.address === "orchestrator" && sameSet(two.roleConflict.slots, [a, b]),
-      JSON.stringify(two.roleConflict ?? null));
-    check("second holder: both rows keep their own label and the role the server gives them",
-      [a, b].every((id) => two.slots.find((s) => s.id === id)?.role === "orchestrator")
-        && two.slots.find((s) => s.id === b)?.label === "Orchestrator zwei · role-address",
-      JSON.stringify(two.slots.filter((s) => s.id === a || s.id === b)));
-    const inboxA2 = await inbox(a);
-    check("second holder: A's message rail is a 409 that names the conflict instead of only the absence",
-      inboxA2.status === 409 && (inboxA2.body.error ?? "").startsWith(NO_MESSAGE_ADDRESS)
-        && sameSet(inboxA2.body.roleConflict?.slots, [a, b]),
-      `${inboxA2.status} ${JSON.stringify(inboxA2.body)}`);
-
-    // --- (2b) a THIRD holder by open: the open answer names it too ---
+    const nameBBody = await answer(nameB) as SlotAnswer & { holder?: number };
+    check("second holder by rename: a 409 that names A's slot as the holder",
+      nameB.status === 409 && nameBBody.holder === a && (nameBBody.error ?? "").includes(`held by the seat in slot ${a}`),
+      `${nameB.status} ${JSON.stringify(nameBBody)}`);
     const openC = await post(`/api/slots/${c}/open`, { cwd: "~", label: "Orchestrator drei · role-address" });
-    const openCBody = await answer(openC);
-    check("third holder by open: the open answer names the conflict with all three slots",
-      openC.ok && sameSet(openCBody.roleConflict?.slots, [a, b, c]),
-      `${openC.status} ${JSON.stringify(openCBody.roleConflict ?? openCBody.error ?? null)}`);
-    const killC = await post(`/api/slots/${c}/kill`, {});
-    const afterKill = await sessions();
-    check("a holder that leaves drops out of the conflict (killed C: A and B remain)",
-      killC.ok && sameSet(afterKill.roleConflict?.slots, [a, b]), JSON.stringify(afterKill.roleConflict ?? null));
+    const openCBody = await answer(openC) as SlotAnswer & { holder?: number };
+    check("second holder by open: a 409 that names A's slot as the holder",
+      openC.status === 409 && openCBody.holder === a, `${openC.status} ${JSON.stringify(openCBody)}`);
+    const two = await sessions();
+    check("after both refusals: no conflict, B keeps no role, C opened no seat",
+      two.roleConflict === undefined && two.slots.find((s) => s.id === b)?.role === undefined
+        && !two.slots.find((s) => s.id === c)?.cwd,
+      JSON.stringify({ roleConflict: two.roleConflict ?? null, rows: two.slots.filter((s) => s.id === b || s.id === c) }));
+    const inboxA2 = await inbox(a);
+    check("after both refusals: A's message rail still answers 200", inboxA2.status === 200,
+      `${inboxA2.status} ${JSON.stringify(inboxA2.body).slice(0, 200)}`);
 
-    // --- (3) renaming all but one resolves the address again ---
-    const rename = await post(`/api/slots/${b}/rename`, { label: "zweiter Slot · role-address" });
-    const renameBody = await answer(rename);
-    check("resolution by rename: the answer carries no roleConflict",
-      rename.ok && renameBody.roleConflict === undefined, `${rename.status} ${JSON.stringify(renameBody)}`);
-    const resolved = await sessions();
-    check("resolution by rename: the poll carries no roleConflict", resolved.roleConflict === undefined,
-      JSON.stringify(resolved.roleConflict ?? null));
-    check("resolution by rename: A keeps the role, B has none",
-      resolved.slots.find((s) => s.id === a)?.role === "orchestrator"
-        && resolved.slots.find((s) => s.id === b)?.role === undefined,
-      JSON.stringify(resolved.slots.filter((s) => s.id === a || s.id === b)));
-    const inboxA3 = await inbox(a);
-    check("resolution by rename: A's message rail answers 200 again", inboxA3.status === 200,
-      `${inboxA3.status} ${JSON.stringify(inboxA3.body).slice(0, 200)}`);
+    // --- (3) the role moves one after the other: A gives the label up, B takes it ---
+    const away = await post(`/api/slots/${a}/rename`, { label: "erster Slot · role-address" });
+    const into = await post(`/api/slots/${b}/rename`, { label: "Orchestrator zwei · role-address" });
+    const intoBody = await answer(into) as SlotAnswer & { roleNote?: string };
+    check("the role moves: B's rename succeeds once A gave the label up, with no conflict",
+      away.ok && into.ok && intoBody.roleConflict === undefined, `${away.status} ${into.status} ${JSON.stringify(intoBody)}`);
+    const moved = await sessions();
+    check("the role moves: B holds the role, A has none",
+      moved.slots.find((s) => s.id === b)?.role === "orchestrator" && moved.slots.find((s) => s.id === a)?.role === undefined,
+      JSON.stringify(moved.slots.filter((s) => s.id === a || s.id === b)));
+    const inboxB = await inbox(b);
+    check("the role moves: B's message rail answers 200", inboxB.status === 200,
+      `${inboxB.status} ${JSON.stringify(inboxB.body).slice(0, 200)}`);
   } finally {
     for (const id of [a, b, c]) await post(`/api/slots/${id}/kill`, {});
   }

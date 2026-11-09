@@ -194,8 +194,9 @@ export function rechteGedeckelt(r: Rechte, behalten?: ReadonlySet<string>): { re
   const ueber = (s: Rechte["stufe"]) => RECHTE_BEFEHLE.some((b) => stufeGibt(s, b.id) && !stufeGibt(RECHTE_STANDARD, b.id));
   const bleibt = behalten ? (r.recht ?? []).filter((id) => behalten.has(id)) : [];
   const faellt = behalten ? (r.recht ?? []).filter((id) => !behalten.has(id)) : [];
+  // `buendel: "none"` ist das engste Bundel: der Deckel nimmt nur weg, also bleibt es (Prüfer Schritt 4, Mängel 341)
   const rechte: Rechte = { stufe: ueber(r.stufe) ? RECHTE_STANDARD : r.stufe, an: r.an.filter((id) => !befehle.includes(id)), aus: r.aus,
-    ...(bleibt.length ? { recht: bleibt } : {}) };
+    ...(bleibt.length ? { recht: bleibt } : {}), ...(r.buendel ? { buendel: r.buendel } : {}) };
   return { rechte, gedeckelt: [...befehle, ...faellt] };
 }
 // was ein mitgereister Sitz beim Start darf: die Rechte aus der Datei, gedeckelt, außer der Owner hat sie bestätigt.

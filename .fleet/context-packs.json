@@ -919,6 +919,24 @@
     "status": "active"
   },
   {
+    "id": "classifier-in-fleet",
+    "useWhen": "Before an act the auto-mode classifier may block in Fleet, or after a block: why, what instead, the person's step.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["always", "seat-start-any-repo"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "classifier-in-fleet.text", "path": "docs/packs/classifier-in-fleet.md", "anchor": "# When the classifier says no", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 6935,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
     "id": "made-with-love",
     "useWhen": "While you build something visible (layout, words, calm), and before you show it: the one pack for visible work.",
     "scope": "repo-contract",
@@ -967,7 +985,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 39280,
+    "estimatedBytes": 39364,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

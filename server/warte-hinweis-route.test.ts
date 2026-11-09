@@ -168,9 +168,13 @@ describe("Warte-Hinweis: ein Sitz an der Rechte-Frage erreicht seinen Öffner", 
     const f = fixture();
     const [, , o1, o2, , frei] = await life(f, [post("/api/branches", { repo: f.repo, name: "Leitung" }),
       post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" }),
-      post("/api/slots/8/open", { cwd: f.repo, label: "🎛 Orchestratorin" }), post("/api/slots/9/open", { cwd: f.repo, label: "🎛 Orchestratorin" }),
-      post("/api/branches", { repo: f.repo, name: "Frei" }), post("/api/branches/open", { repo: f.repo, branch: "branch/frei" })]);
+      post("/api/slots/8/open", { cwd: f.repo, label: "🎛 Orchestratorin" }), post("/api/slots/9/open", { cwd: f.repo, label: "Neun" }),
+      post("/api/branches", { repo: f.repo, name: "Frei" }), post("/api/branches/open", { repo: f.repo, branch: "branch/frei" }), "save"]);
     expect([o1?.status, o2?.status]).toEqual([200, 200]);
+    // keine Tür gibt die Rolle einer zweiten (Mängel 196); zwei Halter kommen nur noch aus älterem Zustand, wie er in fleet.json steht
+    const zustand = persisted(f) as { slots: Record<string, { label?: string | null }> };
+    zustand.slots["9"]!.label = "🎛 Orchestratorin";
+    writeFileSync(join(f.state, "fleet.json"), JSON.stringify(zustand));
     const F = opened(frei);
     const r = await life(f, [zeige(F.frame, BASH_FRAGE), { warte: 0 }, { warte: W }, { warte: 2 * W }]);
     expect([1, 2, 3].map((i) => geschrieben(r[i]).length)).toEqual([0, 1, 0]);

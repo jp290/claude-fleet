@@ -2183,6 +2183,9 @@ interface Slot {
   // Fleet's environment for the auto-mode classifier (door field `autoModeEnvironment`): null = no choice, on in Fleet's repo, off in its own
   // setup. claude only; carried by a generic succession; persisted; cleared on open/kill.
   autoModeEnvironment: boolean | null;
+  // the person's classifier allow entries chosen at its opening (door field `klassifizierer`, server/klassifizierer.ts), in its --settings as
+  // autoMode.allow behind "$defaults": null = none. claude only; carried by a generic succession; persisted; cleared on open/kill.
+  klassifizierer: string[] | null;
   // the built-in tools chosen at its opening (door field `tools`, server/eigenes-setup.ts#toolsDerTuer), on the line as --tools: null = no
   // choice (the role's list in Fleet's repo, every tool in its own setup). claude only; carried by a generic succession; persisted; cleared on open/kill.
   tools: readonly string[] | null;

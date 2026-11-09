@@ -54,7 +54,8 @@ describe("Rechte kommen bei der gestarteten Session an", () => {
     const zeile = startzeile(f, f.repo);
     expect(settings(zeile).permissions).toEqual({ allow: ["Bash(./ctl.sh land *)", "Bash(curl *api/deploy*)"],
       deny: ["Bash(curl *api/worktrees/discard*)"] });
-    expect(zeile).toContain("FLEET RIGHTS (level “land”, set at start): allowed Edit, Write, ./ctl.sh land, POST /api/deploy; blocked POST /api/worktrees/discard.");
+    // die Zeile ist für die Shell gequotet: ein Apostroph steht dort als '\''
+    expect(zeile.replaceAll("'\\''", "'")).toContain("FLEET RIGHTS (level “land”, held by Claude Code's permission rules, not by Fleet's doors): allowed Edit, Write, ./ctl.sh land, POST /api/deploy; blocked POST /api/worktrees/discard.");
     expect(gespeichert(f, 1)).toEqual(rechte);
     await life(f, ["save"]);
     expect(gespeichert(f, 1)).toEqual(rechte);

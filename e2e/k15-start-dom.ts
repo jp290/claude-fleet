@@ -84,6 +84,7 @@ export const K15_START_CLAIM = {
   einzelGegeben: "a single agent whose rights were given (its row exists, it asks for nothing) starts with no ask on its row, no import and no notice — never „The team starts; its leader asked“ for one seat (Zeile 306a-2)",
   kopieRolle: "the copy of Fleet's own role opens a page whose banner says what its start carries („copy of Orchestrator: starts with its role“ — the role by its name, only what this start's Fassung carries), never the plain „starts as it was saved“ — the doors carry its role (Zeile 191)",
   rechteAnzeige: "the start brief's banner of an agent that was given rights (Builds, save an agent as its own setup, see every seat) shows them after the level in its rights chip („+ Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet“), in words and without an id; an agent given only a level shows „+ Rights: Builds“ and nothing more; the button „Give these rights“ makes the chip stand at once and says it worked in the calm sentence inside the window (role status), not in the red failure notice",
+  klGeben: "an imported agent that asks for a classifier entry shows it on its page as „It asks for classifier entries it was not given:“ with the sentence in quotes and the button „Give these entries“; the button changes the agent with the entry in its choices, and the page then holds it as it was saved („Fragt: starts as it was saved“, no Save changes), so no later save of the page writes its choices without the entry",
   banner: "the repo's agent with nothing changed shows no banner, and the start brief says it starts as claude here by hand, without filter or legend; Succession stands on at the Fassung's mark (40 %) with nothing to switch; Rules „Only this repo's“ brings the amber banner „1 change from your normal Claude Code“ with the chip „− Your rules left out“ and the brief's filter and legend; „Back to normal“ takes the banner away again and leaves nothing in the start brief marked",
   brief: "with Rules „Only this repo's“ the start brief marks your ~/.claude/CLAUDE.md once as left out (−) and shows none of its lines while closed; a click on its head shows its text as Markdown, its hand-wrapped lines flowing into one paragraph, and „Show its 40 lines“ shows all 40 as − lines (owner 25.10.: one mark at a whole file, no torn lines); and the repo's own AGENTS.md and your ~/AGENTS.md unchanged; the Rule files tile lists your ~/.claude/CLAUDE.md as left out and ~/AGENTS.md as still read at the start",
   ohneCheck: "in a repo without a merge check, the stone Branch & land says on hover that you bring its commits back yourself and promises no land of its own; switched on it says it lands only when you say so, unchecked, and its block says it lands in one commit and without a check, because the repo has no ci/merge-check.ts",
@@ -157,7 +158,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "Start is no longer called Start", claim: C.griffe, file: "src/start-fenster.ts",
     needle: 'z.busy ? "Starting …" : "Start"], () => void los(s)', with: 'z.busy ? "Starting …" : "Go"], () => void los(s)' },
   { name: "the one-click start of an agent that asks for rights starts it past them", claim: C.bitteZuerst, file: "src/start-fenster.ts",
-    needle: "if (agent?.erbeten && erbetenWorte(agent.erbeten).length) {", with: "if (false && agent?.erbeten && erbetenWorte(agent.erbeten).length) {" },
+    needle: "if ((agent?.erbeten && erbetenWorte(agent.erbeten).length) || agent?.klassifiziererErbeten?.length) {", with: "if (false) {" },
   // Zeile 306a: the template's row names no request of its leader before any import
   { name: "a template's row names no request of its leader", claim: C.teamBitte, file: "src/start-fenster.ts",
     needle: ": erbetenWorte({ recht: v.erbittet ?? [] });", with: ": [];" },
@@ -188,9 +189,13 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "the rights chip leaves out the rights the agent was given", claim: C.rechteAnzeige, file: "src/start-wahl.ts",
     needle: "w.recht = texte((v as Record<string, unknown>).recht) ?? [];", with: "w.recht = [];" },
   { name: "the sentence that the rights were given is the red failure notice", claim: C.rechteAnzeige, file: "src/start-fenster.ts",
-    needle: "  toast(`„${k.name}“ now has the rights it asked for.`);", with: "  meldung(`„${k.name}“ now has the rights it asked for.`);" },
+    needle: "  toast(`\u201e${k.name}\u201c now has ${a.erbeten && a.klassifiziererErbeten?.length ? \"the rights and classifier entries\" : a.erbeten ? \"the rights\" : \"the classifier entries\"} it asked for.`);", with: "  meldung(`\u201e${k.name}\u201c now has ${a.erbeten && a.klassifiziererErbeten?.length ? \"the rights and classifier entries\" : a.erbeten ? \"the rights\" : \"the classifier entries\"} it asked for.`);" },
+  { name: "the button gives the entries but the page stays open to a save that drops them", claim: C.klGeben, file: "src/start-fenster.ts",
+    needle: "if (fremd.length) Object.assign(z, { fremd, wahl: g, basis: structuredClone(g) });", with: "if (false) void fremd;" },
+  { name: "the button changes the agent without the entries it asked for", claim: C.klGeben, file: "src/start-fenster.ts",
+    needle: "...(a.klassifiziererErbeten?.length ? { klassifizierer: [...a.klassifiziererErbeten] } : {}) });", with: "});" },
   { name: "the page does not show the level an agent was just given", claim: C.rechteAnzeige, file: "src/start-fenster.ts",
-    needle: "rechteGegeben(z.wahl, z.basis, wahlAus(k.wahlen).wahl);", with: "" },
+    needle: "else rechteGegeben(z.wahl, z.basis, g);", with: "" },
   { name: "the repo's own agent is not listed", claim: C.open, file: "src/start-fenster.ts",
     needle: "if (repoAg) out.push({ key: \"repo\",", with: "if (false) out.push({ key: \"repo\"," },
   { name: "„Neue Session“ in the Sessions sheet opens nothing", claim: C.openPhone, file: "src/client.ts", width: 390,
@@ -483,6 +488,9 @@ const FREMD = { id: "fremd", name: "Fremd", wahlen: { effort: "low" }, agentMd: 
   quelle: "~/.fleet/agenten/fremd.json", hash: hash("fremd") };
 const BITTE = { id: "bitte", name: "Bittet", wahlen: {}, agentMd: null, art: "eigen", aenderbar: true, quelle: "~/.fleet/agenten/bitte.json", hash: hash("bitte"),
   erbeten: { stufe: "bauen", recht: ["setup.save", "overview.fleet"] } };
+// an imported agent that asks for one classifier entry (server/klassifizierer.ts) and for no rights
+const BITTE_KL = { id: "bittekl", name: "Fragt", wahlen: {}, agentMd: null, art: "eigen", aenderbar: true, importiert: true, abgeleitetVon: hash("datei-kl"),
+  quelle: "~/.fleet/agenten/bittekl.json", hash: hash("bittekl"), klassifiziererErbeten: ["Writing to the scratch folder ./scratch is allowed"] };
 // an agent the person gave rights on its page (its choice carries the level and the single rights), and one with a level only
 const GEGEBEN = { id: "gegeben", name: "Gibt", wahlen: { rechte: { stufe: "bauen", recht: ["setup.save", "overview.fleet"] } }, agentMd: null, art: "eigen", aenderbar: true, quelle: "~/.fleet/agenten/gegeben.json", hash: hash("gegeben") };
 const NURSTUFE = { id: "nurstufe", name: "Stufe", wahlen: { rechte: { stufe: "bauen", an: [], aus: [] } }, agentMd: null, art: "eigen", aenderbar: true, quelle: "~/.fleet/agenten/nurstufe.json", hash: hash("nurstufe") };
@@ -610,7 +618,7 @@ interface Fx {
 // Wahl eines gespeicherten Agenten aus genau dieser Liste (fassungOf), nie aus einem anderen Bestand
 const agentenZeilen = (fx: Fx): { id: string; wahlen: Record<string, unknown>; [k: string]: unknown }[] => ([
   ...AGENTEN,
-  ...(fx.kopie ? [KOPIE] : []), ...(fx.bitte ? [BITTE] : []), ...(fx.gegeben ? [GEGEBEN, NURSTUFE] : []),
+  ...(fx.kopie ? [KOPIE] : []), ...(fx.bitte ? [BITTE, BITTE_KL] : []), ...(fx.gegeben ? [GEGEBEN, NURSTUFE] : []),
   ...(fx.fremd ? [fx.vonSitz ? { ...FREMD, importiert: undefined, vonSitz: 3 } : FREMD] : []),
   ...(fx.teamDatei ? [TEAM_ZEILE(fx.teamDatei === "recht" ? { recht: ["seat.open", "land.branch"] } : fx.teamDatei === "rolle" ? { recht: ["land.branch"] } : null)] : []),
   ...(fx.teamSpitze ? [TEAM_SPITZE(fx.teamSpitze === "erbeten" ? { recht: ["seat.open", "land.branch"] } : null)] : []),
@@ -655,6 +663,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
 
   let fx = fx0();
   const posts: { url: string; body: unknown }[] = [];
+  // the agent changes (PUT /api/agenten/:id) with their bodies, as the person's clicks sent them
+  const puts: { url: string; body: Record<string, unknown> }[] = [];
   const planReads: Record<string, string>[] = [];
   const deletes: string[] = [];
   const haltend: (() => void)[] = [];
@@ -779,7 +789,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
   const answerAgent = (p: string, body: Record<string, unknown>): { status: number; body: unknown } => {
     const m = /^\/api\/agenten(?:\/([^/]+))?(\/kopie)?$/.exec(p);
     if (!m || m[1] === "import") return { status: 404, body: { error: "fixture: not served" } };
-    const von = m[1] ? [...AGENTEN, BITTE].find((x) => x.id === decodeURIComponent(m[1]!)) : undefined;
+    const von = m[1] ? [...AGENTEN, BITTE, BITTE_KL].find((x) => x.id === decodeURIComponent(m[1]!)) : undefined;
     const name = typeof body.name === "string" ? body.name : m[2] ? `copy of ${von?.name ?? "agent"}` : von?.name ?? "Agent";
     const wahlen = (body.wahlen ?? von?.wahlen ?? {}) as Record<string, unknown>;
     const id = m[1] && !m[2] ? m[1] : name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -832,7 +842,9 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         return json(requestId, a.body, a.status);
       }
       if (request.method === "PUT" && p.startsWith("/api/agenten/")) {
-        const a = answerAgent(p, JSON.parse(request.postData ?? "{}") as Record<string, unknown>);
+        const body = JSON.parse(request.postData ?? "{}") as Record<string, unknown>;
+        puts.push({ url: p, body });
+        const a = answerAgent(p, body);
         return json(requestId, a.body, a.status);
       }
       if (request.method === "PUT") return json(requestId, { ok: true });
@@ -998,7 +1010,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         for (const go of haltend.splice(0)) go();
         for (const g of dirsGehalten.splice(0)) g.los();
         fx = { ...fx0(), ...set };
-        posts.length = 0; planReads.length = 0; deletes.length = 0; programReads = 0; started = null;
+        posts.length = 0; puts.length = 0; planReads.length = 0; deletes.length = 0; programReads = 0; started = null;
         if (targetId) { const old = targetId; sessionId = undefined; await send("Target.closeTarget", { targetId: old }).catch(() => undefined); }
         targetId = String((await send("Target.createTarget", { url: "about:blank" })).targetId);
         sessionId = String((await send("Target.attachToTarget", { targetId, flatten: true })).sessionId);
@@ -2226,6 +2238,28 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const chip = await evaluate<string | null>(`${WIN}?.querySelector('.sfdchip[data-dev="rights"]')?.textContent ?? null`);
         facts.rechtFolgt = { stufe, chip };
         verdicts[C.rechtFolgt] = stufe === "Looks only" && chip === "+Rights: Looks only · save an agent as its own setup · see every seat that runs in Fleet";
+      });
+      // CLASSIFIER ENTRIES A FILE ASKED FOR (server/klassifizierer.ts): read on the page, given with one click, then held as saved
+      await caseOf("kl-geben", async () => {
+        await fresh({ bitte: true });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="bittekl"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="bittekl"] .sfstart')`);
+        const seite = await wait(`!!${WIN}?.querySelector('.sf.s2 [data-bitte-klassifizierer]')`, 8000);
+        await idle();
+        const davor = await evaluate<{ kopf: string; text: string; knopf: string }>(`({ kopf: ${WIN}?.querySelector('[data-bitte-klassifizierer] b')?.textContent ?? '',
+          text: ${WIN}?.querySelector('[data-bitte-klassifizierer]')?.textContent ?? '', knopf: [...(${WIN}?.querySelectorAll('[data-bitte-klassifizierer] button') ?? [])].map((k) => k.textContent).join('|') })`);
+        await click(`[...(${WIN}?.querySelectorAll('[data-bitte-klassifizierer] button') ?? [])].find((k) => k.textContent === 'Give these entries')`);
+        await wait(`!${WIN}?.querySelector('[data-bitte-klassifizierer]')`, 8000);
+        await idle();
+        const danach = await evaluate<{ banner: string; speichern: boolean }>(`({ banner: ${WIN}?.querySelector('.sfbanner h3')?.textContent ?? '',
+          speichern: [...(${WIN}?.querySelectorAll('.sfacts .sfsec') ?? [])].some((b) => b.textContent === 'Save changes') })`);
+        const gegeben = puts.filter((x) => x.url === "/api/agenten/bittekl").map((x) => (x.body.wahlen as Record<string, unknown> | undefined)?.klassifizierer);
+        facts.klGeben = { seite, davor, danach, gegeben };
+        verdicts[C.klGeben] = seite && davor.kopf === "It asks for classifier entries it was not given:" && davor.text.includes("“Writing to the scratch folder ./scratch is allowed”")
+          && davor.knopf === "Give these entries" && JSON.stringify(gegeben) === JSON.stringify([["Writing to the scratch folder ./scratch is allowed"]])
+          && danach.banner === "Fragt: starts as it was saved" && !danach.speichern;
       });
       await caseOf("agent-speichern", async () => {
         await fresh();

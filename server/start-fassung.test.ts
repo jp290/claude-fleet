@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { baueFassung, textAbschnitt, type FassungEingang } from "./fassung";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { FASSUNG_ORDNER, halteFassung, holeFassung } from "./start-fassung";
-import { REAL_SEAT_DENY } from "./session-start";
+import { KLASSIFIZIERER_ZEIGER, REAL_SEAT_DENY } from "./session-start";
 import { roleHash, schreibShelf, type SetupRole } from "./setup-datei";
 
 const ROOT = join(import.meta.dir, "..");
@@ -405,8 +405,9 @@ describe("ein Sitz im eigenen Setup", () => {
       expect(z.baut).toBe(z.nackt);
       expect(z.gewaehlt).toBe(z.nackt.replace("; exec", " --model 'claude-haiku-5-5' --effort 'low'; exec"));
       expect(z.fleet).toContain("--prompt-suggestions false");
-      // ein gewählter Modus kommt allein dazu; in Fleets Repo ersetzt er den der Rolle
-      expect(z.modus).toBe(z.nackt.replace("; exec", " --permission-mode 'auto'; exec"));
+      // ein gewählter Modus kommt dazu, auto mit seinem einen Satz, dem Zeiger auf die Fälle des Klassifizierers (Prüfer Schritt 4 Runde 2 D3),
+      // und nichts sonst; in Fleets Repo ersetzt er den der Rolle
+      expect(z.modus).toBe(z.nackt.replace("; exec", ` --permission-mode 'auto' --append-system-prompt '${KLASSIFIZIERER_ZEIGER}'; exec`));
       expect(z.fleetModus).toContain("--permission-mode 'plan'");
       expect(z.fleetModus).not.toContain("--permission-mode 'auto'");
       // die AUTO-MODE-Zeile folgt dem Modus auf der Zeile, nicht der Rolle (Mangel 144)

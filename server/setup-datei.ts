@@ -23,6 +23,7 @@ import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { frontMatterFlag, istPersoenlich, notizIstPersoenlich, persoenlichIn, rechteGedeckelt } from "../src/sitz";
 import { istRechtId, istStufe, RECHTE_STANDARD, rechteAus, type Rechte, type RechteStufe, type RechtId } from "../session-rechte";
 import { PERMISSION_MODES, type PermissionModeWahl } from "./eigenes-setup";
+import { KLASSIFIZIERER_MAX, klassifiziererDerTuer } from "./klassifizierer";
 import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
   liesAgenten, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
 import { agentMdText } from "./agentmd";
@@ -88,7 +89,8 @@ export interface SetupSeat {
     /** die Übergabe-Schwelle in Prozent (0 = aus), mit der der Sitz startet; fehlt sie, gilt die der Fleet */
     threshold?: number };
   reads: SetupKnowledgeRef[];
-  may: { rechte: unknown; permissionMode: string | null; plan?: Record<string, unknown> };
+  /** `klassifizierer`: Einträge für den Klassifizierer des Auto-Modus (server/klassifizierer.ts); die Datei erbittet sie, der Empfänger gibt sie selbst */
+  may: { rechte: unknown; permissionMode: string | null; plan?: Record<string, unknown>; klassifizierer?: string[] };
   worksWith: { reportsTo?: string };
   notebook: SetupNotebook | null;
 }
@@ -306,6 +308,8 @@ function pruefeSeat(raw: unknown, packs: Map<string, SetupPack>, concepts: Map<s
   const rechteRoh = may.rechte === undefined ? null : may.rechte;
   const rechte = rechteRoh === null ? null : rechteAus(rechteRoh);
   if (rechteRoh !== null && !rechte) return `seat ${id}: may.rechte is not readable`;
+  const kl = klassifiziererDerTuer(may.klassifizierer);
+  if (!kl.ok) return `seat ${id}: may.${kl.error}`;
   const writes = Object.keys(works).filter((k) => k !== "reportsTo");
   if (writes.length) return `seat ${id}: worksWith knows reportsTo, not ${writes.join(", ")} (edges wait for round 3)`;
   const notebookRaw = r.notebook;
@@ -330,7 +334,7 @@ function pruefeSeat(raw: unknown, packs: Map<string, SetupPack>, concepts: Map<s
   return { id, name, who: { harness: str(who.harness, 80) ?? null, model: str(who.model, 120) ?? null, effort: str(who.effort, 40) ?? null },
     start: { ...(purpose ? { purpose } : {}), ...(start.role !== undefined ? { role: str(start.role, 80) ?? "" } : {}),
       ...(direction ? { direction } : {}), ...(ownFile ? { ownFile } : {}), ...(goal ? { goal } : {}), ...(folder ? { folder } : {}), ...(threshold !== undefined ? { threshold } : {}) },
-    reads, may: { rechte: rechte ?? null, permissionMode, ...(rec(may.plan) ? { plan: rec(may.plan)! } : {}) },
+    reads, may: { rechte: rechte ?? null, permissionMode, ...(rec(may.plan) ? { plan: rec(may.plan)! } : {}), ...(kl.wahl ? { klassifizierer: kl.wahl } : {}) },
     worksWith: { ...(typeof works.reportsTo === "string" && works.reportsTo ? { reportsTo: works.reportsTo } : {}) }, notebook };
 }
 
@@ -612,13 +616,17 @@ export interface SetupQuellen {
   /** persönliche Texte, die der Aufrufer schon kennt; die Probe sucht sie in der fertigen Datei */
   privateTexte?: readonly string[];
   jetzt?: () => number;
+  /** die Einträge für den Klassifizierer aus den eigenen Einstellungen der Person (server/klassifizierer.ts#nutzerKlassifizierer); nur die Tür des Owners reicht sie */
+  nutzerKlassifizierer?: () => readonly string[];
 }
 /** `weggelassen`: die Packs, für die die Quelle keinen Text hat und die darum nicht mitreisen (Kennungen, die die Bibliothek, die den Agenten las, nicht kennt) */
 export interface SetupExport { datei: SetupDatei; hinweise: string[]; weggelassen?: string[];
   /** DIE VORSCHAU BEIM TEILEN (Stück 5, Punkt 4): je Pack des Agenten, ob sein Text mitreist (`reist`) oder als leerer Platz bleibt, woher die Marke kommt
    *  (`marke`: `shared` reist, `personal` gesetzt, `unmarked` ein Pack von vor der Marke, der daheim bleibt, bis jemand ihn freigibt) und ob die Person sie umschalten kann
    *  (`umschaltbar`: nur ihre eigenen Packs; die der Bibliothek tragen ihre Marke im Repo). */
-  packs?: PackVorschau[] }
+  packs?: PackVorschau[];
+  /** DIE EINTRÄGE FÜR DEN KLASSIFIZIERER BEIM TEILEN: die des Agenten reisen (`reisen`); die aus den Einstellungen der Person (`eigene`) nur, wo sie einen angekreuzt hat */
+  klassifizierer?: { reisen: string[]; eigene: { satz: string; mit: boolean }[] } }
 export interface PackVorschau { id: string; titel: string | null; quelle: "own" | "library" | "carried"; reist: boolean; marke: "shared" | "personal" | "unmarked"; umschaltbar: boolean; bytes: number | null }
 
 const nurDieBitte = (r: Rechte): boolean => r.stufe === RECHTE_STANDARD && !r.an.length && !r.aus.length && !r.recht?.length;
@@ -678,7 +686,7 @@ function wissenAusEigenen(packs: readonly EigenerPack[]): SeatKnowledge {
 }
 
 /** EIN AGENT ALS EIN-SITZ-SETUP. Seine Pack-Ids werden zu Blöcken mit Text und Hash; persönliche Blöcke bleiben leer. */
-export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<SetupExport | string> {
+export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: readonly string[] = []): Promise<SetupExport | string> {
   const hinweise: string[] = [];
   let k: SeatKnowledge;
   try { k = await (q.bibliothek?.() ?? wissenAusEigenen(await (q.eigenePacks?.() ?? []))); }
@@ -738,6 +746,12 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<Set
     roleId = role.id;
     for (const ref of roleRefs) if (!refs.some((x) => x.kind === ref.kind && x.id === ref.id && x.hash === ref.hash)) refs.push(ref);
   }
+  // DIE EINTRÄGE FÜR DEN KLASSIFIZIERER (server/klassifizierer.ts): die des Agenten (oder die, die seine Datei erbat und hier nicht gegeben sind), und aus den eigenen
+  // Einstellungen der Person nur die, die sie im Teilen angekreuzt hat. Nichts kommt ohne diesen Klick aus ihren Einstellungen in die Datei.
+  const eigeneKl = [...(q.nutzerKlassifizierer?.() ?? [])];
+  const agentKl = klassifiziererDerTuer(a.wahlen.klassifizierer);
+  const reisen = (agentKl.ok ? agentKl.wahl : null) ?? [...(a.klassifiziererErbeten ?? [])];
+  const klassifizierer = [...new Set([...reisen, ...eigeneKl.filter((x) => mitEigenen.includes(x))])].slice(0, KLASSIFIZIERER_MAX);
   const seat: SetupSeat = { id: a.id, name: a.name,
     who: { harness: typeof a.wahlen.harness === "string" ? a.wahlen.harness : null, model: typeof a.wahlen.model === "string" ? a.wahlen.model : null,
       effort: typeof a.wahlen.effort === "string" ? a.wahlen.effort : null },
@@ -747,7 +761,8 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<Set
       ...(a.ordner ? { folder: { text: null, personal: true as const, hint: a.ordner.hint } } : {}),
       ...(typeof a.wahlen.schwelle === "number" ? { threshold: a.wahlen.schwelle } : {}) },
     // was die Datei erbat und nicht bekam, reist weiter wie sie es schrieb; was die Person gab, steht in den Wahlen
-    reads: refs, may: { rechte: a.erbeten ?? a.wahlen.rechte ?? null, permissionMode: typeof a.wahlen.permissionMode === "string" ? a.wahlen.permissionMode : null },
+    reads: refs, may: { rechte: a.erbeten ?? a.wahlen.rechte ?? null, permissionMode: typeof a.wahlen.permissionMode === "string" ? a.wahlen.permissionMode : null,
+      ...(klassifizierer.length ? { klassifizierer } : {}) },
     worksWith: {}, notebook };
   const roh: SetupDatei = { format: SETUP_FORMAT, name: a.name, setupHash: "",
     derivedFrom: null, derivedFromLine: [], seats: [seat], edges: [] as SetupEdge[], packs, concepts, roles };
@@ -768,7 +783,8 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}): Promise<Set
     return { id: p.id, titel: p.text ? /^# (.+)$/m.exec(p.text)?.[1]?.trim() ?? null : e?.titel ?? null, quelle: herQuelle, reist,
       marke: reist ? "shared" : e?.vorStand ? "unmarked" : "personal", umschaltbar: !!e && e.id !== PRIVATER_OWNER_PACK_ID, bytes: e ? e.bytes : p.text ? Buffer.byteLength(p.text) : null };
   });
-  return { datei, hinweise, ...(weggelassen.length ? { weggelassen } : {}), packs: zeilen };
+  return { datei, hinweise, ...(weggelassen.length ? { weggelassen } : {}), packs: zeilen,
+    ...(reisen.length || eigeneKl.length ? { klassifizierer: { reisen, eigene: eigeneKl.filter((x) => !reisen.includes(x)).map((satz) => ({ satz, mit: klassifizierer.includes(satz) })) } } : {}) };
 }
 
 /** EINE GEBILDETE ROLLE ALS SETUP-DATEI (Richtung Schritt 5): ein Sitz, der die Rolle als Stein trägt, so wie ein Rollensitz einer
@@ -973,6 +989,8 @@ export interface SetupVorschau {
   /** die Rechte, die der Import erbittet: die des Sitzes und je Rolle ihr Bundel */
   requestedRights: unknown[];
   requestedRoles: { id: string; name: string; rights: RechtId[]; text?: string }[];
+  /** die Einträge für den Klassifizierer, die die Datei erbittet: ein Import gibt keinen, die Person gibt sie im Fenster */
+  requestedClassifier: string[];
   hinweise: string[];
 }
 export interface Loesung { datei: SetupDatei; vorschau: SetupVorschau; zuSpeichern: SetupShelf }
@@ -1028,6 +1046,7 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       mode: s.may.permissionMode ?? null, threshold: s.start.threshold ?? null })), edges: d.edges.map((e) => ({ ...e })),
     personalPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []), emptyPlaces: d.seats.flatMap((s) => s.start.folder ? [`folder:${s.id}`] : []),
     collisions: [], requestedRights: [...d.seats.flatMap((s) => s.may.rechte ? [s.may.rechte] : []), ...d.roles.map((r) => r.rights)],
+    requestedClassifier: [...new Set(d.seats.flatMap((s) => s.may.klassifizierer ?? []))],
     requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights], text: r.start.text })),
     hinweise: [...umbenannt.entries()].map(([alt, neu]) => `${alt} arrives as ${neu} (old collision form)`), };
   const packKey = (id: string, hash: string | null): string => `pack|${id}|${hash ?? "personal"}`;
@@ -1210,7 +1229,9 @@ async function schreibeEinSitz(d: SetupDatei, original: SetupDatei, dir: string,
     () => null, vergeben, Date.now(), { ...herkunft, importiert: true, ...(vorlage ? { vorlage } : { fremd: true as const, fragtErst: true as const }),
       // erste Nachricht, Ordner-Hinweis und die erbetenen Rechte kommen an wie bei einem Team; die Rechte warten auf die Person
       mit: { ...(seat.start.goal ? { ziel: seat.start.goal } : {}), ...(seat.start.folder ? { ordner: { hint: seat.start.folder.hint } } : {}),
-        ...(recht && deckel?.gedeckelt.length && rec(seat.may.rechte) ? { erbeten: rec(seat.may.rechte)! } : {}) },
+        ...(recht && deckel?.gedeckelt.length && rec(seat.may.rechte) ? { erbeten: rec(seat.may.rechte)! } : {}),
+        // die Einträge für den Klassifizierer: erbeten, nie gegeben (server/klassifizierer.ts); der Sitz startet ohne sie, bis die Person sie gibt
+        ...(seat.may.klassifizierer?.length ? { klassifiziererErbeten: seat.may.klassifizierer } : {}) },
       // der Agent behält je Pack die Kennung UND den Hash der Datei: sein Start liest den Text mit diesem Hash (server.ts#packsNachHash)
       packHashes: Object.fromEntries(seat.reads.flatMap((r) => r.kind === "pack" && r.hash ? [[tuerPackId(r.id), r.hash]] : [])) });
   if (typeof a === "string") throw new Error(a);
@@ -1218,7 +1239,8 @@ async function schreibeEinSitz(d: SetupDatei, original: SetupDatei, dir: string,
   // was die Datei erbat und nicht ankam, mit der Tür, die es gibt (nur wenn etwas fiel)
   const erbeten = recht && deckel?.gedeckelt.length ? { erbetenRechte: { agent: a.id, stufe: recht.stufe, ...(recht.recht?.length ? { recht: [...recht.recht] } : {}),
     door: `PUT /api/agenten/${a.id}` } } : {};
-  return { agent: eigeneAnsicht(a), ...erbeten };
+  if (seat.may.klassifizierer?.length) hinweise.push(`die Datei erbittet ${seat.may.klassifizierer.length} Einträge für den Klassifizierer; der Sitz startet ohne sie, bis der Owner sie gibt (PUT /api/agenten/${a.id})`);
+  return { agent: eigeneAnsicht(a), ...erbeten, ...(seat.may.klassifizierer?.length ? { erbetenKlassifizierer: { agent: a.id, eintraege: [...seat.may.klassifizierer], door: `PUT /api/agenten/${a.id}` } } : {}) };
 }
 
 function quelleAusText(titel: string, text: string): Quelle {
@@ -1319,6 +1341,10 @@ export async function schreibeMehrSitz(d: SetupDatei, original: Parameters<typeo
 export async function importiereSetup(raw: unknown, q: SetupQuellen & { dir: string }, opts: { schreiben?: boolean; jetzt?: number; vorlage?: string } = {}): Promise<SetupImportAntwort> {
   const gel = await setupAusDatei(raw, q);
   if (typeof gel === "string") return { status: 400, body: { error: gel } };
+  // EINTRÄGE FÜR DEN KLASSIFIZIERER REISEN MIT EINEM EINZELNEN AGENTEN: eine Position eines Teams hat noch keinen Ort, an dem die Person sie gibt — die Datei
+  // geht nicht durch, statt sie still fallen zu lassen
+  if ((gel.datei.seats.length > 1 || gel.datei.seats.some((x) => !!x.start.role)) && gel.datei.seats.some((x) => x.may.klassifizierer?.length))
+    return { status: 400, body: { error: "classifier entries (may.klassifizierer) travel with a one-seat agent without a role; a team seat or a role seat carries none yet" } };
   const loes = await loeseBausteine(gel.datei, q, q.dir);
   if (typeof loes === "string") return { status: 400, body: { error: loes } };
   const vorschau = { ...loes.vorschau, hinweise: [...gel.hinweise, ...loes.vorschau.hinweise] };
@@ -1375,7 +1401,8 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     const id = rest[0]!;
     const agent = (await q.agenten()).find((a) => a.id === id && a.art === "eigen");
     if (agent) {
-      const d = await setupAusAgent(agent, q);
+      // ANGEKREUZT, NUR AN DER TÜR DES OWNERS: die Einträge aus den Einstellungen der Person kommen nur mit ihrem Klick in die Datei; eine Session sieht und nimmt keinen
+      const d = await setupAusAgent(agent, ownerTuer ? q : { ...q, nutzerKlassifizierer: undefined }, ownerTuer ? url.searchParams.getAll("klassifizierer") : []);
       return typeof d === "string" ? antwort({ error: d }, 409) : antwort(d);
     }
     const form = await q.konstellation(id);

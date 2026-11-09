@@ -585,7 +585,7 @@ describe("eine Rolle hat einen Träger", () => {
       const c = ordner(`d1-${agent}`);
       const a = await call(`/api/slots/${frei()}/open`, { body: { cwd: c, agent } });
       expect(a.status).toBe(409);
-      expect(a.body.error).toBe(`The role Orchestrator is held by the seat in slot ${erst.slot}; end that seat first.`);
+      expect(a.body.error).toBe(`The role Orchestrator is held by the seat in slot ${erst.slot}; end that seat first — the role moves from one seat to the next, never to two at once.`);
       expect(existsSync(join(c, ".claude"))).toBe(false);
     }
     expect(await rechte()).toEqual(vorher);
@@ -601,12 +601,14 @@ describe("eine Rolle hat einen Träger", () => {
     expect(zweite.status).toBe(409);
     const ende = await call("/api/self/retire", { self: nachfolgerin, body: {} });
     expect(ende.status).toBeLessThan(300);
-    const wieder = await call(`/api/slots/${frei()}/open`, { body: { cwd: ordner("d1-wieder"), agent: copyId } });
+    const wiederSlot = frei();
+    const wieder = await call(`/api/slots/${wiederSlot}/open`, { body: { cwd: ordner("d1-wieder"), agent: copyId } });
     expect([wieder.status, wieder.body.error]).toEqual([200, undefined]);
-    // die Owner-Tür mit dem Label allein bleibt, wie sie ist: sie nennt den Konflikt
+    // auch die Owner-Tür mit dem Label allein gibt die Rolle keiner zweiten (Mängel 196): 409 mit dem Slot der Trägerin
     const label = await call(`/api/slots/${frei()}/open`, { body: { cwd: ordner("d1-label"), label: "Orchestrator" } });
-    expect(label.status).toBe(200);
-    expect(label.body.roleConflict).toBeDefined();
+    expect(label.status).toBe(409);
+    expect(label.body.holder).toBe(wiederSlot);
+    expect(String(label.body.error)).toContain("end that seat first");
   }, LIFE_DEADLINE_MS * 2);
 });
 

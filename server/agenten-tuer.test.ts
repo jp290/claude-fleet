@@ -126,13 +126,13 @@ describe("ein Slot öffnet aus einem Agenten", () => {
       // die Rolle hat schon einen Träger: ein zweiter Start durch einen Agenten kommt nicht durch (Orchestratorin, Auftrag 7, D1); server/start-tueren.test.ts hält den Träger
       if (laeuftSchon) {
         const [zweiter] = await life(f, [post("/api/slots/2/open", { cwd: zwei(f), agent: "orch-eigen", fassung: gezeigt.hash })]);
-        expect({ status: zweiter?.status, error: zweiter?.body.error }).toEqual({ status: 409, error: "The role Orchestrator is held by the seat in slot 1; end that seat first." });
-        // an der Tür mit dem Label bleibt der zweite Sitz möglich (server.ts#roleConflictFor): seine Vorschau rechnet ihn als zweiten Träger, also als freien Sitz (server.ts#wuerdeOrchestratorin), Hash der Vorschau = Hash des Sitzes
+        expect({ status: zweiter?.status, error: zweiter?.body.error }).toEqual({ status: 409, error: "The role Orchestrator is held by the seat in slot 1; end that seat first — the role moves from one seat to the next, never to two at once." });
+        // auch die Tür mit dem Label und einem Plan gibt die Rolle keiner zweiten (Mängel 196): 409 mit dem Slot der Trägerin, kein Sitz
         const [plan] = await life(f, [get(`/api/founding-plan?repo=${encodeURIComponent(zwei(f))}&role=orchestratorin&anlass=neu`)]);
         const gesehen = ok(plan) as { plan: { planHash: string }; fassung: { hash: string } };
-        const [label, lauf] = await life(f, [post("/api/slots/2/open", { cwd: zwei(f), label: "Orchestrator", plan: { hash: gesehen.plan.planHash, role: "orchestratorin" } }), get("/api/slots/2/fassung?anlass=laufend")]);
-        expect({ status: label?.status, error: label?.body.error }).toEqual({ status: 200, error: undefined });
-        expect(ok(lauf).hash).toBe(gesehen.fassung.hash);
+        const [label] = await life(f, [post("/api/slots/2/open", { cwd: zwei(f), label: "Orchestrator", plan: { hash: gesehen.plan.planHash, role: "orchestratorin" } }), "save"]);
+        expect({ status: label?.status, holder: label?.body.holder }).toEqual({ status: 409, holder: 1 });
+        expect((persisted(f).slots as Record<string, { cwd?: string } | undefined>)?.["2"]?.cwd ?? null).toBeNull();
         return;
       }
       const [offen, laufend] = await life(f, [

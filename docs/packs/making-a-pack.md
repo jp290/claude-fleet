@@ -2,8 +2,8 @@
 
 Read this before you write a context pack or change one. How to write any text for agents is
 `docs/start/writing-for-agents.md`, and how a note becomes knowledge is the pack `how-fleet-remembers`. This covers
-only what is particular to packs: when one is born, what goes in, how it is cut and registered, what the checks
-demand, and whom it reaches.
+only what is particular to packs: when one is born, what goes in and which form of a sentence carries, how it is cut
+and registered, what the checks demand, whom it reaches, and when a change to it is due.
 
 A pack teaches how to do a kind of work: the orientation, conventions, standards, traps and tool choices of one
 situation. It earns its place when it holds what an agent can't infer from its model and doesn't get from the
@@ -14,7 +14,7 @@ you land" is not.
 ## When a pack is born
 
 - **From use.** A lesson that came back, a correction the owner gave twice, or an idea the owner brought. One episode
-  is a note, not a rule.
+  is a note, not a rule. A single correction that a pack already covers changes that pack (When a change is due).
 - **Ask of every sentence: would it be true on another Fleet?** Yes: it goes into the pack, which travels with a
   shared setup. No, but it holds for weeks (a host, an account, a demo that must stay up): it goes into the local
   binding, `~/local-notes/this-machine.md`, never into the repo, because tracked files carry no hostnames,
@@ -39,9 +39,48 @@ you land" is not.
 - **Pointers, not pastes.** A route, a file and symbol, another pack. Fleet shows what every setup reads, with
   source and size, so a pointer costs little and stays current.
 - **No incidents.** Dates and stories explain why a rule exists; they go into a measurement note under
-  `docs/messungen/` that the pack can point to. A reader who starts a session reads the rule, not the history.
+  `docs/messungen/` that the pack can point to. A reader who starts a session reads the rule, not the history. The
+  reason itself stays with the rule. In a pack that gets published (everything in `docs/packs/`), say the reason in
+  your own words, without the person's words and date. The land check refuses only a quotation of the form
+  "Owner DD.MM." there; the rule is wider than the check. In a pack marked personal, which never leaves this Fleet,
+  the person's word with its date is a reason, not a story (next section).
 - **Every claim about the system checked** in the code or on a route before it goes in. The notes a pack grows out
   of are often months old and the code has moved since, so a claim holds only as you read it today.
+
+## Which form of a sentence carries
+
+A sentence in a start carries when the seat acts on it at the moment it matters. One count points to four forms:
+20 corrections one person gave over four days, mostly to one seat, each checked against the start texts of the
+seats that read them afterwards and sorted by one counter (`docs/messungen/2026-11-08-welche-form-traegt.md`). The
+numbers are small, and each point below says how many cases carry it, so treat them as the best evidence so far,
+not as a law.
+
+- **Name the moment, not a state.** A rule opens with the moment it applies in, the way a pack's first line does:
+  "Before you send new work to a resting seat, read its `cacheWarm` and its tokens; cold and holding a large
+  context, ask it to hand over first." A sentence that said instead "Under 25 % the seat has the context and often
+  a warm cache" described how things usually are: the seat that read it sent work to a seat whose cache had gone
+  cold, and that seat paid for its whole context again. This is the weakest of the four: one case, the effect of
+  the reworded sentence is not yet seen, and a reader test given the numbers chose the same with either order.
+- **Name an act someone can see, and give its reason.** Write what the seat writes, sends or leaves untouched, not
+  a judgment it should make. Three corrections written as a visible act with their reason were not seen to come
+  back. One written as a judgment (a rule to report only what matters) came back the same evening, and that
+  relapse is also the first of the six that the next point counts, so it is weak evidence for either. All three
+  that carried had a reason, so the count can't say what the reason adds on its own. The reason in a published pack
+  is your own sentence; in a pack marked personal it can be the person's word with its date (What goes in, No
+  incidents).
+- **Say a rule once in a start.** Of the four corrections whose sentence already stood in the start and still
+  didn't carry, three had a second sentence in the same start that said the opposite. In one of them the seat
+  followed now one, now the other: six relapses over three days. So when you write a rule, search the packs that
+  stand beside it in that start for a sentence that says the opposite, and replace it: in your own pack yourself,
+  in another's through its holder (next point). This is not aligning packs that differ on content (Changing a pack
+  that already exists).
+- **Your own pack changes in the same turn; another's waits for its holder.** A correction a seat wrote into its own
+  pack stood in its next start 7 of 7 times. One meant for a Fleet pack the seat didn't hold went out as a proposal
+  and stood unchanged in every start while it waited for a build step. So propose the change in the same turn, to
+  the seat that wrote the pack, or for Fleet's library to whoever keeps Fleet's packs (in Fleet's own repository the
+  orchestrator, who lands them): the sentence it replaces, the new sentence and the person's words. Meanwhile say
+  the rule in your own pack; with no pack of your own yet, write one (`POST /api/self/packs`). Whether your own
+  sentence is enough while the opposite one still stands beside it is not yet counted.
 
 ## Shape and size
 
@@ -51,8 +90,11 @@ you land" is not.
   included. So a pack anchored on its title is delivered whole, and a pack that lives as a `##` section of a
   larger document (`nachfolge-klug` in `docs/controller.md`) ends at that document's next `##`. Extend such a pack
   with `###` subsections under its anchor, and its registry entry follows.
-- A start carries few packs and every line in it pulls attention; the five packs in the orchestrator's start are
-  under 6 KB each. Where you have more to say, the rest waits behind a pointer, and the pack says when to go there.
+- A pack is as long as its rules with their reasons need. There is no byte limit, and nobody shortens a pack to
+  reach one: a rule cut for length loses the reason that lets the next reader judge a case. A start carries few
+  packs and every line in it pulls attention, so what a start costs is decided by which packs stand in it and which
+  way each takes (box, skill, borrow), not by cutting text. Where you have more to say than one reading carries,
+  split it along moments, into a `##` section or a second pack, and the pack says when to go there.
 
 ## Registering it
 
@@ -154,12 +196,50 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 
 ## Changing a pack that already exists
 
+### When a change is due
+
+- **A correction from the person.** In the same turn (`working-with-the-owner`). Change the sentence it corrects
+  rather than add one beside it, and search the start for the sentence that says the opposite (Which form of a
+  sentence carries). Your own pack you change yourself. For a pack someone else holds (another seat's own pack,
+  Fleet's library), propose the change to its holder in the same turn, as that point says, with the person's words:
+  the proposal is not published, and the holder needs the words to judge the sentence.
+- **A line "Missing in my start:".** A report names what its start lacked. Look in the packs that start carried
+  first. If the sentence isn't there, add it at the moment it belongs to. If it is there, the fault is its form or
+  its reach (a pointer not read, a skill not opened, an opposite sentence beside it), and that is what you change.
+- **A defect that came back.** When a seat makes the same mistake again while a sentence about it stood in its
+  start, sharpen that sentence (its moment, its act, its reason, the opposite sentence beside it) rather than add
+  one more check: a check reports the mistake after the seat made it, and the sentence is what the seat reads
+  before it acts.
+- **A sentence a review counts as not carrying.** A review that holds corrections against the start texts of the
+  seats that read them afterwards names sentences that stood and were not acted on. Treat each like a defect that
+  came back.
+- **A stale fact.** A claim about the system that the code no longer does. Read the code, and change the sentence
+  when you meet it, in your own strand: the code holds.
+
+### What is not a reason
+
+- **Length.** Shortening for its own sake loses rules with their reasons (Shape and size). A rewrite that says the
+  same more clearly is a change; it keeps every rule and every reason, or names each one it drops and why.
+- **Making two packs agree on content.** Where they differ on which model, which way or which tool, the model
+  decides what fits its work (below).
+- **One episode with no correction behind it.** A mistake seen once is a note in the notebook
+  (`how-fleet-remembers`). When it comes back, it is a defect that came back.
+- **Your own view against the person's rule.** A rule that rests on the person's word changes only with a newer
+  word of theirs. Read their entry in the corrections (`k-owner-korrekturen`) before you touch it, and when you
+  think it should change, say so with your reason, to them or, if you work for another seat, to that seat. When a
+  pack and their corrections disagree, the question goes to them, not into the pack.
+
+### How you change it
+
 - Read its earlier versions first (`git log --follow -p <file>`): a later edit may have lost a rule without a reason.
   What an edit loses without a reason is brought back; what it drops with a reason stays out, and the commit says
   that reason.
-- Two packs that disagree are not a defect: the model decides what fits its work. Only at a limit (a person's data,
-  anything public, anything that can't be undone) is the conflict resolved in the text, because there a model easily
-  takes the weaker rule.
+- Two packs that disagree on content (which model, which way, which tool) are not a defect: the model decides what
+  fits its work, and nobody aligns them. Two sentences in one start that disagree on how the seat deals with the
+  person (asking, reporting, numbering, shortening) are a defect: in the count above the seat followed now one, now
+  the other. So a correction replaces the sentence that says its opposite, wherever it stands in that start. At a
+  limit (a person's data, anything public, anything that can't be undone) the conflict is resolved in the text as
+  well, because there a model easily takes the weaker rule.
 
 ## Before you hand it back
 

@@ -59,7 +59,8 @@ fact about this repository in the repository's rules.
    would notice afterwards.
 2. **Write the smallest block that brings it.** Usually a purpose sentence or a context pack. A block earns its place
    when it holds what the model can't infer. A context pack names in its first line the moment to read it, and gives
-   each rule with its reason and each trap with what you see when you are in it.
+   each rule with its reason and each trap with what you see when you are in it. Before you write or change a pack
+   of your own, borrow `making-a-pack` (`GET /api/self/context/making-a-pack`).
 3. **Show it** before it acts: the block itself and the + lines it will add.
 4. **Give it to your successor and hand over** at a good moment: after a finished step, never in the middle of a
    thought. A succession hands your work to a fresh session in your place, with your setup and your handover. You

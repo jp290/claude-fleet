@@ -1719,9 +1719,9 @@ unbekannte ID: 404 `unknown-id`. Mehrdeutige IDs: 409 `ambiguous-id`.
 Ein Sitz ohne stehende Rolle (Branch-Session, freie Session; keine Lane, keine gebundene MAIN) und die
 Orchestratorin leihen aus Fleets Register (`server.ts#borgtWieSitz`) (`.fleet/context-packs.json` am HEAD von Fleets
 eigenem Ordner), auch wenn sie in einem anderen Repo arbeiten: `origin:"fleet-manifest"`, `repo`
-und `head` sind Fleets. Im Fleet-Repo (derselbe git-Objektspeicher) öffnet das Ausleihen jeden
-Auslöser; in einem anderen Repo nur `seat-start-any-repo`, sonst 409 `trigger-not-matched`
-(`server/sitz-wissen.ts`). Ein Claude-Sitz hat dieselben Packs schon: die aus `SEAT_BOX` wörtlich im
+und `head` sind Fleets. Das Ausleihen öffnet jeden Auslöser, im Fleet-Repo wie in einem anderen
+Repo: wer einen Pack beim Namen verlangt, bekommt ihn; Harness und persönliche Grenze gelten weiter
+(`server/sitz-wissen.ts#seatContextFacts` mit `borrow`). Ein Claude-Sitz hat dieselben Packs schon: die aus `SEAT_BOX` wörtlich im
 Start, die übrigen als Skills (`--add-dir`); die Tür ist der Weg der anderen Harnesses.
 
 Beide leihen auch einen eigenen Pack (`POST /api/self/packs`, `origin:"own-pack"`) aus,

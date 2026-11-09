@@ -13045,7 +13045,7 @@ export async function run(ctx: Ctx): Promise<void> {
       ffControlResults.length === ffControls.length
         && ffControlResults.every((row, i) => row.planted && row.status === ffControls[i]?.status
           && row.reason === undefined && row.ready && row.door === 409
-          && row.text.includes("the lane is not done-looking (no signal)")),
+          && row.text.includes("the lane is not done-looking (no signal; fails: no blocked/errored merge")),
       JSON.stringify(ffControlResults));
 
     // (8d) THE POSITIVE LEGACY SHAPE: no reason is planted. The loader must date this one row from

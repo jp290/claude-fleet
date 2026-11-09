@@ -112,19 +112,42 @@ export interface LaneRule {
   readonly holds: (v: LaneSignalView, idleThresholdMs: number) => boolean;
   // the ONE clause that is a clock rather than a fact — see laneQuietSince
   readonly clock?: true;
+  // what the view shows when the clause does NOT hold, said beside it by laneDoneLookingMisses
+  readonly miss?: (v: LaneSignalView, idleThresholdMs: number) => string;
 }
 
+const gitUnread = "git not read yet";
 // Every clause is required (an AND), and every one of them is a NEGATION test the ③ trigger must
 // survive: an unknown fact (null alive, null git, un-ticked idleMs) reads as NOT done-looking —
 // never as permission to spawn.
 export const DONE_LOOKING_RULES: readonly LaneRule[] = [
-  { prose: "alive", holds: (v) => v.alive === true },
-  { prose: "idle", holds: (v, t) => v.idleMs !== null && v.idleMs >= t, clock: true },
-  { prose: "no git op in progress", holds: (v) => v.gitOp !== true },
-  { prose: "no blocked/errored merge (a lost fast-forward is not one)", holds: (v) => !mergeBlocksLane(v.merge) },
-  { prose: "clean tree", holds: (v) => v.git !== null && v.git.dirty === 0 },
-  { prose: "git.ahead>0", holds: (v) => v.git !== null && v.git.ahead > 0 },
+  { prose: "alive", holds: (v) => v.alive === true,
+    miss: (v) => v.alive === null ? "liveness not read yet" : "no agent runs in the pane" },
+  { prose: "idle", holds: (v, t) => v.idleMs !== null && v.idleMs >= t, clock: true,
+    miss: (v, t) => v.idleMs === null ? "no output reading" : `quiet for ${v.idleMs} ms of ${t} ms` },
+  { prose: "no git op in progress", holds: (v) => v.gitOp !== true,
+    miss: () => "a rebase, merge, cherry-pick or revert is open in the worktree" },
+  { prose: "no blocked/errored merge (a lost fast-forward is not one)", holds: (v) => !mergeBlocksLane(v.merge),
+    miss: (v) => v.merge?.status !== "error" ? `the last merge is ${v.merge?.status ?? "unknown"}`
+      : `the last merge errored ${v.merge.errorReason ? `(${v.merge.errorReason})` : "without a known reason"}` },
+  { prose: "clean tree", holds: (v) => v.git !== null && v.git.dirty === 0,
+    miss: (v) => v.git === null ? gitUnread : `${v.git.dirty} uncommitted path${v.git.dirty === 1 ? "" : "s"}` },
+  { prose: "git.ahead>0", holds: (v) => v.git !== null && v.git.ahead > 0,
+    miss: (v) => v.git === null ? gitUnread : "no commit ahead of its base" },
 ];
+
+// The clauses that fail, each with what the view shows. The land door said "no signal" for any of
+// them, and finding which one it was took a probe and a day (e2e/merge.ts, 2026-11-08: it was idle).
+export function laneDoneLookingMisses(v: LaneSignalView, idleThresholdMs: number): string[] {
+  return DONE_LOOKING_RULES.filter((r) => !r.holds(v, idleThresholdMs))
+    .map((r) => r.miss ? `${r.prose}: ${r.miss(v, idleThresholdMs)}` : r.prose);
+}
+
+// the land door's refusal (server.ts#selfLandTaskForMain, rung 12): the signal, then each failing clause
+export function notDoneLookingRefusal(signal: string | null, misses: readonly string[]): string {
+  return `the lane is not done-looking (${signal ?? "no signal"}${misses.length ? `; fails: ${misses.join("; ")}` : ""})`
+    + " — it must be alive, idle, clean and ahead of its base; let it finish, or commit its work, then call again";
+}
 
 // the digest worker's rule line, generated from the clauses above — see the note at the top
 export const DONE_LOOKING_PROSE =

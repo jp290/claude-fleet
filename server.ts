@@ -70,7 +70,7 @@ import { laneDoneLooking, laneHostCommitLooking, laneWatchSignal, laneWatchMessa
   type ClarificationBasis,
   laneQuietSince, DONE_LOOKING_PROSE, laneStalled, laneStalledSince, STALLED_PROSE,
   laneSpentLooking, laneStandNudge, laneStandNudgeText, type LaneStandTrigger,
-  MERGE_ERROR_REASONS, type MergeErrorReason } from "./lane-signals";
+  MERGE_ERROR_REASONS, type MergeErrorReason, laneDoneLookingMisses, notDoneLookingRefusal } from "./lane-signals";
 import {
   phaseOf, phaseOutcomeFor, phaseOutcomeIndex, type Phase, type PhaseInput, type PhaseOutcomeFacts,
   type PhaseOutcomeIndex,
@@ -21765,9 +21765,14 @@ async function selfLandTaskForMain(s: Slot, id: string, switches: LandSwitches =
   // judgement by calling at all.
   // `fact` liveness: a harness the automation policy declines is still landable by its MAIN
   // (laneSignalView states why; measured on a pi-zai lane 2026-09-13).
-  const signal = laneWatchSignal(laneSignalView(lane, Date.now(), "fact"), MERGE_IDLE_MS);
-  if (signal !== "done-looking")
-    return json({ error: `the lane is not done-looking (${signal ?? "no signal"}) — it must be alive, idle, clean and ahead of its base; let it finish, or commit its work, then call again`, signal }, 409);
+  // The refusal names each failing clause with what the view shows (laneDoneLookingMisses), so whoever
+  // lands, and whoever diagnoses a red, starts at the clause instead of at "no signal".
+  const landView = laneSignalView(lane, Date.now(), "fact");
+  const signal = laneWatchSignal(landView, MERGE_IDLE_MS);
+  if (signal !== "done-looking") {
+    const failed = laneDoneLookingMisses(landView, MERGE_IDLE_MS);
+    return json({ error: notDoneLookingRefusal(signal, failed), signal, failed }, 409);
+  }
   // (13) NOT BUSY, exactly as the owner route asks it, and the reservation is taken BEFORE the
   // first await inside the block for the same reason: two parallel calls would otherwise both start
   // a rebase. It is the SAME reservation pair the owner route holds, so the two doors cannot start

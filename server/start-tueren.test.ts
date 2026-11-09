@@ -609,3 +609,20 @@ describe("eine Rolle hat einen Träger", () => {
     expect(label.body.roleConflict).toBeDefined();
   }, LIFE_DEADLINE_MS * 2);
 });
+
+// EINE VORSCHAU MIT DEM PASS EINER SESSION (Mangel 189): die Session öffnet den Sitz, also trägt er ihre Tür-Zeilen; die Vorschau rechnet sie mit,
+// und die Tür startet mit dem gezeigten Hash, statt 409 „the Fassung moved“ zu antworten
+describe("die Vorschau kennt die Öffnerin, deren Pass mitkam", () => {
+  test("Pass neben dem Bearer: gezeigter Hash = gestarteter, ohne Pass ein anderer", async () => {
+    const a = await oeffne("v189-oeffnerin");
+    const cwd = ordner("v189-sitz"), pass = { "x-fleet-self-token": a.token };
+    const mit = (await call(`/api/founding-plan?repo=${encodeURIComponent(cwd)}&role=nur-ordner&anlass=neu`, { headers: pass })).body as Record<string, any>;
+    const ohne = await vorschau(cwd);
+    expect(mit.fassungsHash).not.toBe(ohne.fassungsHash);
+    const slot = frei();
+    const o = await call(`/api/slots/${slot}/open`, { body: { cwd, fassung: mit.fassungsHash }, headers: pass });
+    expect([o.status, o.body.error]).toEqual([200, undefined]);
+    const lauf = (await call(`/api/slots/${slot}/fassung?anlass=laufend`)).body as Record<string, any>;
+    expect(lauf.hash).toBe(mit.fassungsHash);
+  }, LIFE_DEADLINE_MS);
+});

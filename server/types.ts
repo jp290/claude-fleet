@@ -2030,6 +2030,30 @@ const compactionFrom = (raw: unknown, openedAt: number): SlotCompaction | null =
 // key and Claude Code's own setting applies (on by default). Claude Code writes neither into its transcript, so the spawn is
 // the only witness. Bound to the occupation like a compaction; null = not a Claude line, or spawned before this was recorded.
 interface SlotStartCompact { openedAt: number; autoCompact: boolean }
+// WHAT THE NEWEST SPAWN OF THIS OCCUPATION HANDED OVER (server.ts#geliefertVon, Fassung.geliefert): the hash over its line, start file and
+// skills folder, on every harness. `bewegt` = the Fassung held before this spawn named another hash (`gehalten`, null: none held), so the
+// start that runs is not the one that was shown. `nachStart` = the slot moved only AFTER this spawn (a hold after it, server.ts#halteGespawnt,
+// found another dry line): the start that was held is the one that runs, and `nachStart` names the line a restart would start now; then
+// `fassung` (the hash shown before) is never set, for nothing other than what runs was shown (Prüfer 3, R1-1).
+// Bound to the occupation like a compaction; null = not spawned since this was recorded.
+interface SlotGeliefert { openedAt: number; hash: string; zeile: string; start: string | null; skills: string;
+  bewegt?: { gehalten: string | null; fassung?: string; nachStart?: string };
+  /** how many of those bytes the model reads (server/geliefert-bytes.ts), beside the hash; carried into the Fassung held again after a move */
+  bytes?: { start: number; anhang: number; skills: number } }
+const SHA_HEX = /^[0-9a-f]{64}$/;
+const geliefertFrom = (raw: unknown, openedAt: number): SlotGeliefert | null => {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const sha = (v: unknown): v is string => typeof v === "string" && SHA_HEX.test(v);
+  if (r.openedAt !== openedAt || !sha(r.hash) || !sha(r.zeile) || !(r.start === null || sha(r.start)) || !sha(r.skills)) return null;
+  const b = typeof r.bewegt === "object" && r.bewegt !== null ? r.bewegt as Record<string, unknown> : null;
+  const n = typeof r.bytes === "object" && r.bytes !== null ? r.bytes as Record<string, unknown> : null;
+  const zahl = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+  return { openedAt, hash: r.hash, zeile: r.zeile, start: r.start as string | null, skills: r.skills,
+    ...(n && zahl(n.start) && zahl(n.anhang) && zahl(n.skills) ? { bytes: { start: n.start, anhang: n.anhang, skills: n.skills } } : {}),
+    ...(b && (b.gehalten === null || sha(b.gehalten)) ? { bewegt: { gehalten: b.gehalten as string | null,
+      ...(sha(b.nachStart) ? { nachStart: b.nachStart } : sha(b.fassung) ? { fassung: b.fassung } : {}) } } : {}) };
+};
 const startCompactFrom = (raw: unknown, openedAt: number): SlotStartCompact | null => {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
@@ -2273,6 +2297,8 @@ interface Slot {
     unteragenten?: readonly import("./unteragenten").Unteragent[] } | null;
   // what Claude Code's own compaction was told at the newest spawn (SlotStartCompact above); null = not recorded
   startCompact: SlotStartCompact | null;
+  // what the newest spawn handed over (SlotGeliefert above); null = not recorded for this occupation
+  geliefert: SlotGeliefert | null;
   // the stand reminder's once-per-stand memory (LaneStandNudged above); null = nothing fired yet
   laneStandNudged: LaneStandNudged | null;
   // the plan this occupation was started with (SlotPlan above); null = started without one
@@ -3755,7 +3781,7 @@ export type {
   FleetReportDeliveryState, FleetReportDecisionDelivery, FleetReportDecider, FleetReport, AttentionKind, AttentionStatus, AttentionStage, AttentionRequest,
   AttentionNudgeReading, AttentionDelivery, TaskKind, TaskKindChange,
   Task, TaskBrief, TaskCard, TaskVariantDecision, BriefAuthor, TaskComment, TaskNotePin, TaskNoteVerdict, TaskVerdict, TaskTouch, TaskCriterion, TaskCriterionPart, TaskFilesProposal,
-  LaneForm, LaneRef, LaneReviewCandidate, LaneResume, SuccessionRetirement, CodexRecoveryState, SlotSleep, StandingHandover, SlotCompaction, SlotStartCompact, LaneStandNudged, SlotPlan, Slot,
+  LaneForm, LaneRef, LaneReviewCandidate, LaneResume, SuccessionRetirement, CodexRecoveryState, SlotSleep, StandingHandover, SlotCompaction, SlotStartCompact, SlotGeliefert, LaneStandNudged, SlotPlan, Slot,
   MainDirectResult, MainDirectPreflight, MainDirectOutcome, ProgramStatus, Program,
   PromotionSelfLand, PromotionPolicy, PromotionRequest, ProgramProfileKind, ProgramProfile, ProgramLineageVia,
   ProgramLineageEndedBy, ProgramLineageEntry, ProgramLineage, ProgramLineageRead,
@@ -3801,7 +3827,7 @@ export {
   loadProgramHandover, loadProgramRecordLoss,
   LINEAGE_ID_RE, LINEAGE_INTENT_MAX, LINEAGE_INTENT_MAX_BYTES, lineageIntentFits, LINEAGE_POINTER_MAX, LINEAGE_OBLIGATIONS_MAX, LANE_SEATS_MAX, laneSeatFrom, LINEAGE_SESSION_ID_RE,
   LINEAGE_RECORDS_PER_LINE, LINEAGE_RECORDS_MAX, LINEAGE_LOSSES_MAX,
-  loadLineageHandover, loadLineageHandoverLoss, lineageAutoTargetFrom, AUTO_TEXT_MAX, LINEAGE_NOT_REARMED_MAX, standingHandoverFrom, compactionFrom, startCompactFrom, laneStandNudgedFrom, slotPlanFrom,
+  loadLineageHandover, loadLineageHandoverLoss, lineageAutoTargetFrom, AUTO_TEXT_MAX, LINEAGE_NOT_REARMED_MAX, standingHandoverFrom, compactionFrom, startCompactFrom, geliefertFrom, laneStandNudgedFrom, slotPlanFrom,
   foundingOccupantFrom, foundingIdentityFrom,
   PROGRAM_DISPATCH_MAX_LANES_MAX, loadProgramDispatch,
   PROGRAM_RELEASE_POLICIES, loadProgramRelease, loadTaskHold, loadTaskHoldUntil, TASK_HOLD_GRUND_MAX, loadTaskKindChanges, loadStallSensor,

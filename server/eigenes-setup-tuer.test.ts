@@ -76,8 +76,11 @@ describe("ein Sitz von vor dem eigenen Setup startet weiter wie heute", () => {
     delete alt.eigenesSetupBestand;
     writeFileSync(join(f.state, "fleet.json"), JSON.stringify(alt));
     // die laufende Fassung ist die, die beim Öffnen der Belegung festgehalten wurde; die Wahl zeigt die Fassung der Nachfolgerin, die sie erbt
-    const [neustart, fassung] = await life(f, [post("/api/slots/1/restart", {}), get("/api/slots/1/fassung?anlass=nachfolge")]);
+    const [neustart, fassung, laufend] = await life(f, [post("/api/slots/1/restart", {}), get("/api/slots/1/fassung?anlass=nachfolge"),
+      get("/api/slots/1/fassung?anlass=laufend")]);
     expect(darf(fassung, "mitgegeben")).toBe("permissionMode: auto\nbibliothek: on\nautoModeEnvironment: on");
+    // ...und der Neustart hält, was er startete: die laufende Fassung nennt die Wahl, die jetzt auf der Zeile steht (Mangel 142)
+    expect(darf(laufend, "mitgegeben")).toBe("permissionMode: auto\nbibliothek: on\nautoModeEnvironment: on");
     expect(recordOf(f, 1)).toMatchObject({ permissionMode: "auto", bibliothek: true, autoModeEnvironment: true });
     expect(recordOf(f, 2)).toMatchObject({ permissionMode: "auto", bibliothek: false, autoModeEnvironment: true });
     expect(neustart?.status).toBeLessThan(300);
@@ -111,6 +114,9 @@ describe("Teile aus ~/.claude weglassen", () => {
   test("an der Tür: auf der Zeile und unter „weggelassen“; ohne Wahl „nichts“; die Umgebung des Klassifizierers als eigene Wahl", async () => {
     const f = fixture();
     mkdirSync(join(f.repo, "drei"), { recursive: true });
+    // ein Hook des Ordners: mit `hooks` weggelassen läuft er nicht, und die Fassung sagt das (Mangel 150)
+    mkdirSync(join(zwei(f), ".claude"), { recursive: true });
+    writeFileSync(join(zwei(f), ".claude", "settings.json"), JSON.stringify({ hooks: { Stop: [{ matcher: "", hooks: [{ type: "command", command: "true" }] }] } }));
     const [ohne, mit, umgebung, falsch, fOhne, fMit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo }),
       post("/api/slots/2/open", { cwd: zwei(f), weglassen: { claudeMd: true, rules: true, agents: ["e2e-runner"], skills: ["audit"], mcp: ["playwright"], hooks: true } }),
       post("/api/slots/3/open", { cwd: join(f.repo, "drei"), autoModeEnvironment: true }), post("/api/slots/4/open", { cwd: f.repo, weglassen: { agenten: ["x"] } }),
@@ -120,6 +126,7 @@ describe("Teile aus ~/.claude weglassen", () => {
     offen(umgebung);
     expect(falsch?.status).toBe(400);
     expect(darf(fOhne, "weggelassen")).toBe("nothing");
+    expect(darf(fMit, "hooks")).toContain("(none runs: the start leaves hooks out");
     expect(darf(fMit, "weggelassen")).toBe(["claudeMd: ~/.claude/CLAUDE.md", "rules: ~/.claude/rules/**", "agents: e2e-runner", "skills: audit",
       "mcp: playwright (their tools; the server keeps running)", "hooks: all (also the status line and the @ suggestion)"].join("\n"));
     const zeile = startzeile(f, zwei(f));

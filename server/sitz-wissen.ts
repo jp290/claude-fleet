@@ -25,7 +25,8 @@
 // Rein: kein Dateizugriff, kein git. Der Server misst, plant und schreibt (server.ts#seatKnowledgeFor, #seatStartFor).
 import { CONTEXT_PACK_TRIGGERS, type ContextPackCapability, type ContextPackMode, type ContextPackTrigger } from "../context-packs";
 import type { ContextPlanInput } from "../context-plan";
-import { textAbschnitt, unknownAbschnitt, type FassungAbschnittEingang } from "./fassung";
+import { existsSync } from "node:fs";
+import { textAbschnitt, unknownAbschnitt, type FassungAbschnittEingang, type PackBeleg } from "./fassung";
 import type { SpawnBibliothek } from "./session-start";
 
 export type SeatTree = "fleet" | "foreign";
@@ -130,6 +131,13 @@ export const getragenImStart = (k: SeatKnowledge): string[] => [...boxOf(k), ...
 const quelleOf = (pack: { sources: readonly { readonly path: string; readonly anchor: string }[] }): string =>
   pack.sources.map((source) => `${source.path} · ${source.anchor}`).join(" + ");
 // wo eine Quelle liegt: im Fleet-Baum, oder — ein eigener Pack — schon ein ganzer Pfad
+// OB EIN PACK BEWIESEN IST (Owner, Zeile D): eine Probe unter docs/packs/proben/<id>.md in Fleets Baum. Die Felder evidence und status des
+// Registers tragen in allen Einträgen denselben Wert, also sagt nur die Datei etwas. Ein Pack ohne sie liest „[Zitat entfernt]“.
+const belegVon = (k: SeatKnowledge, id: string): PackBeleg => existsSync(`${k.repoRoot}/docs/packs/proben/${id}.md`) ? "proven" : "unproven";
+const mitBeleg = (k: SeatKnowledge, id: string, a: FassungAbschnittEingang): FassungAbschnittEingang => {
+  const beleg = belegVon(k, id);
+  return { ...a, beleg, grund: [a.grund, beleg].filter(Boolean).join(" · ") };
+};
 const quellPfad = (k: SeatKnowledge, path: string): string => path.startsWith("/") || path.startsWith("~") ? path : `${k.repoRoot}/${path}`;
 const groesse = (bytes: number): string => bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(1).replace(".", ",")} kB`;
 
@@ -382,13 +390,13 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
   return [
     textAbschnitt("wissen", "server/sitz-wissen.ts#renderSeatStart", headOf(k, claude), false, undefined, undefined,
       nw(null) ? `nicht wirksam: ${nw(null)}` : undefined),
-    ...box.map((pack) => textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
+    ...box.map((pack) => mitBeleg(k, pack.id, textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       boxBlock(pack), true, undefined, undefined, nw(pack.id) ? `nicht wirksam: ${nw(pack.id)}`
-        : `wörtlich im Start: ${SEAT_BOX[pack.id] ?? (pack.privat ? `ein eigener Pack, gewählt${geaendertZeile(pack)}` : pack.mitgereist ? "ein Pack aus einer importierten Setup-Datei, gewählt" : pack.zurWahl ? "ein Pack zur Wahl, gewählt" : pack.projekt ? "aus dem Register dieses Repos (.fleet/context-packs.json), wie eine Lane es liest" : "so mitgereist")}`)),
-    ...skills.map((pack) => textAbschnitt("wissen", `${skillsPfad}/${pack.id}/SKILL.md\n`
+        : `wörtlich im Start: ${SEAT_BOX[pack.id] ?? (pack.privat ? `ein eigener Pack, gewählt${geaendertZeile(pack)}` : pack.mitgereist ? "ein Pack aus einer importierten Setup-Datei, gewählt" : pack.zurWahl ? "ein Pack zur Wahl, gewählt" : pack.projekt ? "aus dem Register dieses Repos (.fleet/context-packs.json), wie eine Lane es liest" : "so mitgereist")}`))),
+    ...skills.map((pack) => mitBeleg(k, pack.id, textAbschnitt("wissen", `${skillsPfad}/${pack.id}/SKILL.md\n`
       + pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       skillZeile(pack), true, undefined, undefined,
-      `Skill: im Kontext steht diese Beschreibung, beim Aufruf lädt sie ${groesse(Buffer.byteLength(renderSkillFile(pack, k.head)))}${geaendertZeile(pack)}`)),
+      `Skill: im Kontext steht diese Beschreibung, beim Aufruf lädt sie ${groesse(Buffer.byteLength(renderSkillFile(pack, k.head)))}${geaendertZeile(pack)}`))),
   ];
 }
 

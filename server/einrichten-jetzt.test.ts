@@ -240,8 +240,9 @@ describe("die Tür an einem echten Server", () => {
     expect(pack?.status).toBe(200);
     expect(gesetzt?.status).toBe(200);
     expect(gesetzt?.body).toMatchObject({ zeilen: [`+ Pack ${PACK.id}`], gilt: JETZT_GILT, jetzt: { packs: [PACK.id] } });
-    // bis zum Neustart: der Block steht in der Fassung, und sie sagt, dass er noch nicht gilt
-    expect(packAbschnitt(vorher)?.grund).toBe(`nicht wirksam: ${JETZT_AUSSTEHEND}`);
+    // bis zum Neustart: der Block steht in der Fassung, und sie sagt, dass er noch nicht gilt — und, wie jeder Pack, ob er bewiesen ist:
+    // ein eigener Pack hat keine Probe unter docs/packs/proben/ (server/sitz-wissen.ts#mitBeleg)
+    expect(packAbschnitt(vorher)?.grund).toBe(`nicht wirksam: ${JETZT_AUSSTEHEND} · unproven`);
     expect(neu?.status).toBe(200);
     // die neue Zeile: dasselbe Gespräch, der Schalter, und die Startdatei trägt den Pack
     const zeilen = readFileSync(ZEILEN, "utf8").trim().split("\n");

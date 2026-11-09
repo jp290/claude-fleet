@@ -69,25 +69,40 @@ export const piSkillsManifest = (agentDir: string): string => `${agentDir}/fleet
  *  (nicht im alten Beleg), wird übersprungen und geloggt. Aus dem Beleg und aus den Dateien zählen nur Ids in der Form einer
  *  Pack-Id, so räumt und schreibt Fleet nie außerhalb von `<agent-dir>/skills/`. Ein Fehler wird geloggt, nie zum Scheitern
  *  des Spawns. */
+const piSkillsBeleg = (agentDir: string): string[] => {
+  try {
+    const gelesen = JSON.parse(readFileSync(piSkillsManifest(agentDir), "utf8")) as { packs?: unknown };
+    return Array.isArray(gelesen.packs) ? gelesen.packs.filter(packIdGueltig) : [];
+  } catch { return []; /* kein Beleg da: nichts zu räumen */ }
+};
+// was piSkillsWrite mit einer Datei tut: schreiben, oder überspringen, weil ihr Pfad nicht skills/<id>/SKILL.md ist oder ihr Ordner nicht Fleet gehört
+const piSkillWeg = (agentDir: string, eigene: ReadonlySet<string>, pfad: string): "schreiben" | "pfad" | "fremd" => {
+  const id = basename(dirname(pfad));
+  if (!packIdGueltig(id) || pfad !== `${agentDir}/skills/${id}/SKILL.md`) return "pfad";
+  return !eigene.has(id) && lstatSync(`${agentDir}/skills/${id}`, { throwIfNoEntry: false }) ? "fremd" : "schreiben";
+};
+/** WAS PI UNTER FLEETS PFADEN LIEST (Prüfer 3, D3): eine Datei, deren Ordner Fleet nicht gehört, schreibt piSkillsWrite nicht — dort liest pi
+ *  die Datei des Owners. Der Hash dessen, was die Zeile übergibt (server.ts#geliefertVon), zählt darum diese Fassung: Fleets Text, wo Fleet
+ *  schreibt, die Datei auf der Platte, wo nicht. Vor dem Schreiben und danach gleich (derselbe Beleg entscheidet beide Male). */
+export function piSkillsWirksam(agentDir: string, files: readonly { pfad: string; text: string }[]): { pfad: string; text: string }[] {
+  const eigene = new Set(piSkillsBeleg(agentDir));
+  return files.flatMap((file) => {
+    const weg = piSkillWeg(agentDir, eigene, file.pfad);
+    if (weg === "schreiben") return [file];
+    if (weg === "pfad") return [];
+    try { return [{ pfad: file.pfad, text: readFileSync(file.pfad, "utf8") }]; } catch { return [{ pfad: file.pfad, text: "" }]; }
+  });
+}
 export function piSkillsWrite(agentDir: string, files: readonly { pfad: string; text: string }[]): void {
   try {
-    let alt: string[] = [];
-    try {
-      const gelesen = JSON.parse(readFileSync(piSkillsManifest(agentDir), "utf8")) as { packs?: unknown };
-      alt = Array.isArray(gelesen.packs) ? gelesen.packs.filter(packIdGueltig) : [];
-    } catch { /* kein Beleg da: nichts zu räumen */ }
+    const alt = piSkillsBeleg(agentDir);
     const eigene = new Set(alt);
     const zuSchreiben = files.filter((file) => {
       const id = basename(dirname(file.pfad));
-      if (!packIdGueltig(id) || file.pfad !== `${agentDir}/skills/${id}/SKILL.md`) {
-        logError("seat-library:pi-skills", new Error(`Skill-Pfad ausserhalb von skills/<id>/ übersprungen: ${id}`));
-        return false;
-      }
-      if (!eigene.has(id) && lstatSync(`${agentDir}/skills/${id}`, { throwIfNoEntry: false })) {
-        logError("seat-library:pi-skills", new Error(`Ordner skills/${id} gehört nicht Fleet: nicht überschrieben`));
-        return false;
-      }
-      return true;
+      const weg = piSkillWeg(agentDir, eigene, file.pfad);
+      if (weg === "pfad") logError("seat-library:pi-skills", new Error(`Skill-Pfad ausserhalb von skills/<id>/ übersprungen: ${id}`));
+      if (weg === "fremd") logError("seat-library:pi-skills", new Error(`Ordner skills/${id} gehört nicht Fleet: nicht überschrieben`));
+      return weg === "schreiben";
     });
     const jetzt = zuSchreiben.map((file) => basename(dirname(file.pfad)));
     for (const id of piSkillsWeg(alt, jetzt)) seatSkillsRemove(`${agentDir}/skills/${id}`);

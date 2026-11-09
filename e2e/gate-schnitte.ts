@@ -826,6 +826,8 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const positionRole = () => "generic", freierSitzKorrekturStein = async () => null;
       const modelOf=()=>({ok:true}),modelsForHarness=()=>[],codexSpawnSupport=async()=>null;
       const fleetCheckoutForSpawn=()=>false;
+      // what the line hands over and its comparison with the held Fassung (server.ts#geliefertVon, #vergleicheGeliefert): a codex fixture holds none
+      const geliefertVon=()=>({hash:"0".repeat(64),zeile:"0".repeat(64),start:null,skills:"0".repeat(64)}),vergleicheGeliefert=async()=>{}; // (halteStart and fassungTestHaken: the openSlot stubs below)
       ${validators}
       ${occupant}
       const slotTeardownInflight = new Map(),slotSpawnInflight = new Map();

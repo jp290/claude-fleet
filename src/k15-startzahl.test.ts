@@ -33,9 +33,9 @@ function plan(o: { anatomie?: unknown; messung?: { tokens: number; gilt: boolean
 }
 
 describe("Claude Codes Teil", () => {
-  test("aus der Aufschlüsselung zum Verhältnis der Quelle, dazu die globalen Regeln zu Fleets Verhältnis; Plugins und Abgeschaltetes zählen nicht", () => {
-    // (10000 + 2500 + 5000) / 2,5 = 7000; 600 / 2 = 300
-    expect(startZahl(plan({ anatomie: anatomie(QUELLE), regeln: 600 }))?.claudeCode).toEqual({ tokens: 7300, wie: "aufgeschlüsselt" });
+  test("aus der Aufschlüsselung zum Verhältnis der Quelle, die globalen Regeln auch (Mangel 141); Plugins und Abgeschaltetes zählen nicht", () => {
+    // (10000 + 2500 + 5000) / 2,5 = 7000; 600 / 2,5 = 240: dieselbe Anfrage, dasselbe Verhältnis
+    expect(startZahl(plan({ anatomie: anatomie(QUELLE), regeln: 600 }))?.claudeCode).toEqual({ tokens: 7240, wie: "aufgeschlüsselt" });
   });
   test("ohne gemessene Quelle die feste Messung des Servers, als „gemessen“", () => {
     expect(startZahl(plan({ anatomie: anatomie(null), regeln: 600 }))?.claudeCode).toEqual({ tokens: 40000, wie: "gemessen" });
@@ -51,23 +51,24 @@ describe("Claude Codes Teil", () => {
 describe("die Summe und die Dateien des Repos", () => {
   test("ohne Rolle gemessen: die Dateien des Repos stehen für sich, nicht in Fleets Teil", () => {
     const z = startZahl(plan({ anatomie: anatomie(QUELLE), nativ: 8000, fleetBytes: 10000 }));
-    expect(z).toEqual({ tokens: 7000 + 1000 + 4000, claudeCode: { tokens: 7000, wie: "aufgeschlüsselt" }, fleet: 1000, repo: 4000 });
+    // mit gemessener Quelle zählen Fleets Bytes und die des Repos zu ihrem Verhältnis (2,5), nicht zum festen (2)
+    expect(z).toEqual({ tokens: 7000 + 800 + 3200, claudeCode: { tokens: 7000, wie: "aufgeschlüsselt" }, fleet: 800, repo: 3200 });
   });
   test("die globalen Regeln zählen einmal: Claude Codes Teil hat sie, bei den Dateien des Repos stehen sie nicht noch einmal", () => {
     // ohne Rolle misst der Server die Dateien des Ordners wie Claude Code sie lädt, die Config-CLAUDE.md zuerst (server.ts#nativeLoaderBytes)
     const regeln = { pfad: "/h/.claude/CLAUDE.md", bytes: 600 };
     const z = startZahl(plan({ anatomie: anatomie(QUELLE), regeln: 600, regelnDateien: [regeln], nativ: 8600,
       nativDateien: [regeln, { pfad: "/r/CLAUDE.md", bytes: 8000 }], fleetBytes: 10600 }));
-    expect(z).toEqual({ tokens: 7300 + 1000 + 4000, claudeCode: { tokens: 7300, wie: "aufgeschlüsselt" }, fleet: 1000, repo: 4000 });
+    expect(z).toEqual({ tokens: 7240 + 800 + 3200, claudeCode: { tokens: 7240, wie: "aufgeschlüsselt" }, fleet: 800, repo: 3200 });
   });
   test("eine Datei der globalen Regeln, die der Server bei den Dateien des Repos nicht nennt, zieht dort nichts ab", () => {
     const z = startZahl(plan({ anatomie: anatomie(QUELLE), regeln: 600, regelnDateien: [{ pfad: "/h/.claude/CLAUDE.md", bytes: 600 }], nativ: 8000,
       nativDateien: [{ pfad: "/r/CLAUDE.md", bytes: 8000 }], fleetBytes: 10000 }));
-    expect(z?.repo).toBe(4000);
+    expect(z?.repo).toBe(3200);
   });
   test("mit Rolle geliefert, aber nicht gemessen: null, die Summe zählt sie nicht", () => {
     const z = startZahl(plan({ anatomie: anatomie(QUELLE), nativ: "unknown" }));
-    expect([z?.repo, z?.tokens]).toEqual([null, 8000]);
+    expect([z?.repo, z?.tokens]).toEqual([null, 7800]);
   });
   test("keine Dateien des Repos im Plan: 0", () => {
     expect(startZahl(plan({ anatomie: anatomie(QUELLE) }))?.repo).toBe(0);

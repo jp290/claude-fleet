@@ -1,7 +1,7 @@
 import { nearestRank, validPerfRecord, validFieldRow, PERF_BATCH_MAX, PERF_BODY_MAX, PERF_ROTATE_BYTES, type FieldRow, type PerfRecord } from "./src/protocol";
 import type { Workplaces, WorkplaceRepo, WorkplaceRow, WorkplaceChecks, WorktreeDistance, WorkplaceStand, WorkplaceGitComparison, WorkplaceRemote, DeployGap, DeployLand, FactReason, BranchCheckView, BranchesRepoView, BranchesView, BranchView, CheckRunRow } from "./src/protocol";
 import { renderSessionAgents, contextPartId, contextPackGroup, laneExitLiveBauAct, type SessionAgents, type SessionAgentsInput, type SessionAgentsPart, SESSION_AGENTS_LIMIT } from "./session-agents";
-import { resolveSessionPlan, harnessFamilie, ROLLE_WORT, SESSION_BLOCKS, CLAUDE_CODE_MESSUNG, CLAUDE_CODE_ZEILEN, FLEET_BYTES_JE_TOKEN, type ClaudeCodeRolle, type PlanOrt, type PlanBytes, type PlanPackInstanz, type SessionPlan, type SessionPlanBaustein, type SessionRole } from "./session-blocks";
+import { resolveSessionPlan, harnessFamilie, ROLLE_WORT, SESSION_BLOCKS, CLAUDE_CODE_MESSUNG, claudeCodeMessungGilt, CLAUDE_CODE_ZEILEN, FLEET_BYTES_JE_TOKEN, type ClaudeCodeRolle, type PlanOrt, type PlanBytes, type PlanPackInstanz, type SessionPlan, type SessionPlanBaustein, type SessionRole } from "./session-blocks";
 import { modelLabel } from "./src/modelname";
 import { OTHER_SESSION_LEAD } from "./src/agent-message";
 import { sectionAt } from "./context-sections";
@@ -9,7 +9,7 @@ import { historySource } from "./src/drafts";
 import { createSubscriptionReader } from "./codex-quota";
 import { createClaudeQuotaReader } from "./server/usage";
 import { realSeatGateFrom, realSeatRefusal } from "./server/echte-sitze";
-import { hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
+import { autoModeZeile, hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
 import { bunInstall, installStand, starteInstall } from "./server/branch-install";
 import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, shutdownReason, type NightlyMemo } from "./server/audit-nacht";
 import { plannedShardSeconds } from "./server/plan-gewicht";
@@ -43,7 +43,7 @@ import { istRechtId, rechteFuerHarness, RECHT_IDS, RECHTE_STANDARD, type RechtId
 import { bundelMitRolle, mitZusage, ohneMarke, RECHT_WAS, rechteAnsicht, rechteZeilen, weitergebbareRechte, wirksameMitRolle, wirksameRechte, type RechtRolle, type RolleBundel } from "./server/tuer-rechte";
 import { anatomieFuerRolle, claudeNamen, kandidatenAus, repoMcp, waehleQuelle } from "./server/claude-code-anatomie";
 import type { CcAnatomie } from "./src/k15-anatomie";
-import { startZahlVon, type StartZahlEingang } from "./src/k15-startzahl";
+import { NATIV_ID, startZahlVon, type StartZahlEingang } from "./src/k15-startzahl";
 import type { SubscriptionUsage } from "./src/protocol";
 import { DELIVERY_HEADER_PREFIX, bundleTextsOnPath, deliveryBundleText, deliveryHeaderPrefixOf, fleetEventBundleText } from "./src/delivery-format";
 import { isInterruptMark } from "./src/pendingsend";
@@ -197,7 +197,7 @@ import {
   isTaskVerdict, TASK_VERDICTS, TASK_TOUCHED_MAX, type TaskVerdict, type TaskTouch,
   TASK_NOTES_MAX, NOTE_VERDICTS_MAX, type TaskNotePin, type TaskNoteVerdict,
   type TaskHoldUntil, type TaskCard, type TaskCriterion, type TaskFilesProposal,
-  type LaneForm, type LaneRef, type LaneReviewCandidate, type SuccessionRetirement, type CodexRecoveryState, type SlotSleep, type StandingHandover, standingHandoverFrom, type SlotCompaction, compactionFrom, startCompactFrom, type LaneStandNudged, laneStandNudgedFrom, type SlotPlan, slotPlanFrom,
+  type LaneForm, type LaneRef, type LaneReviewCandidate, type SuccessionRetirement, type CodexRecoveryState, type SlotSleep, type StandingHandover, standingHandoverFrom, type SlotCompaction, compactionFrom, startCompactFrom, geliefertFrom, type LaneStandNudged, laneStandNudgedFrom, type SlotPlan, slotPlanFrom,
   type Slot, type MainDirectPreflight, type MainDirectOutcome, type ProgramStatus, type Program,
   type PromotionSelfLand, type PromotionPolicy, type PromotionRequest, type ProgramProfileKind, type ProgramProfile,
   type ProgramLineageVia, type ProgramLineageEndedBy, type ProgramLineageEntry, type ProgramLineage,
@@ -289,8 +289,8 @@ import { bindePosition, k15Laeufe, liesLaeufe, laufGeladen, laufNachfolge, laufZ
 import { HISTORIE_MAX, liesHistorie, merkeNachfolge, merkeNachtrag, merkeStart, startHistorie } from "./server/start-historie";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD, ORCHESTRATOR_CONTEXT_LINE, ORCHESTRATOR_CONTEXT_LINE_CODEX,
   ORCHESTRATOR_ROLE_CARD } from "./server/rollenkarten";
-import { baueFassung, fuehreNach, textAbschnitt, unknownAbschnitt, type Fassung, type FassungAbschnittEingang,
-  type FassungAnlass } from "./server/fassung";
+import { baueFassung, fassungsHash, fuehreNach, textAbschnitt, unknownAbschnitt, type Fassung, type FassungAbschnittEingang,
+  type FassungAnlass, type Geliefert } from "./server/fassung";
 import { claudeJsonPfad, vertraueOrdner, vertraueOrdnerPi, vertrauenJetzt, vertrauenJetztPi, vertrauenMerkenIn, vertrauenText, vertrauenTextPi, vertrauenUmDenStart } from "./server/claude-vertrauen";
 import { nurBeiPfaden } from "./server/regel-pfade";
 import { eigenerModus, eigenerStartModus, leseUmfeld, modusStattGeerbtemBypass, PROJEKT_EINSTELLUNG, schwelleAbschnitt, startModusLesen, schwelleAus, umfeldAbschnitte, umfeldOhneClaude, VERWALTETE_EINSTELLUNGEN, warmhaltenAbschnitt } from "./server/fassung-umfeld";
@@ -300,7 +300,8 @@ import { ORCHESTRATOR_DIRECTION_PATH, ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_ROLE
 import { bibliothekBeimSpawn, bibliothekDerTuer, bibliothekNichtWirksam, packBlock, renderSeatStart, seatContextFacts, seatFassungAbschnitte, seatKatalog, seatPacks, seatSkillFiles, seatSkillsDir,
   seatSkillsVerwaist, startZeilen, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, bibliothekGewaehlt, getragenImStart, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
 // die Skill-Ordner selbst: Claude Codes einer je Belegung, pi's `skills/` im Agent-Verzeichnis seines Adapters
-import { piSkillsWrite, seatSkillsRemove, seatSkillsWrite } from "./server/sitz-skills";
+import { piSkillsWirksam, piSkillsWrite, seatSkillsRemove, seatSkillsWrite } from "./server/sitz-skills";
+import { gelieferteBytes, type GelieferteBytes } from "./server/geliefert-bytes";
 import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unteragentAusStein, unteragentDateien, unteragentenBlock, unteragentenWahl, unteragentZeile, type Unteragent } from "./server/unteragenten";
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { ensureDropsIgnored } from "./server/drops";
@@ -639,6 +640,11 @@ function sitzRechte(rechte: Rechte | null, sitzDeny: readonly string[] | undefin
   const eigene = rechteSettings(rechte).permissions;
   return { permissions: { allow: [...(eigene?.allow ?? [])], deny: [...(eigene?.deny ?? []), ...sitzDeny] } };
 }
+// FLEET'S OWN TEXT ON A CLAUDE LINE'S --append-system-prompt, beside Claude Code's rows (the list cut, the auto-mode sentence): the line
+// (agentCmd) and the start number (geliefertVon → server/geliefert-bytes.ts) read it from here
+function claudeAnhang(seat: SeatStart | null, rechte: Rechte | null, agentMd: AgentMd | null): (string | null)[] {
+  return [seat?.rechte || null, rechte ? rechteSatz(rechte) : null, agentMd ? agentMdBlock(agentMd) : null, seat?.text || null];
+}
 function agentCmd(sessionId: string | null, resume: boolean, model: string | null,
   effort: string | null, browserMcp = true, fleetCheckout = false,
   packMcp: readonly ContextPackMcpServer[] = [], listRole: SessionSpawnRole | null = null, remoteName: string | null = null,
@@ -714,8 +720,8 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // WAS DIESE SESSION DARF (Slot.rechte, server/rechte.ts): ein Satz hinter dem Listenschnitt, die Regeln im --settings unten
     // ...und die Agent-MD seines Profils (Slot.agentMd, server/agentmd.ts) als eigener Block dahinter
     // ...und Fleets Bibliothek für einen Sitz ohne stehende Rolle (server/sitz-wissen.ts), als letzter Block
-    const anhang = [seat?.rechte || null, rechte ? rechteSatz(rechte) : null, agentMd ? agentMdBlock(agentMd) : null, seat?.text || null];
-    if (cut) cmd += ` --append-system-prompt ${shellSingleQuote([cut.line, aspects?.briefLine, ...anhang].filter(Boolean).join("\n"))}`;
+    const anhang = claudeAnhang(seat, rechte, agentMd);
+    if (cut) cmd += ` --append-system-prompt ${shellSingleQuote([cut.line, aspects ? autoModeZeile(mode) : null, ...anhang].filter(Boolean).join("\n"))}`;
     else if (anhang.some(Boolean)) cmd += ` --append-system-prompt ${shellSingleQuote(anhang.filter(Boolean).join("\n\n"))}`;
     // ...and the Orchestratorin's start (orchestratorStartDatei), or a seat's library with the purpose its predecessor wrote
     // (seatStartDatei, Slot.selbst; beside an Agent-MD of the owner, never in its place): too large for the line, so a file beside it
@@ -3249,6 +3255,7 @@ const slots: Slot[] = Array.from({ length: SNAPSHOT_MIRROR ? Math.max(MAX_SLOTS,
   compaction: null,
   spawn: null,
   startCompact: null,
+  geliefert: null,
   laneStandNudged: null,
   plan: null,
   history: [],
@@ -6621,7 +6628,7 @@ function stateSnapshot(): string {
   // the box is written RAW (the slot's own null, not boxFor's resolution): persisting the resolved
   // pair would freeze today's env default into the state file, and a slot that never chose a box
   // would stop following a changed FLEET_CONTAINER after one restart
-  for (const s of slots) if (s.cwd) active[s.id] = { cwd: s.cwd, label: s.label, openedAt: s.openedAt, successionRetirement: s.successionRetirement, mission: s.mission, awaiting: s.awaiting, sessionId: s.sessionId, sessionIdLearned: s.sessionIdLearned, codexPaneSpawnedAt: s.codexPaneSpawnedAt, codexRecoveryState: s.codexRecoveryState, codexDisconnectSeenAt: s.codexDisconnectSeenAt, worktree: s.worktree, ...(s.boardBranch ? { boardBranch: s.boardBranch } : {}), model: s.model, harness: s.harness, effort: s.effort, ...(s.browser ? { browser: true as const } : {}), ...(s.webSearch ? { webSearch: true as const } : {}), ...(s.remote ? { remote: true as const } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, text: s.agentMd.text, ...(s.agentMd.name ? { name: s.agentMd.name } : {}), ...(s.agentMd.getippt ? { getippt: true } : {}) } } : {}), ...(s.sitz ? { sitz: s.sitz } : {}), ...(s.zustellung ? { zustellung: s.zustellung } : {}), ...(s.bibliothek !== null ? { bibliothek: s.bibliothek } : {}), ...(s.notizbuchWahl ? { notizbuchWahl: s.notizbuchWahl } : {}), ...(s.permissionMode ? { permissionMode: s.permissionMode } : {}), ...(s.weglassen ? { weglassen: s.weglassen } : {}), ...(s.autoModeEnvironment !== null ? { autoModeEnvironment: s.autoModeEnvironment } : {}), ...(s.tools ? { tools: s.tools } : {}), ...(s.modusGrenze ? { modusGrenze: s.modusGrenze } : {}), ...(s.selbst ? { selbst: s.selbst } : {}), ...(s.agent ? { agent: s.agent } : {}), ...(s.rolleStein ? { rolleStein: s.rolleStein } : {}), ...(s.openedBy ? { openedBy: s.openedBy } : {}), ...(s.lauf ? { lauf: s.lauf } : {}), ...(s.packMcp.length ? { packMcp: s.packMcp } : {}), ...(s.context ? { context: s.context } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), container: s.container, containerContext: s.containerContext, taskId: s.taskId, originId: s.originId, programId: s.programId, releasedBy: s.releasedBy, laneSuccessions: s.laneSuccessions, ...(s.laneSeats.length ? { laneSeats: s.laneSeats } : {}), lineageId: s.lineageId, ...(s.linie ? { linie: s.linie } : {}), selfToken: s.selfToken, ...(s.sleeping ? { sleeping: s.sleeping } : {}), ...(s.standingHandover ? { standingHandover: s.standingHandover } : {}), ...(s.compaction ? { compaction: s.compaction } : {}), ...(s.startCompact ? { startCompact: s.startCompact } : {}), ...(s.spawn ? { spawn: s.spawn } : {}), ...(s.laneStandNudged ? { laneStandNudged: s.laneStandNudged } : {}), ...(s.plan ? { plan: s.plan } : {}), ...(s.handover ? { handover: s.handover } : {}) };
+  for (const s of slots) if (s.cwd) active[s.id] = { cwd: s.cwd, label: s.label, openedAt: s.openedAt, successionRetirement: s.successionRetirement, mission: s.mission, awaiting: s.awaiting, sessionId: s.sessionId, sessionIdLearned: s.sessionIdLearned, codexPaneSpawnedAt: s.codexPaneSpawnedAt, codexRecoveryState: s.codexRecoveryState, codexDisconnectSeenAt: s.codexDisconnectSeenAt, worktree: s.worktree, ...(s.boardBranch ? { boardBranch: s.boardBranch } : {}), model: s.model, harness: s.harness, effort: s.effort, ...(s.browser ? { browser: true as const } : {}), ...(s.webSearch ? { webSearch: true as const } : {}), ...(s.remote ? { remote: true as const } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, text: s.agentMd.text, ...(s.agentMd.name ? { name: s.agentMd.name } : {}), ...(s.agentMd.getippt ? { getippt: true } : {}) } } : {}), ...(s.sitz ? { sitz: s.sitz } : {}), ...(s.zustellung ? { zustellung: s.zustellung } : {}), ...(s.bibliothek !== null ? { bibliothek: s.bibliothek } : {}), ...(s.notizbuchWahl ? { notizbuchWahl: s.notizbuchWahl } : {}), ...(s.permissionMode ? { permissionMode: s.permissionMode } : {}), ...(s.weglassen ? { weglassen: s.weglassen } : {}), ...(s.autoModeEnvironment !== null ? { autoModeEnvironment: s.autoModeEnvironment } : {}), ...(s.tools ? { tools: s.tools } : {}), ...(s.modusGrenze ? { modusGrenze: s.modusGrenze } : {}), ...(s.selbst ? { selbst: s.selbst } : {}), ...(s.agent ? { agent: s.agent } : {}), ...(s.rolleStein ? { rolleStein: s.rolleStein } : {}), ...(s.openedBy ? { openedBy: s.openedBy } : {}), ...(s.lauf ? { lauf: s.lauf } : {}), ...(s.packMcp.length ? { packMcp: s.packMcp } : {}), ...(s.context ? { context: s.context } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), container: s.container, containerContext: s.containerContext, taskId: s.taskId, originId: s.originId, programId: s.programId, releasedBy: s.releasedBy, laneSuccessions: s.laneSuccessions, ...(s.laneSeats.length ? { laneSeats: s.laneSeats } : {}), lineageId: s.lineageId, ...(s.linie ? { linie: s.linie } : {}), selfToken: s.selfToken, ...(s.sleeping ? { sleeping: s.sleeping } : {}), ...(s.standingHandover ? { standingHandover: s.standingHandover } : {}), ...(s.compaction ? { compaction: s.compaction } : {}), ...(s.startCompact ? { startCompact: s.startCompact } : {}), ...(s.geliefert ? { geliefert: s.geliefert } : {}), ...(s.spawn ? { spawn: s.spawn } : {}), ...(s.laneStandNudged ? { laneStandNudged: s.laneStandNudged } : {}), ...(s.plan ? { plan: s.plan } : {}), ...(s.handover ? { handover: s.handover } : {}) };
   // comments must not outlive their share — every share-removal path funnels through here
   for (const k of Object.keys(shareComments)) if (!shares.some((sh) => sh.id === k)) delete shareComments[k];
   // `sock` first: the file says which tmux socket its slot rows live on (server/persist.ts#foreignStateOwner)
@@ -10202,7 +10209,8 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
       const oeffnerVorab = by?.cwd && by !== free ? openerAus({ ...by, cwd: by.cwd }) : null;
       const opened = await openSlot(free, path, null, mo.model, record.name, ho.harness, eo.effort, NO_BOX, null, false,
         null, rc.remote, pe.permissions, false, null, undefined, undefined, undefined, undefined, resumeId ?? undefined, wr.rechte, agentMd,
-        null, erbe.bibliothek, undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, selbstStart,
+        // the hash a preview of this worktree showed (founding-plan with repo = the worktree, anlass=neu): the open holds and compares it like the open door
+        null, erbe.bibliothek, typeof body.fassung === "string" ? body.fassung : undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, selbstStart,
         { repo: ro.repo, branch: body.branch }, rolleDerPosition(sd.sitz?.rolle, STATE_DIR), null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true));
       if (opened.superseded || free.cwd !== opened.occupant.cwd || free.openedAt !== opened.occupant.openedAt)
         throw new Error("slot occupant changed during branch open");
@@ -10252,6 +10260,11 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
       attachBusy.delete(path);
     }
   } catch (e) {
+    // the Fassung held for this start is not the one the preview showed: nothing runs, the slot goes back (as at the open door)
+    if (e instanceof FassungBewegt) {
+      await killSlot(free, "reopen");
+      return json({ error: e.message, staleHash: e.gezeigt, ...(e.jetzt ? { fassungsHash: e.jetzt } : {}) }, 409);
+    }
     return json({ error: e instanceof Error ? e.message : "branch open failed" },
       e instanceof TmuxNewSessionUnavailable ? 503 : 400);
   } finally {
@@ -11116,7 +11129,12 @@ const healInflight = new Set<number>();
 // per slot, its occupant's starts in a row without the self token (server/selbst-zeile.ts#tokenMissStep)
 const tokenMisses = new Map<number, TokenMiss>();
 // Prüfhaken der Tests (wie waitForGameMakerOpenTestLatch): zwischen der Prüfung der Tür und openSlot, und zwischen dem Stempel und dem Halten der Fassung
-const fassungTestHaken: { nachPruefung?: () => Promise<void>; vorHalten?: () => Promise<void> } = {};
+// ...nachHalten runs between the held Fassung and the spawn's line (ensureSlot), ohneVergleich makes the spawn skip its comparison: the test
+// that proves every door compares turns red with it (server/geliefert-tueren.test.ts)
+const fassungTestHaken: { nachPruefung?: () => Promise<void>; vorHalten?: () => Promise<void>;
+  nachHalten?: (s: Slot, cause: string) => Promise<void>; ohneVergleich?: boolean;
+  /** ...and right after the spawn's comparison, before any later hold (the succession's and the jetzt restart's, halteGespawnt) */
+  nachSpawn?: (s: Slot, cause: string) => Promise<void> } = {};
 
 class GameMakerTreeConflict extends Error {
   constructor(message: string) {
@@ -11769,91 +11787,14 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         return;
       }
 
-      // a foreign harness reads none of the role facts, as before the spawn record (fleet-e2e-harness.ts drives a codex ensureSlot)
-      const listRole = h.id !== "claude" ? null : spawnListRole({ claude: true, lane: !!s.worktree,
-        orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
-      // ...but a pi seat reads Fleet's library through its start file (server/sitz-wissen.ts, server.ts#piStartDatei).
-      const pi = harnessFamilie(h.id) === "pi";
-      // the same reading tickMigrate takes: no handover for the steward, none at a 0 % base — and Claude Code's own
-      // compaction stays on where Fleet does not act at the cap (server/succession.ts#autoCompactOff)
-      const handoverOn = h.id === "claude" && occupant.label !== STEWARD_LABEL
-        && autoCompactOff(thresholdFor(s).basePct, thresholdChoiceOf(s, sessionKindOf(s)));
-      // A SEAT IN FLEET'S REPO (checkout and every worktree of it) starts without the owner's own rules (eigeneRegelnExcludes);
-      // a seat without a standing role outside it starts in its own setup (server/eigenes-setup.ts)
-      const fleetRepo = h.id === "claude" && (await fleetBaumVon(occupant.cwd)) !== null;
-      if (!current()) return;
-      // claude only, and short-circuited: a foreign harness never reaches the module (fleet-e2e-harness.ts runs this body in a stub scope)
-      const eigen = h.id === "claude" && eigenesSetup({ claude: true, role: listRole, fleetRepo });
-      // EVERY LATER START GOES THROUGH THE DOOR'S RULE (Orchestratorin, Auftrag 9): an empty line takes what the settings say by then, so a successor or a rebuilt pane would start
-      // wider than the first start did. It reads the folder now, against the opener's mode and the import mark the door remembered; the opener need not be alive. Settings wider
-      // than the limit: the line carries the limit, from then on like any line. Narrower: the line stays empty and they hold. A role's seat and a seat with a line never come here.
-      if (s.modusGrenze && eigen && listRole === "generic" && !occupant.permissionMode && !NO_BYPASS) {
-        const m = modusDerOeffnung({ wahl: null, position: null, oeffnerin: s.modusGrenze.oeffnerin, fremd: s.modusGrenze.fremd, fragtErst: s.modusGrenze.fragtErst === true, harness: occupant.harness, ordner: occupant.cwd, modell: occupant.model });
-        if (m) {
-          s.permissionMode = m; occupant = { ...occupant, permissionMode: m };
-          // the Fassung the open held before this spawn named the empty line: this start holds what it runs
-          await halteStart(s, "laufend");
-          if (!current()) return;
-        }
-      }
-      // the setup's notebook (server/notizbuch.ts) — the same answer the Fassung shows under „Liest“; in its own setup only a profile's
-      const notizbuch = h.id === "claude" ? await notizbuchFuerStart(occupant.cwd, listRole, occupant.agentMd?.profil || null, eigen, occupant.notizbuchWahl) : null;
-      if (!current()) return;
-      // A SEAT THAT BUILDS (bauTools): its own tools and excludes; its ambient MCP stays (Playwright: 14 of 56 building seats)
-      const bau = listRole === "generic" && !eigen && occupant.label !== STEWARD_LABEL && isBauCwd(occupant.cwd);
-      // FLEETS BIBLIOTHEK FÜR EINEN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts), auf jedem Spawn neu am Kopf gelesen.
-      // Ist sie nicht zu haben, startet der Sitz ohne sie, wie vorher; der Grund steht im Log.
-      let seat: SeatStart | null = null;
-      s.startWissen = null; // a spawn without the library carries none of it, whatever an earlier spawn carried
-      // In every repo unless it was switched off for this session (seatLibraryOn); the skills in this occupancy's own folder.
-      if (isSeat(s) && (listRole === "generic" || pi)) {
-        try {
-          // ...and the packs it gave itself (Slot.selbst), even where its library is off — and what it took out of its successor's start (ohne, Auftrag 5 T5)
-          const an = seatLibraryOn(occupant.bibliothek, eigen, !!occupant.sitz), dazu = occupant.selbst?.jetzt.packs ?? [],
-            ohne = occupant.selbst?.jetzt.ohne ?? [];
-          // a pi seat is called on every spawn even with the library off: its skill folder belongs to its adapter, and the
-          // spawn is where the skills of an earlier spawn go away (server/sitz-skills.ts#piSkillsWrite)
-          // ...and a seat in its own setup gets the doors lines, whatever it chose, when a session or a file or an agent opened it (tuerenZeile)
-          // ...and the roles it gets as subagents (Slot.selbst.jetzt.unteragenten; none named = Fleet's default where the library is on, server/unteragenten.ts)
-          if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
-            // (the text at the person's place follows this start's own choice: seatStartFor decides it, and the borrow door reads the same answer, startDesSitzes)
-            const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, true, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(occupant.selbst), occupant.selbst?.jetzt.unteragenten ?? null, ohne);
-            seat = { text: start.text, skillsDir: start.skillsDir };
-            // ...and kept for the answer of the door that opened it: what this start carries, as the spawn wrote it (openSeatInFolder)
-            s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null, unteragenten: start.unteragenten };
-          }
-        } catch (e) { logError("ensureSlot:seat-library", e); }
-        if (!current()) return;
-      }
-      // ...and the line naming its server rights: Claude Code on the appended system prompt beside the four-switch sentence (agentCmd), pi in its start file
-      // ...the plain Claude Code the owner starts in his own folder gets no appended text either (tuerenZeile): the line names doors it has no pack for
-      const serverRechte = isSeat(s) && (h.id === "claude" && listRole === "generic" || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), h.id, rolleBundelVon(s)) : null;
-      if (serverRechte && h.id === "claude") seat = { text: seat?.text ?? "", skillsDir: seat?.skillsDir ?? null, rechte: serverRechte };
-      // EIN EIGENER AGENT, DER EINE ROLLE UND KONZEPTE WÄHLT, trägt sie als Steine in seinen Start — auch außerhalb von
-      // Fleets Repo. Fleet's eigener Orchestratorin-Start bleibt unberührt: in Fleet's Repo und für ihre eingebaute Rolle
-      // liest der Zweig unten weiterhin docs/start/orchestrator.md, Systemkonzept und die fünf Packs.
-      const steine = await agentSteineFuer(s.agent, s.cwd, s.harness, s.model);
-      // die gebildete Rolle, in der dieser Sitz startete, trägt denselben Block (server/selbst-sitze.ts)
-      const agentSteine = [steine?.block ?? null, rolleSteinBlock(s.rolleStein)].filter(Boolean).join("\n\n") || null;
-      // die Richtung eines mitgereisten Sitzes steht in seinem Startblock (server/sitz-reise.ts#leererPlatzZeilen)
-      const richtung = steine?.richtung ?? null;
-      // THE ORCHESTRATORIN'S START, read at the head on every spawn like the library; her briefs then carry the rest (orchestratorStartImSystemprompt)
-      // ...and a seat's own start — Fleet's library, the owner's purpose and the purpose its predecessor wrote (Slot.selbst) — in a file the
-      // same way: with building-an-agent in SEAT_BOX the line of a seat in Fleet's repo outgrew what tmux takes in one message (16 KB,
-      // new-session exited 1). A pi seat gets the owner's purpose here too: its system-prompt addition is this file.
-      const seatZweck = h.id === "claude" || pi ? occupant.selbst?.jetzt.zweck ?? null : null;
-      const zweckStart = zweckOhneRollentext(occupant.agentMd, s.rolleStein, STATE_DIR); // der Rollenstein trägt denselben Text schon
-      // ...and the owner's corrections as a stone of their own, for a seat without a role in Fleet's repo (freierSitzKorrekturStein)
-      const korrekturen = await freierSitzKorrekturStein(positionRole(s), occupant.cwd, h.id, { slot: s.id, openedAt: occupant.openedAt });
-      if (!current()) return;
-      const seatStart = [pi ? (zweckStart ? agentMdBlock(zweckStart) : null) : null,
-        seatZweck ? zweckBlock(seatZweck, zweckVonDir(occupant.selbst)) : null, agentSteine, richtung, pi ? serverRechte : null, seat?.text || null, korrekturen].filter(Boolean).join("\n\n");
-      const fleetStart = listRole === "orchestrator" && IS_CLAUDE && !(steine?.role && !fleetRepo);
-      const startDatei = fleetStart ? orchestratorStartDatei(occupant.cwd)
-        : seatStart ? (pi ? piStartDatei(h.id, seatStart) : seatStartDatei(seatStart)) : null;
-      // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
-      const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
-      if (rolleImStart.length) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart }, unteragenten: s.startWissen?.unteragenten ?? [] };
+      // A RESTART, A HEAL OR A WAKE HOLDS WHAT IT WILL START, before the pane (Mangel 142, Schritt 3): a deploy or a choice on the slot may have
+      // changed the line since the open held its Fassung. The open held its own before it came here (openSlot); after the spawn both compare.
+      if (cause !== "open" && !s.worktree) { await halteStart(s, "laufend"); if (!current()) return; }
+      if (fassungTestHaken.nachHalten) await fassungTestHaken.nachHalten(s, cause);
+      const z = await spawnZeile(s, occupant, h, { fleetCheckout, permissions: po.permissions, projectDocMaxBytes, current }, false);
+      if (!z || !current()) return;
+      occupant = z.occupant;
+      const { listRole, handoverOn, eigen, bau, seat } = z;
       // A SEAT IN ITS OWN SETUP gets its user's login environment (server/login-umgebung.ts, Mangel 136): a file the pane reads and deletes
       const paneEnv = eigen && PANE_LOGIN_ENV ? await paneEnvFile(s.id, occupant.openedAt, occupant.cwd) : null;
       if (!current()) { if (paneEnv) removeEnvFile(paneEnv.file); return; }
@@ -11903,26 +11844,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // `cwd: occupant.cwd` is the SAME value tmux is given with `-c` two arguments up, and passing the
       // one variable to both is the point: Pi's write fence is anchored at it, so a fence built
       // from anything else would grant a directory the pane is not in.
-        `${selfLine.line}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, model: occupant.model,
-          effort: occupant.effort, cwd: occupant.cwd, ...boxFor(occupant),
-          // the pane-inbox folder of THIS occupant: the fence reads it (pi-zai alone), so a seat can
-          // read the overlong deliveries stored for it — the succession brief included
-          paneInboxDir: paneInboxOccupantDir(occupant.slot, occupant.openedAt),
-          // the MCP profile is a LANE property only: a MAIN or plain session keeps its ambient MCPs
-          browserMcp: !s.worktree || occupant.browser, context: occupant.context, permissions: po.permissions, fleetCheckout,
-          webSearch: h.id === "codex" && occupant.webSearch, laneBranch: s.worktree?.branch ?? s.boardBranch?.branch ?? null, projectDocMaxBytes,
-          // THE FOUNDING'S MCP SERVERS, the same persisted list on open, heal, restart and wake (Slot.packMcp)
-          packMcp: s.packMcp,
-          // the role's skill/agent list cut (SESSION_LIST_CUT), read at every spawn like the label
-          // and the role's built-in tools (SESSION_TOOLS) only where the spawn knows the role: a MAIN bound
-          // at this spawn — a fresh founding binds after it and gets the list at its next spawn
-          listRole,
-          // claude-only by construction: no other adapter is ever handed a name for its line
-          remoteName: h.id === "claude" && occupant.remote
-            ? remoteControlName(occupant.label, occupant.cwd, occupant.slot) : null,
-          handoverOn, rechte: h.id === "claude" ? occupant.rechte : null, agentMd: h.id === "claude" ? zweckStart : null, notizbuch,
-          seat: seat ? { ...seat, text: "" } : null, bau, startDatei, fleetRepo, permissionMode: occupant.permissionMode,
-          weglassen: occupant.weglassen, autoModeEnvironment: occupant.autoModeEnvironment, tools: occupant.tools,
+        `${selfLine.line}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, ...z.args,
           snapshotOff: h.id === "claude" && resume && !!occupant.selbst?.frisch }))}`))(startBesetzer);
       // A SESSION THAT EXITS writes ~/.claude.json without the lock and can drop the entry just set (server/claude-vertrauen.ts): Fleet looks
       // again right before the pane starts and once shortly after, and sets it again when it is gone
@@ -11962,11 +11884,13 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         ? eigenerStartModus(occupant.cwd, claudeConfigDir(), VERWALTETE_EINSTELLUNGEN, occupant.model ?? null) : null;
       // ...and whether this spawn read a start this occupancy set for its running conversation (SlotSelbst.frisch, server/einrichten-jetzt.ts)
       const frisch = h.id === "claude" ? occupant.selbst?.frisch ?? null : null;
+      // ...and what this line handed over, on every harness (geliefertVon); the comparison with the held Fassung follows below
+      s.geliefert = s.openedAt && !s.worktree ? { openedAt: s.openedAt, ...geliefertVon(h, z) } : null;
       s.spawn = listRole && s.openedAt ? { role: listRole, openedAt: s.openedAt, ...(bau ? { bau: true as const } : {}), ...(eigen ? { eigen: true as const } : {}), ...(startModus ? { startModus } : {}), ...(seat?.text
         ? { bibliothek: bibliothekBeimSpawn(priorBib, resume, sha256Of(seat.text), s.compaction?.at ?? null, Date.now(), frisch !== null) } : {}),
         ...(frisch !== null ? { frisch } : {}) } : null;
       // a new spawn ends what a failed jetzt restart left (D7), and the held Fassung, which said so, is held again; a failure of this very spawn is set after it
-      if (jetztFehlgeschlagen.delete(s.id)) void halteStart(s, "laufend");
+      const jetztEndet = jetztFehlgeschlagen.delete(s.id);
       // record the pin only if the adapter actually PASSED it (pinsSession). A discovered Codex id
       // is preserved across the heal although pinsSession stays false; only openSlot's recycle clears it.
       s.sessionId = h.pinsSession ? candidate : codex && priorSessionId ? priorSessionId : null;
@@ -11989,6 +11913,12 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       }
       saveState();
       audit(cause === "restart" ? "slot_restart" : cause === "wake" ? "slot_wake" : "self_heal_recreate", s.id, healDetail); // classified pre-spawn — see healDetail above
+      // THE HELD HASH IS THE ONE THAT RUNS (Schritt 3): the Fassung held before this spawn names what its line hands over; one that names
+      // another is logged and audited, marked on the slot, and held again, so `anlass=laufend` shows this start. A heal is never refused for it.
+      if (!s.worktree) await vergleicheGeliefert(s, cause);
+      if (fassungTestHaken.nachSpawn) await fassungTestHaken.nachSpawn(s, cause);
+      // ...and what a failed jetzt restart left is held again after the comparison, naming this spawn (not a race beside it, Prüfer 3 D1)
+      if (jetztEndet) await halteGespawnt(s, "laufend", cause);
       console.log(`slot ${s.id}: ${resume ? `resumed ${h.id} session ${candidate} in` : "created tmux session"} '${name}' in ${occupant.cwd}`);
     })();
     slotSpawnInflight.set(s.id, spawn);
@@ -12044,12 +11974,233 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
   await repaint(target.windowId);
 }
 
+// THE LINE A SPAWN RUNS (Schritt 3, Orchestratorin 255a423e: der gezeigte Hash ist der Hash dessen, was der Spawn übergibt): everything the
+// harness line, its start file and its skills folder carry, computed in one place for the spawn (ensureSlot) and for the Fassung before it
+// (fassungFuerSlot, geliefertVon). `trocken` computes the same line and writes, mutates and holds nothing: no skills folder, no start file,
+// no slot field, no held Fassung. null = the occupant changed while it read (`current`).
+interface SpawnZeileKontext { readonly fleetCheckout: boolean; readonly permissions: SlotPermissions | null;
+  readonly projectDocMaxBytes: number | undefined; readonly current: () => boolean }
+async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx: SpawnZeileKontext, trocken: boolean) {
+  const current = ctx.current;
+  let skillFiles: { pfad: string; text: string }[] = [];
+  // a foreign harness reads none of the role facts, as before the spawn record (fleet-e2e-harness.ts drives a codex ensureSlot)
+  const listRole = h.id !== "claude" ? null : spawnListRole({ claude: true, lane: !!s.worktree,
+    orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
+  // ...but a pi seat reads Fleet's library through its start file (server/sitz-wissen.ts, server.ts#piStartDatei).
+  const pi = harnessFamilie(h.id) === "pi";
+  // the same reading tickMigrate takes: no handover for the steward, none at a 0 % base — and Claude Code's own
+  // compaction stays on where Fleet does not act at the cap (server/succession.ts#autoCompactOff)
+  const handoverOn = h.id === "claude" && occupant.label !== STEWARD_LABEL
+    && autoCompactOff(thresholdFor(s).basePct, thresholdChoiceOf(s, sessionKindOf(s)));
+  // A SEAT IN FLEET'S REPO (checkout and every worktree of it) starts without the owner's own rules (eigeneRegelnExcludes);
+  // a seat without a standing role outside it starts in its own setup (server/eigenes-setup.ts)
+  const fleetRepo = h.id === "claude" && (await fleetBaumVon(occupant.cwd)) !== null;
+  if (!current()) return null;
+  // claude only, and short-circuited: a foreign harness never reaches the module (fleet-e2e-harness.ts runs this body in a stub scope)
+  const eigen = h.id === "claude" && eigenesSetup({ claude: true, role: listRole, fleetRepo });
+  // EVERY LATER START GOES THROUGH THE DOOR'S RULE (Orchestratorin, Auftrag 9): an empty line takes what the settings say by then, so a successor or a rebuilt pane would start
+  // wider than the first start did. It reads the folder now, against the opener's mode and the import mark the door remembered; the opener need not be alive. Settings wider
+  // than the limit: the line carries the limit, from then on like any line. Narrower: the line stays empty and they hold. A role's seat and a seat with a line never come here.
+  if (s.modusGrenze && eigen && listRole === "generic" && !occupant.permissionMode && !NO_BYPASS) {
+    const m = modusDerOeffnung({ wahl: null, position: null, oeffnerin: s.modusGrenze.oeffnerin, fremd: s.modusGrenze.fremd, fragtErst: s.modusGrenze.fragtErst === true, harness: occupant.harness, ordner: occupant.cwd, modell: occupant.model });
+    if (m) {
+      occupant = { ...occupant, permissionMode: m };
+      // ...a dry run reads the line the spawn will run, on a copy; the spawn sets it on the slot
+      if (!trocken) {
+        s.permissionMode = m;
+        // the Fassung the open held before this spawn named the empty line: this start holds what it runs
+        await halteStart(s, "laufend");
+        if (!current()) return null;
+      }
+    }
+  }
+  // the setup's notebook (server/notizbuch.ts) — the same answer the Fassung shows under „Liest“; in its own setup only a profile's
+  const notizbuch = h.id === "claude" ? await notizbuchFuerStart(occupant.cwd, listRole, occupant.agentMd?.profil || null, eigen, occupant.notizbuchWahl) : null;
+  if (!current()) return null;
+  // A SEAT THAT BUILDS (bauTools): its own tools and excludes; its ambient MCP stays (Playwright: 14 of 56 building seats)
+  const bau = listRole === "generic" && !eigen && occupant.label !== STEWARD_LABEL && isBauCwd(occupant.cwd);
+  // FLEETS BIBLIOTHEK FÜR EINEN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts), auf jedem Spawn neu am Kopf gelesen.
+  // Ist sie nicht zu haben, startet der Sitz ohne sie, wie vorher; der Grund steht im Log.
+  let seat: SeatStart | null = null;
+  if (!trocken) s.startWissen = null; // a spawn without the library carries none of it, whatever an earlier spawn carried
+  // In every repo unless it was switched off for this session (seatLibraryOn); the skills in this occupancy's own folder.
+  if (isSeat(s) && (listRole === "generic" || pi)) {
+    try {
+      // ...and the packs it gave itself (Slot.selbst), even where its library is off — and what it took out of its successor's start (ohne, Auftrag 5 T5)
+      const an = seatLibraryOn(occupant.bibliothek, eigen, !!occupant.sitz), dazu = occupant.selbst?.jetzt.packs ?? [],
+        ohne = occupant.selbst?.jetzt.ohne ?? [];
+      // a pi seat is called on every spawn even with the library off: its skill folder belongs to its adapter, and the
+      // spawn is where the skills of an earlier spawn go away (server/sitz-skills.ts#piSkillsWrite)
+      // ...and a seat in its own setup gets the doors lines, whatever it chose, when a session or a file or an agent opened it (tuerenZeile)
+      // ...and the roles it gets as subagents (Slot.selbst.jetzt.unteragenten; none named = Fleet's default where the library is on, server/unteragenten.ts)
+      if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
+        // (the text at the person's place follows this start's own choice: seatStartFor decides it, and the borrow door reads the same answer, startDesSitzes)
+        const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, !trocken, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(occupant.selbst), occupant.selbst?.jetzt.unteragenten ?? null, ohne);
+        seat = { text: start.text, skillsDir: start.skillsDir };
+        // the files its skills folder gets: the packs and, for Claude Code, its subagents (seatStartFor writes the same two)
+        // (a pi adapter with its own agent directory: what pi will read under Fleet's paths, the owner's file where the folder is not Fleet's)
+        skillFiles = start.skillOrt?.art === "pi" ? start.skillOrt.agentDir ? piSkillsWirksam(start.skillOrt.agentDir, start.files) : [...start.files]
+          : [...start.files, ...unteragentDateien(start.unteragenten)];
+        // ...and kept for the answer of the door that opened it: what this start carries, as the spawn wrote it (openSeatInFolder)
+        if (!trocken) s.startWissen = { openedAt: occupant.openedAt, knowledge: start.knowledge, rolle: null, unteragenten: start.unteragenten };
+      }
+    } catch (e) { logError("ensureSlot:seat-library", e); }
+    if (!current()) return null;
+  }
+  // ...and the line naming its server rights: Claude Code on the appended system prompt beside the four-switch sentence (agentCmd), pi in its start file
+  // ...the plain Claude Code the owner starts in his own folder gets no appended text either (tuerenZeile): the line names doors it has no pack for
+  const serverRechte = isSeat(s) && (h.id === "claude" && listRole === "generic" || pi) && (!eigen || tuerenZeile(s) || rechtAnDerTuer(s.rechte)) ? serverRechteZeile(s.rechte, rechteRollen(s), h.id, rolleBundelVon(s)) : null;
+  if (serverRechte && h.id === "claude") seat = { text: seat?.text ?? "", skillsDir: seat?.skillsDir ?? null, rechte: serverRechte };
+  // EIN EIGENER AGENT, DER EINE ROLLE UND KONZEPTE WÄHLT, trägt sie als Steine in seinen Start — auch außerhalb von
+  // Fleets Repo. Fleet's eigener Orchestratorin-Start bleibt unberührt: in Fleet's Repo und für ihre eingebaute Rolle
+  // liest der Zweig unten weiterhin docs/start/orchestrator.md, Systemkonzept und die fünf Packs.
+  const steine = await agentSteineFuer(s.agent, s.cwd, s.harness, s.model);
+  // die gebildete Rolle, in der dieser Sitz startete, trägt denselben Block (server/selbst-sitze.ts)
+  const agentSteine = [steine?.block ?? null, rolleSteinBlock(s.rolleStein)].filter(Boolean).join("\n\n") || null;
+  // die Richtung eines mitgereisten Sitzes steht in seinem Startblock (server/sitz-reise.ts#leererPlatzZeilen)
+  const richtung = steine?.richtung ?? null;
+  // THE ORCHESTRATORIN'S START, read at the head on every spawn like the library; her briefs then carry the rest (orchestratorStartImSystemprompt)
+  // ...and a seat's own start — Fleet's library, the owner's purpose and the purpose its predecessor wrote (Slot.selbst) — in a file the
+  // same way: with building-an-agent in SEAT_BOX the line of a seat in Fleet's repo outgrew what tmux takes in one message (16 KB,
+  // new-session exited 1). A pi seat gets the owner's purpose here too: its system-prompt addition is this file.
+  const seatZweck = h.id === "claude" || pi ? occupant.selbst?.jetzt.zweck ?? null : null;
+  const zweckStart = zweckOhneRollentext(occupant.agentMd, s.rolleStein, STATE_DIR); // der Rollenstein trägt denselben Text schon
+  // ...and the owner's corrections as a stone of their own, for a seat without a role in Fleet's repo (freierSitzKorrekturStein)
+  const korrekturen = await freierSitzKorrekturStein(positionRole(s), occupant.cwd, h.id, { slot: s.id, openedAt: occupant.openedAt });
+  if (!current()) return null;
+  const seatStart = [pi ? (zweckStart ? agentMdBlock(zweckStart) : null) : null,
+    seatZweck ? zweckBlock(seatZweck, zweckVonDir(occupant.selbst)) : null, agentSteine, richtung, pi ? serverRechte : null, seat?.text || null, korrekturen].filter(Boolean).join("\n\n");
+  const fleetStart = listRole === "orchestrator" && IS_CLAUDE && !(steine?.role && !fleetRepo);
+  // FLEET'S HABITS (FLEET_HABITS_PROMPT): of two --append-system-prompt-file flags Claude Code reads the last, so a line with a start file
+  // carries them in that file, as the Orchestratorin's does (orchestratorStartText) and as the Fassung shows them (Prüfer 3, D5)
+  const habits = h.id === "claude" && HABITS_PROMPT_ENABLED && !eigen ? readPresent(HABITS_PROMPT_PATH) : null;
+  const habitsText = habits?.ok && habits.bytes?.length ? habits.bytes.toString("utf8") : null;
+  // the start file's text, and the file named by it: a dry run names it without writing it
+  const startText = fleetStart ? orchestratorStartText(occupant.cwd) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
+  const startDatei = startText === null ? null : startDateiDerZeile(startText, fleetStart, pi, h.id, trocken);
+  // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
+  const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
+  if (rolleImStart.length && !trocken) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart }, unteragenten: s.startWissen?.unteragenten ?? [] };
+  // ...the habits inside it are Claude Code's row of the start number (claudeCodeStart, „gepflogenheiten“), so Fleet's bytes leave them out
+  const habitsImStart = startText !== null && habitsText && startText.endsWith(habitsText) ? Buffer.byteLength(habitsText) + (startText === habitsText ? 0 : 2) : 0;
+  return { occupant, listRole, handoverOn, eigen, bau, seat, zweckStart, startText, habitsImStart, skillFiles,
+    /** the spawnCmd input without the conversation's identity (sessionId, resume, snapshotOff): ensureSlot adds it, geliefertVon fixes it */
+    args: { model: occupant.model, effort: occupant.effort, cwd: occupant.cwd, ...boxFor(occupant),
+      // the pane-inbox folder of THIS occupant: the fence reads it (pi-zai alone), so a seat can
+      // read the overlong deliveries stored for it — the succession brief included
+      paneInboxDir: paneInboxOccupantDir(occupant.slot, occupant.openedAt),
+      // the MCP profile is a LANE property only: a MAIN or plain session keeps its ambient MCPs
+      browserMcp: !s.worktree || occupant.browser, context: occupant.context, permissions: ctx.permissions, fleetCheckout: ctx.fleetCheckout,
+      webSearch: h.id === "codex" && occupant.webSearch, laneBranch: s.worktree?.branch ?? s.boardBranch?.branch ?? null, projectDocMaxBytes: ctx.projectDocMaxBytes,
+      // THE FOUNDING'S MCP SERVERS, the same persisted list on open, heal, restart and wake (Slot.packMcp)
+      packMcp: s.packMcp,
+      // the role's skill/agent list cut (SESSION_LIST_CUT), read at every spawn like the label
+      // and the role's built-in tools (SESSION_TOOLS) only where the spawn knows the role: a MAIN bound
+      // at this spawn — a fresh founding binds after it and gets the list at its next spawn
+      listRole,
+      // claude-only by construction: no other adapter is ever handed a name for its line
+      remoteName: h.id === "claude" && occupant.remote
+        ? remoteControlName(occupant.label, occupant.cwd, occupant.slot) : null,
+      handoverOn, rechte: h.id === "claude" ? occupant.rechte : null, agentMd: h.id === "claude" ? zweckStart : null, notizbuch,
+      seat: seat ? { ...seat, text: "" } : null, bau, startDatei, fleetRepo, permissionMode: occupant.permissionMode,
+      weglassen: occupant.weglassen, autoModeEnvironment: occupant.autoModeEnvironment, tools: occupant.tools } };
+}
+type SpawnZeile = NonNullable<Awaited<ReturnType<typeof spawnZeile>>>;
+
 function expandCwd(raw: string): string {
   const t = raw.trim();
   if (t === "" || t === "~") return HOME;
   if (t.startsWith("~/")) return HOME + t.slice(1);
   return t;
 }
+// the start file of a line: the Orchestratorin's beside Fleet's state, a pi seat's where its fence opens, every other seat's beside it
+function startDateiDerZeile(text: string, fleetStart: boolean, pi: boolean, harness: string, trocken: boolean): string {
+  const root = fleetStart ? ORCHESTRATOR_START_ROOT : pi ? piStartRoot(harness) : SEAT_START_ROOT;
+  return trocken ? startDateiPfad(root, text) : startDateiUnter(root, text, fleetStart ? null : 0o600);
+}
+// WHAT A LINE HANDS OVER, AS ONE HASH (Fassung.geliefert, Slot.geliefert): the harness line as spawnCmd builds it, with the values that only
+// name this occupation fixed to a mark (the conversation id and whether it resumes, the pane-inbox and skills folders, the Remote Control name,
+// all carrying slot and openedAt, and this server's own address, which names where it listens, not what the seat is told), the start file
+// it names and the files of its skills folder. The self token and the login environment ride in front of the line, never in it.
+function geliefertVon(h: Harness, z: SpawnZeile): Geliefert {
+  let zeile = h.spawnCmd({ sessionId: "SESSION", resume: false, ...z.args, snapshotOff: false });
+  const marken: [string | null | undefined, string][] = [[z.args.paneInboxDir, "<pane-inbox>"], [z.seat?.skillsDir, "<seat-skills>"], [z.args.remoteName, "<remote-name>"],
+    [`http://${HOST}:${PORT}`, "<fleet-url>"]];
+  for (const [wert, marke] of marken) if (wert) zeile = zeile.replaceAll(wert, marke);
+  // a line without a start file names the habits file by its path: the hash counts its content, which Claude Code reads (Prüfer 3, D5)
+  if (zeile.includes(HABITS_PROMPT_PATH)) {
+    const habits = readPresent(HABITS_PROMPT_PATH);
+    zeile = zeile.replaceAll(HABITS_PROMPT_PATH, `<habits ${habits.ok && habits.bytes ? sha256Of(habits.bytes.toString("utf8")) : "unreadable"}>`);
+  }
+  // a skill file's path counts from its folder: a pi seat without an agent directory gets absolute paths under this occupation's own one
+  const ordner = z.seat?.skillsDir ? `${z.seat.skillsDir}/` : null;
+  const skills = sha256Of(JSON.stringify(z.skillFiles.map((f) => [ordner && f.pfad.startsWith(ordner) ? f.pfad.slice(ordner.length) : f.pfad, f.text] as const)
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+  const teile = { zeile: sha256Of(zeile), start: z.startText === null ? null : sha256Of(z.startText), skills };
+  // ...and, beside the hash, how many of those bytes reach the model: the window's start number for this seat (startSumme)
+  const bytes = gelieferteBytes({ startText: z.startText, skillFiles: z.skillFiles, ohneAmEnde: z.habitsImStart,
+    anhang: h.id === "claude" ? claudeAnhang(z.args.seat, z.args.rechte, z.args.agentMd) : [] });
+  return { hash: sha256Of(JSON.stringify(teile)), ...teile, bytes };
+}
+// ...and the same before the spawn: the line this slot would run now, computed dry (spawnZeile trocken) with the occupant the spawn reads.
+// A lane has its plan hash instead (null), and a slot whose line cannot be computed shows none.
+async function geliefertVorDemSpawn(s: Slot): Promise<Geliefert | null> {
+  if (s.worktree) return null;
+  const occupant = slotSpawnOccupant(s);
+  if (!occupant) return null;
+  const h = harnessOf(occupant.harness);
+  const po = slotPermissionsOf(occupant);
+  if (!po.ok) return null;
+  const fleetCheckout = h.id === "claude" && /^claude(\s|$)/.test(BASE_CMD) && fleetCheckoutForSpawn(s, occupant);
+  const z = await spawnZeile(s, occupant, h, { fleetCheckout, permissions: po.permissions, projectDocMaxBytes: undefined, current: () => true }, true);
+  return z ? geliefertVon(h, z) : null;
+}
+// THE HELD HASH IS THE ONE THAT RUNS (Schritt 3, every door: open, branch, self seat, succession, jetzt, restart, heal, wake): the Fassung held
+// for this occupation before its spawn must name what the spawn handed over. One that names another is logged and audited, the slot marks it
+// (Slot.geliefert.bewegt, which the Fassung door and Info → Setup show), and the Fassung is held again, so `anlass=laufend` shows the start that runs.
+async function vergleicheGeliefert(s: Slot, cause: string): Promise<void> {
+  if (!s.geliefert || !s.openedAt || fassungTestHaken.ohneVergleich) return;
+  const held = holeFassung(STATE_DIR, s.id, s.openedAt)?.fassung ?? null;
+  const gehalten = held?.geliefert?.hash ?? null;
+  if (gehalten === s.geliefert.hash) return;
+  markiereBewegt(s, cause, gehalten, held?.hash ?? null);
+  await halteGespawnt(s, "laufend", cause);
+}
+function markiereBewegt(s: Slot, cause: string, gehalten: string | null, fassung: string | null): void {
+  if (!s.geliefert) return;
+  s.geliefert = { ...s.geliefert, bewegt: { gehalten, ...(fassung ? { fassung } : {}) } };
+  saveState();
+  audit("start_geliefert_bewegt", s.id, `${cause}: held ${gehalten?.slice(0, 12) ?? "none"}, spawned ${s.geliefert.hash.slice(0, 12)}`);
+  logError("ensureSlot:geliefert", new Error(`slot ${s.id} (${cause}): the held Fassung named ${gehalten ?? "no line"}, the spawn handed over ${s.geliefert.hash}`));
+}
+// ...and a move found only AFTER the spawn (Prüfer 3, R1-1): the start held before the spawn is the one that runs, so nothing else was
+// shown; the mark names the line a restart would start now (`nachStart`), never a hash shown before
+function markiereNachStart(s: Slot, cause: string, jetzt: string): void {
+  if (!s.geliefert) return;
+  s.geliefert = { ...s.geliefert, bewegt: { gehalten: s.geliefert.hash, nachStart: jetzt } };
+  saveState();
+  audit("start_geliefert_bewegt", s.id, `${cause}: after the spawn; runs ${s.geliefert.hash.slice(0, 12)}, a restart now ${jetzt.slice(0, 12)}`);
+  logError("ensureSlot:geliefert", new Error(`slot ${s.id} (${cause}): moved after its spawn; it runs ${s.geliefert.hash}, a restart would start ${jetzt}`));
+}
+// A HOLD AFTER THE SPAWN (Prüfer 3, D1: the succession and the jetzt restart held again seconds after their spawn, from the slot as it stood
+// then, so a grant, a land or an edit in those seconds stood in the held Fassung although the pane never got it). It names what this
+// occupation's spawn handed over (Slot.geliefert), never a dry line of later; a slot that moved since is marked like a move before the
+// spawn. Without a spawn record (a lane, a slot spawned before this was recorded) it holds as halteStart does.
+async function halteGespawnt(s: Slot, anlass: FassungAnlass, cause: string): Promise<Fassung | null> {
+  if (!s.cwd || !s.openedAt) return null;
+  const g = s.geliefert?.openedAt === s.openedAt ? s.geliefert : null;
+  if (!g || fassungTestHaken.ohneVergleich) return await halteStart(s, anlass);
+  try {
+    const f = await fassungFuerSlot(s, anlass);
+    if (f.geliefert && f.geliefert.hash !== g.hash && !g.bewegt) markiereNachStart(s, cause, f.geliefert.hash);
+    const { hash, zeile, start, skills, bytes } = g;
+    const fest: Fassung = { ...f, geliefert: { hash, zeile, start, skills, ...(bytes ? { bytes } : {}) }, hashUmfasst: "fuenf-teile-und-geliefert",
+      hash: fassungsHash(f.teile, hash) };
+    halteFassung(STATE_DIR, s.id, s.openedAt, fest, anlass);
+    return fest;
+  } catch (e) { logError("ensureSlot:geliefert-halten", e); return null; }
+}
+
 
 // `harness`/`effort` default to null — the claude adapter — and that default is the DISPATCHER'S
 // BOLT: pi has no permission layer (PI_HARNESS.note), and whether an unattended lane may run
@@ -12294,6 +12445,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   s.compaction = null; // ...and has been compacted never
   s.spawn = null; // ...and has not been spawned yet
   s.startCompact = null; // ...and was spawned with nothing yet
+  s.geliefert = null; // ...and handed over nothing
   s.laneStandNudged = null; // ...and has been reminded of no stand
   s.history = []; // ...including a fresh prompt history
   harvest.set(s.id, { file: "", offset: 0, rest: Buffer.alloc(0), skipping: 0 }); // sentinel: harvest the NEW transcript from byte 0
@@ -12574,6 +12726,7 @@ async function teardownSlotOccupant(s: Slot, streamOccupant: SlotStreamOccupant,
   s.compaction = null;
   s.spawn = null;
   s.startCompact = null;
+  s.geliefert = null;
   s.laneStandNudged = null;
   s.plan = null;
   // the page reads this code as the server's word that the line works and a seat may follow (src/backoff.ts#SEAT_ENDED_CLOSE)
@@ -16796,7 +16949,7 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
     saveHistory(s);
     logPrompt(s, brief, "auto", now);
     if (orchestrator && orchStart) await appendOrchestratorStartReceipt(s, orchStart, "nachfolge", brief, now);
-    else await halteStart(s, "nachfolge");
+    else await halteGespawnt(s, "nachfolge", "succession");
     await saveStateNow();
     const rearm = await rearmLineObligations(s, openedAt);
     return json({ ok: true, slot: s.id, label: s.label,
@@ -16922,8 +17075,8 @@ async function einrichtenJetztNachDerRunde(s: Slot, openedAt: number, frisch: nu
         if (stopped.code !== 0 || !sameSlotSpawnOccupant(s, occupant)) return { ok: false, grund: "the pane could not be stopped", gestoppt };
         await ensureSlot(s, "restart");
         if (s.openedAt !== openedAt || s.spawn?.frisch !== frisch) return { ok: false, grund: "the new pane did not read the start (no resumed Claude Code line)", gestoppt };
-        // the start this conversation reads now is the one Info → Setup shows as held (server/start-fassung.ts)
-        await halteStart(s, "laufend");
+        // the start this conversation reads now is the one Info → Setup shows as held (server/start-fassung.ts): what this spawn handed over
+        await halteGespawnt(s, "laufend", "jetzt");
         return { ok: true };
       } catch (e) {
         return { ok: false, grund: e instanceof Error ? e.message : String(e), gestoppt };
@@ -16947,7 +17100,7 @@ async function einrichtenJetztNachDerRunde(s: Slot, openedAt: number, frisch: nu
   if (r.art === "gescheitert") {
     jetztFehlgeschlagen.set(s.id, { frisch, openedAt, grund: r.grund });
     // the restart held the new start as running (halteStart in neustart); no agent reads it, so the held Fassung says the restart failed
-    if (s.openedAt === openedAt) await halteStart(s, "laufend");
+    if (s.openedAt === openedAt) await halteGespawnt(s, "laufend", "jetzt");
   }
   audit("einrichten_jetzt", s.id, r.art === "neu" ? `restarted${r.zugestellt ? "" : ` · line not delivered: ${r.grund}`}`
     : r.art === "gescheitert" ? `restart failed: ${r.grund}` : `no restart: ${r.grund}`);
@@ -23853,7 +24006,7 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   };
   const cut = sessionListCut(listRole === "generic" ? "main" : listRole);
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
-  const zusatz = [cut?.line, cut ? aspects.briefLine : null, serverRechte, habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n");
+  const zusatz = [cut?.line, cut ? autoModeZeile(startMode(aspects.mode, false, permissionMode) ?? aspects.mode) : null, serverRechte, habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n");
   const werkzeuge = (toolsWahl ?? startTools(listRole, bau))?.join(",") ?? "alle eingebauten";
   return {
     zusatz: textAbschnitt("systemzusatz", "server.ts#sessionListCut · server/session-start.ts#AUTO_MODE_BRIEF", zusatz, false),
@@ -24006,11 +24159,11 @@ async function fassungArbeitetFrei(s: Slot, receiver: { role: string; slot: numb
 
 // WAS DEN SITZ AUSSER FLEETS ZEILE FORMT (server/fassung-umfeld.ts): die Hooks, Plugins und Claude-Code-Einstellungen, die Claude Code im
 // Ordner des Sitzes liest, denn die Zeile setzt kein --setting-sources (agentCmd). Gelesen, nie ausgeführt.
-const fassungUmfeld = (cwd: string, harness: string, fleetRepo = false): ReturnType<typeof umfeldAbschnitte> => {
+const fassungUmfeld = (cwd: string, harness: string, fleetRepo = false, hooksWeg = false): ReturnType<typeof umfeldAbschnitte> => {
   if (harnessFamilie(harness) !== "claude") return umfeldOhneClaude();
   const home = CLAUDE_HOME ?? HOME;
   return umfeldAbschnitte(leseUmfeld({ configDir: claudeConfigDir(), home, cwd,
-    managed: VERWALTETE_EINSTELLUNGEN }), home, cwd, fleetRepo ? EIGENE_REGELN_AUS : null);
+    managed: VERWALTETE_EINSTELLUNGEN }), home, cwd, fleetRepo ? EIGENE_REGELN_AUS : null, hooksWeg);
 };
 // die eigenen Dateien des Owners unter den Projektregeln (sein ~/.claude/CLAUDE.md und seine Regeln) tragen seine Marke; die Marke einer Datei
 // ist Anzeige. Das Notizbuch unter ~/.claude/projects nicht: es gehört dem Setup und teilt nach seiner eigenen Regel (src/sitz.ts#NOTIZ_TEILBAR).
@@ -24234,7 +24387,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
     ...(jetztF?.aenderung.zweck && !s.selbst?.jetzt.zweck && s.selbst?.laeuft?.zweck
       ? [textAbschnitt("zweck", "Slot.selbst (das laufende Gespräch)", zweckBlock(s.selbst.laeuft.zweck), true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)] : []),
   ];
-  const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null);
+  const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null, s.weglassen?.hooks === true);
   const claudeCode = harnessFamilie(spawnPick.harness) === "claude" && s.cwd
     ? claudeCodeStart(rolle === "program-main" ? "main" : rolle === "orchestrator" ? "orchestratorin" : rolle === "lane" ? "lane" : "nur-ordner",
       spawnPick.harness, { repo: cwd, modell: modell ?? DEFAULT_MODEL })
@@ -24262,6 +24415,8 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
     // DER START NENNT SEINEN SETUP-HASH (Richtung Schritt 4): den des gespeicherten Agenten, aus dem er öffnete, oder den der
     // importierten Datei eines Sitzes — neben dem Start-Hash wie `agent`, denn er nennt nur, woraus der Start kam. Ohne gespeichertes Setup keiner.
     ...(s.agent?.setupHash || s.sitz?.setupHash ? { setupHash: s.agent?.setupHash ?? s.sitz!.setupHash! } : {}),
+    // WHAT ITS LINE HANDS OVER (geliefertVorDemSpawn): in the hash, so a shown hash that matches at the door means the same bytes reach the pane
+    geliefert: await geliefertVorDemSpawn(s).catch((e: unknown) => { logError("fassungFuerSlot:geliefert", e); return null; }),
   });
 }
 // DER START HÄLT SEINE FASSUNG FEST (server/start-fassung.ts): gerechnet aus denselben Bausteinen wie die Zeile, die gleich gespawnt wird,
@@ -24334,7 +24489,7 @@ const fassungSlotDerOeffnung = (basis: Slot, eingang: OeffnungEingang): Slot => 
     packMcp: claude ? [...eingang.packMcp] : [], permissions: null, context: null, container: null, containerContext: null, taskId: null, originId: null,
     programId: null, releasedBy: null, lineageId: null, linie: null,
     handover: claude && eingang.schwelle != null ? schwelleAmStart(basis.id, openedAt, eingang.schwelle) : null, laneSuccessions: 0, laneSeats: [], plan: null, sessionId: null,
-    sessionIdLearned: null, sleeping: null, standingHandover: null, compaction: null, spawn: null, startCompact: null, laneStandNudged: null, history: [] };
+    sessionIdLearned: null, sleeping: null, standingHandover: null, compaction: null, spawn: null, startCompact: null, geliefert: null, laneStandNudged: null, history: [] };
 };
 const fassungDerOeffnung = (basis: Slot, o: OeffnungEingang): Promise<Fassung> =>
   fassungFuerSlot(fassungSlotDerOeffnung(basis, o), "laufend", harnessOf(o.harness).id === "claude" ? o.notizbuch ?? null : null, o.startModus ?? null);
@@ -46762,9 +46917,8 @@ function claudeCodeStart(rolle: SessionRole, harness: string, ziel: { repo: stri
   const messung = (role: ClaudeCodeRolle) => {
     const m = CLAUDE_CODE_MESSUNG[role];
     const list = role === "generic" ? null : SESSION_TOOLS[role];
-    const gilt = (m.werkzeuge === null) === (list === null) && (m.werkzeuge ?? []).join() === (list ?? []).join();
-    return { rolle: role, tokens: m.tokens, am: m.am, claude: m.claude, modell: m.modell, quelle: "session-blocks.ts#CLAUDE_CODE_MESSUNG", gilt,
-      ...(gilt ? {} : { grund: "die Werkzeugliste in server.ts#SESSION_TOOLS ist eine andere als bei der Messung" }) };
+    const g = claudeCodeMessungGilt(m, list, anatomie?.quelle?.claude ?? null);
+    return { rolle: role, tokens: m.tokens, am: m.am, claude: m.claude, modell: m.modell, quelle: "session-blocks.ts#CLAUDE_CODE_MESSUNG", ...g };
   };
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
   // the config dir's own files, as nativeLoaderBytes counts them for a folder with no ancestor
@@ -46832,10 +46986,16 @@ function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: st
 // THE START IN ONE NUMBER (`tokens`, src/k15-startzahl.ts) and its raw parts: Fleet's delivered bytes at the measured
 // ratio (session-blocks.ts#FLEET_BYTES_JE_TOKEN), Claude Code's fixed measurement. Fleet's part is what this role's door delivers, each
 // row once (a row inside a delivered container is counted there); an unmeasured row is named, never 0.
-function startSumme(plan: SessionPlan, lieferung: PlanDoorVerdict, claudeCode: Record<string, unknown> | null): Record<string, unknown> {
+// A SEAT'S START (`zeile`: its Fassung computed the line dry, Fassung.geliefert.bytes) counts what that line hands the model instead of the
+// plan's rows, so the number and the Fassung name the same start (Schritt 3, Orchestratorin 7a606cba); the repo's rule files stay the plan's
+// row, which startZahlVon takes apart. A lane, a MAIN and a role without a seat line keep the plan (`fleetAus: "plan"`).
+function startSumme(plan: SessionPlan, lieferung: PlanDoorVerdict, claudeCode: Record<string, unknown> | null,
+  zeile: GelieferteBytes | null = null): Record<string, unknown> {
   const geliefert = new Set(lieferung.geliefert.map((row) => row.id));
-  const rows = plan.bausteine.filter((b) => geliefert.has(b.id) && !(b.enthaltenIn !== undefined && geliefert.has(b.enthaltenIn)));
-  const fleetBytes = rows.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0);
+  const alle = plan.bausteine.filter((b) => geliefert.has(b.id) && !(b.enthaltenIn !== undefined && geliefert.has(b.enthaltenIn)));
+  const rows = zeile ? alle.filter((b) => b.id === NATIV_ID) : alle;
+  const fleetBytes = rows.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0)
+    + (zeile ? zeile.start + zeile.anhang + zeile.skills : 0);
   const fleetTokens = Math.round(fleetBytes / FLEET_BYTES_JE_TOKEN.wert);
   const gemessen = claudeCode ? (claudeCode.messung as { tokens: number }).tokens : null;
   // `tokens` is the K15 window's start number, ONE rule for both (src/k15-startzahl.ts): Claude Code from its breakdown plus the
@@ -46845,7 +47005,7 @@ function startSumme(plan: SessionPlan, lieferung: PlanDoorVerdict, claudeCode: R
   const zahl = claudeCode === null ? null : startZahlVon({ bausteine: plan.bausteine, geliefert: lieferung.geliefert,
     claudeCode: claudeCode as StartZahlEingang["claudeCode"], fleetBytes, bytesJeToken: FLEET_BYTES_JE_TOKEN.wert });
   return { fleetBytes, fleetUnbekannt: rows.filter((b) => b.bytes === "unknown").map((b) => b.id),
-    fleetTokens, bytesJeToken: FLEET_BYTES_JE_TOKEN, claudeCodeTokens: gemessen,
+    fleetAus: zeile ? "geliefert" : "plan", ...(zeile ? { geliefertBytes: zeile } : {}), fleetTokens, bytesJeToken: FLEET_BYTES_JE_TOKEN, claudeCodeTokens: gemessen,
     tokens: zahl === null ? "unknown" : zahl.tokens };
 }
 
@@ -46866,7 +47026,9 @@ type FoundingPlanQuery = { readonly repo: string; readonly role: string | null; 
   /** a branch start: the mode is read as its worktree will (modusImBranch): `branch` an existing branch, `ab` the ref a new one starts from, "" the repo's integration branch */
   readonly branch?: string | null; readonly ab?: string | null;
   /** the agent the start comes from and its Agent-MD (server/agenten.ts#agentAnDerTuer), already folded into `start` */
-  readonly agent?: AgentBezug | null; readonly agentMd?: AgentMd | null };
+  readonly agent?: AgentBezug | null; readonly agentMd?: AgentMd | null;
+  /** the session whose pass rode with the preview (openerOf): its door lines (tuerenZeile) stand in the seat it opens, so they stand in the preview too (Mangel 189) */
+  readonly oeffner?: Opener | null };
 type FoundingPlanAnswer = { readonly ok: false; readonly status: number; readonly error: string }
   | { readonly ok: true; readonly body: Record<string, unknown>; readonly fp: FoundingPlan; readonly plan: SessionPlan;
     readonly sessionAgents: SessionAgents | null; readonly rolle: SessionRole; readonly harness: string | null;
@@ -47030,7 +47192,7 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
         startModus: imBranch?.startModus ?? null,
         weglassen: wg.wahl, autoModeEnvironment: um.wahl, tools: tw.wahl, agent: q.agent ?? null, remote: rc.remote,
         // die Rolle der Position trägt der Sitz (openSeatInFolder): die Vorschau rechnet sie mit, sonst zeigte sie einen Hash, der nicht läuft
-        rolleStein: rolleDerPosition(sd.sitz?.rolle, STATE_DIR) };
+        rolleStein: rolleDerPosition(sd.sitz?.rolle, STATE_DIR), oeffner: q.oeffner ?? null };
       // ...and the single rule files it leaves out, judged as the open judges them (weglassenDateienDesStarts)
       const wd = await weglassenDateienDesStarts(fassungSlotDerOeffnung(freierSlotFuerVorschau(), eingang));
       if (!wd.ok) return refuse(wd.error);
@@ -47050,7 +47212,7 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
     fleetRepo: claudeStart && (await fleetBaumVon(fp.value.repoRoot)) !== null }) ? "eigenes-setup" as const : "fleet-sitz" as const;
   return { ok: true, body: { ...body, modus, ...(claudeStart && modus === "eigenes-setup" && modusOhneWahlImBranch ? { modusImBranch: modusOhneWahlImBranch } : {}), start: { tuer, startbar: verdict.refusals.length === 0, refusals: verdict.refusals },
     lieferung: { tuer: rolle === "main" ? "main" : tuer, geliefert: lieferung.geliefert, ausgelassen: lieferung.ausgelassen },
-    claudeCode, startSumme: startSumme(resolved.plan, lieferung, claudeCode),
+    claudeCode, startSumme: startSumme(resolved.plan, lieferung, claudeCode, fassung?.geliefert?.bytes ?? null),
     ...(fassung ? { fassung, fassungsHash: fassung.hash } : {}) },
     fp: fp.value, plan: resolved.plan, sessionAgents: planSessionAgents, rolle, harness: ho.harness, selection, packs: resolved.packs, ownerHeft: resolved.ownerHeft };
 }
@@ -48184,11 +48346,13 @@ const isOrchestratorLabel = (label: string | null | undefined): boolean =>
 const ORCHESTRATOR_START_ROOT = `${STATE_DIR}/orchestrator-start`;
 // A SEAT'S START AS A FILE (ensureSlot): named by its content like the Orchestratorin's, so a respawn with the same text reuses it
 const SEAT_START_ROOT = `${STATE_DIR}/sitz-start`;
-function startDateiUnter(root: string, text: string): string {
-  const pfad = `${root}/${sha256Of(text).slice(0, 32)}.md`;
+// the file a start's text gets, named by its content: a dry run of the spawn (spawnZeile) names it without writing
+const startDateiPfad = (root: string, text: string): string => `${root}/${sha256Of(text).slice(0, 32)}.md`;
+function startDateiUnter(root: string, text: string, modus: number | null = 0o600): string {
+  const pfad = startDateiPfad(root, text);
   if (!existsSync(pfad)) {
     mkdirSync(root, { recursive: true });
-    writeFileSync(`${pfad}.${process.pid}`, text, { mode: 0o600 });
+    writeFileSync(`${pfad}.${process.pid}`, text, modus === null ? undefined : { mode: modus });
     renameSync(`${pfad}.${process.pid}`, pfad);
   }
   return pfad;
@@ -48201,9 +48365,9 @@ function seatStartDatei(text: string): string {
 // start stays beside a Claude seat's. `--append-system-prompt` resolves an existing path to its contents, and the file
 // carries no key — the key stays the pane shell's `$(cat …)` and the fence's deny rule.
 function piStartDatei(harness: string, text: string): string {
-  const dir = piAgentDirOf(harness);
-  return startDateiUnter(dir ? `${dir}/fleet-start` : SEAT_START_ROOT, text);
+  return startDateiUnter(piStartRoot(harness), text);
 }
+const piStartRoot = (harness: string): string => { const dir = piAgentDirOf(harness); return dir ? `${dir}/fleet-start` : SEAT_START_ROOT; };
 /** DAS AGENT-VERZEICHNIS, DAS EIN PI-ADAPTER SEINEM SITZ GIBT (das PI_CODING_AGENT_DIR seiner Zeile): pi-zai, pi-zai-unfenced
  *  und pi-deepseek haben je ein eigenes (Mangel 175). Die übrigen pi-Adapter (pi, pi-unfenced) setzen keins —
  *  dort läge pi's eigenes Zuhause des Users, das Fleet nicht füllt. `null` = kein eigenes Agent-Verzeichnis. */
@@ -48213,17 +48377,13 @@ function piAgentDirOf(harness: string): string | null {
     : id === "pi-deepseek" ? PI_DEEPSEEK_AGENT_DIR : null;
 }
 const orchestratorStartImSystemprompt = (harness: string | null): boolean => IS_CLAUDE && harnessOf(harness).id === "claude";
-function orchestratorStartDatei(cwd: string): string {
+function orchestratorStartText(cwd: string): string {
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
-  const text = [renderOrchestratorStartParts(readOrchestratorStartParts(cwd, STATE_DIR)),
+  return [renderOrchestratorStartParts(readOrchestratorStartParts(cwd, STATE_DIR)),
     habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n\n");
-  const pfad = `${ORCHESTRATOR_START_ROOT}/${sha256Of(text).slice(0, 32)}.md`;
-  if (!existsSync(pfad)) {
-    mkdirSync(ORCHESTRATOR_START_ROOT, { recursive: true });
-    writeFileSync(`${pfad}.${process.pid}`, text);
-    renameSync(`${pfad}.${process.pid}`, pfad);
-  }
-  return pfad;
+}
+function orchestratorStartDatei(cwd: string): string {
+  return startDateiUnter(ORCHESTRATOR_START_ROOT, orchestratorStartText(cwd), null);
 }
 const ORCHESTRATOR_START_IM_PROMPT = "Dein Start — Richtung, Rolle, Systemkonzept und fünf Packs — steht in deinem Systemprompt.";
 
@@ -48283,7 +48443,7 @@ async function appendOrchestratorStartReceipt(s: Slot, start: OrchestratorStartT
   // DER HASH IM BELEG IST DER HASH DER GEZEIGTEN FASSUNG (docs/agent-objekt.md, Schnitt 4): dieselbe
   // Funktion, die GET /api/slots/:id/fassung rechnet, mit demselben Anlass. Kein zweiter Hash über
   // eine daneben gebaute Liste.
-  const hash = (anlass === "nachfolge" ? await halteStart(s, "nachfolge")
+  const hash = (anlass === "nachfolge" ? await halteGespawnt(s, "nachfolge", "succession")
     : (s.openedAt ? holeFassung(STATE_DIR, s.id, s.openedAt)?.fassung : null) ?? await halteStart(s, anlass))?.hash
     ?? (await fassungFuerSlot(s, anlass)).hash;
   await appendEvent(CONTEXT_RECEIPT_FILE, {
@@ -50461,6 +50621,7 @@ if (existsSync(file)) {
         s.compaction = compactionFrom((v as { compaction?: unknown }).compaction, s.openedAt);
         s.spawn = slotSpawnFrom((v as { spawn?: unknown }).spawn, s.openedAt);
         s.startCompact = startCompactFrom((v as { startCompact?: unknown }).startCompact, s.openedAt);
+        s.geliefert = geliefertFrom((v as { geliefert?: unknown }).geliefert, s.openedAt);
         s.plan = slotPlanFrom((v as { plan?: unknown }).plan);
         s.laneStandNudged = laneStandNudgedFrom((v as { laneStandNudged?: unknown }).laneStandNudged, s.openedAt);
         const psr = (v as { successionRetirement?: unknown }).successionRetirement;
@@ -57827,8 +57988,16 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // seat as Fleet knows it now (the door stamps its opener after the start was held)
         const nachVertrauen = nachLauf ? await vertrauenNachgefuehrt(s, nachLauf.fassung) : null;
         const nach = nachLauf && nachVertrauen ? { fassung: nachVertrauen.fassung, geaendert: [...nachLauf.geaendert, ...nachVertrauen.geaendert] } : null;
+        // ...and a start that moved between the hold and its spawn says so (Prüfer 3, D2): the hash the window showed and why this one runs;
+        // a slot that moved only after its spawn says that instead, with no hash shown before (R1-1)
+        const bewegt = s.geliefert?.openedAt === s.openedAt ? s.geliefert.bewegt ?? null : null;
         if (gehalten && nach) return json({ ...nach.fassung, anlass: "laufend", festgehalten: { wie: gehalten.wie, am: gehalten.am,
-          ...(nach.geaendert.length ? { nachgefuehrt: nach.geaendert, startHash: gehalten.fassung.hash } : {}) }, wahlen, ...selbstTeil });
+          ...(nach.geaendert.length ? { nachgefuehrt: nach.geaendert, startHash: gehalten.fassung.hash } : {}),
+          ...(bewegt?.nachStart ? { bewegt: { gezeigt: null, nachStart: true,
+            satz: "The slot changed after this session started: it runs the start that was held; a restart would start another one now." } }
+            : bewegt ? { bewegt: { gezeigt: bewegt.fassung ?? null,
+            satz: "The start changed between the moment Fleet held it and its spawn; this is the start that runs, not the one shown before it." } } : {}) },
+          wahlen, ...selbstTeil });
       }
       return json({ ...(await fassungFuerSlot(s, anlass)), festgehalten: null, wahlen, ...selbstTeil });
     }
@@ -59258,7 +59427,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const answer = await foundingPlanAnswer({ repo: q.get("repo") ?? "", role: q.get("role"), ort: q.get("ort"),
         mode: q.get("mode"), harness: feld("harness"), model: feld("model"),
         effort: feld("effort"), bausteine: q.get("bausteine"), packs: q.get("packs"), parts: q.get("parts"),
-        anlass: q.get("anlass"), start: ag.tuer.agent ? ms.body : startVonAdresse(q), agent: ag.tuer.agent, agentMd: ag.tuer.agentMd, agentFremd: ag.tuer.fremd === true || await ausFremdemAgenten(q.get("ausAgent")), agentFragtErst: ag.tuer.fragtErst === true, branch: q.get("branch"), ab: q.get("ab") });
+        anlass: q.get("anlass"), start: ag.tuer.agent ? ms.body : startVonAdresse(q), agent: ag.tuer.agent, agentMd: ag.tuer.agentMd, agentFremd: ag.tuer.fremd === true || await ausFremdemAgenten(q.get("ausAgent")), agentFragtErst: ag.tuer.fragtErst === true, branch: q.get("branch"), ab: q.get("ab"),
+        oeffner: openerOf(req, freierSlotFuerVorschau()) });
       if (!answer.ok) return json({ error: answer.error }, answer.status);
       // mit einem Agenten: was der Ort über seine Wahlen hinaus gibt, aus der eben gerechneten Fassung (server/agenten.ts#ortZugaben)
       const vorschau = answer.body as { fassung?: Fassung; modus?: AgentOrtModus };

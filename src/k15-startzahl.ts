@@ -30,8 +30,10 @@ const dateienVon = (details: unknown): { pfad: string; bytes: number }[] => {
   return Array.isArray(d) ? d.filter((x): x is { pfad: string; bytes: number } => typeof x?.pfad === "string" && typeof x?.bytes === "number") : [];
 };
 export function startZahlVon(e: StartZahlEingang): StartZahl {
-  const w = e.bytesJeToken;
   const cca = anatomieVon(e.claudeCode);
+  // Fleet's bytes reach the model in the same request as Claude Code's: with a measured source they convert at its ratio, the fixed one only
+  // without (Mangel 141: the source measured 2.85 B/token on claude 2.1.309 while Fleet's part still divided by 2.1 from 10.10.)
+  const w = cca?.quelle ? jeToken(cca) : e.bytesJeToken;
   const eigene = (e.claudeCode?.zeilen ?? []).filter((z) => z.weg === "native Datei");
   const dateien = eigene.reduce((n, z) => n + (typeof z.bytes === "number" ? z.bytes : 0), 0);
   const mess = e.claudeCode?.messung;

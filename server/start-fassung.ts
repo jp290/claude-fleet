@@ -4,7 +4,7 @@
 // Belegung; hängt an `slot` und `openedAt` wie jede Spur einer Belegung. Gelesen gilt sie nur, wenn ihr Hash stimmt.
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fassungsHash, type Fassung, type FassungAnlass } from "./fassung";
+import { fassungsHashVon, type Fassung, type FassungAnlass } from "./fassung";
 
 export const FASSUNG_ORDNER = "start-fassungen";
 
@@ -44,7 +44,7 @@ export function halteVorgaengerin(dir: string, slot: number, openedAt: number, f
 export function holeVorgaengerin(dir: string, slot: number, openedAt: number): Fassung | null {
   try {
     const f = JSON.parse(readFileSync(vorherDatei(dir, slot, openedAt), "utf8")) as Fassung;
-    return f && Array.isArray(f.teile) && typeof f.hash === "string" && fassungsHash(f.teile) === f.hash ? f : null;
+    return f && Array.isArray(f.teile) && typeof f.hash === "string" && fassungsHashVon(f) === f.hash ? f : null;
   } catch { return null; }
 }
 
@@ -66,5 +66,5 @@ export function holeFassung(dir: string, slot: number, openedAt: number): Gehalt
   const { fassung, wie, am } = roh as Partial<GehalteneFassung>;
   if (!fassung || typeof fassung !== "object" || !Array.isArray(fassung.teile) || typeof fassung.hash !== "string") return null;
   if ((wie !== "laufend" && wie !== "nachfolge" && wie !== "neu") || typeof am !== "number") return null;
-  return fassungsHash(fassung.teile) === fassung.hash ? { fassung, wie, am } : null;
+  return fassungsHashVon(fassung) === fassung.hash ? { fassung, wie, am } : null;
 }

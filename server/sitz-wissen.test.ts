@@ -519,3 +519,32 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     expect(mit13.appended).not.toContain(textOf(sanft));
   }, LIFE_DEADLINE_MS * 3);
 });
+
+// ZEILE D (Owner): whoever reads a seat's Fassung sees per pack whether it is proven. The register's evidence and status fields carry
+// the same value in every entry, so the probe file decides: docs/packs/proben/<id>.md in Fleet's tree, or "unproven".
+describe("je Pack: bewiesen oder nicht", () => {
+  test("ein Pack mit Probe liest „proven“, einer ohne „unproven“, im Start wie als Skill, und der Hash zählt es nicht", () => {
+    const root = mkdtempSync(join(tmpdir(), "beleg-"));
+    mkdirSync(join(root, "docs/packs/proben"), { recursive: true });
+    writeFileSync(join(root, "docs/packs/proben/who-it-is-for.md"), "# Probe\n");
+    const k: SeatKnowledge = { tree: "fleet", repoRoot: root, head: "c".repeat(40), packs: [
+      { id: "who-it-is-for", useWhen: "immer", sources: [{ path: "p.md", anchor: "A" }], text: "Für wen" },
+      { id: "running-fleet", useWhen: "Bevor du landest.", sources: [{ path: "r.md", anchor: "R" }], text: "Landen" }] };
+    const a = seatFassungAbschnitte(k, true, "/s");
+    const von = (t: string) => a.find((x) => x.text?.includes(t));
+    const skill = a.find((x) => x.text === "- running-fleet: Bevor du landest.");
+    expect([von("Für wen")?.beleg, skill?.beleg]).toEqual(["proven", "unproven"]);
+    expect(skill?.grund).toEndWith("· unproven");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("in Fleets eigenem Baum: jeder Pack ohne Datei unter docs/packs/proben/ liest „unproven“", () => {
+    const ids = readdirSync(join(ROOT, "docs/packs")).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
+    const k: SeatKnowledge = { tree: "fleet", repoRoot: ROOT, head: "h",
+      packs: ids.map((id) => ({ id, useWhen: "wenn", sources: [{ path: `docs/packs/${id}.md`, anchor: "#" }], text: id })) };
+    const a = seatFassungAbschnitte(k, true, "/s").filter((x) => x.beleg);
+    const gesehen = ids.map((id) => [id, a.find((x) => x.quelle?.includes(`/docs/packs/${id}.md ·`))?.beleg ?? null]);
+    expect(gesehen).toEqual(ids.map((id) => [id, existsSync(join(ROOT, "docs/packs/proben", `${id}.md`)) ? "proven" : "unproven"]));
+    expect(gesehen.some(([, b]) => b === "unproven") && gesehen.some(([, b]) => b === "proven")).toBe(true);
+  });
+});

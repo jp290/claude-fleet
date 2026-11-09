@@ -846,11 +846,17 @@ function packMcpChecks(check: ContextPlanCheck): void {
   // the slot's persisted selection to spawnCmd on every cause, and the founding doors stamp it from
   // the plan through openSlot. The source reading here pins the wiring; the argv per cause is
   // e2e/slots.ts#runPackMcpSpawn's, in ./e2e-claude-gate.sh phase 1.
+  // (since Schritt 3 the spawn's input is built in one place, server.ts#spawnZeile: ensureSlot spreads it into its one spawnCmd, and
+  // geliefertVon spreads the same into the line it hashes — two calls, one input)
   const esStart = source.indexOf("async function ensureSlot(");
   const esCall = source.slice(source.indexOf("h.spawnCmd({", esStart), source.indexOf("})}`);", esStart));
+  const szStart = source.indexOf("async function spawnZeile(");
+  const szArgs = source.slice(source.indexOf("    args: {", szStart), source.indexOf("\n}\n", szStart));
+  const aufrufe = source.match(/h\.spawnCmd\(\{[^\n]*/g) ?? [];
   check("pack mcp: ensureSlot hands the slot's persisted selection to spawnCmd — one call site, every cause",
-    esCall.length > 0 && /\bpackMcp: s\.packMcp,/.test(esCall) && (source.match(/h\.spawnCmd\(\{/g) ?? []).length === 1,
-    `call=${esCall.length}b`);
+    esCall.length > 0 && /\.\.\.z\.args,/.test(esCall) && /\bpackMcp: s\.packMcp,/.test(szArgs)
+      && aufrufe.length === 2 && aufrufe.every((a) => a.includes("...z.args")),
+    `call=${esCall.length}b args=${szArgs.length}b calls=${aufrufe.length}`);
   const osStart = source.indexOf("async function openSlot(");
   const osBody = source.slice(osStart, source.indexOf("\n}\n", osStart));
   check("pack mcp: openSlot stamps this founding's selection (claude only) — a recycled slot never inherits one",

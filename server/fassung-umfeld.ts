@@ -239,11 +239,13 @@ const QUELL_ORT: Record<QuellArt, string> = { verwaltet: "set in the managed fil
 
 /** Die Abschnitte für „Darf“ (Hooks und Einstellungen) und „Arbeitet mit“ (Plugins). Nur für Claude; ein anderer Harness liest sie nicht.
  *  `regelnAus`: der Grund, aus dem die Zeile dem Sitz die eigenen Regeln nimmt (server.ts#eigeneRegelnExcludes), sonst null. */
-export function umfeldAbschnitte(u: Umfeld, home: string, cwd: string, regelnAus: string | null = null): { darf: FassungAbschnittEingang[]; arbeitet: FassungAbschnittEingang[] } {
+/** `hooksWeg`: Fleets Zeile lässt die Hooks weg (server/weglassen.ts setzt `disableAllHooks` über --settings), dann läuft keiner, was die Dateien auch sagen (Mangel 150) */
+export function umfeldAbschnitte(u: Umfeld, home: string, cwd: string, regelnAus: string | null = null, hooksWeg = false): { darf: FassungAbschnittEingang[]; arbeitet: FassungAbschnittEingang[] } {
   const zeige = (pfad: string): string => zeigePfad(pfad, home, cwd);
   const kaputt = u.quellen.filter((q) => q.fehler);
   const grund = kaputt.length ? kaputt.map((q) => `${zeige(q.pfad)}: ${q.fehler}`).join(" · ") : undefined;
-  const aus = u.hooksAus ? `\n(none runs: disableAllHooks ${QUELL_ORT[u.hooksAus]})` : "";
+  const aus = hooksWeg ? "\n(none runs: the start leaves hooks out, disableAllHooks on Fleet's start line)"
+    : u.hooksAus ? `\n(none runs: disableAllHooks ${QUELL_ORT[u.hooksAus]})` : "";
   // je Skript eine Datei, auch wenn mehrere Hooks es aufrufen
   const skripte = (liste: readonly HookEintrag[]) => [...new Map(liste.flatMap((h) => h.datei ? [[h.datei.pfad, h.datei.bytes] as const] : [])).entries()]
     .map(([pfad, bytes]) => ({ pfad: zeige(pfad), bytes }));

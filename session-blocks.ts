@@ -568,6 +568,15 @@ export const CLAUDE_CODE_MESSUNG: Readonly<Record<ClaudeCodeRolle, ClaudeCodeMes
       "WebFetch", "TaskStop", "Skill", "Workflow", "AskUserQuestion", "ScheduleWakeup"] },
   generic: { tokens: 40_251, am: "2026-10-11T22:12Z", claude: "2.1.296", modell: "claude-opus-5-5[1m]", werkzeuge: null },
 };
+// WHEN THE FIXED MEASUREMENT HOLDS: the tool list it was taken with is the role's today, and the Claude Code it was measured on is the one the seats
+// run, as the newest session measured here names it (`jetzt`; null = none measured, nothing to compare). Mangel 141: the table of 11.10. (2.1.296)
+// kept counting while the seats ran 2.1.309 with 46 463 tokens. Pure.
+export function claudeCodeMessungGilt(m: ClaudeCodeMessung, werkzeuge: readonly string[] | null, jetzt: string | null): { gilt: boolean; grund?: string } {
+  const liste = (m.werkzeuge === null) === (werkzeuge === null) && (m.werkzeuge ?? []).join() === (werkzeuge ?? []).join();
+  if (!liste) return { gilt: false, grund: "die Werkzeugliste in server.ts#SESSION_TOOLS ist eine andere als bei der Messung" };
+  if (jetzt !== null && jetzt !== m.claude) return { gilt: false, grund: `measured on claude ${m.claude}; the seats here run ${jetzt}` };
+  return { gilt: true };
+}
 // Fleet's own part is measured in bytes; the window converts it with the ratio a regression over 89
 // Opus-5.5 starts measured (docs/messungen/2026-10-10-kontext-bestandteile.md, Lesart: 2,05-2,18 B/Tok,
 // the note itself divides by 2,1) and says that it is an estimate.

@@ -7,6 +7,7 @@
 // kommen aus den Funktionen, die auch der Spawn benutzt (server.ts#fassungFuerSlot); hier werden sie
 // nur in die eine Form gebracht, die die Route zeigt, und gehasht. Fehlt eine Quelle, steht der
 // Abschnitt mit `unknown` und einem Grund da — nie als leere Zeile und nie weggelassen.
+import type { GelieferteBytes } from "./geliefert-bytes";
 import { createHash } from "node:crypto";
 import type { Notizbuch } from "./notizbuch";
 import type { AgentBezug } from "./agenten";
@@ -46,7 +47,10 @@ export interface FassungAbschnittEingang {
   /** der Teil von `text`, den der Hash zählt, wenn der Rest lebende Anzeige ist: die Paare unter „Arbeitet mit“ ändern sich mit der
    *  Flotte, nicht mit dem Setup (W1), und ein Hash, der an ihnen hinge, wiche zwischen Vorschau, Start und laufendem Sitz ab */
   readonly hashText?: string;
+  /** nur ein Pack unter „Wissen“: ob er eine Probe hat (docs/packs/proben/<id>.md, Owner, Zeile D). Anzeige wie `grund`: der Hash zählt sie nicht */
+  readonly beleg?: PackBeleg;
 }
+export type PackBeleg = "proven" | "unproven";
 
 export interface FassungAbschnitt {
   readonly id: string;
@@ -60,6 +64,7 @@ export interface FassungAbschnitt {
   readonly notizbuch?: Notizbuch;
   readonly eigentum?: "owner";
   readonly hashText?: string;
+  readonly beleg?: PackBeleg;
 }
 
 export interface FassungTeil {
@@ -83,7 +88,16 @@ export interface FassungEingang {
    *  gespeicherten Agenten oder einer importierten Datei. Liegt NEBEN dem Hash wie `agent` und `claudeCode` — er nennt
    *  nur, woraus der Start kam; der Start-Hash bleibt der über das, was hier startet. Fehlt = ohne gespeichertes Setup. */
   readonly setupHash?: string;
+  /** WAS DER SPAWN ÜBERGIBT (server.ts#spawnZeile, #geliefertVon): die Zeile, die Startdatei und die Skill-Dateien, wie die Zeile sie gleich
+   *  bekommt, je als sha256 und darüber einer. Fehlt = dieser Start hat keine eigene Zeile (eine Lane: sie hat ihren Plan-Hash). */
+  readonly geliefert?: Geliefert | null;
 }
+
+/** sha256 über das, was die Zeile eines Starts übergibt: `zeile` ist die Kommandozeile des Harness ohne die Werte, die nur die Belegung
+ *  benennen (Sitzungs-Id, Postfach- und Skill-Ordner, Remote-Name), `start` die Datei, die sie nennt, `skills` die Dateien ihres Skill-Ordners. */
+export interface Geliefert { readonly hash: string; readonly zeile: string; readonly start: string | null; readonly skills: string;
+  /** wie viele dieser Bytes das Modell liest (server/geliefert-bytes.ts): die Startzahl des Fensters. Neben dem Hash, nie darin. */
+  readonly bytes?: GelieferteBytes }
 
 export interface Fassung {
   readonly slot: number;
@@ -93,7 +107,9 @@ export interface Fassung {
   /** getrennt vom Hash: was Claude Code selbst mitbringt, null für einen anderen Harness */
   readonly claudeCode: unknown;
   /** sagt es ausdrücklich, damit kein Leser claudeCode versehentlich in den Hash rechnet */
-  readonly hashUmfasst: "fuenf-teile";
+  readonly hashUmfasst: "fuenf-teile" | "fuenf-teile-und-geliefert";
+  /** was die Zeile dieses Starts übergibt; im Hash, wo es da ist (hashUmfasst „fuenf-teile-und-geliefert“) */
+  readonly geliefert?: Geliefert;
   /** der Agent, aus dem dieser Start kommt, mit seinem Hash und „copy of“ — neben dem Hash wie claudeCode: sein Name erreicht die Session
    *  nicht, und was er wählt, steht schon in den Teilen. Fehlt, wenn der Start aus keinem Agenten kam. */
   readonly agent?: AgentBezug & { readonly satz: string };
@@ -114,7 +130,7 @@ const byteLength = (text: string): number => Buffer.byteLength(text);
 function normalisiere(a: FassungAbschnittEingang): FassungAbschnitt {
   const text = typeof a.text === "string" ? a.text : null;
   const bytes = a.bytes ?? (text !== null ? byteLength(text) : "unknown");
-  const notizbuch = { ...(a.notizbuch ? { notizbuch: a.notizbuch } : {}), ...(a.eigentum ? { eigentum: a.eigentum } : {}),
+  const notizbuch = { ...(a.notizbuch ? { notizbuch: a.notizbuch } : {}), ...(a.eigentum ? { eigentum: a.eigentum } : {}), ...(a.beleg ? { beleg: a.beleg } : {}),
     ...(text !== null && a.hashText !== undefined && a.hashText !== text ? { hashText: a.hashText } : {}) };
   // Eine fehlende Quelle bleibt ein Abschnitt: unknown, Grund, nie leer.
   if (text === null)
@@ -146,14 +162,27 @@ const hashInhalt = (a: FassungAbschnitt): unknown => ({
   ...(a.eigentum ? { eigentum: a.eigentum } : {}),
 });
 
-/** sha256 über den Inhalt der fünf Teile in kanonischer Form — claudeCode und Anlass gehören nicht dazu. */
-export function fassungsHash(teile: readonly FassungTeil[]): string {
-  return createHash("sha256").update(JSON.stringify(kanon(teile.map((t) =>
+/** sha256 über den Inhalt der fünf Teile in kanonischer Form — claudeCode und Anlass gehören nicht dazu. Mit `geliefert` (dem Hash dessen,
+ *  was die Zeile übergibt) der sha256 über beide: ein gezeigter Hash, der passt, heißt dann auch, dass die Zeile dieselben Bytes bekommt. */
+export function fassungsHash(teile: readonly FassungTeil[], geliefert: string | null = null): string {
+  const teileHash = createHash("sha256").update(JSON.stringify(kanon(teile.map((t) =>
     ({ id: t.id, abschnitte: t.abschnitte.map(hashInhalt) }))))).digest("hex");
+  return geliefert === null ? teileHash : createHash("sha256").update(`${teileHash}\n${geliefert}`).digest("hex");
 }
+/** der Hash einer Fassung aus ihren Teilen und dem, was sie geliefert nennt: so prüft ein Leser eine gelesene Fassung */
+export const fassungsHashVon = (f: Pick<Fassung, "teile" | "geliefert">): string => fassungsHash(f.teile, f.geliefert?.hash ?? null);
 
 function teil(id: FassungTeil["id"], eingang: readonly FassungAbschnittEingang[]): FassungTeil {
   return { id, abschnitte: eingang.map(normalisiere) };
+}
+
+/** DIE ÜBERGABE ZÄHLT EINMAL (Mangel 138): die Nachfolgerin bekommt ihre Übergabe im ersten Brief, und der steht unter „Aufgabe“. Steht der Text
+ *  der Übergabe dort wörtlich, bleibt er unter „[Zitat entfernt]“ sichtbar, mit 0 Bytes und dem Satz, wo er gezählt ist; die Summe der Fassung nennt ihn so
+ *  einmal. Steht er dort nicht (ein Brief, der nur auf sie zeigt), zählt er hier wie bisher. */
+function einmalGezaehlt(a: FassungAbschnittEingang, aufgabe: readonly FassungAbschnittEingang[]): FassungAbschnittEingang {
+  const text = a.id === "uebergabe" && typeof a.text === "string" ? a.text.trim() : "";
+  if (!text || a.bytes !== undefined || !aufgabe.some((x) => typeof x.text === "string" && x.text.includes(text))) return a;
+  return { ...a, bytes: 0, quelle: `${a.quelle ?? "Übergabe"} — steht wörtlich im ersten Brief unter „Aufgabe“ und zählt dort` };
 }
 
 /**
@@ -163,7 +192,7 @@ function teil(id: FassungTeil["id"], eingang: readonly FassungAbschnittEingang[]
  */
 export function baueFassung(e: FassungEingang): Fassung {
   const vorhanden = new Map<string, FassungAbschnittEingang[]>();
-  for (const a of e.liest) vorhanden.set(a.id, [...(vorhanden.get(a.id) ?? []), a]);
+  for (const a of e.liest.map((a) => einmalGezaehlt(a, e.aufgabe))) vorhanden.set(a.id, [...(vorhanden.get(a.id) ?? []), a]);
   const reihenfolge = e.anlass === "nachfolge" ? LIEST_REIHENFOLGE : LIEST_REIHENFOLGE.filter((id) => id !== "uebergabe");
   const liest: FassungAbschnittEingang[] = reihenfolge.flatMap((id) => vorhanden.get(id)
     ?? (OPTIONALE_LIEST.has(id) ? [] : [unknownAbschnitt(id,
@@ -177,8 +206,9 @@ export function baueFassung(e: FassungEingang): Fassung {
     teil("darf", e.darf),
     teil("arbeitet", e.arbeitet),
   ];
-  return { slot: e.slot, anlass: e.anlass, teile, hash: fassungsHash(teile),
-    claudeCode: e.claudeCode ?? null, hashUmfasst: "fuenf-teile", ...(e.agent ? { agent: e.agent } : {}),
+  return { slot: e.slot, anlass: e.anlass, teile, hash: fassungsHash(teile, e.geliefert?.hash ?? null),
+    claudeCode: e.claudeCode ?? null, hashUmfasst: e.geliefert ? "fuenf-teile-und-geliefert" : "fuenf-teile", ...(e.geliefert ? { geliefert: e.geliefert } : {}),
+    ...(e.agent ? { agent: e.agent } : {}),
     ...(e.setupHash ? { setupHash: e.setupHash } : {}) };
 }
 
@@ -201,6 +231,6 @@ export function fuehreNach(f: Fassung, teilId: FassungTeil["id"], neu: readonly 
     else if (JSON.stringify(kanon(n)) !== JSON.stringify(kanon(a))) angezeigt = true;
     return [n];
   }) });
-  return geaendert.length ? { fassung: { ...f, teile, hash: fassungsHash(teile) }, geaendert }
+  return geaendert.length ? { fassung: { ...f, teile, hash: fassungsHash(teile, f.geliefert?.hash ?? null) }, geaendert }
     : angezeigt ? { fassung: { ...f, teile }, geaendert } : { fassung: f, geaendert };
 }

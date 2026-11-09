@@ -5346,7 +5346,8 @@ async function runFoundingPlanProbe(scratch: string): Promise<void> {
     claudeCode?: { rolle: string; zeilen: { id: string; weg: string; bytes: number | "unknown"; details?: { dateien?: { pfad: string; bytes: number }[] } }[];
       messung: { tokens: number; gilt: boolean }; danach?: { tokens: number };
       anatomie?: { quelle: { bytesJeToken: number | null } | null; gruppen: { id: string; teile: { stand: string; bytes: number | null }[] }[] } } | null;
-    startSumme?: { fleetBytes: number; fleetTokens: number; bytesJeToken: { wert: number }; claudeCodeTokens: number | null; tokens: number | "unknown" } };
+    startSumme?: { fleetBytes: number; fleetTokens: number; bytesJeToken: { wert: number }; claudeCodeTokens: number | null; tokens: number | "unknown";
+      fleetAus?: "plan" | "geliefert"; geliefertBytes?: { start: number; anhang: number; skills: number } } };
   const startOf = async (query: string, harness = "claude"): Promise<Start> =>
     await (await get(`/api/founding-plan?repo=${encodeURIComponent(repo)}&harness=${harness}&${query}`)).json() as Start;
   // THE START NUMBER is the K15 window's (src/k15-startzahl.ts, Bauleitung 2a2ec0d0: one rule for startSumme and the window), said
@@ -5354,10 +5355,12 @@ async function runFoundingPlanProbe(scratch: string): Promise<void> {
   // fixed measurement; Fleet's delivered rows without the repo's own files; those apart, without the global rules the folder's
   // measurement reads along (nativeLoaderBytes visits the config CLAUDE.md first) — the global rules count once, at Claude Code
   const startNumber = (b: Start): number => {
-    const s = b.startSumme!, w = s.bytesJeToken.wert, cc = b.claudeCode;
+    const s = b.startSumme!, cc = b.claudeCode;
     const ruleRows = (cc?.zeilen ?? []).filter((z) => z.weg === "native Datei");
     const rules = ruleRows.reduce((n, z) => n + (typeof z.bytes === "number" ? z.bytes : 0), 0);
     const an = cc?.anatomie?.quelle ? cc.anatomie : null;
+    // with a measured source every byte of the request converts at its ratio, the fixed one only without (Mangel 141)
+    const w = an?.quelle?.bytesJeToken ?? s.bytesJeToken.wert;
     const own = an ? Math.round(an.gruppen.filter((g) => g.id !== "plugins").flatMap((g) => g.teile).filter((x) => x.stand !== "aus")
       .reduce((n, x) => n + (x.bytes ?? 0), 0) / (an.quelle?.bytesJeToken ?? 2.1) + rules / w) : cc?.messung.gilt ? cc.messung.tokens : 0;
     const nat = b.plan?.bausteine.find((x) => x.id === "native-agents");
@@ -5370,7 +5373,11 @@ async function runFoundingPlanProbe(scratch: string): Promise<void> {
     if (!b.plan || !b.lieferung || !b.startSumme) return false;
     const on = new Set(b.lieferung.geliefert.map((r) => r.id));
     const rows = b.plan.bausteine.filter((x) => on.has(x.id) && !(x.enthaltenIn !== undefined && on.has(x.enthaltenIn)));
-    const bytes = rows.reduce((n, x) => n + (typeof x.bytes === "number" ? x.bytes : 0), 0);
+    // a seat's start whose line the preview computed (the Orchestratorin's, Nur Ordner with anlass=neu) counts what that line hands the
+    // model, beside the repo's own files; every other start counts the plan's delivered rows
+    const g = b.startSumme.fleetAus === "geliefert" ? b.startSumme.geliefertBytes : undefined;
+    const bytes = rows.filter((x) => !g || x.id === "native-agents").reduce((n, x) => n + (typeof x.bytes === "number" ? x.bytes : 0), 0)
+      + (g ? g.start + g.anhang + g.skills : 0);
     return b.startSumme.fleetBytes === bytes && b.startSumme.fleetTokens === Math.round(bytes / b.startSumme.bytesJeToken.wert)
       && b.startSumme.tokens === startNumber(b);
   };

@@ -2622,7 +2622,10 @@ function moreSection(c: BoardCtx): HTMLElement {
 // vor dem Start dieselben acht Zeichen; null = die Antwort kam nicht, dann steht keine Zeile. Darunter, was den Sitz außer Fleets Zeile formt
 // (src/fassung-umfeld-zeilen.ts).
 // `neu`: after a succession in which the seat gave itself something, what this start has that the one before it didn't (src/start-brief.ts)
-interface FassungGelesen { hash: string; zeilen: UmfeldZeile[]; dateien: SetupDatei[]; steine: StartStein[]; nachgefuehrt: string[]; neu: BriefBlock[]; at: number }
+interface FassungGelesen { hash: string; zeilen: UmfeldZeile[]; dateien: SetupDatei[]; steine: StartStein[]; nachgefuehrt: string[]; neu: BriefBlock[]; at: number;
+  /** the start moved between its hold and its spawn (server.ts#markiereBewegt): the hash shown before it, null = none was held;
+   *  `nachStart`: the slot moved only after the spawn (server.ts#markiereNachStart), the held start runs and nothing else was shown */
+  bewegt?: { gezeigt: string | null; satz: string; nachStart: boolean } }
 const FASSUNG_FRISCH_MS = 15_000;
 const fassungLaeuft = new Map<string, FassungGelesen | null>(), fassungImFlug = new Set<string>();
 function fassungLesen(c: BoardCtx, openedAt: number, wohin: HTMLElement | null): void {
@@ -2631,14 +2634,17 @@ function fassungLesen(c: BoardCtx, openedAt: number, wohin: HTMLElement | null):
   fassungImFlug.add(key);
   void api(`/api/slots/${slot}/fassung?anlass=laufend`).then(async (r) => {
     const j: unknown = r.ok ? await r.json().catch(() => null) : null;
-    const o = j && typeof j === "object" ? j as { hash?: unknown; teile?: unknown; festgehalten?: { nachgefuehrt?: unknown } | null; vorgaengerin?: unknown } : null;
+    const o = j && typeof j === "object" ? j as { hash?: unknown; teile?: unknown; festgehalten?: { nachgefuehrt?: unknown; bewegt?: { gezeigt?: unknown; satz?: unknown; nachStart?: unknown } } | null; vorgaengerin?: unknown } : null;
     const h = typeof o?.hash === "string" ? o.hash : null;
     const teile = Array.isArray(o?.teile) ? o.teile as UmfeldTeil[] : [];
     const vorher = o?.vorgaengerin && typeof o.vorgaengerin === "object" && Array.isArray((o.vorgaengerin as BriefFassung).teile) ? o.vorgaengerin as BriefFassung : null;
     const gelesen = h ? { hash: h, zeilen: umfeldZeilen(teile, c.s.cwd ?? null), dateien: setupDateien(teile, c.s.cwd ?? null),
       steine: startSteine(teile),
       nachgefuehrt: Array.isArray(o?.festgehalten?.nachgefuehrt) ? o.festgehalten.nachgefuehrt.map(String) : [],
-      neu: vorher ? gegenVorgaengerin({ teile: teile as BriefFassung["teile"] }, vorher, c.s.cwd ?? "") : [], at: Date.now() } : null;
+      neu: vorher ? gegenVorgaengerin({ teile: teile as BriefFassung["teile"] }, vorher, c.s.cwd ?? "") : [], at: Date.now(),
+      ...(o?.festgehalten?.bewegt && typeof o.festgehalten.bewegt.satz === "string" ? { bewegt: {
+        gezeigt: typeof o.festgehalten.bewegt.gezeigt === "string" ? o.festgehalten.bewegt.gezeigt : null, satz: o.festgehalten.bewegt.satz,
+        nachStart: o.festgehalten.bewegt.nachStart === true } } : {}) } : null;
     // eine Neulesung, die scheitert, nimmt die alte Antwort nicht weg
     if (gelesen || !fassungLaeuft.get(key)) fassungLaeuft.set(key, gelesen);
     fassungImFlug.delete(key);
@@ -2648,9 +2654,12 @@ function fassungLesen(c: BoardCtx, openedAt: number, wohin: HTMLElement | null):
 }
 const FASSUNG_TITLE = "what this session was started with, as a short hash — the start window shows the same one before the start";
 function fassungZeigen(v: HTMLElement, f: FassungGelesen, c: BoardCtx): void {
-  v.textContent = fassungKurz(f.hash);
+  // a start that moved before its spawn names it beside the hash, so the eight characters differ from the window's with a reason;
+  // a slot that moved after it started says so: the held start runs, a restart would start another one
+  v.textContent = f.bewegt ? `${fassungKurz(f.hash)} · ${f.bewegt.nachStart ? "changed after it started" : "changed before it started"}` : fassungKurz(f.hash);
   const r = v.closest(".bsrow") as HTMLElement | null;
-  if (r) r.title = f.nachgefuehrt.length ? `${f.hash}\nchanged since the start: ${f.nachgefuehrt.join(", ")}` : f.hash;
+  const bewegtZeile = f.bewegt ? `\n${f.bewegt.satz}${f.bewegt.gezeigt ? ` Shown before: ${fassungKurz(f.bewegt.gezeigt)}.` : ""}` : "";
+  if (r) r.title = (f.nachgefuehrt.length ? `${f.hash}\nchanged since the start: ${f.nachgefuehrt.join(", ")}` : f.hash) + bewegtZeile;
   // die Zeilen darunter stehen genau einmal: eine Neulesung ersetzt sie
   let n = r?.nextElementSibling ?? null;
   while (n?.classList.contains("bsumfeld")) { const weg = n; n = n.nextElementSibling; weg.remove(); }

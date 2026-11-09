@@ -71,6 +71,10 @@ export const MCP_CONFIG_KEINE = "--mcp-config keine";
 
 export const REAL_SEAT_DENY: readonly string[] = ["Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"];
 
+// THE AUTO-MODE LINE FOLLOWS THE MODE ON THE LINE (Mangel 144): a mode chosen at the door wins over the role's, and only a seat that
+// really runs in auto mode reads the sentence about its classifier. agentCmd and the Fassung (fassungFleetStart) read this one.
+export const autoModeZeile = (mode: string | null): string | null => mode === "auto" ? AUTO_MODE_BRIEF : null;
+
 export function startAspects(f: StartFacts, template: readonly string[] = AUTOMODE_ENVIRONMENT): StartAspects {
   const mode: ClaudePermissionMode = f.noBypass ? "auto" : PERMISSION_MODE[f.role];
   return {

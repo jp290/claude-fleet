@@ -409,6 +409,9 @@ describe("ein Sitz im eigenen Setup", () => {
       expect(z.modus).toBe(z.nackt.replace("; exec", " --permission-mode 'auto'; exec"));
       expect(z.fleetModus).toContain("--permission-mode 'plan'");
       expect(z.fleetModus).not.toContain("--permission-mode 'auto'");
+      // die AUTO-MODE-Zeile folgt dem Modus auf der Zeile, nicht der Rolle (Mangel 144)
+      expect(z.fleet).toContain("AUTO-MODE:");
+      expect(z.fleetModus).not.toContain("AUTO-MODE:");
       // eine Wahl am Sitz bringt ihre Regeln und ihren Satz, nie den Schnitt oder den Modus
       for (const da of ["--settings", "--append-system-prompt", "FLEET RIGHTS"]) expect(z.rechte).toContain(da);
       for (const weg of ["FLEET LIST CUT", "skillOverrides", "--permission-mode", "--disallowedTools", "AUTO-MODE", "autoMode"]) expect(z.rechte).not.toContain(weg);

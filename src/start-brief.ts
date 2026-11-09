@@ -15,6 +15,8 @@ export { nurBeiPfaden };
 
 export interface Datei { pfad: string; bytes: number; eigentum?: string }
 export interface Abschnitt { id: string; quelle?: string | null; bytes?: number | string; text?: string | null; grund?: string | null; dateien?: Datei[] | null;
+  /** a pack under „Wissen“: whether it has a probe (server/sitz-wissen.ts#belegVon, owner row D) */
+  beleg?: "proven" | "unproven";
   /** rule files with `paths:` in a folder with no file at the start: Claude Code reads them with a matching file (server.ts#fassungProjektregelnAus) */
   nachgeladen?: { pfad: string; text: string; eigentum?: string }[] | null }
 export interface Fassung { teile: { id: string; abschnitte: Abschnitt[] }[] }
@@ -147,6 +149,18 @@ export function packSkills(f: Fassung | null): { id: string; zeile: string }[] {
   return abschnitte(f, "liest", "wissen").flatMap((a) => { const m = /^- ([a-z0-9][a-z0-9-]*): /.exec(a.text ?? ""); return m && !a.text!.includes("\n") ? [{ id: m[1], zeile: a.text! }] : []; });
 }
 
+// ...and per pack whether it is proven (a probe under docs/packs/proben/), as its line in the brief ends: "· proven" or "· unproven"
+export function packBelege(f: Fassung | null): Map<string, "proven" | "unproven"> {
+  const m = new Map<string, "proven" | "unproven">();
+  for (const a of abschnitte(f, "liest", "wissen")) {
+    if (!a.beleg || !a.text) continue;
+    const id = /^--- (\S+) \(/m.exec(a.text)?.[1] ?? /^- ([a-z0-9][a-z0-9-]*): /.exec(a.text)?.[1];
+    if (id) m.set(id, a.beleg);
+  }
+  return m;
+}
+const mitBeleg = (satz: string, beleg: "proven" | "unproven" | undefined): string => beleg ? (satz ? `${satz} · ${beleg}` : beleg) : satz;
+
 const PACK_SATZ: Readonly<Record<string, string>> = {
   "who-it-is-for": "who meets the work, and how work misses them", "working-with-the-owner": "how to talk with you, and what to decide alone",
   "working-in-few-calls": "how to search and read in few steps", "setting-up-agents": "what to decide when it sets up an agent",
@@ -190,10 +204,10 @@ export function startbrief(jetzt: Fassung, normal: Fassung, x: Dazu): Startbrief
   // the rights sentence: appended only when rights are set; without, the Fassung says what holds instead
   const rj = text1(jetzt, "darf", "darf"), rn = text1(normal, "darf", "darf");
   if (rj !== rn) fleetText("rechte", "Rights", "what it may change", rj, null, ["rights"]);
-  const pj = packDateien(jetzt), pn = packDateien(normal);
+  const pj = packDateien(jetzt), pn = packDateien(normal), belege = new Map([...packBelege(normal), ...packBelege(jetzt)]);
   for (const id of vereint(pn, pj, (p) => p.id)) {
     const a = pj.find((p) => p.id === id), b = pn.find((p) => p.id === id), p = (a ?? b)!;
-    fleetText(`pack:${id}`, x.pack?.(id)?.titel ?? (p.titel || id), PACK_SATZ[id] ?? x.pack?.(id)?.wann ?? "", a?.text ?? null, b?.text ?? null, [`pack:${id}`], p.pfad,
+    fleetText(`pack:${id}`, x.pack?.(id)?.titel ?? (p.titel || id), mitBeleg(PACK_SATZ[id] ?? x.pack?.(id)?.wann ?? "", belege.get(id)), a?.text ?? null, b?.text ?? null, [`pack:${id}`], p.pfad,
       // the author the Fassung names (an inherited pack: "the session in slot 3"), never a fixed "predecessor" for every pack
       p.autor ? p.autor.charAt(0).toUpperCase() + p.autor.slice(1) : "Fleet");
   }
@@ -227,7 +241,7 @@ export function startbrief(jetzt: Fassung, normal: Fassung, x: Dazu): Startbrief
   const sj = packSkills(jetzt), sn = packSkills(normal);
   for (const id of vereint(sn, sj, (p) => p.id)) {
     const a = sj.find((p) => p.id === id), b = sn.find((p) => p.id === id), wann = (a ?? b)!.zeile.replace(/^- [a-z0-9-]+: /, "");
-    wartend.push(vergleiche({ key: `skill:${id}`, herkunft: "fleet", pfad: x.pack?.(id)?.titel ?? id, wer: "Fleet", satz: wann, bausteine: [`pack:${id}`] }, a?.zeile ?? null, b?.zeile ?? null));
+    wartend.push(vergleiche({ key: `skill:${id}`, herkunft: "fleet", pfad: x.pack?.(id)?.titel ?? id, wer: "Fleet", satz: mitBeleg(wann, belege.get(id)), bausteine: [`pack:${id}`] }, a?.zeile ?? null, b?.zeile ?? null));
   }
   // settings without text: the start line as the Fassung records it, then what runs along
   // --settings is one JSON line of 2 kB; one key per line lets a choice mark only the key it changes

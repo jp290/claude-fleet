@@ -79,6 +79,15 @@ describe("the start brief, file by file against claude by hand", () => {
       ["skills, agents, plugins, connectors", "Yours", "their names only; each loads when it fits", null],
       ["Fleet's advanced features", "Fleet", "When you want a second computer.", "+"]]);
   });
+  // owner row D: the person reads per pack whether it is proven (a probe under docs/packs/proben/), at the end of its line
+  test("each pack line ends with proven or unproven, in the start and as a skill", () => {
+    const f = (mit: boolean): Fassung => ({ teile: [{ id: "liest", abschnitte: mit ? [
+      { id: "wissen", text: "--- who-it-is-for (docs/packs/who-it-is-for.md · # Who it is for) ---\nText", beleg: "proven" },
+      { id: "wissen", text: "- advanced-features: When you want a second computer.", beleg: "unproven" }] : [] }] });
+    const b = startbrief(f(true), f(false), dazu);
+    expect(b.anweisungen.find((x) => x.key === "pack:who-it-is-for")?.satz).toEndWith("· proven");
+    expect(b.wartend.find((x) => x.key === "skill:advanced-features")?.satz).toBe("When you want a second computer. · unproven");
+  });
   test("rights add their sentence to what Fleet appends; a changed model shows in the start line", () => {
     const b = startbrief(fassung({ rechte: "FLEET RIGHTS (level “build”)", modell: "claude-sonnet-5-5" }), fassung({}), dazu);
     expect(b.anweisungen.map((k) => k.key)).toEqual(["cc", "rechte"]);

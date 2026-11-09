@@ -106,3 +106,22 @@ describe("validAnswer · das Fenster liest die Frage, wie der Server sie setzt",
     expect(validAnswer(antwort([...PLAN.bausteine.filter((b) => b !== karte), { ...karte, abschnitte: [{ frage: "auftrag" }] }]))).toBe(false);
   });
 });
+
+// DIE FESTE MESSUNG GILT NUR FÜR DAS CLAUDE CODE, AUF DEM SIE GENOMMEN WURDE (Mangel 141)
+import { CLAUDE_CODE_MESSUNG as MESSUNG_141, claudeCodeMessungGilt } from "./session-blocks";
+describe("claudeCodeMessungGilt", () => {
+  const m = MESSUNG_141.generic;
+  test("dieselbe Werkzeugliste und dasselbe Claude Code: gilt; ohne gemessene Session nichts zu vergleichen: gilt", () => {
+    expect(claudeCodeMessungGilt(m, null, m.claude)).toEqual({ gilt: true });
+    expect(claudeCodeMessungGilt(m, null, null)).toEqual({ gilt: true });
+  });
+  test("ein neueres Claude Code an den Sitzen: gilt nicht, und der Grund nennt beide Versionen", () => {
+    const g = claudeCodeMessungGilt(m, null, "2.1.319");
+    expect(g.gilt).toBe(false);
+    expect(g.grund).toContain(m.claude);
+    expect(g.grund).toContain("2.1.319");
+  });
+  test("eine andere Werkzeugliste: gilt nicht", () => {
+    expect(claudeCodeMessungGilt(m, ["Bash"], m.claude).gilt).toBe(false);
+  });
+});

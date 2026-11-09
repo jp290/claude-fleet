@@ -671,3 +671,29 @@ describe("die eigenen Regeln des Owners in Fleets Repo", () => {
     }
   }, 120_000);
 });
+
+// Mangel 138: whoever reads a successor's start sees each byte it got once. Its handover arrives inside its first brief (Aufgabe);
+// „Liest“ still shows the handover, and the sum counts it at Aufgabe only.
+describe("die Übergabe zählt einmal", () => {
+  const UEBERGABE = "# Stand\nNächster Schritt: die Zahl prüfen.";
+  const summe = (f: ReturnType<typeof baueFassung>) => f.teile.flatMap((t) => t.abschnitte).reduce((n, a) => n + (typeof a.bytes === "number" ? a.bytes : 0), 0);
+  const nachfolge = (brief: string) => baueFassung(eingang({ anlass: "nachfolge",
+    aufgabe: [textAbschnitt("aufgabe", "Slot.history", brief)],
+    liest: [textAbschnitt("rolle", "rollenkarte", "--- ROLE ---"), textAbschnitt("uebergabe", "Slot.standingHandover", UEBERGABE)] }));
+  const uebergabe = (f: ReturnType<typeof baueFassung>) => f.teile.find((t) => t.id === "liest")!.abschnitte.find((a) => a.id === "uebergabe")!;
+
+  test("steht sie wörtlich im ersten Brief, zeigt „Liest“ sie mit 0 Bytes, und die Summe zählt sie einmal", () => {
+    const brief = `[fleet succession] Your predecessor ended.\n${UEBERGABE}\n--- end ---`;
+    const f = nachfolge(brief);
+    expect([uebergabe(f).text, uebergabe(f).bytes]).toEqual([UEBERGABE, 0]);
+    expect(uebergabe(f).quelle).toContain("Aufgabe");
+    const ohneUebergabe = baueFassung(eingang({ anlass: "laufend", aufgabe: [textAbschnitt("aufgabe", "Slot.history", brief)],
+      liest: [textAbschnitt("rolle", "rollenkarte", "--- ROLE ---")] }));
+    expect(summe(f)).toBe(summe(ohneUebergabe));
+  });
+
+  test("zeigt der Brief nur auf sie, zählt sie unter „Liest“ wie bisher", () => {
+    const f = nachfolge("[fleet succession] Read your handover at GET /api/self.");
+    expect(uebergabe(f).bytes).toBe(Buffer.byteLength(UEBERGABE));
+  });
+});

@@ -32,7 +32,11 @@ you land" is not.
 
 - **The moment to read it,** in the first line: "Read this before you land, deploy …". Name the role it is for.
 - **Rules as a sentence with its reason,** half a sentence each: "Trigger a deploy once: the door answers 202 and
-  the verdict comes with the next boot." The reason lets an agent judge a case the rule didn't foresee.
+  the verdict comes with the next boot." The reason lets an agent judge a case the rule didn't foresee. A rule
+  opens with a short bold lead that names it, then the sentence, then its reason. The lead is the rule's address:
+  a commit, a probe, a correction and a discussion point at it, so keep it stable when you reword the sentence.
+  Nothing else is added to a rule: no id, no field, no scope line; what Fleet knows about a pack (its history with
+  reasons, its probes, who changed it) lives beside the text, not in it.
 - **Traps with their trigger and their counter-probe.** What you see when you are in it, and the one read that
   tells you.
 - **The check that ends the work,** so a finished report rests on an observed result, not on a plan.

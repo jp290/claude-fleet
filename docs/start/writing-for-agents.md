@@ -15,8 +15,9 @@ How we write roles, briefs, concepts and context packs in Claude Fleet, and why.
    or a commit message, not in the text an agent reads at every start. The reason itself stays with the rule: in
    anything published, in your own words; in a pack marked personal, the person's word with its date is a reason,
    not a story.
-6. **Plain words, one name per thing.** Use the vocabulary of the system concept. No metaphors, no capital letters
-   for emphasis, no walls of MUST.
+6. **Plain words, strong words, one name per thing.** Use the vocabulary of the system concept, and say each
+   sentence in the plainest strong words that are true: a verb that names the act, nothing that softens it. No
+   metaphors, no capital letters for emphasis, no walls of MUST: when every rule shouts, none is heard.
 7. **Built for scanning.** Short sections with headings, one idea per sentence, lists only for real lists.
 8. **The two-minute bar.** A stranger should understand the text in two minutes. That is the bar for anything we
    share.

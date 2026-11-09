@@ -24,8 +24,10 @@ export interface St {
   repo: string | null; env: { migratePct: number; laneMigratePct: number } | null | undefined; plaene: Map<string, PlanStand>;
   // the agents of the server with their models (GET /api/harnesses, src/k15-agent.ts); undefined = being read, null = not readable
   katalog: Katalog | null | undefined;
-  // the pinned folders (null = being read), what /api/dirinfo says per repo, the open "New session in" menu and its folder picker
-  pins: string[] | null; infos: Map<string, InfoStand>; repoMenu: boolean; ordner: Ordner | null;
+  // the pinned folders (null = being read), what /api/dirinfo says per repo, the open "New session in" menu and its folder picker;
+  // `ordnerEingabe` keeps the draft of the path field when the picker closes (Back, Escape): a typed path survives a closed picker,
+  // and a folder that was pinned ends the draft (k15-repo.ts#pinne success)
+  pins: string[] | null; infos: Map<string, InfoStand>; repoMenu: boolean; ordner: Ordner | null; ordnerEingabe: string;
   // a folder was just chosen: the next draw brings its row into view (it goes to the top of a list that stays scrolled where the picker was)
   wahlZeigen?: boolean;
   // when the window last warned about unsaved text (k15-repo.ts#menueZu); the timer of the toast
@@ -88,7 +90,7 @@ export function info(s: St, repo: string): InfoStand {
   s.infos.set(repo, "laedt");
   void api(`/api/dirinfo?path=${encodeURIComponent(repo)}`).then(async (res) => {
     const j = (await res.json().catch(() => null)) as DirInfoResp | null;
-    return res.ok && j ? j : { fehler: j?.error ?? `Antwort ${res.status}` };
+    return res.ok && j ? j : { fehler: j?.error ?? `answer ${res.status}` };
   }).catch((e: unknown) => ({ fehler: e instanceof Error ? e.message : "Server not reachable" })).then((st) => {
     if (S !== s) return;
     s.infos.set(repo, st);
@@ -108,12 +110,15 @@ export async function liesPins(s: St): Promise<void> {
 // pinnen und entpinnen (Prüfung Punkt 7): Entpinnen gilt auf allen Geräten, darum steht Rückgängig im Satz; das holt den Pin und das
 // gewählte Repo zurück (`zurueck`). Der Server hält höchstens 20 Pins und lässt beim 21. den ältesten fallen (server.ts MAX_PINS): Wer
 // so herausfällt, steht im Satz.
-export async function pinne(s: St, pfad: string, an: boolean, zurueck?: string | null): Promise<void> {
+// `erwartet` ist die Folge des Wählers, der die Antwort erbat: eine späte Antwort (Zeile 249) erreicht einen neu geöffneten oder
+// geschlossenen Wähler nicht — sie pinnt nicht, was die Person schon verlassen hat.
+export async function pinne(s: St, pfad: string, an: boolean, zurueck?: string | null, erwartet?: number): Promise<void> {
   const vorher = s.pins ?? [];
   const repoVorher = s.repo;
   const res = await api("/api/pins", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: pfad, on: an }) }).catch(() => null);
   const j: unknown = res ? await res.json().catch(() => null) : null;
   if (S !== s) return;
+  if (erwartet !== undefined && (!s.ordner || s.ordner.seq !== erwartet)) return;
   const pins = pinsAus(j);
   if (!res?.ok || !pins) { toast(`${baseName(pfad)}: ${j && typeof j === "object" && "error" in j ? String(j.error) : "Fleet did not save that"}.`); return; }
   s.pins = pins;
@@ -121,6 +126,7 @@ export async function pinne(s: St, pfad: string, an: boolean, zurueck?: string |
   const verdraengt = raus.length ? ` The list holds ${pins.length} repos: ${raus.map(baseName).join(", ")} dropped out for it.` : "";
   if (an) {
     s.ordner = null;
+    s.ordnerEingabe = "";
     s.repoMenu = false;
     s.repo = zurueck === undefined ? pfad : zurueck;
     s.wahlZeigen = true;
@@ -135,9 +141,12 @@ export async function pinne(s: St, pfad: string, an: boolean, zurueck?: string |
   render();
 }
 // what a refused folder reads as: plain words. The system's own message (EACCES …, not a directory: <path>) names a path, and a path names
-// the machine's account; so a refusal is one of two sentences, whatever the server wrote
+// the machine's account; so a refusal is one of a few sentences, whatever the server wrote. A folder the server may not read (server.ts
+// listDirs: `cannot read`) is no "not a folder" — it exists (Zeile 248); an address that is too long for the door (431) says that
+// (Zeile 247), not that the folder is unreadable.
 export function ordnerSatz(status: number | undefined, fehler: string | undefined): string {
   if (status === undefined) return "Fleet is not reachable.";
+  if (status === 431) return "That path is too long for Fleet to read.";
   return status === 400 && /^not a directory/.test(fehler ?? "") ? "That is not a folder." : "Fleet cannot read that folder.";
 }
 // die Ordnerwahl von „Repo hinzufügen“: eine Ebene je Schritt über /api/dirs; wählbar ist jeder Ordner
@@ -145,7 +154,10 @@ export function ordnerSatz(status: number | undefined, fehler: string | undefine
 let ordnerFolge = 0;
 export async function oeffneOrdner(s: St, pfad: string): Promise<void> {
   const seq = ++ordnerFolge;
-  s.ordner = { pfad, liste: null, fehler: null, seq, ...(s.ordner?.fokus ? { fokus: true } : {}) };
+  // what the person typed stays through a step in the tree and comes back with a picker reopened after Back or Escape (Zeile 244);
+  // a field they cleared themselves (eingabe === "") stays empty
+  const eingabe = s.ordner?.eingabe ?? s.ordnerEingabe;
+  s.ordner = { pfad, liste: null, fehler: null, seq, ...(eingabe ? { eingabe } : {}), ...(s.ordner?.fokus ? { fokus: true } : {}) };
   render();
   const res = await api(`/api/dirs?path=${encodeURIComponent(pfad)}`).catch(() => null);
   const j = (res ? await res.json().catch(() => null) : null) as { path?: string; parent?: string | null; dirs?: string[]; repos?: string[]; git?: boolean; error?: string } | null;
@@ -183,7 +195,7 @@ export async function lies(url: string): Promise<{ a: Answer } | { fehler: strin
     const res = await api(url);
     const j: unknown = await res.json().catch(() => null);
     if (res.ok && validAnswer(j)) return { a: j };
-    return { fehler: j && typeof j === "object" && "error" in j ? String(j.error) : `Antwort ${res.status}` };
+    return { fehler: j && typeof j === "object" && "error" in j ? String(j.error) : `answer ${res.status}` };
   } catch (e) {
     return { fehler: e instanceof Error ? e.message : "Server not reachable" };
   }

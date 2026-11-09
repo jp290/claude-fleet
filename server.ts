@@ -306,7 +306,7 @@ import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unt
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { ensureDropsIgnored } from "./server/drops";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
-import { AGENTEN_ROUTE, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, type AgentBezug, type Wahlen as AgentWahlen,
+import { AGENTEN_ROUTE, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
 import { RICHTUNG_PLATZ, SETUP_ROUTE, hashText, liesKonzept, liesShelf, roleStein, setupAusRolle, setupRoute, startBlockAusSteinen, steineFuerAgentWahl, tuerPackId, type SetupServer } from "./server/setup-datei";
 import { selfAgentenTuer, selfSetupTuer } from "./server/setup-tueren";
@@ -9287,9 +9287,12 @@ async function openSeatInFolder(s: Slot, req: Request, opener: "owner" | "self",
   const label = typeof body.label === "string" ? body.label.trim() || null : null;
   // EINE ROLLE HAT EINEN TRÄGER (Orchestratorin, Auftrag 7, D1): ein zweiter Start durch einen Agenten oder seine Kopie nähme dem laufenden Sitz seine Rechte (die Rollen-Adresse löste sich zu niemandem auf).
   // Er kommt nicht durch. Die Owner-Tür mit dem Label allein bleibt, wie sie ist (roleConflictFor); Nachfolge und Heilung gehen nicht durch diese Tür.
+  // Ein Agent ohne die Rolle, dessen Label trotzdem als die Rolle liest (Mangel 190), bekäme oben den Träger-Satz („[Zitat entfernt]“) oder später 409 „[Zitat entfernt]“ — beides sagte ihm nichts, das er tun könnte. Darum hier ein Satz, der die Umbenennung nennt.
   if (ag.tuer.agent && isOrchestratorLabel(label)) {
-    const traeger = orchestratorLabelHolders().find((x) => x !== s);
-    if (traeger) return json({ error: `The role ${label} is held by the seat in slot ${traeger.id}; end that seat first.` }, 409);
+    if (ag.tuer.rolle === "orchestratorin") {
+      const traeger = orchestratorLabelHolders().find((x) => x !== s);
+      if (traeger) return json({ error: `The role ${label} is held by the seat in slot ${traeger.id}; end that seat first.` }, 409);
+    } else return json({ error: `the label „${label}“ reads as the role Orchestrator, and agent „${ag.tuer.agent.name}“ does not carry that role — name the seat otherwise` }, 409);
   }
   // AN DER SELBST-TÜR GIBT EIN LABEL KEINE ROLLE (Urteil Runde 2): ein Label, das isOrchestratorLabel oder die Steward-Prüfung als Fleets
   // Rolle läse, gäbe dem Kind deren Bundel und Start; und ein Plan gründet eine Rolle, die der Owner im Fenster wählt
@@ -10029,6 +10032,10 @@ const agentenServer: AgentenServer = {
   get dir() { return STATE_DIR; },
   k15: k15Gespeichert,
   pruefe: agentWahlenFehler,
+  // DER NAME EINER ROLLE FÜR DIE PERSON (Zeile 151): das Label der eingebauten Rolle („Orchestrator“), sonst der Name
+  // ihres Steins im Regal („Checker“ — gebildete Rollen tragen ihn, Fleet's Regalrollen ebenso); null, wo die Kennung
+  // keinen Stein löst — das Fenster sagt dann die einfachen Worte, nie die rohe Kennung (Zeile 191-a)
+  rollenName: (rolle) => ROLLEN[rolle]?.label ?? roleStein(rolle, STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR)?.role.name ?? null,
   // EINEN LAUFENDEN SITZ SPEICHERN nimmt mit, was der Agent sich selbst gab (Slot.selbst: seine Packs und sein Zweck), und trägt die fremde Herkunft weiter
   slotWahlen: async (n) => {
     const s = slots[n - 1];
@@ -27088,7 +27095,15 @@ async function poll(): Promise<void> {
 
 async function listDirs(raw: string, hidden: boolean) {
   const dir = resolve(expandCwd(raw));
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`not a directory: ${dir}`);
+  // a folder the server may not read is not „not a directory“: it exists, the person just may not look in (Zeile 248). Only a file or
+  // a path that is not there reads as „not a directory“ — the client (src/k15-zustand.ts#ordnerSatz) says each in its own sentence.
+  let st: ReturnType<typeof statSync>;
+  try { st = statSync(dir); } catch (e) {
+    if (e && typeof e === "object" && "code" in e && ((e as { code?: unknown }).code === "EACCES" || (e as { code?: unknown }).code === "EPERM"))
+      throw new Error(`cannot read: ${dir}`);
+    throw new Error(`not a directory: ${dir}`);
+  }
+  if (!st.isDirectory()) throw new Error(`not a directory: ${dir}`);
   const all = await subdirNames(dir, hidden);
   const dirs = all.slice(0, DIRS_CAP);
   const common = [HOME, `${HOME}/Desktop`, `${HOME}/Documents`, `${HOME}/Downloads`]

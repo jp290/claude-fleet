@@ -192,6 +192,28 @@ describe("der Bestand wird zu Agenten, ohne dass sich ein Start ändert", () => 
     const r = agentAnDerTuer({ cwd: "/r", agent: "sitz:k/finder" }, abgeleitete(k15), ALLE);
     expect(r.ok && r.tuer.body).toEqual({ cwd: "/r", sitz: "k/finder" });
   });
+  // Zeile 306: die Team-Zeile im Fenster nennt die Rechte, die noch auf die Freigabe der Person warten — nie erst nach dem Start
+  test("eine Position trägt nur die noch nicht freigegebenen Rechte als erbeten", () => {
+    const mit = { ...k15, konstellationen: [{ id: "k", name: "Prüfung", positionen: [
+      { id: "wartet", name: "Wartet", sitz: { darf: { rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open"] } } } },
+      { id: "frei", name: "Frei", sitz: { darf: { rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open"] }, bestaetigt: true } } },
+      { id: "leer", name: "Leer", sitz: { darf: {} } },
+      // Zeile 306b: ein „bauen“ innerhalb der Kappe trägt nichts — sonst löge „refused at Fleet's doors“, nichts fehlt
+      { id: "im-kapp", name: "Im Kapp", sitz: { darf: { rechte: { stufe: "bauen", an: [], aus: [] } } } },
+      // über der Kappe: nur die Befehle, die der Deckel abzieht
+      { id: "landen", name: "Landen", sitz: { darf: { rechte: { stufe: "deployen" } } } },
+      // Zeile 306c: das noch nicht freigegebene Rollenbundel steht dabei
+      { id: "nur-rolle", name: "Nur Rolle", sitz: { darf: { rolle: ["land.branch"] } } },
+    ] }] };
+    const liste = abgeleitete(mit);
+    const von = (id: string) => liste.find((a) => a.id === `sitz:k/${id}`);
+    expect(von("wartet")?.erbeten).toEqual({ recht: ["seat.open"] });
+    expect(von("frei")?.erbeten).toBeUndefined();
+    expect(von("leer")?.erbeten).toBeUndefined();
+    expect(von("im-kapp")?.erbeten).toBeUndefined();
+    expect(von("landen")?.erbeten).toEqual({ recht: ["landen", "deploy", "verwerfen"] });
+    expect(von("nur-rolle")?.erbeten).toEqual({ recht: ["land.branch"] });
+  });
   test("eingebaut sind der Agent des Repos (ohne Wahl) und die Orchestratorin (Rolle → ihr Label)", () => {
     expect(EINGEBAUTE.map((a) => [a.id, a.wahlen])).toEqual([["repo", {}], ["orchestratorin", { rolle: "orchestratorin" }]]);
     const r = agentAnDerTuer({ cwd: "/r", agent: "orchestratorin" }, EINGEBAUTE, ALLE);

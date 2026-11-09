@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { Wahl } from "./start-wahl";
 import { RECHT_IDS } from "../session-rechte";
-import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN } from "./start-wahl";
+import { abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, gespeichertSatz, modusWort, normal, packWort, hashWort, dateiHash, ohneWahl, packsAktiv, schaltePack, speicherBody, tuer, vorschau, wahlAus, wahlenVon, zweckHaelt, ZWECK_ERST_SPEICHERN, rechteGegeben } from "./start-wahl";
 
 describe("the choices of the start window, read by the doors", () => {
   test("normal sends nothing: the session starts like claude by hand", () => {
@@ -250,5 +251,77 @@ describe("the rights an agent was given", () => {
       const w = erbetenWorte({ recht: [id] });
       expect([id, w.length, w[0] !== id && /\s/.test(w[0] ?? "")]).toEqual([id, 1, true]);
     }
+  });
+  // Zeile 309: Give these rights never silently resets an unsaved level choice
+  test("giving the asked rights keeps a level the person chose and did not save", () => {
+    const wahl: Wahl = { ...normal(), rechte: "landen", recht: [] };
+    const basis: Wahl = { ...normal(), rechte: null, recht: [] };
+    rechteGegeben(wahl, basis, { rechte: "bauen", recht: ["setup.save"] });
+    expect(wahl.rechte).toBe("landen");          // theirs stays
+    expect(wahl.recht).toEqual(["setup.save"]);   // the named rights arrive
+    expect(basis.rechte).toBe("bauen");           // the saved agent carries them whole
+    expect(basis.recht).toEqual(["setup.save"]);
+  });
+  test("where the person never touched the level, it follows the grant", () => {
+    const wahl: Wahl = { ...normal(), rechte: null, recht: [] };
+    const basis: Wahl = structuredClone(wahl);
+    rechteGegeben(wahl, basis, { rechte: "bauen", recht: ["setup.save", "overview.fleet"] });
+    expect(wahl.rechte).toBe("bauen");
+    expect(abweichungen(wahl).find((d) => d.id === "rights")?.wort).toContain("Builds");
+  });
+  // Zeile 309-recht: the same rule for the list of single rights — an unsaved list stays, an untouched one follows the grant
+  test("giving the asked rights keeps a list of single rights the person changed and did not save", () => {
+    const wahl: Wahl = { ...normal(), rechte: "landen", recht: ["text.pack"] };
+    const basis: Wahl = { ...normal(), rechte: "deployen", recht: ["owner.bot"] };
+    rechteGegeben(wahl, basis, { rechte: "bauen", recht: ["setup.save"] });
+    expect(wahl.rechte).toBe("landen");          // theirs stays
+    expect(wahl.recht).toEqual(["text.pack"]);   // theirs stays
+    expect(basis.recht).toEqual(["setup.save"]);  // the saved side takes the grant whole
+  });
+  test("where the person never touched the list, it follows the grant", () => {
+    const wahl: Wahl = { ...normal(), rechte: "landen", recht: ["text.pack"] };
+    const basis: Wahl = { ...normal(), rechte: "landen", recht: ["text.pack"] };
+    rechteGegeben(wahl, basis, { rechte: "bauen", recht: ["setup.save", "overview.fleet"] });
+    expect(wahl.recht).toEqual(["setup.save", "overview.fleet"]);
+    expect(basis.recht).toEqual(["setup.save", "overview.fleet"]);
+  });
+  // Zeile 306b: a position's request names the deckel's command ids in words, never raw
+  test("the deckel's command ids have English words too", () => {
+    for (const id of ["dateien", "landen", "deploy", "verwerfen"]) {
+      const w = erbetenWorte({ recht: [id] });
+      expect([id, w.length, w[0] !== id]).toEqual([id, 1, true]);
+    }
+  });
+});
+
+// ZEILE 191: the page says exactly what THIS agent in THIS folder will carry. The role sentence only where the stone
+// stands in the Fassung the door takes (stein, read from the preview at start-fenster.ts#banner) and the role is named
+// as the person reads it (rolleLabel, the server's word — never the raw id, Zeile 151); a shelf role carries no first
+// message and no mode here, so none is promised. Where the stone doesn't stand, the plain words hold.
+describe("the banner of a saved agent opened whole", () => {
+  test("a role-carrying agent of the owner's own names the role its start carries, by its name, without promises", () => {
+    expect(gespeichertSatz({ name: "copy of Orchestrator", wahlen: { rolle: "orchestratorin" }, rolleLabel: "Orchestrator" }, false, true)).toEqual({
+      kopf: "copy of Orchestrator: starts with its role",
+      satz: "It starts with the role „Orchestrator“ and reads its start text. " });
+  });
+  test("no stone in this folder's start — a gone role or Fleet's own tree — and the plain words hold", () => {
+    // 191-a: the saved id names no shelf role (the seat starts with no stone)
+    expect(gespeichertSatz({ name: "Gone", wahlen: { rolle: "gibts-nicht" }, rolleLabel: null }, false, false))
+      .toEqual({ kopf: "Gone: starts as it was saved", satz: "It brings what it carries whole. " });
+    // 191-b: the role resolves, but Fleet's own tree starts a Claude seat without agent stones — the preview's
+    // Fassung carries no "liest › rolle" text, so stein is false even with a label
+    expect(gespeichertSatz({ name: "Prüfer", wahlen: { rolle: "checker" }, rolleLabel: "Checker" }, false, false))
+      .toEqual({ kopf: "Prüfer: starts as it was saved", satz: "It brings what it carries whole. " });
+  });
+  test("the doors refuse the role of one imported or saved from a seat, so its page keeps the plain words", () => {
+    expect(gespeichertSatz({ name: "Fremd", wahlen: { rolle: "orchestratorin" }, importiert: true }, false, true))
+      .toEqual({ kopf: "Fremd: starts as it was saved", satz: "It brings what it carries whole. " });
+    expect(gespeichertSatz({ name: "Von Sitz", wahlen: { rolle: "orchestratorin" }, vonSitz: 3 }, false, true).kopf).toBe("Von Sitz: starts as it was saved");
+  });
+  test("Fleet's own role keeps its own words, and one without a role the plain ones", () => {
+    expect(gespeichertSatz({ name: "Orchestrator", wahlen: { rolle: "orchestratorin" } }, true))
+      .toEqual({ kopf: "Orchestrator: a role of Fleet's", satz: "It reads its role, Fleet's direction and your corrections, and its role sets how it works. " });
+    expect(gespeichertSatz({ name: "Prüfer", wahlen: { model: "claude-sonnet-5-5" } }))
+      .toEqual({ kopf: "Prüfer: starts as it was saved", satz: "It brings what it carries whole. " });
   });
 });

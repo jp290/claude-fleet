@@ -22,6 +22,11 @@ import { SUPER_FLEETBOT } from "./agenten";
  *  `satz` und `marke`: die Menüzeile im Startfenster, wörtlich (Owner 4.11., zwecke-entwurf „[Zitat entfernt]“); die Marke „[Zitat entfernt]“ gehört jeder Vorlage mit mehr als einem Sitz. */
 export interface Vorlage { id: string; name: string; satz: string; marke: string; spitze: string; sitze: number }
 
+/** WAS DIE SPITZE DER VORLAGE ERBITTET (Zeile 306a): die Kennungen, die ihre Datei im `may.rechte` fragt und die der Deckel abzieht —
+ *  die Liste /api/setups/vorlagen trägt sie, damit die Menüzeile die Bitte nennt, bevor die Vorlage je importiert wurde. */
+export const templateErbittet = (id: string): readonly RechtId[] =>
+  id === LEAD_WITH_BUILDERS ? LEITUNG_ERBITTET : id === SUPER_FLEETBOT ? FLEETBOT_ERBITTET : [];
+
 export const LEAD_WITH_BUILDERS = "lead-with-builders";
 export const STANDARD_AGENT = "standard-agent";
 export { SUPER_FLEETBOT };

@@ -30,7 +30,7 @@ import { closeEntityCard, entityCardOpen, hideEntityCard, showEntityCard } from 
 import { loadChatSizes, onChatSize, onTermSize, setTermDefault, sizePanel, stepChatSizes, stepTermSize, termFontSize } from "./chatsize";
 import { PREFS, prefBool, prefJSON, prefNumber, prefRaw, prefSet, prefSetBool, prefText, type PrefDef } from "./prefs";
 import { popover } from "./popover";
-import { RECONNECT_SETTLED_MS, SEAT_ASK_AGAIN_MS, SEAT_CLOSING_MS, SEAT_ENDED_CLOSE, SEAT_SOCKET_MS, reconnectDelay } from "./backoff";
+import { RECONNECT_SETTLED_MS, SEAT_ASK_AGAIN_MS, SEAT_CLOSING_MS, SEAT_ENDED_CLOSE, SEAT_SOCKET_MS, quietSeatClose, reconnectDelay } from "./backoff";
 import { pollPlan } from "./pollplan";
 import { Line, POLL_STALL_MS } from "./line";
 import { boxSendName, dropBoxSendName, newSendName, sendUntilAnswered } from "./send-once";
@@ -3059,6 +3059,7 @@ class Pane {
     this.seat = seat;
     if (was === undefined || seat === was || !row?.cwd || this.ws?.readyState === WebSocket.OPEN) return;
     this.retries = 0; // a new seat: the old one's backoff says nothing about it
+    this.seatQuietSpent = false; // and its spent quiet window neither
     this.hideDown();
     if ((this.ws?.readyState ?? 3) > 1) this.connect(); // a retry already on its way stays
     this.startSeatTime();
@@ -3066,11 +3067,15 @@ class Pane {
   }
   private startSeatTime(): void {
     this.seatSettled();
-    this.seatComing = setTimeout(() => { this.seatComing = null; if (this.ws?.readyState !== WebSocket.OPEN) this.showDown(0); }, SEAT_SOCKET_MS);
+    this.seatComing = setTimeout(() => { this.seatComing = null; if (this.ws?.readyState !== WebSocket.OPEN) { this.seatQuietSpent = true; this.showDown(0); } }, SEAT_SOCKET_MS);
   }
   private seat: number | undefined;
   private seatComing: ReturnType<typeof setTimeout> | null = null;
   private seatSettled(): void { if (this.seatComing !== null) clearTimeout(this.seatComing); this.seatComing = null; }
+  // the quiet seat-coming window is spent: a grace already ran out red and the line has not come up since, so later
+  // wordless closes red at once (src/backoff.ts#quietSeatClose). A seat change, a fresh assignment and a socket that
+  // opened earn the quiet window back
+  private seatQuietSpent = false;
   // The line failed under a read, or a read found news no push announced. A socket with no frame in that long
   // hears nothing either, and the browser would keep it for minutes: take a new one. It costs a seed; in the
   // chat that is the short one.
@@ -3133,6 +3138,7 @@ class Pane {
       if (g !== this.gen) { ws.close(); return; }
       openedAt = Date.now();
       this.frameAt = openedAt;
+      this.seatQuietSpent = false; // a line that came up earns the quiet window again
       if (focused === this.index) setConn(true);
       this.hideDown();
       this.sendResize(true);
@@ -3172,6 +3178,12 @@ class Pane {
       // The server ended this seat and said so: its frame came through, so the line works, and a successor is seconds away
       // while the rows still name the old seat. Only the server's word starts this, so a line that dies never does
       if (e.code === SEAT_ENDED_CLOSE) this.startSeatTime();
+      // A close with no word from the server of a socket that never OPENED: the ask died in the gap between two seats (the
+      // handshake refused while the teardown runs — Zeile 235, 18 of 18 red for 1.5 s), and it paid no scrollback seed. The
+      // quiet seat-coming path asks again at SEAT_ASK_AGAIN_MS under the SEAT_SOCKET_MS grace, red only once the grace runs
+      // out. Bounded: a window already running is never restarted, a spent window and a socket that HAD opened fall through
+      // — a dead line must be felt at once.
+      if (quietSeatClose(e.code, openedAt !== 0, this.seatQuietSpent, this.seatComing !== null)) this.startSeatTime();
       // over a slot read empty no socket can come up; readSeat takes one when the next seat is read
       if (this.seatComing !== null) { setTimeout(() => { if (g === this.gen && !this.slotEmpty()) this.connect(); }, SEAT_ASK_AGAIN_MS); return; }
       if (focused === this.index) setConn(this.socketUp());
@@ -3207,6 +3219,7 @@ class Pane {
       if (cwd && !fxTree.has(cwd)) void loadTree(slot, cwd).then(() => this.refreshEntities());
     }
     this.retries = 0; // a different pane: the old one's backoff says nothing about this one
+    this.seatQuietSpent = false; // nor its spent quiet window
     this.seat = undefined;
     this.seatSettled();
     this.gen++; // orphan the old socket before close so its onclose can't reconnect
@@ -11907,6 +11920,33 @@ export function toast(msg: string, ms = 2600) {
   t.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--danger);color:#fff;padding:8px 14px;border-radius:6px;z-index:9999;font-size:13px;max-width:80%;box-shadow:0 2px 8px rgba(0,0,0,.4)";
   document.body.appendChild(t);
   setTimeout(() => t.remove(), ms);
+}
+// THE CALM COUNTERPART of toast (Zeile 307): a hint that nothing went wrong — „The session is on slot N“ after a start from the start
+// window, whose own calm sentence died with the closed window — stands in the board's quiet surface, never in the error red. The
+// board's palette (index.html) is always loaded, unlike the window's stylesheet.
+// ZEILE 307a: zwei Hinweise nacheinander decken einander nicht zu — startDirekt meldet erst „die Packs kamen nicht an“ und dann den
+// Satz des Teams; beide standen auf derselben Stelle, der erste lag ganz unter dem zweiten. Jeder neue steht über den noch sichtbaren,
+// und geht einer weg, rücken die darüber nach unten.
+let hintStapel: HTMLElement[] = [];
+const hintRuecken = (): void => {
+  let unten = 24;
+  for (const t of hintStapel) {
+    t.style.bottom = `${unten}px`;
+    unten += t.offsetHeight + 8;
+  }
+};
+export function hinweis(msg: string, ms = 5000) {
+  const t = el("div", "", msg);
+  t.setAttribute("role", "status");
+  t.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);background:var(--chat-raised);color:var(--chat-ink);border:1px solid var(--chat-edge);padding:8px 14px;border-radius:6px;z-index:9999;font-size:13px;max-width:80%;box-shadow:0 2px 8px rgba(0,0,0,.4)";
+  document.body.appendChild(t);
+  hintStapel.push(t);
+  hintRuecken();
+  setTimeout(() => {
+    hintStapel = hintStapel.filter((x) => x !== t);
+    t.remove();
+    hintRuecken();
+  }, ms);
 }
 
 // --- compose box: Enter sends (bracketed paste + Enter server-side), Shift+Enter = newline ---

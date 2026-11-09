@@ -136,6 +136,24 @@ describe("das Recht seat.open an der Ordner-Tür", () => {
     expect(lebende.sort()).toEqual([1, Number(eins?.body.slot), Number(zwei?.body.slot)].sort());
   }, LIFE_DEADLINE_MS * 4);
 
+  test("ein Agent ohne die Rolle mit einem Label, das als die Rolle liest: der Satz nennt die Umbenennung, nie den Träger (Mangel 190)", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f), FLEET_SELF_SEAT_CAP: "2" };
+    const [made, orch] = await life(f, [
+      post("/api/agenten", { id: "nur-name", name: "Nur Name", wahlen: { model: "claude-haiku-5-5" } }),
+      post("/api/slots/1/open", { cwd: f.repo, label: "Orchestrator" }),
+    ], env);
+    expect(made?.status).toBeLessThan(300);
+    expect(orch?.status).toBe(200);
+    // die Öffnerin ist die Trägerin selbst: „end that seat first“ sagte ihr, sich selbst zu beenden — darum nennt der Satz die Umbenennung
+    const self = tokenOf(f, 1);
+    const [abgelehnt] = await life(f, [as(self, post(OPEN, { cwd: ordner(f, "a"), agent: "nur-name", label: "Orchestrator (Kind)" }))], env);
+    expect(abgelehnt?.status).toBe(409);
+    const satz = String(abgelehnt?.body.error);
+    expect(satz).toContain("name the seat otherwise");
+    expect(satz).not.toContain("held by the seat");
+  }, LIFE_DEADLINE_MS * 4);
+
   test("der Owner-Weg bleibt, wie er war: dieselbe Tür, ohne die Felder der Selbst-Tür", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };

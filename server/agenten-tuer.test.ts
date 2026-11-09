@@ -333,6 +333,38 @@ describe("ein gespeicherter Sitz mit Schwelle über die Self-Tür", () => {
   }, LIFE_DEADLINE_MS * 3);
 });
 
+describe("ein Agent ohne die Rolle trägt kein Label, das als die Rolle liest (Mangel 190)", () => {
+  test("an der Slot-Tür: mit laufender Trägerin kein „end that seat first“, sondern ein Satz, der die Umbenennung nennt", async () => {
+    const f = fixture();
+    const [made, orch, abgelehnt] = await life(f, [
+      post("/api/agenten", { id: "nur-name", name: "Nur Name", wahlen: { model: "claude-haiku-5-5" } }),
+      post("/api/slots/1/open", { cwd: f.repo, label: "Orchestrator" }),
+      post("/api/slots/2/open", { cwd: zwei(f), agent: "nur-name", label: "Orchestrator (Kind)" }),
+    ]);
+    ok(made); ok(orch);
+    expect(abgelehnt?.status).toBe(409);
+    const satz = String(abgelehnt?.body.error);
+    expect(satz).toContain("name the seat otherwise");
+    expect(satz).toContain("Nur Name");
+    expect(satz).not.toContain("held by the seat");
+    // kein Sitz entstand — nur die Trägerin läuft
+    expect((persisted(f).slots as Record<string, { cwd?: string }>)["2"]?.cwd).toBeUndefined();
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("ohne laufende Trägerin lehnt die Tür genauso ab: das Label gäbe dem Sitz die Rolle, die der Agent nicht trägt", async () => {
+    const f = fixture();
+    const [made, abgelehnt] = await life(f, [
+      post("/api/agenten", { id: "nur-name", name: "Nur Name", wahlen: { model: "claude-haiku-5-5" } }),
+      post("/api/slots/1/open", { cwd: f.repo, agent: "nur-name", label: "Orchestrator (Kind)" }),
+    ]);
+    ok(made);
+    expect(abgelehnt?.status).toBe(409);
+    const satz = String(abgelehnt?.body.error);
+    expect(satz).toContain("name the seat otherwise");
+    expect(satz).toContain("Nur Name");
+  }, LIFE_DEADLINE_MS * 3);
+});
+
 describe("die Slot-Tür nimmt eine erste Nachricht", () => {
   test("goal folgt als erste Nachricht und steht in der Historie; goal und aufgabe zugleich, und ein Ziel neben der Rollenkarte, werden abgelehnt", async () => {
     const f = fixture();

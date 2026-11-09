@@ -31,7 +31,7 @@ export function repoKopf(s: St): void {
   if (s.repo) b.dataset.repo = s.repo;
   b.title =s.repo ? `${baseName(s.repo)} · ${tilde(s.repo)}: choose another repo` : "Choose a repo";
   b.append(...(s.repo ? [punkt(s.repo)] : []), el("span", "k15wor", s.repo ? baseName(s.repo) : "Choose a repo"), icon("chevron"));
-  b.onclick = () => { s.repoMenu = !s.repoMenu; s.ordner = null; render(); };
+  b.onclick = () => { s.repoMenu = !s.repoMenu; merkeEingabe(s); s.ordner = null; render(); };
   h2.replaceChildren(el("span", "k15woi", "New session in"), b);
   sub.replaceChildren(...repoStand(s));
 }
@@ -108,8 +108,10 @@ export function legeMenue(s: St, m: HTMLElement): void {
 }
 // ein Klick neben die Auswahl schließt sie; Escape schließt erst sie, dann das Fenster
 export function menueZu(s: St, signal: AbortSignal): void {
+  // the draft of the path field outlives the closed picker: Back, Escape and a click beside it hand it over (Zeile 244)
   document.addEventListener("pointerdown", (e) => {
     if (!s.repoMenu || !(e.target instanceof Element) || e.target.closest(".k15repomenu, .k15wo")) return;
+    merkeEingabe(s);
     s.repoMenu = false;
     s.ordner = null;
     render();
@@ -117,6 +119,7 @@ export function menueZu(s: St, signal: AbortSignal): void {
   s.shell.setCloseGuard(() => {
     // Escape closes the menu first, then the window (which may hold back for unsaved text, src/start-fenster.ts#startSchliesst)
     if (!s.repoMenu) return startSchliesst(s);
+    merkeEingabe(s);
     s.repoMenu = false;
     s.ordner = null;
     render();
@@ -131,7 +134,15 @@ export function menueZu(s: St, signal: AbortSignal): void {
 const FELD = 'input[data-feld="ordnerpfad"]';
 // the field and its sentence in view: in a list longer than the window they stand below the fold, where a refusal would go unseen
 const feldZeigen = (s: St): void => { s.shell.root.querySelector(".k15ordnfw")?.scrollIntoView({ block: "nearest" }); };
+// the window got shorter or a phone turned while the picker stands: the field comes back into view on its own (Zeile 251), like after a refusal
+export function ordnerImBild(s: St): void { if (s.repoMenu && s.ordner) feldZeigen(s); }
 const feldVon = (s: St): HTMLInputElement | null => s.shell.root.querySelector<HTMLInputElement>(FELD);
+// Zeile 243: eine späte Absage erreicht nur das Feld, das noch genauso steht, wie es die Adresse abschickte — `roh`, nicht der
+// aufgelöste Pfad: „~/nirgends “ und „$HOME/nirgends“ stehen so im Feld, wie die Person sie tippte, und ein Feld, in dem sie
+// weitertippte, bekommt die alte Absage nicht mehr
+export const feldUnveraendert = (wert: string | null | undefined, roh: string): boolean => wert === roh;
+// Zeile 244: der Entwurf des Feldes überlebt Back, Escape und das Menü — auch ein geleertes Feld („“), sonst käme der alte Entwurf wieder
+export const merkeEingabe = (s: St): void => { if (s.ordner?.eingabe !== undefined) s.ordnerEingabe = s.ordner.eingabe; };
 function pfadFeld(s: St, o: Ordner): HTMLElement {
   const wrap = el("div", "k15ordnfw");
   const form = el("form", "k15ordnf") as HTMLFormElement;
@@ -178,8 +189,14 @@ export function pfadAus(roh: string, von: string): string {
 }
 async function nimmPfad(s: St, roh: string): Promise<void> {
   const o = s.ordner;
-  const pfad = o ? pfadAus(roh, o.liste?.path ?? o.pfad) : "";
-  if (!o || !pfad) return;
+  if (!o) return;
+  const pfad = pfadAus(roh, o.liste?.path ?? o.pfad);
+  if (!pfad) {
+    // Add with an empty field says so instead of doing nothing (Zeile 245); the field stands beside the Add that was pressed
+    o.meldung = "Type the folder path first.";
+    render();
+    return;
+  }
   // the listing that arrives meanwhile replaces the picker's state but keeps its seq; a step in the tree or opening a picker anew gets a seq no
   // older answer holds (k15-zustand.ts#oeffneOrdner counts across closings)
   const seq = o.seq;
@@ -187,11 +204,14 @@ async function nimmPfad(s: St, roh: string): Promise<void> {
   const sagt = (t: string): void => {
     const a = da();
     if (!a) return;
+    // a late refusal reaches only the field that still holds the path exactly as it was sent: typed on or somewhere else, it would
+    // stand over newer text and pull the cursor back (Zeile 243). Compared with the raw input, not the resolved path.
+    const f = feldVon(s);
+    if (f && !feldUnveraendert(f.value, roh)) return;
     a.meldung = t;
     render();
     feldZeigen(s);
     // the person is about to correct the line: the cursor is in the field again, at the end of what stands there
-    const f = feldVon(s);
     if (f && document.activeElement !== f) { f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length); }
   };
   const res = await api(`/api/dirs?path=${encodeURIComponent(pfad)}`).catch(() => null);
@@ -199,7 +219,7 @@ async function nimmPfad(s: St, roh: string): Promise<void> {
   if (!da()) return;
   if (!res) return sagt(ordnerSatz(undefined, undefined));
   if (!res.ok || typeof j?.path !== "string") return sagt(ordnerSatz(res.status, j?.error));
-  await pinne(s, j.path, true);
+  await pinne(s, j.path, true, undefined, seq);
 }
 
 // die Ordnerwahl von „Repo hinzufügen“: Git-Repos zuerst, jeder Ordner lässt sich hinzufügen (Jeder kommt rein: auch ein Ordner ohne Git). Ein Klick auf eine Zeile öffnet den Ordner,
@@ -214,7 +234,7 @@ function ordnerWahl(s: St, o: Ordner): HTMLElement {
   hoch.disabled = !o.liste?.parent;
   hoch.onclick = () => { if (o.liste?.parent) void oeffneOrdner(s, o.liste.parent); };
   const zu = el("button", "k15link", "Back");
-  zu.onclick = () => { s.ordner = null; render(); };
+  zu.onclick = () => { merkeEingabe(s); s.ordner = null; render(); };
   const pfadTeil = el("span", "k15ordnp");
   // the span runs right to left so a long path cuts at its start; the text inside runs the right way round
   pfadTeil.append(el("bdi", "", tilde(o.liste?.path ?? o.pfad)));
@@ -227,7 +247,7 @@ function ordnerWahl(s: St, o: Ordner): HTMLElement {
   const hier = knopf("k15ghost k15ordnhier");
   hier.append(icon("plus"), el("span", "", `Add ${baseName(liste.path)}`));
   hier.disabled = schon.has(liste.path);
-  hier.onclick = () => { void pinne(s, liste.path, true); };
+  hier.onclick = () => { void pinne(s, liste.path, true, undefined, o.seq); };
   box.append(hier);
   const rows = el("div", "k15ordnl");
   const repoSet = new Set(liste.repos);
@@ -243,7 +263,7 @@ function ordnerWahl(s: St, o: Ordner): HTMLElement {
     if (!schon.has(pfad)) {
       const dazu = el("button", "k15ordnadd", "Add");
       dazu.title = `Add ${tilde(pfad)} to the list`;
-      dazu.onclick = () => { void pinne(s, pfad, true); };
+      dazu.onclick = () => { void pinne(s, pfad, true, undefined, o.seq); };
       r.append(dazu);
     }
     rows.append(r);

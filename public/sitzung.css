@@ -15,6 +15,7 @@
 #shell-found.k15sitz .shellhead h2 { font-size: 14px; font-weight: 500; color: var(--sf-ink2); }
 #shell-found.k15sitz .shellclose { width: 32px; height: 32px; border: 1px solid var(--sf-line); border-radius: 10px; }
 .k15sitz .sf { flex: 1; min-height: 0; display: grid; column-gap: 16px; padding: 16px 22px 22px; color: var(--sf-ink); font-variant-numeric: tabular-nums;
+  overflow-anchor: none; /* Chrome's scroll anchoring jumps the list when the picker's rows arrive; the field the person types in stays put (Zeile 250) */
   grid-template-columns: calc(44% - 8px) calc(56% - 8px) 0px; transition: grid-template-columns .42s var(--sf-ease); }
 .k15sitz .sf.s2 { grid-template-columns: 190px minmax(0, 1fr) 430px; }
 .k15sitz .sf code { font: 12.5px var(--chat-mono); color: var(--sf-ink); }
@@ -27,7 +28,7 @@
 
 /* LEFT: where it works. Big rows in step 1, a sliver in step 2 */
 .k15sitz .sfrepos { display: flex; flex-direction: column; }
-.k15sitz .sfrepoliste { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.k15sitz .sfrepoliste { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; scrollbar-width: thin; overflow-anchor: none; }
 .k15sitz .sfrepo { border: 1px solid var(--sf-line); text-align: left; border-radius: 14px; padding: 14px 18px; cursor: pointer; transition: background .15s, padding .3s var(--sf-ease); }
 .k15sitz .sfrepo:hover { background: var(--sf-surface); }
 .k15sitz .sfrepo.sel { background: var(--sf-surface); border-color: #3e3e44; }

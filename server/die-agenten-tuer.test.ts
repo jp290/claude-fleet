@@ -26,14 +26,14 @@ const liest = (a: Answer | undefined): { quelle: string | null; text: string | n
   (ok(a).teile as { id: string; abschnitte: { quelle: string | null; text: string | null }[] }[]).filter((t) => t.id === "liest").flatMap((t) => t.abschnitte);
 
 describe("das Menü, der Standard agent und der Super FleetBot", () => {
-  test("die Menüzeilen von Fleets Vorlagen stehen so, wie der Owner sie bejaht hat: Name, Satz und Marke, in der Reihenfolge", async () => {
+  test("die Menüzeilen von Fleets Vorlagen stehen so, wie der Owner sie bejaht hat: Name, Satz und Marke, in der Reihenfolge — und jede nennt, was ihre Spitze erbittet (Zeile 306a)", async () => {
     const f = fixture();
     const [liste] = await life(f, [get("/api/setups/vorlagen")]);
-    const zeilen = (ok(liste).vorlagen as { name: string; satz: string; marke: string }[]).map((v) => [v.name, v.satz, v.marke]);
+    const zeilen = (ok(liste).vorlagen as { name: string; satz: string; marke: string; erbittet?: string[] }[]).map((v) => [v.name, v.satz, v.marke, v.erbittet ?? []]);
     expect(zeilen).toEqual([
-      ["Standard agent", "Knows Fleet. Ask it anything.", "ready-made"],
-      ["Super FleetBot", "Talks with you and watches over Fleet", "Start here"],
-      ["Lead with builders", "Lead, builder, checker", "Team"],
+      ["Standard agent", "Knows Fleet. Ask it anything.", "ready-made", []],
+      ["Super FleetBot", "Talks with you and watches over Fleet", "Start here", ["setup.save", "overview.fleet"]],
+      ["Lead with builders", "Lead, builder, checker", "Team", ["seat.open", "land.branch", "role.form", "setup.save", "setup.export", "setup.import", "branch.passt"]],
     ]);
   }, LIFE_DEADLINE_MS * 2);
 

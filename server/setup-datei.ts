@@ -31,7 +31,7 @@ import { merkeFassungen } from "./konst-fassungen";
 import { ORCHESTRATOR_PACK_QUELLEN, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_PATH, readOrchestratorStartParts } from "./orchestrator-start";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD } from "./rollenkarten";
 import { RECHT_WAS, ROLLEN_BUENDEL } from "./tuer-rechte";
-import { VORLAGEN, vorlageDatei } from "./vorlagen";
+import { templateErbittet, VORLAGEN, vorlageDatei } from "./vorlagen";
 import type { SeatKnowledge, SeatPack } from "./sitz-wissen";
 
 export const SETUP_FORMAT = "fleet-setup/1";
@@ -1399,9 +1399,10 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     if (!r) return antwort({ error: `„${rest[2]}“ is not a pack of your own — Fleet's library packs carry their mark in the repo` }, 404);
     return antwort({ ok: true, id: r.id, personal: r.personal === true, vorStand: r.vorStand === true });
   }
-  // FLEETS VORLAGEN (server/vorlagen.ts): die Liste, eine als Datei, und der Import mit `vorlage` statt `datei` — dieselbe Prüfung, dasselbe Schreiben
+  // FLEETS VORLAGEN (server/vorlagen.ts): die Liste, eine als Datei, und der Import mit `vorlage` statt `datei` — dieselbe Prüfung, dasselbe Schreiben.
+  // `erbittet`: was die Spitze erbittet (Zeile 306a), damit die Menüzeile es nennt, bevor die Vorlage je importiert wurde
   if (rest[0] === VORLAGEN_PFAD && req.method === "GET" && rest.length === 1)
-    return antwort({ vorlagen: VORLAGEN.map((v) => ({ ...v, datei: `${SETUP_ROUTE}/${VORLAGEN_PFAD}/${v.id}/datei`, import: { vorlage: v.id } })) });
+    return antwort({ vorlagen: VORLAGEN.map((v) => ({ ...v, erbittet: [...templateErbittet(v.id)], datei: `${SETUP_ROUTE}/${VORLAGEN_PFAD}/${v.id}/datei`, import: { vorlage: v.id } })) });
   if (rest[0] === VORLAGEN_PFAD && req.method === "GET" && rest.length === 3 && rest[2] === "datei") {
     const d = await vorlageAusBibliothek(rest[1]!, q);
     return typeof d === "string" ? antwort({ error: d }, 404) : antwort(d);

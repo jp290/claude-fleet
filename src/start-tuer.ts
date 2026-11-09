@@ -36,7 +36,7 @@ export type Antwort =
   | { ok: true; slot: number; hinweis?: string }
   | { ok: false; fehler: string; bewegt?: unknown; gemacht?: string; vorhanden?: { branch: string; name: string } };
 
-const nichtErreichbar = (e: unknown): Antwort => ({ ok: false, fehler: `Der Server ist nicht erreichbar: ${e instanceof Error ? e.message : String(e)}` });
+const nichtErreichbar = (e: unknown): Antwort => ({ ok: false, fehler: `The server is not reachable: ${e instanceof Error ? e.message : String(e)}` });
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
 
 export async function starte(a: Auftrag): Promise<Antwort> {
@@ -63,11 +63,11 @@ async function tuer(url: string, body: Record<string, unknown>, platz?: number):
   const j = rec(await res.json().catch(() => null));
   if (res.status === 409 && typeof j?.staleHash === "string")
     return { ok: false, fehler: "The plan moved since the preview, so nothing started. The window now shows the plan as it stands; Start takes that one.", bewegt: j };
-  if (!res.ok) return { ok: false, fehler: typeof j?.error === "string" ? j.error : `Der Server antwortete ${res.status}.` };
+  if (!res.ok) return { ok: false, fehler: typeof j?.error === "string" ? j.error : `The server answered ${res.status}.` };
   const slot = typeof j?.slot === "number" ? j.slot : platz;
   // die Session steht; dass ihre Packs nicht ankamen, bleibt sichtbar
-  const hinweis = j?.packsDelivered === false ? typeof j.reason === "string" ? j.reason : "Die Session steht, aber ihre Packs kamen nicht an." : undefined;
-  if (slot === undefined || !await revealStartedSlot(slot)) return { ok: false, fehler: "Die Session steht, aber ihr Slot erschien nicht binnen 5 Sekunden." };
+  const hinweis = j?.packsDelivered === false ? typeof j.reason === "string" ? j.reason : "The session stands, but its packs did not arrive." : undefined;
+  if (slot === undefined || !await revealStartedSlot(slot)) return { ok: false, fehler: "The session stands, but its slot did not appear within 5 seconds." };
   return { ok: true, slot, ...(hinweis ? { hinweis } : {}) };
 }
 
@@ -80,13 +80,13 @@ async function gruendeMain(a: Extract<Auftrag, { tuer: "main" }>): Promise<Antwo
   if (!res.ok) {
     const { error, ...rest } = r ?? {};
     const mehr = Object.keys(rest).length ? ` ${JSON.stringify(rest)}` : "";
-    return { ok: false, fehler: typeof error === "string" && error ? `Abgelehnt (${res.status}): ${error}${mehr}` : `Abgelehnt (${res.status}), ohne lesbaren Grund${mehr}` };
+    return { ok: false, fehler: typeof error === "string" && error ? `Refused (${res.status}): ${error}${mehr}` : `Refused (${res.status}), with no readable reason${mehr}` };
   }
   const main = rec(rec(r?.program)?.main);
   if (r?.existing === true)
-    return { ok: false, fehler: `Das Program hat schon eine lebende MAIN${typeof main?.slot === "number" ? ` auf Slot ${main.slot}` : ""}. Nichts wurde gegründet.` };
-  if (typeof r?.slot !== "number") return { ok: false, fehler: `Die Antwort nennt keinen Slot: ${JSON.stringify(j)}` };
-  if (!await revealStartedSlot(r.slot)) return { ok: false, fehler: `Die MAIN steht, aber Slot ${r.slot} erschien nicht binnen 5 Sekunden.` };
+    return { ok: false, fehler: `The program already has a live MAIN${typeof main?.slot === "number" ? ` on slot ${main.slot}` : ""}. Nothing was founded.` };
+  if (typeof r?.slot !== "number") return { ok: false, fehler: `The answer names no slot: ${JSON.stringify(j)}` };
+  if (!await revealStartedSlot(r.slot)) return { ok: false, fehler: `The MAIN stands, but slot ${r.slot} did not appear within 5 seconds.` };
   return { ok: true, slot: r.slot };
 }
 
@@ -99,16 +99,16 @@ async function oeffneBranch(a: Extract<Auftrag, { tuer: "branch" }>): Promise<An
     const j = rec(await r.json().catch(() => null));
     const ex = rec(j?.existing);
     if (r.status === 409 && ex && typeof ex.branch === "string" && typeof ex.name === "string")
-      return { ok: false, fehler: `Den Namen „${ex.name}“ trägt in diesem Repo schon ${ex.branch}.`, vorhanden: { branch: ex.branch, name: ex.name } };
-    if (!r.ok || typeof j?.branch !== "string") return { ok: false, fehler: `Der Branch entstand nicht: ${typeof j?.error === "string" ? j.error : `Antwort ${r.status}`}` };
+      return { ok: false, fehler: `The name „${ex.name}“ is already carried in this repo by ${ex.branch}.`, vorhanden: { branch: ex.branch, name: ex.name } };
+    if (!r.ok || typeof j?.branch !== "string") return { ok: false, fehler: `The branch was not created: ${typeof j?.error === "string" ? j.error : `answer ${r.status}`}` };
     branch = j.branch;
   }
   const r = await post("/api/branches/open", { repo: a.repo, branch, ...(a.aufgabe ? { aufgabe: a.aufgabe } : a.ziel ? { goal: a.ziel } : {}), ...a.dreier, ...(a.rechte ? { rechte: a.rechte } : {}), ...(a.profil ? { profil: a.profil } : {}),
     ...(a.bibliothek !== undefined ? { bibliothek: a.bibliothek } : {}), ...(a.sitz ? { sitz: a.sitz } : {}), ...a.wahl, ...(a.agent ? { agent: a.agent } : {}) });
   const j = rec(await r.json().catch(() => null));
   if (!r.ok || typeof j?.slot !== "number")
-    return { ok: false, fehler: `„${a.name}“ steht mit seinen Punkten, die Session startete nicht: ${typeof j?.error === "string" ? j.error : `Antwort ${r.status}`}`, gemacht: branch };
-  if (!await revealStartedSlot(j.slot)) return { ok: false, fehler: `Die Session steht, aber Slot ${j.slot} erschien nicht binnen 5 Sekunden.` };
+    return { ok: false, fehler: `„${a.name}“ stands with its points, its session did not start: ${typeof j?.error === "string" ? j.error : `answer ${r.status}`}`, gemacht: branch };
+  if (!await revealStartedSlot(j.slot)) return { ok: false, fehler: `The session stands, but slot ${j.slot} did not appear within 5 seconds.` };
   return { ok: true, slot: j.slot };
 }
 
@@ -118,10 +118,10 @@ export type ProgZustand = "frei" | "alt" | "lebt" | "unbekannt";
 export interface ProgZeile { id: string; titel: string; zustand: ProgZustand; slot: number | null }
 export const waehlbar = (p: ProgZeile): boolean => p.zustand === "frei" || p.zustand === "alt";
 export function progSagt(p: ProgZeile): string {
-  if (p.zustand === "lebt") return `MAIN läuft${p.slot !== null ? ` auf Slot ${p.slot}` : ""}`;
-  if (p.zustand === "alt") return `alte MAIN weg${p.slot !== null ? ` (Slot ${p.slot})` : ""} — wird ersetzt`;
-  if (p.zustand === "frei") return "ohne MAIN";
-  return "Belegung unbekannt";
+  if (p.zustand === "lebt") return `MAIN runs${p.slot !== null ? ` on slot ${p.slot}` : ""}`;
+  if (p.zustand === "alt") return `old MAIN gone${p.slot !== null ? ` (slot ${p.slot})` : ""} — is replaced`;
+  if (p.zustand === "frei") return "no MAIN";
+  return "occupancy unknown";
 }
 function progZeile(x: unknown): ProgZeile | "inaktiv" | null {
   const r = rec(x);
@@ -139,7 +139,7 @@ export async function liesPrograms(): Promise<{ zeilen: ProgZeile[]; inaktiv: nu
   try {
     const res = await api("/api/programs");
     const j = rec(await res.json().catch(() => null));
-    if (!res.ok || !Array.isArray(j?.programs)) return { fehler: `Die Programs sind nicht lesbar (Antwort ${res.status}).` };
+    if (!res.ok || !Array.isArray(j?.programs)) return { fehler: `The programs are not readable (answer ${res.status}).` };
     const zeilen: ProgZeile[] = [];
     let inaktiv = 0;
     for (const x of j.programs) {
@@ -151,7 +151,7 @@ export async function liesPrograms(): Promise<{ zeilen: ProgZeile[]; inaktiv: nu
     zeilen.sort((a, b) => rang[a.zustand] - rang[b.zustand] || a.titel.localeCompare(b.titel));
     return { zeilen, inaktiv };
   } catch {
-    return { fehler: "Die Programs konnten nicht geladen werden — der Server ist nicht erreichbar." };
+    return { fehler: "The programs could not be loaded — the server is not reachable." };
   }
 }
 
@@ -161,10 +161,10 @@ export async function liesAndere(repo: string): Promise<{ zeilen: BranchOtherVie
     const r = await api("/api/branches");
     const j = (await r.json().catch(() => null)) as BranchesView | { error?: string } | null;
     const zeile = j && "repos" in j ? j.repos.find((x) => x.repo === repo) : undefined;
-    if (!r.ok) return { fehler: `Die Branches kamen nicht (${(j && "error" in j && j.error) || r.status}).` };
-    if (!zeile) return { fehler: "Dieses Repo führt das Board nicht." };
+    if (!r.ok) return { fehler: `The branches did not come (${(j && "error" in j && j.error) || r.status}).` };
+    if (!zeile) return { fehler: "This repo is not on the board." };
     return { zeilen: zeile.others, gesamt: zeile.othersTotal };
   } catch {
-    return { fehler: "Der Server ist nicht erreichbar." };
+    return { fehler: "The server is not reachable." };
   }
 }

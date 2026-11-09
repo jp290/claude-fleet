@@ -86,7 +86,10 @@ export interface Agent {
 /** Was die Liste zeigt: der Agent, woher er kommt, und ob man ihn ändern kann. */
 export interface AgentAnsicht extends Agent { readonly art: AgentArt; readonly aenderbar: boolean; readonly quelle: string;
   /** bei einer Position einer gespeicherten Konstellation: wie das Team heißt, wie viele Sitze es hat und ob diese Position oben steht (nichts meldet sie an), damit das Fenster eine Startzeile für das Team zeigt */
-  readonly team?: { readonly konst: string; readonly name: string; readonly sitze: number; readonly spitze: boolean } }
+  readonly team?: { readonly konst: string; readonly name: string; readonly sitze: number; readonly spitze: boolean }
+  /** die gespeicherte Rolle, wie die Person sie liest („Orchestrator“, „Checker“ — q.rollenName), nie die rohe Kennung (Zeile 151);
+   *  null: die Kennung löst hier zu keinem Stein — das Fenster sagt die einfachen Worte (Zeile 191-a) */
+  readonly rolleLabel?: string | null }
 /** Was ein Slot von seinem Agenten trägt und die Fassung zeigt. */
 export interface AgentBezug { readonly id: string; readonly name: string; readonly hash: string; readonly kopieVon?: KopieVon; readonly abgeleitetVon?: string;
   /** der Setup-Hash des Stands, aus dem dieser Agent kam (Import oder Kopie); Schritt 4: der Start nennt ihn als seinen Setup-Hash */
@@ -400,8 +403,20 @@ export function abgeleitete(k15: unknown): AgentAnsicht[] {
     return k.positionen.map(rec).flatMap((p): AgentAnsicht[] => {
       if (!p || typeof p.id !== "string") return [];
       const wahlen: Wahlen = { sitz: `${k.id}/${p.id}` };
+      // Zeile 306: eine Position, deren Rechte aus der Datei noch auf die Freigabe der Person warten (bestaetigt fehlt), trägt sie
+      // als `erbeten` — die Team-Zeile im Fenster sagt es, statt den Ein-Klick-Start daran vorbei zu führen.
+      // Zeile 306b: nur, was der Deckel einer Datei wirklich abzieht — eine Bitte innerhalb „bauen“ trüge nichts, und
+      // „refused at Fleet's doors“ löge. Zeile 306c: das noch nicht freigegebene Rollenbundel steht dabei.
+      const darf = rec(rec(p.sitz)?.darf);
+      const recht = darf && darf.bestaetigt !== true && darf.rechte ? rechteAus(darf.rechte) : null;
+      const gedeckelt = recht ? rechteGedeckelt(recht, new Set()).gedeckelt : [];
+      const rolle = darf && darf.bestaetigt !== true && Array.isArray(darf.rolle)
+        ? darf.rolle.filter((x): x is string => typeof x === "string") : [];
+      const erbetenRechte = [...new Set([...gedeckelt, ...rolle])];
+      const erbeten = erbetenRechte.length ? { recht: erbetenRechte } : undefined;
       return [{ id: `sitz:${k.id}/${p.id}`, name: `${typeof k.name === "string" ? k.name : k.id} · ${typeof p.name === "string" ? p.name : p.id}`,
-        wahlen, agentMd: null, ...(typeof k.abgeleitetVon === "string" ? { abgeleitetVon: k.abgeleitetVon } : {}), ...(k.fremd === true ? { importiert: true as const } : {}), am: 0, hash: agentHash(wahlen, null),
+        wahlen, agentMd: null, ...(typeof k.abgeleitetVon === "string" ? { abgeleitetVon: k.abgeleitetVon } : {}), ...(k.fremd === true ? { importiert: true as const } : {}),
+        ...(erbeten ? { erbeten } : {}), am: 0, hash: agentHash(wahlen, null, erbeten ? { erbeten } : {}),
         team: { konst: String(k.id), name: typeof k.name === "string" ? k.name : String(k.id), sitze: (k.positionen as unknown[]).length, spitze: typeof p.meldetAn !== "string" || !p.meldetAn },
         art: "position", aenderbar: false, quelle: `Position „${p.id}“ der gespeicherten Konstellation „${k.id}“` }];
     });
@@ -421,6 +436,9 @@ export function katalog(dir: string, k15: unknown): AgentAnsicht[] {
 // DIE TÜR: `agent: "<id>"` an POST /api/slots/:id/open und /api/branches/open. Die Wahlen des Agenten kommen ganz in den Body; ein Body, der daneben
 // selbst eine Wahl setzt, wird abgelehnt — sonst startete etwas anderes, als die Fassung des Agenten zeigt. Was die Tür nicht liest, auch.
 export interface AgentAnDerTuer { body: Record<string, unknown>; agent: AgentBezug | null; agentMd: AgentMd | null;
+  /** die Rolle, die dieser Agent trägt (wahlen.rolle) — nur die Türen, die `rolle` lesen (Slot-Tür, Vorschau); an der Branch- und der
+   *  Self-Tür kommt ein Agent mit Rolle gar nicht durch. Ohne die Angabe trägt der Agent keine Rolle. */
+  rolle?: string;
   /** nichtVomOwner: er erbt kein bypass aus den Einstellungen des Nutzers (server.ts#modusDerOeffnung) */
   fremd?: true;
   /** er kam aus einer fremden Datei und fragt zuerst: nennt er keinen Modus, startet er nie weiter als manual (server.ts#modusDerOeffnung) */
@@ -455,7 +473,8 @@ export function agentAnDerTuer(body: Record<string, unknown>, liste: readonly Ag
   // nennt sie keinen, entscheidet die Tür, was Claude Code sonst nähme (server.ts#modusDerOeffnung): ist es weiter als manual, manual, sonst (plan im Ordner) bleibt es dabei
   const fragt = a.fragtErst && wahlen.permissionMode !== undefined && weiterAlsManual(wahlen.permissionMode as string) ? { permissionMode: "manual" } : {};
   const ziel = a.ziel && rest.goal === undefined && rest.aufgabe === undefined ? { goal: a.ziel } : {};
-  return { ok: true, tuer: { body: { ...rest, ...wahlen, ...fragt, ...ziel, ...(rolleLabel ? { label: rolleLabel } : {}) }, agent: bezugVon(a), agentMd, ...(nichtVomOwner(a) ? { fremd: true as const } : {}), ...(a.fragtErst ? { fragtErst: true as const } : {}), ...(a.vorlage === SUPER_FLEETBOT ? { eigenerBot: true as const } : {}) } };
+  return { ok: true, tuer: { body: { ...rest, ...wahlen, ...fragt, ...ziel, ...(rolleLabel ? { label: rolleLabel } : {}) }, agent: bezugVon(a), agentMd,
+    ...(typeof rolle === "string" ? { rolle } : {}), ...(nichtVomOwner(a) ? { fremd: true as const } : {}), ...(a.fragtErst ? { fragtErst: true as const } : {}), ...(a.vorlage === SUPER_FLEETBOT ? { eigenerBot: true as const } : {}) } };
 }
 
 // EINEN LAUFENDEN SITZ SPEICHERN: die Wahlen, mit denen sein Slot gestartet ist, unter den Türnamen; `nichtGetragen` nennt, was der Slot trägt
@@ -610,6 +629,10 @@ export interface AgentenServer {
    *  schreibt. Alles, was diese Tür anlegt, trägt die Marke vonSitz — startet nie in bypass, nie in einer Rolle, seine
    *  Rechte gedeckelt wie bei einem Import — bis der Owner den Agenten ändert. Ohne die Marke (das Owner-Tor) bleibt alles, wie es war. */
   vonSitz?: number;
+  /** DER NAME EINER ROLLE FÜR DIE PERSON (Zeile 151): `ROLLEN[id].label`, sonst der Name ihres Steins (server.ts hat
+   *  roleStein und die Wurzeln). Null: die Kennung löst hier zu niemandem auf — das Fenster sagt dann die einfachen
+   *  Worte, nie die rohe Kennung (Zeile 191-a). Eine Funktion, gelesen erst beim Aufruf, wie fleetCommonDir. */
+  rollenName?: (rolle: string) => string | null;
   /** nur mit `vonSitz`: die schreibende Session ist ein Kind (ein Sitz hat sie geöffnet) oder ein Sitz aus einer fremden Datei. Was sie speichert, trägt die Marke `fremd`, die es schon gibt:
    *  ein Sitz, den die Person daraus startet, schreibt den Platz der Person nicht (Prüfung Stück 6, R1). Ein Agent, den der FleetBot der Person speichert, trägt sie nicht. */
   vonSitzFremd?: boolean;
@@ -626,11 +649,15 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
   const voll = (): Response | null => eigene.length >= MAX_AGENTEN ? antwort({ error: `${MAX_AGENTEN} agents are the cap` }, 409) : null;
   if (!rest.length && req.method === "GET") {
     const cwd = url.searchParams.get("cwd");
-    if (!cwd) return antwort({ agenten: liste });
+    // die Rolle einer Zeile trägt ihren Namen für die Person mit (Zeile 151/191): das Fenster sagt „Orchestrator“, nie
+    // „orchestratorin“ — und wo die Kennung hier keinen Stein löst, sagt das Fenster die einfachen Worte
+    const nenne = (a: AgentAnsicht): AgentAnsicht => typeof a.wahlen.rolle === "string" && q.rollenName
+      ? { ...a, rolleLabel: q.rollenName(a.wahlen.rolle) } : a;
+    if (!cwd) return antwort({ agenten: liste.map(nenne) });
     const hier = await istFleetsRepo(q.ort(cwd), q.fleetCommonDir());
     const sichtbar = hier ? liste : liste.filter((a) => a.id !== "orchestratorin");
     const je = zuletztHier(sichtbar, await q.historie(), cwd, q.ort);
-    return antwort({ agenten: sichtbar.map((a) => ({ ...a, zuletzt: je.get(a.id) ?? null })) });
+    return antwort({ agenten: sichtbar.map((a) => ({ ...nenne(a), zuletzt: je.get(a.id) ?? null })) });
   }
   if (!rest.length && req.method === "POST") {
     const body = await lies();

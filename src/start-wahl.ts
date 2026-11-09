@@ -244,11 +244,52 @@ export function zweckHaelt(zweck: ZweckText | null, alsGespeicherterAgent: boole
 
 // ---------- a file asks, it gives nothing (Stück 5, Punkte 3, 5 and 6) ----------
 /** The rights a file asks for, in words for the person: the level, then each right. `erbeten` is the rights object as the file wrote it. */
+/** the deckel's command ids (session-rechte.ts#RECHTE_BEFEHLE) in the window's English — a position whose file asks a level over „bauen“
+ *  names exactly these (Zeile 306b), never a raw German id */
+const BEFEHL_WAS: Readonly<Record<string, string>> = { dateien: "edit files", landen: "land its work", deploy: "redeploy Fleet", verwerfen: "throw working copies away" };
 export function erbetenWorte(erbeten: Record<string, unknown> | null | undefined): string[] {
   if (!erbeten) return [];
   const stufe = STUFEN.find((x) => x.id === erbeten.stufe);
   const recht = Array.isArray(erbeten.recht) ? erbeten.recht.filter((x): x is string => typeof x === "string") : [];
-  return [...(stufe && recht.length === 0 ? [stufe.wort.toLowerCase()] : []), ...recht.map((r) => RECHT_WAS[r as RechtId] ?? r)];
+  return [...(stufe && recht.length === 0 ? [stufe.wort.toLowerCase()] : []), ...recht.map((r) => RECHT_WAS[r as RechtId] ?? BEFEHL_WAS[r] ?? r)];
+}
+// ZEILE 191: the role a saved agent's start carries at the doors. server/agenten.ts#agentAnDerTuer passes `rolle` through for one
+// of the owner's own and refuses it for one imported or saved from a seat („[Zitat entfernt]“) — so a copy of Fleet's own
+// role starts with it while its page said „[Zitat entfernt]“. Null where the doors refuse the role or none is carried.
+export const rolleImStart = (a: { readonly wahlen: Record<string, unknown>; readonly importiert?: true; readonly vonSitz?: number } | null): string | null => {
+  if (!a || a.importiert === true || typeof a.vonSitz === "number") return null;
+  const r = a.wahlen.rolle;
+  return typeof r === "string" && r ? r : null;
+};
+/** THE BANNER OF A SAVED AGENT OPENED WHOLE (start-fenster.ts#banner, its `fremd` branch): the head and the sentence about its
+ *  start — what the start carries, in one sentence (Zeile 191). `eingebaut` is Fleet's own role itself, which opens no page of
+ *  its own; its words stand in case it ever does. `stein` says the role stone stands in THIS start in THIS folder (the
+ *  Fassung's "liest › rolle" with text) — without it a saved role id says the plain words, whatever the shelf makes of it. */
+export function gespeichertSatz(a: { readonly name: string; readonly wahlen: Record<string, unknown>; readonly importiert?: true; readonly vonSitz?: number;
+  readonly rolleLabel?: string | null } | null,
+  eingebaut = false, stein = false): { kopf: string; satz: string } {
+  const rolle = rolleImStart(a);
+  if (a && eingebaut) return { kopf: `${a.name}: a role of Fleet's`, satz: "It reads its role, Fleet's direction and your corrections, and its role sets how it works. " };
+  // ZEILE 191: the page says exactly what THIS agent in THIS folder will carry — the role sentence only where the stone
+  // stands in the Fassung the door takes (src/start-fenster.ts#banner reads it from the preview), and the role by its
+  // name for the person, never the raw id (Zeile 151). No mode and no first message are promised: a shelf role carries
+  // neither here (server/setup-datei.ts#SetupRole) — only Fleet's own role, the branch above, starts with both. Where the
+  // stone doesn't stand — the saved id names no shelf role, or Fleet's own tree starts a Claude seat without agent
+  // stones — the plain words hold (server.ts#agentSteineFuer, fassungFuerSlot's "liest › rolle").
+  if (a && rolle && stein && a.rolleLabel) return { kopf: `${a.name}: starts with its role`,
+    satz: `It starts with the role „${a.rolleLabel}“ and reads its start text. ` };
+  return { kopf: `${a?.name ?? "The agent"}: starts as it was saved`, satz: "It brings what it carries whole. " };
+}
+/** GIVE THE RIGHTS A FILE ASKED FOR (Zeile 309): the saved side takes them whole; on the page the named rights arrive and the level
+ *  follows only where the person had not changed it — a level they chose and have not saved stays theirs, never silently reset. */
+export function rechteGegeben(wahl: Wahl, basis: Wahl, gegeben: { rechte: Stufe | null; recht: readonly string[] }): void {
+  const stufeUnveraendert = wahl.rechte === basis.rechte;
+  // Zeile 309-recht: dieselbe Regel für die einzelnen Rechte — eine Liste, die die Person auf der Seite änderte und noch nicht
+  // speicherte, bleibt ihre; nur eine unberührte folgt dem, was sie gab
+  const rechtUnveraendert = JSON.stringify(wahl.recht) === JSON.stringify(basis.recht);
+  basis.rechte = gegeben.rechte; basis.recht = [...gegeben.recht];
+  if (stufeUnveraendert) wahl.rechte = gegeben.rechte;
+  if (rechtUnveraendert) wahl.recht = [...gegeben.recht];
 }
 /** An agent from a foreign file asks first: where the file says auto or nothing, the window shows what the start does (manual). True when it changed the choice. */
 const WEITER_ALS_MANUAL: readonly string[] = ["dontAsk", "acceptEdits", "auto", "bypassPermissions"];

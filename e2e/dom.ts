@@ -28,7 +28,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { BASE, REPO, ROOT, TOKEN, check } from "./harness";
+import { BASE, REPO, ROOT, TOKEN, check, fleetSeatDir } from "./harness";
 import { mutantSlice } from "./ctx";
 import {
   ACTIVITY_MUTANTS, ARBEITSORTE_MUTANTS, ArbeitsorteVerdictsIn, KEEP_MUTANTS, STRIP_MUTANTS, runActivityDom, runArbeitsorteDom, runBundleChatDom,
@@ -43,7 +43,7 @@ import { runPostfachDom } from "./role-address";
 import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation";
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
-import { K15_START_LIVE_MUTANTS, runK15StartLiveDom } from "./k15-start";
+import { K15_START_LIVE_MUTANTS, runK15StartLiveDom, K15_ROLLE_SATZ_MUTANTS, runK15RolleSatzDom } from "./k15-start";
 import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
 
 // THE CUT OF e897fa95 (docs/messungen/2026-10-10-ci-inventur.md, card 5; the verdicts per call site in
@@ -162,6 +162,7 @@ const needleFamilies = (): NeedleFamily[] => [
   ["composer keep", KEEP_MUTANTS, ""], ["arbeitsorte", ARBEITSORTE_MUTANTS, "src/board.ts"], ["strip", STRIP_MUTANTS, ""],
   ["timeline", TIMELINE_MUTANTS, ""], ["activity", ACTIVITY_MUTANTS, ""], ["konstellation", KONST_MUTANTS, ""], ["uebergabe", UEB_MUTANTS, ""],
   ["leiste", LEISTE_MUTANTS, ""], ["k15 start", K15_START_MUTANTS, ""], ["k15 start live", K15_START_LIVE_MUTANTS, ""],
+  ["k15 start satz", K15_ROLLE_SATZ_MUTANTS, ""],
 ];
 function readNeedles(sourceRoot: string, families: readonly NeedleFamily[]): { needles: number; gone: (GoneNeedle & { line: string })[] } {
   const sources = new Map<string, string | Error>();
@@ -488,6 +489,20 @@ async function k15StartDom(sourceRoot: string): Promise<void> {
   } catch (error) {
     probeFailed("k15 start DOM", error);
   }
+
+  // THE ROLE SENTENCE AGAINST THE SEAT IT STARTS (PRUEFUNG-4, Zeile 191): the banner says only what the Fassung of the
+  // opened seat carries. The Fleet-tree case opens in a detached worktree of THIS tree (fleetSeatDir: it is Fleet's tree
+  // for the instance, server.ts#fleetBaumVon); it goes again after the unit.
+  let satzSeat: string | null = null;
+  try {
+    satzSeat = fleetSeatDir("k15-satz");
+    const r = await runK15RolleSatzDom({ base: BASE, token: TOKEN, repo: REPO, fleetRepo: satzSeat, sourceRoot });
+    for (const [claim, ok] of Object.entries(r.claims)) check(`k15 start satz: ${claim}`, ok, JSON.stringify(r.facts));
+  } catch (error) {
+    probeFailed("k15 start satz", error);
+  } finally {
+    if (satzSeat) Bun.spawnSync(["git", "worktree", "remove", "--force", satzSeat], { cwd: ROOT });
+  }
 }
 
 // --- from e2e/konstellation.ts: the constellation window (K16 E2b) and its mutants. One viewport for what reads
@@ -647,6 +662,19 @@ export async function runMutants(k: number, n: number): Promise<void> {
       check(`k15 start DOM mutant: ${m.name} turns red: ${m.claim}`, r.claims[m.claim] === false, JSON.stringify(r.facts).slice(0, 600));
     } catch (error) {
       probeFailed(`k15 start DOM mutant — ${m.name}`, error);
+    }
+  }
+  // the role sentence's needles, sliced like the rest: each mutant must turn its own claim red
+  for (const m of mine(K15_ROLLE_SATZ_MUTANTS)) {
+    let seat: string | null = null;
+    try {
+      seat = fleetSeatDir("k15-satz");
+      const r = await runK15RolleSatzDom({ base: BASE, token: TOKEN, repo: REPO, fleetRepo: seat, sourceRoot, mutate: m });
+      check(`k15 start satz mutant: ${m.name} turns red: ${m.claim}`, r.claims[m.claim] === false, JSON.stringify(r.facts).slice(0, 600));
+    } catch (error) {
+      probeFailed(`k15 start satz mutant — ${m.name}`, error);
+    } finally {
+      if (seat) Bun.spawnSync(["git", "worktree", "remove", "--force", seat], { cwd: ROOT });
     }
   }
   check(`dom mutants ${k}/${n} — PROBE: Chromium starts and loads the client bundle for every mutant of this slice`,

@@ -11613,6 +11613,44 @@ export async function runBundleChatDom(sourceRoot: string, artifacts?: string, w
         await wait(`window.__ws.length > ${socketsAtDrop}`, 3000);
         await openSocket(); await seatAnswers();
         await settle(1300);
+        // THE KILL GAP, wordless. Between two seats the ask comes back 1006 — the browser's word for a torn handshake, no word
+        // from the server — and the socket never OPENED, so no scrollback seed was paid. The pane stays quiet, asks again every
+        // half second under the seat's grace, reds once when the grace itself runs out, and the next socket that opens heals it
+        // (row 235, 18 of 18 red for 1.5 s). Breaks if: the never-opened close reds at once like the socket that had opened above,
+        // or every refusal restarts the grace so a seat that never answers never reds at all
+        fx.secondSeat = true;
+        await wait("document.querySelectorAll('#slots .slot')[1]?.textContent.includes('Zweiter Sitz')", 5000);
+        await evaluate("(() => { const B = window.WebSocket; window.__plainws = B; window.WebSocket = class extends B { constructor(u) { super(u); this.readyState = 3; setTimeout(() => this.onclose?.({ code: 1006 }), 0); } }; })()");
+        const socketsBeforeGap = await evaluate<number>("window.__ws.length");
+        await evaluate("[...document.querySelectorAll('#slots .slot')][1]?.click()");
+        await settle(300);
+        const gapQuietRed = await evaluate<boolean>(isRed);
+        const gapQuietDown = await evaluate<boolean>(seatDown);
+        const socketsQuiet = await evaluate<number>("window.__ws.length") - socketsBeforeGap;
+        await settle(1600); // three re-asks fall into this window, each ~500 ms behind the last; none of them restarts the grace
+        const socketsReask = await evaluate<number>("window.__ws.length") - socketsBeforeGap;
+        const reaskUrl = await evaluate<string>("window.__ws.at(-1).url");
+        await evaluate(`(() => { window.__gapSeen = []; window.__gapWasRed = false; const look = () => { const r = ${isRed}; if (r && !window.__gapWasRed) { window.__gapWasRed = true; window.__gapSeen.push('red'); } if (!r) window.__gapWasRed = false; };
+          const o = new MutationObserver(look); o.observe(document.querySelector('#mdot'), { attributes: true }); window.__gapObs = o; })()`);
+        await settle(2400); // the grace runs out 3 s after the first quiet close, which fell before the re-asks began
+        const gapSeen = await evaluate<string[]>("(window.__gapObs.disconnect(), window.__gapSeen)");
+        const gapGraceRed = await evaluate<boolean>(isRed);
+        const gapGraceSays = await evaluate<string>(barSays);
+        await evaluate("window.WebSocket = window.__plainws");
+        const socketsAtGrace = await evaluate<number>("window.__ws.length");
+        const gapHealed = await wait(`window.__ws.length > ${socketsAtGrace}`, 4000);
+        if (gapHealed) { await openSocket(); await seatAnswers(); }
+        await settle(1300);
+        facts.killGap = { gapQuietRed, gapQuietDown, socketsQuiet, socketsReask, reaskUrl, gapSeen, gapGraceRed, gapGraceSays, gapHealed };
+        claims["the line: an ask that dies wordless in the gap between two seats stays quiet, asks again under the grace, reds once when the grace runs out and heals when a socket opens"] =
+          !gapQuietRed && !gapQuietDown && socketsReask >= socketsQuiet + 2 && reaskUrl.includes("/ws/2")
+          && gapSeen.length === 1 && gapGraceRed && gapGraceSays.startsWith("disconnected")
+          && gapHealed && !await evaluate<boolean>(isRed);
+        fx.secondSeat = false;
+        await evaluate("[...document.querySelectorAll('#slots .slot')][0]?.click()");
+        await settle(300);
+        await openSocket(); await seatAnswers();
+        await settle(1300);
         // A seat ended and the row is already read empty: nothing can come up there, the next seat's read takes the socket. Breaks if: every
         // seat ended from elsewhere costs a refused socket each half second
         await seatGoes();

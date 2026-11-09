@@ -2,14 +2,14 @@
 // src/k15-entwurf.ts, eigene Zeile in package.json „build“) und public/k15.css. Was das Fenster vom Board braucht, legt der Lader
 // vorher auf globalThis.k15Haupt (gelesen in src/k15-haupt.ts): k15.js darf client.ts nicht mitbringen, dessen oberste Ebene ein
 // zweites Board starten würde.
-import { api, baseName, copyText, el, fleet, showSlot, toast } from "./client";
+import { api, baseName, copyText, el, fleet, hinweis, showSlot, toast } from "./client";
 import { OMIT_SAY, PACK_WORDS, bausteinName, partFixed, validAnswer } from "./founding";
 import { agoDe } from "./board";
 import { liesAndere, liesPrograms, progSagt, starte, waehlbar } from "./start-tuer";
 import type { LaneAnchor } from "./protocol";
 
 const haupt = { el, api, baseName, copyText, flotte: () => fleet, bausteinName, validAnswer, OMIT_SAY, PACK_WORDS, partFixed, agoDe,
-  starte, liesPrograms, liesAndere, waehlbar, progSagt, zeigeSlot: showSlot, meldung: toast };
+  starte, liesPrograms, liesAndere, waehlbar, progSagt, zeigeSlot: showSlot, meldung: hinweis };
 export type K15Haupt = typeof haupt;
 // WOHER DAS FENSTER KAM: ein freier Platz in der Leiste (dort sitzt die Session), das + eines Repos (dessen Repo) oder ⎇+ an einer Session
 // (dazu die Session, unter der die Lane hängt — nie der Slot allein, Slots werden neu belegt)

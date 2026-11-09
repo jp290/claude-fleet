@@ -8,7 +8,7 @@ import { icon } from "./icons";
 import { openShell } from "./shell";
 import { katalogAus } from "./k15-agent";
 import { S, beimZeichnen, liesPins, repos, setzeS, type St } from "./k15-zustand";
-import { menueZu } from "./k15-repo";
+import { menueZu, ordnerImBild } from "./k15-repo";
 import type { Eingang } from "./k15-lader";
 import { fensterStand0, startFlotteNeu, zeichneStart } from "./start-fenster";
 
@@ -28,7 +28,7 @@ export function openK15Entwurf(eingang?: Eingang): void {
   const pfad = location.hash.match(/^#k15(?:@(\/[^#]+))?/)?.[1];
   try { repo ??= pfad ? decodeURIComponent(pfad) : null; } catch { repo = null; }
   const s: St = { shell, repo: repo ?? repos()[0] ?? null, env: undefined, plaene: new Map(), katalog: undefined,
-    pins: null, infos: new Map(), repoMenu: false, ordner: null, warnAm: 0, toastT: 0,
+    pins: null, infos: new Map(), repoMenu: false, ordner: null, ordnerEingabe: "", warnAm: 0, toastT: 0,
     eingang: eingang ?? null, sitz: fensterStand0() };
   setzeS(s);
   beimZeichnen(render);
@@ -69,6 +69,8 @@ document.addEventListener("pointerdown", (e) => {
 }, true);
 for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, loslassen, true);
 addEventListener("blur", loslassen);
+// the window got shorter or a phone turned while the picker stands: its field comes back into view (Zeile 251); the listener stays, it guards on S
+addEventListener("resize", () => { if (S) ordnerImBild(S); });
 
 function render(): void {
   const s = S;

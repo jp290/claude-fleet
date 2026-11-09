@@ -21,6 +21,16 @@ export const SEAT_ASK_AGAIN_MS = 500;
 export const SEAT_CLOSING_MS = 3_000;
 // the close code the server ends a seat's sockets with (server.ts#killSlot)
 export const SEAT_ENDED_CLOSE = 4000;
+// which close takes the quiet seat-coming path instead of reding (src/client.ts#onclose). The ask in the kill gap
+// between two seats comes back 1006 — the browser's word for "no close frame came", a refused handshake (the server
+// answers 404/409 while the teardown runs, Zeile 235) as much as a torn line — and the socket never OPENED, so no
+// scrollback seed was paid and the quiet re-ask at SEAT_ASK_AGAIN_MS is free. Bounded twice over: a window already
+// running is never restarted (pending — else a dead slot's own refusals, one every SEAT_ASK_AGAIN_MS, would chase
+// the grace forever and it would never red), and once a grace ran out red the line stays spent until it comes up —
+// later wordless closes red at once. A socket that HAD opened reds at once — a dead line must be felt at once
+// (this module's design note).
+export const quietSeatClose = (code: number, opened: boolean, spent: boolean, pending: boolean): boolean =>
+  code === 1006 && !opened && !spent && !pending;
 
 // attempt 0 is the first retry after a drop: 1.5s, 3s, 6s, 12s, then 15s forever
 export const reconnectDelay = (attempt: number): number =>

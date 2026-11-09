@@ -17,7 +17,7 @@ import type { DirInfoResp } from "./client";
 import { morph } from "./dom-morph";
 import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
-import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, type Wahl } from "./start-wahl";
+import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, gespeichertSatz, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, rechteGegeben, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
 import { PACK_GIBT } from "./pack-saetze";
 import { absageKeinAgent } from "./import-absage";
@@ -31,6 +31,9 @@ export interface AgentZeile {
   setupHash?: string; ziel?: string; ordner?: { hint: string | null }; erbeten?: Record<string, unknown>; fragtErst?: true;
   // a position of a saved team: its name, its seat count, and whether it stands on top
   team?: { konst: string; name: string; sitze: number; spitze: boolean };
+  // the saved role as the person reads it ("Orchestrator", "Checker" — server.ts#rollenName), never the raw id (Zeile 151);
+  // null when the id names no shelf role here — then the banner says the plain words (server/agenten.ts#agentenRoute)
+  rolleLabel?: string | null;
 }
 // the share preview (GET /api/setups/:id/datei) and the import preview (POST /api/setups/import without schreiben)
 interface PackVorschau { id: string; titel: string | null; quelle: "own" | "library" | "carried"; reist: boolean; marke: "shared" | "personal" | "unmarked"; umschaltbar: boolean; bytes: number | null }
@@ -58,7 +61,10 @@ export interface FensterStand {
   // „Share…“ shows what travels before the file is made; a dropped file shows what it starts and asks before it is written
   teilen: TeilenStand | null; einfuhr: EinfuhrStand | null;
 }
-export interface VorlageZeile { id: string; name: string; satz: string; marke: string; spitze: string; sitze: number }
+export interface VorlageZeile { id: string; name: string; satz: string; marke: string; spitze: string; sitze: number;
+  // was die Spitze der Vorlage erbittet (server/vorlagen.ts#templateErbittet), als Rechte-Kennungen — die Zeile nennt es, bevor
+  // die Vorlage je importiert wurde (Zeile 306a); ein Import ersetzt die Worte durch die der Position
+  erbittet?: string[] }
 export const fensterStand0 = (): FensterStand => ({ schritt: 1, wechsel: false, liste: "agenten", agenten: new Map(), vorlagen: null, alle: false, startet: null, ordnerOffen: false, agent: null, name: "",
   wahl: normal(), basis: normal(), fremd: [], offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false,
   speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null, teilen: null, einfuhr: null });
@@ -395,7 +401,9 @@ function spalteRepos(s: St): HTMLElement {
 // row of buttons that say what they do.
 const BEREIT_ZUERST = 4;
 // `sitz`: the top position of a template of several seats that was imported before („<constellation>/<position>“); starting it again opens that one
-interface Bereit { key: string; name: string; satz: string; her: string; agent?: AgentZeile; vorlage?: VorlageZeile; sitz?: string }
+interface Bereit { key: string; name: string; satz: string; her: string; agent?: AgentZeile; vorlage?: VorlageZeile; sitz?: string;
+  // the leader's rights the team's file asked and the person has not given (Zeile 306), in words
+  bitte?: string }
 function vorlagen(s: St): VorlageZeile[] {
   const z = s.sitz;
   if (Array.isArray(z.vorlagen)) return z.vorlagen;
@@ -420,16 +428,29 @@ function bereit(s: St, l: AgentZeile[]): Bereit[] {
     const da = v.sitze === 1 ? l.find((a) => a.vorlage === v.id) : undefined;
     if (da) genommen.add(da.id);
     const spitze = v.sitze > 1 ? l.find((a) => a.id.startsWith("sitz:") && a.id.endsWith(`/${v.spitze}`) && a.name.startsWith(`${v.name} · `)) : undefined;
-    out.push({ key: `vorlage:${v.id}`, name: da?.name ?? v.name, satz: v.satz, her: v.marke, vorlage: v, ...(da ? { agent: da } : {}), ...(spitze ? { sitz: spitze.id.slice(5) } : {}) });
+    // Zeile 306a: auch Fleets eigene Vorlage nennt auf ihrer Zeile, was ihre Spitze erbittet und die Person nicht gab. Die Liste
+    // der Vorlagen (erbittet) redet nur, solange weder Position noch Agent da ist — vor jedem Import; was schon da ist, redet für
+    // sich selbst, auch wenn es um nichts bittet (306a-2: die bestätigte Leitung und der gegebene Einzel-Agent fielen auf erbittet
+    // durch, und der unwahre Satz „asks for rights you have not given“ kam auf der Zeile und im Start zurück)
+    const schonDa = spitze ?? da;
+    const bitte = schonDa
+      ? (schonDa.erbeten ? erbetenWorte(schonDa.erbeten) : [])
+      : erbetenWorte({ recht: v.erbittet ?? [] });
+    out.push({ key: `vorlage:${v.id}`, name: da?.name ?? v.name,
+      satz: v.satz + (bitte.length ? (v.sitze > 1 ? " · its leader asks for rights you have not given" : " · it asks for rights you have not given") : ""),
+      her: v.marke, vorlage: v, ...(da ? { agent: da } : {}), ...(spitze ? { sitz: spitze.id.slice(5) } : {}), ...(bitte.length ? { bitte: bitte.join(" · ") } : {}) });
   }
   // A TEAM FROM A FILE gets its start line too (Stück 5, Punkt 7): one row per saved team that is not one of Fleet's templates, starting at its top seat
   const teams = new Map<string, AgentZeile[]>();
   for (const a of l) if (a.team) teams.set(a.team.konst, [...(teams.get(a.team.konst) ?? []), a]);
+  // a team from a file: its leader's rights asked and not yet given stand on the row (Zeile 306), and the start names them again
   for (const [konst, sitze] of teams) {
     const spitze = sitze.find((a) => a.team!.spitze) ?? sitze[0]!;
     if (out.some((b) => b.sitz === spitze.id.slice(5))) continue;
-    out.push({ key: `team:${konst}`, name: spitze.team!.name, satz: `A team of ${spitze.team!.sitze} seats · starts with ${spitze.name.replace(`${spitze.team!.name} · `, "")}`,
-      her: spitze.abgeleitetVon || spitze.importiert ? "imported" : "your team", sitz: spitze.id.slice(5) });
+    const bitte = spitze.erbeten ? erbetenWorte(spitze.erbeten) : [];
+    out.push({ key: `team:${konst}`, name: spitze.team!.name, satz: `A team of ${spitze.team!.sitze} seats · starts with ${spitze.name.replace(`${spitze.team!.name} · `, "")}`
+      + (bitte.length ? " · its leader asks for rights you have not given" : ""),
+      her: spitze.abgeleitetVon || spitze.importiert ? "imported" : "your team", sitz: spitze.id.slice(5), ...(bitte.length ? { bitte: bitte.join(" · ") } : {}) });
   }
   // the seats and profiles of a constellation are its own: they show in the constellation view, not as agents to start
   const rest = l.filter((a) => a.id !== "repo" && !genommen.has(a.id) && !a.id.startsWith("sitz:") && !a.id.startsWith("profil:"));
@@ -566,6 +587,8 @@ async function startDirekt(s: St, b: Bereit): Promise<void> {
     s.shell.close();
     zeigeSlot(r.slot);
     if (r.hinweis) meldung(r.hinweis);
+    // Zeile 306: the team starts, and the one sentence says its leader's rights still wait for the person's word
+    if (b.bitte) meldung(`The team starts; its leader asked for rights you have not given (${b.bitte}). It is refused at Fleet's doors until you give them.`);
     return;
   }
   z.fehler = r.fehler;
@@ -805,9 +828,11 @@ function banner(s: St, f: Fassung | null): HTMLElement | null {
   if (z.fremd.length) {
     b.classList.add("fleet");
     b.append(el("span", "sfbi", "F"));
-    satz(rolleVon(z.agent) ? `${z.name}: a role of Fleet's` : `${z.name}: starts as it was saved`,
-      [rolleVon(z.agent) ? "It reads its role, Fleet's direction and your corrections, and its role sets how it works. " : "It brings what it carries whole. ",
-        "Copy it to change a block."]);
+    // ZEILE 191: a copy of Fleet's own role starts with the role at the doors — its page says so, never „starts as it was saved“.
+    // The sentence holds only what the Fassung of THIS start in THIS folder carries: the role sentence only where its stone
+    // stands in it, otherwise the plain words — never more than the door will take (Zeile 191-a/b).
+    const g = gespeichertSatz(z.agent, rolleVon(z.agent) !== null, !!f && abschnitt(f, "liest", "rolle") !== null);
+    satz(g.kopf, [g.satz, "Copy it to change a block."]);
     b.append(knopf("sfsec sfbb", ["Copy it"], () => { if (z.agent) void kopiere(s, z.agent); }));
     return b;
   }
@@ -1632,9 +1657,9 @@ async function gibRechte(s: St, a: AgentZeile): Promise<void> {
   s.plaene.clear();
   const z = s.sitz;
   Object.assign(z, { agent: k, name: k.name });
-  // the page shows the level the agent now carries, so its rights chip stands at once (an unsaved change of the page stays)
-  const g = wahlAus(k.wahlen).wahl;
-  for (const w of [z.wahl, z.basis]) { w.rechte = g.rechte; w.recht = [...g.recht]; }
+  // the page shows the level the agent now carries, so its rights chip stands at once; a level the person chose on the page and has
+  // not saved stays theirs (Zeile 309) — only the named rights arrive, the level follows only where they had not touched it
+  rechteGegeben(z.wahl, z.basis, wahlAus(k.wahlen).wahl);
   render();
   toast(`„${k.name}“ now has the rights it asked for.`);
 }

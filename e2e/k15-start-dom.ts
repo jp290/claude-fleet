@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { rechteZeilen } from "../server/tuer-rechte";
 import { rechteSatz } from "../server/rechte";
-import type { Rechte } from "../session-rechte";
+import { rechteAus } from "../session-rechte";
 
 // `judgedIn`: for each claim, the cases that judged it in this run; `*` when it was judged outside any case (as
 // `unreadable`, judged after its three cases), so only a whole walk judges it the same way.
@@ -74,6 +74,15 @@ export const K15_START_CLAIM = {
   openPhone: "on the phone „Neue Session“ in the Sessions sheet opens the same start window, where each ready row still shows its mark (the repo's agent „from the repo“); a tap on the repo's agent shows the session with Start, its zones „Your Claude Code“ and „Fleet on top“ with each row of tiles across its row and the start brief below it, nothing wider than the screen, and Start opens the session on the free place",
   griffe: "every step the pack entering-fleet has the person take is a control in the real start window under the words the pack gives: a free place opens the window with its folders (and „Another folder…“), its row opens the agent's page where each block has a switch, Rule files offers „Only this repo's“, Change an agent lists the agents and opens one, a changed agent offers „Save changes“ and „Share…“, Import is a button of the window, and Start starts",
   bitteZuerst: "the Start of a ready row whose agent asks for rights it was not given (the Super FleetBot: setup.save, overview.fleet) starts nothing: it opens the agent's page, where „It asks for rights it was not given“ stands with the button „Give these rights“; the Start of a row that asks for nothing starts at once",
+  teamBitte: "Fleet's own team template names on its row what its leader asks for before it was ever imported („Lead with builders · Lead, builder, checker · its leader asks for rights you have not given · Team“), and the Start of the row imports the template once and starts its lead position with { cwd, fassung, sitz: „team/lead“, label: its name }, and the board's calm notice (role status) names the request in words — open a seat · land its own branch — and the refusal at Fleet's doors, never an id",
+  teamOhneBitte: "a team whose leader's file asks only what a file may carry (Builds, nothing over the cap) shows no „asks for rights“ on its row, and its start posts no notice of a refusal — no sentence says something is refused when nothing is",
+  teamRolle: "a team whose leader's request is an unconfirmed role bundle asks on its row („its leader asks for rights you have not given“) and its start's calm notice names the bundle's rights in words (land its own branch), never an id",
+  hinweisStapel: "two calm notices after one start stand one above the other, both whole: the hint („The packs did not arrive.“) below, the team's sentence above it — never one covering the other",
+  rechtFolgt: "after „Give these rights“ the chip names the granted single rights beside the level the person chose and did not save („+Rights: Looks only · save an agent as its own setup · see every seat that runs in Fleet“), as the saved side carries them whole; a list of single rights the person changed would stay theirs (pinned by src/start-wahl.test.ts — the window has no editor for single rights)",
+  vorlageErbeten: "the imported but unconfirmed template names its leader's request on its row from the position's own words and names it again in the start's calm notice („open a seat · land its own branch“) — the middle of the template's three states (never imported, imported unconfirmed, confirmed), each of which says the truth (Zeile 306a-2)",
+  vorlageBestaetigt: "the confirmed template — its lead's rights were given, the position exists and asks for nothing — starts with no ask on its row, no import and no refusal notice: what exists speaks for itself, and the list's erbittet speaks only before any import (Zeile 306a-2)",
+  einzelGegeben: "a single agent whose rights were given (its row exists, it asks for nothing) starts with no ask on its row, no import and no notice — never „The team starts; its leader asked“ for one seat (Zeile 306a-2)",
+  kopieRolle: "the copy of Fleet's own role opens a page whose banner says what its start carries („copy of Orchestrator: starts with its role“ — the role by its name, only what this start's Fassung carries), never the plain „starts as it was saved“ — the doors carry its role (Zeile 191)",
   rechteAnzeige: "the start brief's banner of an agent that was given rights (Builds, save an agent as its own setup, see every seat) shows them after the level in its rights chip („+ Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet“), in words and without an id; an agent given only a level shows „+ Rights: Builds“ and nothing more; the button „Give these rights“ makes the chip stand at once and says it worked in the calm sentence inside the window (role status), not in the red failure notice",
   banner: "the repo's agent with nothing changed shows no banner, and the start brief says it starts as claude here by hand, without filter or legend; Succession stands on at the Fassung's mark (40 %) with nothing to switch; Rules „Only this repo's“ brings the amber banner „1 change from your normal Claude Code“ with the chip „− Your rules left out“ and the brief's filter and legend; „Back to normal“ takes the banner away again and leaves nothing in the start brief marked",
   brief: "with Rules „Only this repo's“ the start brief marks your ~/.claude/CLAUDE.md once as left out (−) and shows none of its lines while closed; a click on its head shows its text as Markdown, its hand-wrapped lines flowing into one paragraph, and „Show its 40 lines“ shows all 40 as − lines (owner 25.10.: one mark at a whole file, no torn lines); and the repo's own AGENTS.md and your ~/AGENTS.md unchanged; the Rule files tile lists your ~/.claude/CLAUDE.md as left out and ~/AGENTS.md as still read at the start",
@@ -149,12 +158,39 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
     needle: 'z.busy ? "Starting …" : "Start"], () => void los(s)', with: 'z.busy ? "Starting …" : "Go"], () => void los(s)' },
   { name: "the one-click start of an agent that asks for rights starts it past them", claim: C.bitteZuerst, file: "src/start-fenster.ts",
     needle: "if (agent?.erbeten && erbetenWorte(agent.erbeten).length) {", with: "if (false && agent?.erbeten && erbetenWorte(agent.erbeten).length) {" },
+  // Zeile 306a: the template's row names no request of its leader before any import
+  { name: "a template's row names no request of its leader", claim: C.teamBitte, file: "src/start-fenster.ts",
+    needle: ": erbetenWorte({ recht: v.erbittet ?? [] });", with: ": [];" },
+  // Zeile 306a-2: the confirmed position still reads the list's erbittet, so the false ask comes back
+  { name: "the confirmed position still reads the list's erbittet", claim: C.vorlageBestaetigt, file: "src/start-fenster.ts",
+    needle: "? (schonDa.erbeten ? erbetenWorte(schonDa.erbeten) : [])", with: "? erbetenWorte({ recht: v.erbittet ?? [] })" },
+  // Zeile 306a-2: the imported position's own ask is dropped, the unconfirmed row goes quiet
+  { name: "the imported position's own ask is dropped", claim: C.vorlageErbeten, file: "src/start-fenster.ts",
+    needle: "schonDa.erbeten ? erbetenWorte(schonDa.erbeten) : []", with: "[]" },
+  // Zeile 306a-2: a single agent that exists falls through to the list's erbittet, and the team sentence comes back for one seat
+  { name: "a single agent that exists falls through to the list's erbittet", claim: C.einzelGegeben, file: "src/start-fenster.ts",
+    needle: "const schonDa = spitze ?? da;", with: "const schonDa = spitze;" },
+  // Zeile 306b: a team that asks for nothing carries the ask sentence anyway
+  { name: "a team that asks for nothing carries the ask sentence", claim: C.teamOhneBitte, file: "src/start-fenster.ts",
+    needle: `+ (bitte.length ? " · its leader asks for rights you have not given" : "")`, with: `+ " · its leader asks for rights you have not given"` },
+  // Zeile 306c: the role bundle's rights stand as raw ids
+  { name: "a role bundle's rights stand as raw ids", claim: C.teamRolle, file: "src/start-wahl.ts",
+    needle: "RECHT_WAS[r as RechtId] ?? BEFEHL_WAS[r] ?? r", with: "BEFEHL_WAS[r] ?? r" },
+  // Zeile 307a: the second calm notice sits on the first instead of stacking above it
+  { name: "the second calm notice sits on the first", claim: C.hinweisStapel, file: "src/client.ts",
+    needle: "unten += t.offsetHeight + 8;", with: "unten += 0;" },
+  // Zeile 309-recht: the granted single rights never arrive beside the kept level
+  { name: "the granted rights never arrive beside the kept level", claim: C.rechtFolgt, file: "src/start-wahl.ts",
+    needle: "if (rechtUnveraendert) wahl.recht = [...gegeben.recht];", with: "wahl.recht = [];" },
+  // Zeile 191: the copy's banner goes back to saying „starts as it was saved“ while the start carries the role
+  { name: "the role copy's page says its start was plain", claim: C.kopieRolle, file: "src/start-wahl.ts",
+    needle: "return typeof r === \"string\" && r ? r : null;", with: "return null;" },
   { name: "the rights chip leaves out the rights the agent was given", claim: C.rechteAnzeige, file: "src/start-wahl.ts",
     needle: "w.recht = texte((v as Record<string, unknown>).recht) ?? [];", with: "w.recht = [];" },
   { name: "the sentence that the rights were given is the red failure notice", claim: C.rechteAnzeige, file: "src/start-fenster.ts",
     needle: "  toast(`„${k.name}“ now has the rights it asked for.`);", with: "  meldung(`„${k.name}“ now has the rights it asked for.`);" },
   { name: "the page does not show the level an agent was just given", claim: C.rechteAnzeige, file: "src/start-fenster.ts",
-    needle: "for (const w of [z.wahl, z.basis]) { w.rechte = g.rechte; w.recht = [...g.recht]; }", with: "" },
+    needle: "rechteGegeben(z.wahl, z.basis, wahlAus(k.wahlen).wahl);", with: "" },
   { name: "the repo's own agent is not listed", claim: C.open, file: "src/start-fenster.ts",
     needle: "if (repoAg) out.push({ key: \"repo\",", with: "if (false) out.push({ key: \"repo\"," },
   { name: "„Neue Session“ in the Sessions sheet opens nothing", claim: C.openPhone, file: "src/client.ts", width: 390,
@@ -246,7 +282,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "a folder without git has no Add on its row", claim: C.ordnerOhneGit, file: "src/k15-repo.ts",
     needle: "    if (!schon.has(pfad)) {", with: "    if (git && !schon.has(pfad)) {" },
   { name: "a typed path pins nothing", claim: C.ordnerPfad, file: "src/k15-repo.ts",
-    needle: "  await pinne(s, j.path, true);", with: "  return;" },
+    needle: "  await pinne(s, j.path, true, undefined, seq);", with: "  return;" },
   { name: "a path that is no folder is pinned anyway", claim: C.ordnerPfad, file: "src/k15-repo.ts",
     needle: 'if (!res.ok || typeof j?.path !== "string") return sagt(', with: 'if (res.ok && typeof j?.path !== "string") return sagt(' },
   { name: "Enter in the path field does nothing", claim: C.ordnerPfad, file: "src/k15-repo.ts",
@@ -256,13 +292,13 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "the cursor never goes into the path field", claim: C.ordnerPfad, file: "src/k15-repo.ts",
     needle: "if (!s.repoMenu || !o || o.fokus) return;", with: "return;" },
   { name: "a click in the tree pulls the cursor back into the path field", claim: C.ordnerPfad, file: "src/k15-zustand.ts",
-    needle: "seq, ...(s.ordner?.fokus ? { fokus: true } : {}) };", with: "seq };" },
+    needle: "seq, ...(eingabe ? { eingabe } : {}), ...(s.ordner?.fokus ? { fokus: true } : {}) };", with: "seq, ...(eingabe ? { eingabe } : {}) };" },
   { name: "the path line runs right to left", claim: C.ordnerPfadLesen, file: "src/k15-repo.ts",
     needle: 'pfadTeil.append(el("bdi", "", ', with: 'pfadTeil.append(el("span", "", ' },
   { name: "a keyboard comes up on the phone", claim: C.ordnerPfadPhone, file: "src/k15-repo.ts", width: 390,
     needle: 'if (matchMedia("(hover: hover) and (pointer: fine)").matches)', with: "if (true)" },
   { name: "the phone's path pins nothing", claim: C.ordnerPfadPhone, file: "src/k15-repo.ts", width: 390,
-    needle: "  await pinne(s, j.path, true);", with: "  return;" },
+    needle: "  await pinne(s, j.path, true, undefined, seq);", with: "  return;" },
   { name: "the draw removes the folder menu before it morphs", claim: C.ordnerCursor, file: "src/k15-entwurf.ts",
     needle: "  // the folder menu is not removed here: it is part of the window's drawing and the morph keeps its path field, with the cursor in it",
     with: '  s.shell.root.querySelector(".k15repomenu")?.remove();' },
@@ -278,7 +314,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "the form sends the element it was drawn into", claim: C.ordnerCursor, file: "src/k15-repo.ts",
     needle: 'void nimmPfad(s, ((e.currentTarget as HTMLFormElement).querySelector(".k15ordni") as HTMLInputElement).value);', with: "void nimmPfad(s, inp.value);" },
   { name: "Back does not close the folder picker", claim: C.ordnerCursor, file: "src/k15-repo.ts",
-    needle: 'zu.onclick = () => { s.ordner = null; render(); };', with: "zu.onclick = () => undefined;" },
+    needle: "zu.onclick = () => { merkeEingabe(s); s.ordner = null; render(); };", with: "zu.onclick = () => undefined;" },
   { name: "a relative path is read from the folder Fleet runs in", claim: C.ordnerRelativ, file: "src/k15-repo.ts",
     needle: 'return `${von.replace(/\\/+$/, "")}/${p}`;', with: "return p;" },
   { name: "$HOME is not read as the home", claim: C.ordnerRelativ, file: "src/k15-repo.ts",
@@ -440,7 +476,8 @@ const AGENTEN = [
     quelle: "~/.fleet/agenten/pruefer.json", hash: hash("pruefer") },
 ];
 // a copy of the role (POST /api/agenten/orchestratorin/kopie) and an agent imported from a file, each listed where a case asks for it
-const KOPIE = { id: "copy-of-orchestrator", name: "copy of Orchestrator", wahlen: { rolle: "orchestratorin" }, agentMd: null, art: "eigen", aenderbar: true,
+const KOPIE = { id: "copy-of-orchestrator", name: "copy of Orchestrator", wahlen: { rolle: "orchestratorin" }, rolleLabel: "Orchestrator", agentMd: null, art: "eigen", aenderbar: true,
+  // rolleLabel so, wie server/agenten.ts#nenne die Zeile listet: die Rolle bei ihrem Namen, nie die rohe id (Zeile 151)
   quelle: "~/.fleet/agenten/copy-of-orchestrator.json", hash: hash("copy-of-orchestrator"), kopieVon: { id: "orchestratorin", name: "Orchestrator", hash: hash("orchestratorin") } };
 const FREMD = { id: "fremd", name: "Fremd", wahlen: { effort: "low" }, agentMd: null, art: "eigen", aenderbar: true, importiert: true, abgeleitetVon: hash("datei"),
   quelle: "~/.fleet/agenten/fremd.json", hash: hash("fremd") };
@@ -449,6 +486,24 @@ const BITTE = { id: "bitte", name: "Bittet", wahlen: {}, agentMd: null, art: "ei
 // an agent the person gave rights on its page (its choice carries the level and the single rights), and one with a level only
 const GEGEBEN = { id: "gegeben", name: "Gibt", wahlen: { rechte: { stufe: "bauen", recht: ["setup.save", "overview.fleet"] } }, agentMd: null, art: "eigen", aenderbar: true, quelle: "~/.fleet/agenten/gegeben.json", hash: hash("gegeben") };
 const NURSTUFE = { id: "nurstufe", name: "Stufe", wahlen: { rechte: { stufe: "bauen", an: [], aus: [] } }, agentMd: null, art: "eigen", aenderbar: true, quelle: "~/.fleet/agenten/nurstufe.json", hash: hash("nurstufe") };
+// Fleets eigene Team-Vorlage (GET /api/setups/vorlagen) und ein Team aus einer Datei (Positionszeilen von /api/agenten), für die
+// Zeilen 306/307: die Vorlagen-Zeile nennt die Bitte ihrer Spitze vor jedem Import, ein Team innerhalb der Kappe bittet um nichts,
+// und ein Rollenbundel steht in Worten da
+const TEAM_VORLAGE = { id: "lead-with-builders", name: "Lead with builders", satz: "Lead, builder, checker", marke: "Team", spitze: "lead", sitze: 3,
+  erbittet: ["seat.open", "land.branch"], datei: "/api/setups/vorlagen/lead-with-builders/datei", import: { vorlage: "lead-with-builders" } };
+const TEAM_ZEILE = (erbeten: { recht: string[] } | null): Record<string, unknown> => ({
+  id: "sitz:pruefteam/lead", name: "Prüfteam · Leitung", wahlen: { sitz: "pruefteam/lead" }, agentMd: null, art: "position", aenderbar: false,
+  quelle: "Position „lead“ der gespeicherten Konstellation „pruefteam“", hash: hash("pruefteam"),
+  team: { konst: "pruefteam", name: "Prüfteam", sitze: 2, spitze: true }, ...(erbeten ? { erbeten } : {}) });
+// die importierte Spitze der Team-Vorlage (bestätigt: sie bittet um nichts — 306a-2) und die importierte Einzel-Vorlage mit
+// ihrem gegebenen Agenten (kein erbeten mehr, server/agenten.ts lässt es nach „Give these rights“ fallen)
+const TEAM_SPITZE = (erbeten: { recht: string[] } | null): Record<string, unknown> => ({
+  id: "sitz:team/lead", name: "Lead with builders · Lead", wahlen: { sitz: "team/lead" }, agentMd: null, art: "position", aenderbar: false,
+  quelle: "Position „lead“ der gespeicherten Konstellation „team“", hash: hash("team"), ...(erbeten ? { erbeten } : {}) });
+const EINZEL_VORLAGE = { id: "super-fleetbot", name: "Super FleetBot", satz: "Fleet's own bot", marke: "Agent", spitze: "fleetbot", sitze: 1,
+  erbittet: ["setup.save", "overview.fleet"], datei: "/api/setups/vorlagen/super-fleetbot/datei", import: { vorlage: "super-fleetbot" } };
+const EINZEL_ZEILE = { id: "fleetbot", name: "Super FleetBot", wahlen: {}, agentMd: null, art: "eigen", aenderbar: true, vorlage: "super-fleetbot",
+  quelle: "~/.fleet/vorlagen/super-fleetbot.json", hash: hash("fleetbot") };
 // the rule files Claude Code reads in the fixture repo, an own setup as the owner's example-app: your ~/.claude/CLAUDE.md and one of
 // your rules, your ~/AGENTS.md (a folder above; weglassen doesn't touch it), then the repo's AGENTS.md (liest.projektregeln: one text
 // with „--- i/n NAME ---“ markers, the paths in `dateien`)
@@ -457,15 +512,22 @@ const REGELN: { pfad: string; eigentum?: string }[] = [{ pfad: `${HOME}/.claude/
 const STUFE_WORT: Record<string, string> = { lesen: "Nur lesen", bauen: "Bauen", landen: "Landen", deployen: "Deployen" };
 // the Fassung the preview door returns with anlass=neu for this query (server/fassung.ts): what the choice leaves out of your ~/.claude,
 // the rights sentence, the guides; a saved agent's choices count as if set (server/agenten.ts), a role reads its card and is no own setup
-const fassungOf = (q: URLSearchParams, o0: { modus: string | null; imBranch?: string | null; regeln: "voll" | "keine" | "nurPfad"; gesichert?: boolean }): { teile: { id: string; abschnitte: Record<string, unknown>[] }[] } => {
+const fassungOf = (q: URLSearchParams, o0: Fx & { imBranch?: string | null; gesichert?: boolean }): { teile: { id: string; abschnitte: Record<string, unknown>[] }[] } => {
   const o = { ...o0, modus: q.has("ab") && o0.imBranch ? o0.imBranch : o0.modus };
-  const ag: Record<string, unknown> = AGENTEN.find((x) => x.id === q.get("agent"))?.wahlen ?? {};
-  const w: Record<string, string> = { ...Object.fromEntries(Object.entries(ag).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])), ...Object.fromEntries(q) };
-  const role = w.role ?? "nur-ordner";
+  // dieselben Zeilen, die /api/agenten listet (agentenZeilen): auch die Fassung zählt die wahlen des gespeicherten
+  // Agenten mit, wie der echte Server es liest (server/agenten.ts: seine Wahl gilt, als wäre sie gesetzt)
+  const ag: Record<string, unknown> = agentenZeilen(o0).find((x) => x.id === q.get("agent"))?.wahlen ?? {};
+  const w: Record<string, string> = { ...Object.fromEntries(q),
+    // die wahlen des gespeicherten Agenten gelten über die Adresse, wie an seiner Tür: der echte Server rechnet die Fassung
+    // aus dem Tür-Körper des Agenten (server.ts: `start: ag.tuer.agent ? ms.body : …`), die Adresse trägt nur
+    // role=nur-ordner als Grundlage — die Rolle des Agenten übersteht sie (Zeile 191: ihr Stein steht in dieser Fassung)
+    ...Object.fromEntries(Object.entries(ag).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) };
+  const role = w.rolle ?? w.role ?? "nur-ordner";
   const weg = JSON.parse(w.weglassen ?? "{}") as { claudeMd?: boolean; rules?: boolean };
   const regeln = REGELN.filter((r) => !(weg.claudeMd && r.pfad.endsWith("/.claude/CLAUDE.md")) && !(weg.rules && r.pfad.includes("/.claude/rules/")));
-  // die gewählte Rechte-Stufe, wie die Tür sie liest (server/rechte.ts#rechteAus): sie gehört in den „darf“-Abschnitt wie am echten Start
-  const rechte = w.rechte ? (JSON.parse(w.rechte) as Rechte) : null;
+  // die gewählte Rechte-Stufe, wie die Tür sie liest (server/rechte.ts#rechteAus): sie gehört in den „darf“-Abschnitt wie am echten Start;
+  // rechteAus ergänzt, was der Körper nicht trägt (an/aus leer) — so liest es auch der echte Server (server/rechte.ts#rechteDerTuer)
+  const rechte = w.rechte ? rechteAus(JSON.parse(w.rechte)) : null;
   const stufe = rechte?.stufe ?? null;
   const gewaehlt = ["model", "effort", "permissionMode", "tools", "notizbuch", "rechte", "bibliothek", "schwelle"].filter((k) => w[k] !== undefined);
   // the library: whole (true), none (false) or exactly these packs, as the preview's query or a saved agent's list carries it
@@ -529,6 +591,13 @@ interface Fx {
   modus: string | null; regeln: "voll" | "keine" | "nurPfad"; kopie: boolean; fremd: boolean;
   // the menu also lists a ready agent that asks for rights it was not given
   bitte: boolean;
+  // the menu also lists Fleets own team template (GET /api/setups/vorlagen) and a team from a file whose leader asks the file's
+  // rights ("recht"), a role bundle ("rolle") or nothing over the cap ("ohne") (Zeile 306/307)
+  team: boolean; teamDatei: null | "recht" | "ohne" | "rolle";
+  // the template's imported lead position (bestaetigt: it asks for nothing — 306a-2) and the imported single-seat template
+  teamSpitze: null | "erbeten" | "bestaetigt"; einzel: boolean;
+  // the open answer says the packs did not arrive (starte's hinweis), so two calm notices follow one start (Zeile 307a)
+  packsHinweis: boolean;
   // the menu also lists an agent that was given rights, and one given a level only
   gegeben: boolean;
   // the mode a start on its own branch gets with no choice, read from the branch, not the checkout (server.ts#modusImBranch)
@@ -537,8 +606,17 @@ interface Fx {
   vonSitz: boolean; gesichert: boolean;
   occupied: Map<number, Record<string, unknown>>;
 }
+// DIE ZEILEN VON /api/agenten (server/agenten.ts#AgentAnsicht), wie die Route sie listet — auch die Fassung liest die
+// Wahl eines gespeicherten Agenten aus genau dieser Liste (fassungOf), nie aus einem anderen Bestand
+const agentenZeilen = (fx: Fx): { id: string; wahlen: Record<string, unknown>; [k: string]: unknown }[] => ([
+  ...AGENTEN,
+  ...(fx.kopie ? [KOPIE] : []), ...(fx.bitte ? [BITTE] : []), ...(fx.gegeben ? [GEGEBEN, NURSTUFE] : []),
+  ...(fx.fremd ? [fx.vonSitz ? { ...FREMD, importiert: undefined, vonSitz: 3 } : FREMD] : []),
+  ...(fx.teamDatei ? [TEAM_ZEILE(fx.teamDatei === "recht" ? { recht: ["seat.open", "land.branch"] } : fx.teamDatei === "rolle" ? { recht: ["land.branch"] } : null)] : []),
+  ...(fx.teamSpitze ? [TEAM_SPITZE(fx.teamSpitze === "erbeten" ? { recht: ["seat.open", "land.branch"] } : null)] : []),
+  ...(fx.einzel ? [EINZEL_ZEILE] : [])] as { id: string; wahlen: Record<string, unknown>; [k: string]: unknown }[]);
 const fx0 = (): Fx => ({ head: "fixture-head", plan: "ok", ordnerStartbar: false, orch: false, move: false, programs: "ok", bootstrap: "ok",
-  branchExists: false, board: false, dirinfoHalt: false, planHalt: false, dirsHalt: [], gesperrt: false, git: true, branches: true, leer: false, pins: [], zweig: "main", modus: null, imBranch: null, regeln: "voll", kopie: false, fremd: false, bitte: false, gegeben: false, vonSitz: false, gesichert: false, occupied: new Map() });
+  branchExists: false, board: false, dirinfoHalt: false, planHalt: false, dirsHalt: [], gesperrt: false, git: true, branches: true, leer: false, pins: [], zweig: "main", modus: null, imBranch: null, regeln: "voll", kopie: false, fremd: false, bitte: false, gegeben: false, vonSitz: false, gesichert: false, team: false, teamDatei: null, teamSpitze: null, einzel: false, packsHinweis: false, occupied: new Map() });
 
 export async function runK15StartDom(sourceRoot: string, artifacts?: string,
   only: { widths?: readonly number[]; mutate?: K15StartMutant; /** a hand run of one case: the others are skipped (each case starts on a fresh page) */ nurFall?: string;
@@ -672,7 +750,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       if (rolle && fx.orch) return { status: 409, body: { error: "The role Orchestrator is held by the seat in slot 2; end that seat first." } };
       if (rolle) body = { ...body, label: "Orchestrator" };
       occupy(id, { cwd: body.cwd, label: body.label ?? null, model: body.model ?? null, effort: body.effort ?? null, ...(body.label === "Orchestrator" ? { role: "orchestrator" } : {}) });
-      return { status: 200, body: { ok: true, slot: id, cwd: body.cwd, label: body.label ?? null } };
+      return { status: 200, body: { ok: true, slot: id, cwd: body.cwd, label: body.label ?? null,
+        ...(fx.packsHinweis ? { packsDelivered: false, reason: "The packs did not arrive." } : {}) } };
     }
     const boot = /^\/api\/programs\/([^/]+)\/bootstrap-main$/.exec(p);
     if (boot) {
@@ -747,6 +826,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           fx.pins = body.on === false ? fx.pins.filter((x) => x !== body.path) : [body.path, ...fx.pins.filter((x) => x !== body.path)];
           return json(requestId, { ok: true, pins: fx.pins });
         }
+        // Fleets Team-Vorlage: der Import schreibt die Konstellation, deren Spitze der Start dann öffnet (Zeile 306a)
+        if (p === "/api/setups/import" && fx.team) return json(requestId, { konstellation: { id: "team" } }, 201);
         const a = START.test(p) ? answerPost(p, body) : p.startsWith("/api/agenten") ? answerAgent(p, body) : { status: 200, body: { ok: true } };
         return json(requestId, a.body, a.status);
       }
@@ -764,7 +845,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       if (p === "/api/file") return json(requestId, { text: fileText(u.searchParams.get("path") ?? "") });
       if (p === "/api/sessions") return json(requestId, { now: Date.now(), chips: [], tasks: [], slots: slots(), instance: { name: "mac" }, programs: [] });
       if (p === "/api/harnesses") return json(requestId, KATALOG);
-      if (p === "/api/agenten") return json(requestId, { agenten: [...AGENTEN.map((x) => x.id === "pruefer" ? { ...x, zuletzt: now - 3_600_000 } : x), ...(fx.kopie ? [KOPIE] : []), ...(fx.bitte ? [BITTE] : []), ...(fx.gegeben ? [GEGEBEN, NURSTUFE] : []), ...(fx.fremd ? [fx.vonSitz ? { ...FREMD, importiert: undefined, vonSitz: 3 } : FREMD] : [])] });
+      if (p === "/api/agenten") return json(requestId, { agenten: agentenZeilen(fx).map((x) => x.id === "pruefer" ? { ...x, zuletzt: now - 3_600_000 } : x) });
+      if (p === "/api/setups/vorlagen") return json(requestId, { vorlagen: [...(fx.team ? [TEAM_VORLAGE] : []), ...(fx.einzel ? [EINZEL_VORLAGE] : [])] });
       if (p === "/api/machine-settings") return json(requestId, { settings: [{ name: "FLEET_MIGRATE_PCT", value: 40 }, { name: "FLEET_LANE_MIGRATE_PCT", value: 37 },
         { name: "FLEET_MODEL", value: "claude-opus-5-5[1m]" }] });
       if (p === "/api/k15/eigenes") return json(requestId, { eigenes: { fassungen: [], packs: [], profile: [] } });
@@ -1351,7 +1433,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           await escape();   // the menu first: the picker is gone, the window stays
           const zu = await wait(`!${WIN}?.querySelector('.k15ordner')`, 3000);
           await oeffne();
-          await type(FELD, neu);
+          // the reopened picker restores the draft the closed one kept (Zeile 244): the new path replaces it in the field
+          await click(FELD); await evaluate(`${FELD}.select()`); await send("Input.insertText", { text: neu }); await settle(80);
           dirsGehalten.find((g) => g.pfad === alt)?.los();
           await settle(300); await idle(); await settle(100);
           return { gehalten, zu,
@@ -1363,8 +1446,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const gut = await lauf("~/notizen/", "~/anderes");     // the old path is a folder: it must not be pinned
         const abgesagt = await lauf("~/nirgends", "~/anderes");   // the old path is no folder: its refusal must not show
         facts.ordnerSpaet = { gut, abgesagt };
-        verdicts[C.ordnerSpaet] = [gut, abgesagt].every((l) => l.gehalten && l.zu && l.pins === 0 && l.offen && l.wert === "~/anderes" && l.satz === "");
-      });
+        verdicts[C.ordnerSpaet] = [gut, abgesagt].every((l) => l.gehalten && l.zu && l.pins === 0 && l.offen && l.wert === "~/anderes" && l.satz === "");      });
 
       // THE START WINDOW (owner 24.10.): it opens from the free place; the repo's agent as it is, Rules „[Zitat entfernt]“ with the start
       // brief, back to normal, Rules only again, Start
@@ -1991,6 +2073,160 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           && davor === null && danach === "+Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet"
           && meldung.ruhig === "„Bittet“ now has the rights it asked for." && meldung.rolle === "status" && !meldung.rot;
       });
+      // THE TEAMS OF ROWS 306/307: Fleet's own template names its leader's request before any import (306a), a team within
+      // the cap asks for nothing (306b), a role bundle names its rights in words (306c), two calm notices stack (307a),
+      // and „Give these rights“ keeps the level the person chose and did not save (309-recht)
+      await caseOf("team-vorlage", async () => {
+        await fresh({ team: true });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<{ text: string | null; her: string | null }>(`({ text: ${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfagt')?.textContent ?? null,
+          her: ${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfagher')?.textContent ?? null })`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const importiert = posts.filter((x) => x.url === "/api/setups/import").map((x) => x.body);
+        const s = starts();
+        const h = fassungDerVorschau((q) => q.sitz === "team/lead");
+        // das eigene #botveil des Boards (public/index.html) ist ein body-Kind mit role=status und nur Whitespace — es trägt keine Meldung
+        const meldungen = await evaluate<{ text: string; rolle: string | null }[]>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).map((e) => ({ text: e.textContent, rolle: e.getAttribute('role') }))`);
+        facts.teamVorlage = { zeile, zu, importiert, s, h, meldungen };
+        verdicts[C.teamBitte] = zu && zeile.text !== null && zeile.her === "Team" && /its leader asks for rights you have not given/.test(zeile.text)
+          && canon(importiert) === canon([{ vorlage: "lead-with-builders", schreiben: true }])
+          && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, sitz: "team/lead", label: "Lead with builders" })
+          && meldungen.length === 1 && meldungen[0]!.rolle === "status"
+          && /asked for rights you have not given/.test(meldungen[0]!.text) && meldungen[0]!.text.includes("open a seat · land its own branch")
+          && !/seat\.open|land\.branch/.test(meldungen[0]!.text);
+      });
+      // THE TEMPLATE'S THREE STATES (306a-2): never imported names the list's erbittet (team-vorlage above), imported unconfirmed
+      // names the position's own erbeten, confirmed names nothing — what exists speaks for itself, also when it asks for nothing
+      await caseOf("vorlage-erbeten", async () => {
+        await fresh({ team: true, teamSpitze: "erbeten" });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<string | null>(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfagt')?.textContent ?? null`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const s = starts();
+        const h = fassungDerVorschau((q) => q.sitz === "team/lead");
+        const meldungen = await evaluate<string[]>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).map((e) => e.textContent.trim())`);
+        facts.vorlageErbeten = { zeile, zu, s, h, meldungen };
+        verdicts[C.vorlageErbeten] = zu && zeile !== null && /its leader asks for rights you have not given/.test(zeile)
+          && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, sitz: "team/lead", label: "Lead with builders" })
+          && meldungen.length === 1 && /asked for rights you have not given/.test(meldungen[0]!)
+          && meldungen[0]!.includes("open a seat · land its own branch");
+      });
+      await caseOf("vorlage-bestaetigt", async () => {
+        await fresh({ team: true, teamSpitze: "bestaetigt" });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<string | null>(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfagt')?.textContent ?? null`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const importiert = posts.filter((x) => x.url === "/api/setups/import");
+        const s = starts();
+        const h = fassungDerVorschau((q) => q.sitz === "team/lead");
+        const meldungen = await evaluate<string[]>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).map((e) => e.textContent.trim())`);
+        facts.vorlageBestaetigt = { zeile, zu, importiert, s, h, meldungen };
+        verdicts[C.vorlageBestaetigt] = zu && zeile !== null && !/asks for rights/.test(zeile)
+          && importiert.length === 0 && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, sitz: "team/lead", label: "Lead with builders" })
+          && meldungen.length === 0;
+      });
+      await caseOf("team-ohne-bitte", async () => {
+        await fresh({ teamDatei: "ohne" });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<string | null>(`${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"] .sfagt')?.textContent ?? null`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const s = starts();
+        const h = fassungDerVorschau((q) => q.sitz === "pruefteam/lead");
+        // wie oben: #botveil ist Möbel, keine Meldung — gezählt wird, was textlich kommt
+        const meldungen = await evaluate<number>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).length`);
+        facts.teamOhneBitte = { zeile, zu, s, h, meldungen };
+        verdicts[C.teamOhneBitte] = zu && zeile !== null && /A team of 2 seats/.test(zeile) && !/asks for rights/.test(zeile)
+          && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, sitz: "pruefteam/lead", label: "Prüfteam" })
+          && meldungen === 0;
+      });
+      await caseOf("team-rolle", async () => {
+        await fresh({ teamDatei: "rolle" });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<string | null>(`${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"] .sfagt')?.textContent ?? null`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="team:pruefteam"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const s = starts();
+        const h = fassungDerVorschau((q) => q.sitz === "pruefteam/lead");
+        const meldungen = await evaluate<{ text: string }[]>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).map((e) => ({ text: e.textContent }))`);
+        facts.teamRolle = { zeile, zu, s, h, meldungen };
+        verdicts[C.teamRolle] = zu && zeile !== null && /its leader asks for rights you have not given/.test(zeile)
+          && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, sitz: "pruefteam/lead", label: "Prüfteam" })
+          && meldungen.length === 1 && /asked for rights you have not given/.test(meldungen[0]!.text)
+          && meldungen[0]!.text.includes("land its own branch") && !meldungen[0]!.text.includes("land.branch");
+      });
+      // THE SINGLE SEAT (306a-2): Super FleetBot imported, its rights given — its row asks for nothing, the start needs no import
+      // and posts no notice; one seat is never called a team
+      await caseOf("einzel-gegeben", async () => {
+        await fresh({ einzel: true });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="fleetbot"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        const zeile = await evaluate<string | null>(`${WIN}?.querySelector('.sfbereit[data-agent="fleetbot"] .sfagt')?.textContent ?? null`);
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="fleetbot"] .sfstart')`);
+        const zu = await wait(`!${WIN}`, 8000); await idle();
+        const importiert = posts.filter((x) => x.url === "/api/setups/import");
+        const s = starts();
+        const h = fassungDerVorschau((q) => Object.keys(q).join() === "agent" && q.agent === "fleetbot");
+        const meldungen = await evaluate<string[]>(`[...document.body.children].filter((e) => e.getAttribute('role') === 'status' && e.textContent.trim()).map((e) => e.textContent.trim())`);
+        facts.einzelGegeben = { zeile, zu, importiert, s, h, meldungen };
+        verdicts[C.einzelGegeben] = zu && zeile !== null && !/asks for rights/.test(zeile)
+          && importiert.length === 0 && h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, agent: "fleetbot", label: "Super FleetBot" })
+          && meldungen.length === 0;
+      });
+      await caseOf("hinweis-stapel", async () => {
+        await fresh({ team: true, packsHinweis: true });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="vorlage:lead-with-builders"] .sfstart')`);
+        await wait(`!${WIN}`, 8000); await idle();
+        const kisten = await evaluate<{ hint: { oben: number; unten: number; hoch: number; ganz: boolean } | null; satz: { oben: number; unten: number; hoch: number; ganz: boolean } | null }>(`(() => {
+          const box = (tx) => { const e = [...document.body.children].find((b) => b.getAttribute('role') === 'status' && b.textContent.includes(tx));
+            if (!e) return null; const r = e.getBoundingClientRect();
+            return { oben: r.top, unten: r.bottom, hoch: r.height, ganz: r.height > 0 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5 }; };
+          return { hint: box('The packs did not arrive'), satz: box('asked for rights you have not given') }; })()`);
+        facts.hinweisStapel = kisten;
+        verdicts[C.hinweisStapel] = !!kisten.hint && !!kisten.satz && kisten.hint.hoch > 0 && kisten.satz.hoch > 0
+          && kisten.hint.ganz && kisten.satz.ganz && kisten.satz.unten <= kisten.hint.oben + 0.5;
+      });
+      await caseOf("recht-folgt", async () => {
+        await fresh({ bitte: true });
+        await fenster();
+        await evaluate(`(() => { if (!${WIN}?.querySelector('.sfbereit[data-agent="bitte"]')) ${WIN}?.querySelector('.sfmehr')?.click(); })()`);
+        await idle();
+        await click(`${WIN}?.querySelector('.sfbereit[data-agent="bitte"] .sfstart')`);
+        await wait(`!!${WIN}?.querySelector('.sf.s2 .sfbitte')`, 8000); await idle();
+        // the person chooses a level of their own and does not save it; the granted rights arrive beside it
+        await dazu("rights");
+        await block("rights");
+        await option("rights:lesen");
+        const stufe = await evaluate<string | null>(`${WIN}?.querySelector('select[data-k="rights"]')?.selectedOptions[0]?.textContent ?? null`);
+        await click(`[...(${WIN}?.querySelectorAll('.sfbitte button') ?? [])].find((k) => k.textContent === 'Give these rights')`);
+        await wait(`!${WIN}?.querySelector('.sfbitte')`, 8000); await idle();
+        const chip = await evaluate<string | null>(`${WIN}?.querySelector('.sfdchip[data-dev="rights"]')?.textContent ?? null`);
+        facts.rechtFolgt = { stufe, chip };
+        verdicts[C.rechtFolgt] = stufe === "Looks only" && chip === "+Rights: Looks only · save an agent as its own setup · see every seat that runs in Fleet";
+      });
       await caseOf("agent-speichern", async () => {
         await fresh();
         await fenster();
@@ -2036,6 +2272,18 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         facts.agentOrch = { banner: b, posts: s, expect: kopie };
         verdicts[C.agentRolle] = b.art === "fleet" && kopie !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
           && canon(s[0]!.body) === canon({ cwd: REPO, fassung: kopie, agent: "copy-of-orchestratorin" });
+      });
+      // ...and the copy of the role says what its start carries (Zeile 191): the doors carry its role, so its banner names it
+      await caseOf("kopie-rolle", async () => {
+        await fresh({ kopie: true });
+        await fenster();
+        await mitAgent(KOPIE.id);
+        // the sentence reads the preview's Fassung: Start unblocks only when the reads are in — the banner is re-rendered with them
+        await wait(`${SFGO} && !${SFGO}.disabled`, 6000); await idle();
+        const b = await banner();
+        facts.kopieRolle = b;
+        verdicts[C.kopieRolle] = b.art === "fleet" && b.h3 === "copy of Orchestrator: starts with its role"
+          && b.p.startsWith("It starts with the role „Orchestrator“ and reads its start text. ") && b.p.includes("Copy it to change a block.");
       });
 
       // THE START OF A ROW: the first thing a newcomer presses starts at once, past the agent's page

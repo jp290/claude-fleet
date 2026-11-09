@@ -29,7 +29,9 @@ export type Auftrag =
       // the branch it starts from (POST /api/branches `base`): ⎇+ under a session starts from that session's branch
       base?: string;
       // Fleets Bibliothek für diese Session (server.ts#seatLibraryOn); ohne Angabe entscheidet der Ort
-      bibliothek?: boolean; sitz?: string; wahl?: Record<string, unknown>; agent?: string };
+      bibliothek?: boolean; sitz?: string; wahl?: Record<string, unknown>; agent?: string;
+      // the fassungsHash the window's preview showed: the branch door holds the start and refuses another (409 staleHash), as the open does
+      fassung?: string };
 // `bewegt`: die Antwort des Plans von jetzt (409 staleHash); `gemacht`: der Branch steht schon, nur seine Session startete nicht;
 // `vorhanden`: den Board-Namen trägt in diesem Repo schon ein anderer Branch
 export type Antwort =
@@ -38,6 +40,9 @@ export type Antwort =
 
 const nichtErreichbar = (e: unknown): Antwort => ({ ok: false, fehler: `The server is not reachable: ${e instanceof Error ? e.message : String(e)}` });
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+
+// the branch a refused start made: src/gemachter-branch.ts, a pure module the window imports without loading the client
+export { gemachterBranch, type Gemacht } from "./gemachter-branch";
 
 export async function starte(a: Auftrag): Promise<Antwort> {
   try {
@@ -104,8 +109,13 @@ async function oeffneBranch(a: Extract<Auftrag, { tuer: "branch" }>): Promise<An
     branch = j.branch;
   }
   const r = await post("/api/branches/open", { repo: a.repo, branch, ...(a.aufgabe ? { aufgabe: a.aufgabe } : a.ziel ? { goal: a.ziel } : {}), ...a.dreier, ...(a.rechte ? { rechte: a.rechte } : {}), ...(a.profil ? { profil: a.profil } : {}),
-    ...(a.bibliothek !== undefined ? { bibliothek: a.bibliothek } : {}), ...(a.sitz ? { sitz: a.sitz } : {}), ...a.wahl, ...(a.agent ? { agent: a.agent } : {}) });
+    ...(a.bibliothek !== undefined ? { bibliothek: a.bibliothek } : {}), ...(a.sitz ? { sitz: a.sitz } : {}), ...a.wahl, ...(a.agent ? { agent: a.agent } : {}),
+    ...(a.fassung ? { fassung: a.fassung } : {}) });
   const j = rec(await r.json().catch(() => null));
+  // the start moved since the preview: nothing runs, the branch stands; the window reads the preview again and Start opens only the session
+  if (r.status === 409 && typeof j?.staleHash === "string")
+    return { ok: false, fehler: `„${a.name}“ stands, but its session did not start: the start changed since the preview. The window now shows it as it stands; Start opens the session with that one.`,
+      bewegt: j, gemacht: branch };
   if (!r.ok || typeof j?.slot !== "number")
     return { ok: false, fehler: `„${a.name}“ stands with its points, its session did not start: ${typeof j?.error === "string" ? j.error : `answer ${r.status}`}`, gemacht: branch };
   if (!await revealStartedSlot(j.slot)) return { ok: false, fehler: `The session stands, but slot ${j.slot} did not appear within 5 seconds.` };

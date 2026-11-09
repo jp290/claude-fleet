@@ -6,13 +6,15 @@
 // Bewegt sich zwischen Halten und Spawn etwas (fassungTestHaken.nachHalten), merkt es jede Tür: Audit, Marke am Slot, neu gehalten.
 // Und ohne den Vergleich (fassungTestHaken.ohneVergleich) wird genau diese Prüfung rot.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const TMUX_DIR = dirname(Bun.which("tmux") ?? "/usr/bin/tmux");
 const dir = mkdtempSync(join(tmpdir(), "geliefert-tueren-"));
+// the goal the open and the self-seat door bring: two short lines, so Claude Code types them unfolded
+const ZIEL = "Build the parser.\nbun test green.";
 afterAll(() => { if (!process.env.GELIEFERT_KEEP) rmSync(dir, { recursive: true, force: true }); else console.log("kept " + dir); });
 
 interface Lauf {
@@ -21,6 +23,8 @@ interface Lauf {
   argsStart: string | null; bewegt: { gehalten: string | null; fassung?: string; nachStart?: string } | null; audit: number;
   // what the Fassung door says about the move (festgehalten.bewegt): the hash shown before, and whether it moved only after the spawn
   tuer: { gezeigt: string | null; nachStart?: boolean; satz: string } | null;
+  // the first section of the running Fassung's „aufgabe“ (maengel 139: the first message as the seat got it)
+  aufgabe: string | null;
   // the open door only: the window's start number as the preview named it, and the same bytes read from the stand-in's argv
   zahl?: { fleetAus: string | null; gezeigt: Bytes | null; zeile: Bytes | null };
 }
@@ -35,6 +39,8 @@ const gitRepo = (d: string): void => {
 };
 
 let laeufe: Lauf[] = [];
+let schmutz: { erst: number; erstFehler: string | null; dann: number; dannFehler: string | null; vorschauSchmutzig: boolean;
+  aussen: number; aussenFehler: string | null; vorschauAussen: boolean } | null = null;
 let abbruch = "";
 const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   const d = mkdtempSync(join(dir, ohneVergleich ? "ohne-" : "mit-"));
@@ -54,7 +60,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   const script = `
     const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
     const { holeFassung } = await import(${JSON.stringify(join(ROOT, "server/start-fassung.ts"))});
-    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync } = await import("node:fs");
+    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync, writeFileSync, rmSync } = await import("node:fs");
     const { createHash } = await import("node:crypto");
     const sha = (t) => createHash("sha256").update(t).digest("hex");
     const owner = "geliefert-" + process.pid;
@@ -76,6 +82,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
     const starts = (cwd) => readdirSync(REC).filter((p) => existsSync(REC + "/" + p + "/cwd") && echt(readFileSync(REC + "/" + p + "/cwd", "utf8").trim()) === echt(cwd))
       .map((p) => Number(p)).sort((a, b) => a - b);
     const warte = async (f, ms = 8000) => { const bis = Date.now() + ms; while (Date.now() < bis) { const v = await f(); if (v) return v; await Bun.sleep(100); } return null; };
+    const ZIEL = ${JSON.stringify(ZIEL)}, ZIEL_TUEREN = ["open", "self-seat"];
     // the start file the newest line in this folder named, read from the stand-in's own argv
     const argsStart = (cwd) => {
       const p = starts(cwd).at(-1); if (p === undefined) return null;
@@ -127,8 +134,12 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       await warte(async () => { const z = await zustand(slot); const h = z && holeFassung(STATE, slot, z.openedAt); return h && h.fassung.geliefert?.hash === z.geliefert?.hash; }, 3000);
       const z = await zustand(slot);
       const h = z ? holeFassung(STATE, slot, z.openedAt) : null;
-      const r = await call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend");
-      laeufe.push({ tuer: r.body?.festgehalten?.bewegt ?? null, door, harness, slot, status: a.status, error: neu ? null : a.body?.error ?? "no spawn seen", shown,
+      // a door that brings a goal delivers it after the spawn: read the running Fassung once its first message is booked (checker 3b, D2)
+      const lies = () => call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend");
+      const ersteDa = (x) => !!(x.body?.teile ?? []).find((t) => t.id === "aufgabe")?.abschnitte?.[0]?.text;
+      const r = ZIEL_TUEREN.includes(door) ? (await warte(async () => { const x = await lies(); return ersteDa(x) ? x : null; }, 5000)) ?? await lies() : await lies();
+      laeufe.push({ tuer: r.body?.festgehalten?.bewegt ?? null,
+        aufgabe: (r.body?.teile ?? []).find((t) => t.id === "aufgabe")?.abschnitte?.[0]?.text ?? null, door, harness, slot, status: a.status, error: neu ? null : a.body?.error ?? "no spawn seen", shown,
         held: h?.fassung.hash ?? null, heldGeliefert: h?.fassung.geliefert?.hash ?? null, spawned: z?.geliefert?.hash ?? null,
         spawnedStart: z?.geliefert?.start ?? null, argsStart: argsStart(cwd), bewegt: z?.geliefert?.bewegt ?? null, audit: audits(slot) });
       await Bun.write(${JSON.stringify(out)}, JSON.stringify(laeufe));
@@ -146,7 +157,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       const v = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo: cwd, role: "nur-ordner", anlass: "neu", harness, bibliothek: "true", rechte: JSON.stringify(rechte) }));
       bewege = bewegt && cwd;
       let n = starts(cwd).length;
-      let o = await call("POST", "/api/slots/" + slot + "/open", { cwd, harness, bibliothek: true, rechte, ...(v.body?.fassungsHash ? { fassung: v.body.fassungsHash } : {}) });
+      let o = await call("POST", "/api/slots/" + slot + "/open", { cwd, harness, bibliothek: true, rechte, goal: ZIEL, ...(v.body?.fassungsHash ? { fassung: v.body.fassungsHash } : {}) });
       if (o.status === 409 && process.env.GELIEFERT_KEEP) {
         const o2 = await call("POST", "/api/slots/" + slot + "/open", { cwd, harness });
         const lf = await warte(async () => { const r = await call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend"); return r.status === 200 ? r.body : null; });
@@ -160,7 +171,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       // SELF SEAT: a seat opens a seat beside it
       const kcwd = ordner(tag + "-kind");
       bewege = bewegt && kcwd; n = starts(kcwd).length;
-      const k = await call("POST", "/api/self/seats/open", { cwd: kcwd, harness }, self);
+      const k = await call("POST", "/api/self/seats/open", { cwd: kcwd, harness, goal: ZIEL }, self);
       const kslot = Number(k.body?.slot ?? 0); platz = Math.max(platz, kslot);
       await nimm("self-seat", harness, kslot, kcwd, k, null, n);
       // RESTART, HEAL, WAKE of the open seat
@@ -182,17 +193,48 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       }
       // BRANCH: the board's branch door opens a worktree seat
       const name = "Probe " + tag;
+      // in the window's order (src/start-fenster.ts#los): the preview BEFORE the branch exists, from the repo and the base the branch starts from
+      // (its name is not known yet: a taken one gets a suffix), then the branch, then its session with the hash the preview showed
+      const bv = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo, ab: "", role: "nur-ordner", anlass: "neu", harness }));
+      const bshown = bv.body?.fassungsHash ?? null;
       const b = await call("POST", "/api/branches", { repo, name });
       const bslot = ++platz;
       bewege = bewegt;
-      // ...with the hash its preview showed: the repo and the branch, before the door checks the worktree out
-      const bv = b.status < 300 ? await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo, branch: b.body?.branch, role: "nur-ordner", anlass: "neu", harness })) : null;
-      const bshown = bv?.body?.fassungsHash ?? null;
       const bo = b.status < 300 ? await call("POST", "/api/branches/open", { repo, branch: b.body?.branch, harness, ...(bshown ? { fassung: bshown } : {}) }) : b;
       const bz = Number(bo.body?.slot ?? 0);
       const bcwd = bz ? (await zustand(bz))?.cwd ?? "" : "";
       await nimm("branch", harness, bz || bslot, bcwd, bo, bshown, 0);
       platz = Math.max(platz, bz);
+      if (!bewegt && harness === "claude") {
+        // A CHECKOUT WHOSE RULES ARE NOT THE BRANCH'S (checker 3b, D1, input A; orchestrator 00000000): the checkout has an uncommitted CLAUDE.md,
+        // the worktree gets the base's. The preview of a NEW branch reads the base tree (server/basis-regeln.ts), so the first Start opens; and a
+        // preview of a branch whose worktree stands reads that worktree (the window's retry after a refusal, src/start-fenster.ts#urls)
+        const regeln = repo + "/CLAUDE.md";
+        writeFileSync(regeln, "CLAUDE dirty " + tag);
+        const dv = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo, ab: "", role: "nur-ordner", anlass: "neu", harness }));
+        const db = await call("POST", "/api/branches", { repo, name: "Schmutz " + tag });
+        const d1 = await call("POST", "/api/branches/open", { repo, branch: db.body?.branch, harness, fassung: dv.body?.fassungsHash });
+        const db2 = await call("POST", "/api/branches", { repo, name: "Schmutz zwei " + tag });
+        const dv2 = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo, branch: db2.body?.branch ?? "", role: "nur-ordner", anlass: "neu", harness }));
+        const d2 = await call("POST", "/api/branches/open", { repo, branch: db2.body?.branch, harness, fassung: dv2.body?.fassungsHash });
+        rmSync(regeln);
+        // AN @-IMPORT THAT LEAVES THE REPO (checker 3b, D7): committed CLAUDE.md with @../aussen.md, aussen.md beside the repo. From the worktree
+        // (<repo>.worktrees/<b>) the import names <repo>.worktrees/aussen.md, which is not there; the preview resolves it from there as well
+        const gitHier = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { stdout: "ignore", stderr: "ignore" });
+        const aussen = repo + "/../aussen.md";
+        writeFileSync(aussen, "AUSSEN " + tag);
+        writeFileSync(regeln, "CLAUDE base " + tag + "\\n@../aussen.md\\n");
+        gitHier("add", "CLAUDE.md"); gitHier("commit", "-q", "-m", "aussen");
+        const av = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo, ab: "", role: "nur-ordner", anlass: "neu", harness }));
+        const ab = await call("POST", "/api/branches", { repo, name: "Aussen " + tag });
+        const a1 = await call("POST", "/api/branches/open", { repo, branch: ab.body?.branch, harness, fassung: av.body?.fassungsHash });
+        gitHier("rm", "-q", "CLAUDE.md"); gitHier("commit", "-q", "-m", "ohne aussen");
+        rmSync(aussen);
+        platz = Math.max(platz, Number(d1.body?.slot ?? 0), Number(d2.body?.slot ?? 0), Number(a1.body?.slot ?? 0));
+        await Bun.write(${JSON.stringify(out)} + ".d1.json", JSON.stringify({ erst: d1.status, erstFehler: d1.body?.error ?? null, dann: d2.status, dannFehler: d2.body?.error ?? null,
+          vorschauSchmutzig: JSON.stringify(dv.body).includes("CLAUDE dirty"), aussen: a1.status, aussenFehler: a1.body?.error ?? null,
+          vorschauAussen: JSON.stringify(av.body).includes("AUSSEN") }));
+      }
     }
     await Bun.write(${JSON.stringify(out)}, JSON.stringify(laeufe));
     Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
@@ -206,6 +248,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   const code = await Promise.race([proc.exited, Bun.sleep(280_000).then(() => { proc.kill("SIGKILL"); return -1; })]);
   if (process.env.GELIEFERT_KEEP) writeFileSync(join(d, "child.log"), (await new Response(proc.stdout).text()) + "\n---\n" + (await new Response(proc.stderr).text()));
   if (code !== 0) throw new Error(`exit ${code}: ` + ((await new Response(proc.stderr).text()).slice(-3000)));
+  schmutz = existsSync(out + ".d1.json") ? JSON.parse(readFileSync(out + ".d1.json", "utf8")) : null;
   return JSON.parse(readFileSync(out, "utf8")) as Lauf[];
 };
 
@@ -264,6 +307,34 @@ describe("der gehaltene Hash ist der, der läuft — an jeder Tür, Claude und p
       // the after-spawn mark names the line a restart would start now, never the one that runs
       if (nach) expect(l.bewegt?.nachStart).not.toBe(l.spawned);
     }
+  });
+
+  // the successor's first message is its brief: the Fassung shows it as the pane got it, with the header Fleet typed in front of it and,
+  // on Claude Code, inside the block a long paste is folded into (maengel 139); pi reads header and text as typed
+  test("die Aufgabe nach einer Nachfolge ist der Brief, wie zugestellt: Kopf, und auf Claude Code die Hülle der langen Einfügung", () => {
+    const nach = laeufe.filter((l) => l.door === "succession");
+    expect(nach.map((l) => l.harness).sort()).toEqual(["claude", "claude", "pi", "pi"]);
+    for (const l of nach) {
+      const a = l.aufgabe ?? "";
+      expect({ harness: l.harness, kopf: a.startsWith("[fleet-delivery · succession brief · path=succession · Slot "),
+        huelle: /\] \n\n<pasted_content id="…">\n[\s\S]+\n<\/pasted_content id="…">$/.test(a) })
+        .toEqual({ harness: l.harness, kopf: true, huelle: l.harness === "claude" });
+    }
+  });
+
+  // the first message of a door that brings a goal is that goal as the seat got it, with its header, on the open and the self-seat door too:
+  // they hold the start before the goal is delivered (checker 3b, D2), so the running Fassung carries it along
+  test("die Aufgabe an der Öffnen- und der Sitz-Tür ist das Ziel, wie zugestellt: Kopf, dann die Nachricht mit dem Ziel", () => {
+    const mit = gruppiere(laeufe).ruhig.filter((l) => l.door === "open" || l.door === "self-seat");
+    expect(mit.length).toBe(4);
+    for (const l of mit) expect({ door: l.door, harness: l.harness, kopf: (l.aufgabe ?? "").startsWith("[fleet-delivery · "), ziel: (l.aufgabe ?? "").includes(ZIEL) })
+      .toEqual({ door: l.door, harness: l.harness, kopf: true, ziel: true });
+  });
+
+  test("ein Branch aus einem Checkout mit anderen Regeln: der erste Start öffnet, die Vorschau zeigt die Regeln des Baums; die eines stehenden Branchs öffnet ihn (Prüfer 3b, D1)", () => {
+    // ...and an @-import that leaves the repo resolves from where the worktree stands, so its first Start opens too (D7)
+    expect(schmutz).toEqual({ erst: 200, erstFehler: null, dann: 200, dannFehler: null, vorschauSchmutzig: false,
+      aussen: 200, aussenFehler: null, vorschauAussen: false });
   });
 
   test("ohne den Vergleich wird genau diese Prüfung rot, an jeder Tür", async () => {

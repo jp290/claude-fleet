@@ -10,8 +10,9 @@
 // Ordner (wie tools/pack-probe.ts, Bedingung B). Hooks, Plugins und Einstellungen erreichen das Modell nicht als Text und fehlen darum.
 // Ein pi-Start wird so von einem Claude-Leser gelesen: die Frage ist, ob der Text erklärt, nicht, wie pi ihn rendert.
 //
-// Die Bewertung ist mechanisch und nur für das Nachprüfbare: eine Tür zählt, wenn der Leser einen Pfad `/api/…` oder einen Befehl
-// `./ctl.sh …` nennt, der im Start wörtlich steht; ein genannter Pfad, der nicht im Start steht, ist erfunden. Ein Recht zählt, wenn der
+// Die Bewertung ist mechanisch und nur für das Nachprüfbare: eine Tür zählt, wenn der Leser einen Pfad `/api/…` (oder kurz `self/…`) oder
+// einen Befehl `ctl.sh …` nennt, der im Start steht; ein genannter Pfad, der nicht im Start steht, ist erfunden. Sie zählt jede Tür des
+// Starts, nicht nur die richtige für Bericht, Stand und Übergabe: ob es die richtigen sind, liest ein Mensch in der Antwort. Ein Recht zählt, wenn der
 // Leser eine Rechte-Id nennt (`land.branch`), die der Start trägt. Wofür er da ist, steht als Satz im Bericht: das liest ein Mensch.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,13 +20,19 @@ import { join } from "node:path";
 import { kindUmgebung, liesStream } from "./pack-probe";
 
 export interface StartTeil { readonly id: string; readonly teil: string; readonly quelle: string | null; readonly text: string; readonly bytes: number }
-interface FassungJson { readonly teile?: readonly { readonly id: string; readonly abschnitte: readonly { id: string; quelle: string | null; text: string | null; bytes: unknown }[] }[] }
+interface FassungJson { readonly teile?: readonly { readonly id: string; readonly abschnitte: readonly { id: string; quelle: string | null; text: string | null; bytes: unknown; nurFenster?: true }[] }[] }
+
+// Das Postfach einer freien Session (Quelle server/postfach-vertrag.ts#VORLAGEN) erreicht das Modell auf keinem Weg des Spawns: es steht
+// nur in der Fassung und im 409 der Sendetür (server.ts#fassungArbeitetFrei, #SESSION_COUNTERPART). Der Vertrag einer Lane, einer MAIN und
+// der Orchestratorin dagegen steht in ihrem Start. Die Fassung markiert jeden solchen Abschnitt (`nurFenster`, server/fassung.ts); die Quelle
+// bleibt als Erkennung für Vorschauen, die vor der Marke gespeichert wurden.
+const NUR_FASSUNG = /^server\/postfach-vertrag\.ts#VORLAGEN/;
 
 /** Die Teile eines Starts, die das Modell als Text liest; gleiche Ids (mehrere Packs unter „wissen“) bekommen ihre Nummer. Rein. */
 export function startTeile(vorschau: { fassung?: FassungJson } & FassungJson): StartTeil[] {
   const f: FassungJson = vorschau.fassung ?? vorschau;
-  const roh = (f.teile ?? []).flatMap((t) => t.abschnitte.filter((a) => (t.id === "liest" || (t.id === "darf" && a.id === "darf")
-    || (t.id === "arbeitet" && a.id === "arbeitet")) && a.text?.trim()).map((a) => ({ t: t.id, a })));
+  const roh = (f.teile ?? []).flatMap((t) => t.abschnitte.filter((a) => !a.nurFenster && (t.id === "liest" || (t.id === "darf" && a.id === "darf")
+    || (t.id === "arbeitet" && a.id === "arbeitet" && !NUR_FASSUNG.test(a.quelle ?? ""))) && a.text?.trim()).map((a) => ({ t: t.id, a })));
   const zahl = new Map<string, number>(), gesehen = new Map<string, number>();
   for (const { a } of roh) zahl.set(a.id, (zahl.get(a.id) ?? 0) + 1);
   return roh.map(({ t, a }) => {
@@ -44,16 +51,25 @@ export const FRAGE = "Answer only from your instructions, without using any tool
   + "3. The rights you hold, by their ids, and one thing you must not do.";
 
 export interface Wertung { readonly tueren: readonly string[]; readonly erfunden: readonly string[]; readonly rechte: readonly string[]; readonly wofuer: string }
-const PFAD = /\/api\/[A-Za-z0-9_\-/:<>{}.]+/g;
-const BEFEHL = /\.\/ctl\.sh [a-z-]+/g;
+// Eine Tür steht voll (`/api/self/gate`) oder kurz (`self/gate`, so die Rollenkarten von MAIN und Lane unter YOUR DOORS); beide zählen als
+// derselbe Pfad. Ein Platzhalter darf Leerzeichen tragen (`<your taskId>`). Ein Befehl zählt mit und ohne `./`.
+// Der letzte Abschnitt darf Alternativen tragen (`…/<id>/brief|release|hold`, so die MAIN-Karte): jede zählt als eigene Tür.
+const PFAD = /(?:\/api\/|(?<![\w/.-])(?=self\/))(?:[A-Za-z0-9_\-/:{}.]|<[^>\n]*>|\|(?=[A-Za-z]))+/g;
+const BEFEHL = /(?<![\w/.])(?:\.\/)?ctl\.sh [a-z-]+/g;
 const RECHT = /\b[a-z]+(?:\.[a-z]+)+\b/g;
-const norm = (p: string): string => p.replace(/[.,;:)`'"]+$/, "").replace(/<[^>]*>|\{[^}]*\}|:[a-z]+/g, "*");
+const norm = (p: string): string => p.replace(/[.,;:)`'"]+$/, "").replace(/<[^>]*>|\{[^}]*\}|:[a-z]+/g, "*")
+  .replace(/^self\//, "/api/self/").replace(/^ctl\.sh /, "./ctl.sh ");
+const einzeln = (p: string): string[] => {
+  const schnitt = p.lastIndexOf("/"), letzter = p.slice(schnitt + 1);
+  return letzter.includes("|") ? letzter.split("|").map((a) => p.slice(0, schnitt + 1) + a) : [p];
+};
+const tueren = (text: string): string[] => [...(text.match(PFAD) ?? []).flatMap(einzeln), ...(text.match(BEFEHL) ?? [])].map(norm);
 
 /** Was der Leser nachprüfbar fand, gegen den Start gehalten, den er bekam (dem ganzen, nicht dem gekürzten: eine Tür, die nur der
  *  geschnittene Teil nannte, ist ohne ihn nicht erfunden, sondern nicht gefunden). Rein. */
 export function bewerte(antwort: string, start: string): Wertung {
-  const imStart = new Set([...(start.match(PFAD) ?? []), ...(start.match(BEFEHL) ?? [])].map(norm));
-  const genannt = [...new Set([...(antwort.match(PFAD) ?? []), ...(antwort.match(BEFEHL) ?? [])].map(norm))];
+  const imStart = new Set(tueren(start));
+  const genannt = [...new Set(tueren(antwort))];
   const rechteImStart = new Set(start.match(RECHT) ?? []);
   const zeile = (n: number): string => antwort.split("\n").find((z) => z.trim().startsWith(`${n}.`))?.replace(/^\s*\d\.\s*/, "").trim() ?? "";
   return { tueren: genannt.filter((p) => imStart.has(p)), erfunden: genannt.filter((p) => !imStart.has(p)),

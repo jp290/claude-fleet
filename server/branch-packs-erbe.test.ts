@@ -66,7 +66,10 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
 
     // das Kind von P liest den Start-Block und P wörtlich, Q nicht
     expect(sP).toContain(SEAT_START_HEAD);
-    for (const id of P) expect(sP).toContain(`--- ${id} `);
+    // ...auf Claude Code kommt building-an-agent als Skill (sitz-wissen.ts#SKILL_AUF_CLAUDE), who-it-is-for wörtlich im Start
+    expect(sP).toContain("--- who-it-is-for ");
+    expect(sP).not.toContain("--- building-an-agent ");
+    expect(sP).toMatch(/As skills: [^\n]*building-an-agent/);
     for (const id of Q) expect(sP).not.toContain(id);
     // das Kind von Q liest Q (als Skill-Zeile), P nicht
     expect(sQ).toContain(SEAT_START_HEAD);

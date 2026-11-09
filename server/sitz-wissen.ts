@@ -65,8 +65,15 @@ export const SEAT_BOX: Readonly<Record<string, string>> = {
     + "and every call saved saves a read of the whole context (cost check 23.10.).",
   // Owner 25.10. über Slot 16: „[Zitat entfernt]“
   "building-an-agent": "Every session can build its successor with its user. As a skill, Haiku 5.5 did not call it even at the "
-    + "right moment and wrote the request into Claude Code's memory instead of passing it on through the self door (probe 25.10.).",
+    + "right moment and wrote the request into Claude Code's memory instead of passing it on through the self door (probe 25.10.). "
+    + "On Claude Code it comes as a skill: with the succession line that names the bodies and the moment, the skill acts as well as "
+    + "the box (docs/packs/proben/building-an-agent.md, 8.11.), and every condition of that probe had the line; pi was not probed, "
+    + "so there it stays in the start, as it does on Claude Code in a start without the line. Codex reads no library at all.",
 };
+// WAS AUF CLAUDE CODE ALS SKILL KOMMT, OBWOHL ES IN DER BOX STEHT (Orchestratorin 00000000: das Ja des Owners galt je Harness): die Probe
+// erreichte nur Claude Code und gab jeder Bedingung die Nachfolge-Zeile, also zieht ein Pack nur in einem Start in die Skills, der beides ist
+// (SeatKnowledge.skillsAufClaude); sonst bleibt er wörtlich im Start (Prüferin 3c, D1/D2: ohne die Zeile ist es der Fehlschlag vom 25.10.).
+export const SKILL_AUF_CLAUDE: ReadonlySet<string> = new Set(["building-an-agent"]);
 
 const SEAT_MODE: ContextPackMode = "mutating";
 // what a seat honestly has: it reads tracked text through the borrow door, and git where it works
@@ -115,16 +122,20 @@ export const geaendertZeile = (pack: Pick<SeatPack, "geaendertVon">): string => 
 
 export interface SeatKnowledge {
   readonly tree: SeatTree;
+  /** dieser Start ist einer auf Claude Code und nennt die Türen zur Nachfolge (tuer-rechte.ts#NACHFOLGE_ZEILE), server.ts#seatStartFor:
+   *  nur dann zieht SKILL_AUF_CLAUDE einen Pack in die Skills. Fehlt es (eine Datei, ein Export, ein anderer Harness), bleibt die Box. */
+  readonly skillsAufClaude?: boolean;
   /** Fleets Baum und sein Kopf, aus dem die Packs kommen */
   readonly repoRoot: string;
   readonly head: string;
   readonly packs: readonly SeatPack[];
 }
 
-const isBox = (pack: SeatPack): boolean => pack.weg ? pack.weg === "start" : pack.id in SEAT_BOX;
+const isBox = (k: SeatKnowledge, pack: SeatPack): boolean => pack.weg ? pack.weg === "start"
+  : pack.id in SEAT_BOX && !(SKILL_AUF_CLAUDE.has(pack.id) && k.skillsAufClaude === true);
 // ein Pack ohne lesbaren Text kommt weder in den Start noch als Skill: ein leerer Text wäre eine falsche Zusage
-const boxOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => isBox(pack) && pack.text !== null);
-const skillsOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => !isBox(pack) && pack.text !== null && pack.useWhen);
+const boxOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => isBox(k, pack) && pack.text !== null);
+const skillsOf = (k: SeatKnowledge): SeatPack[] => k.packs.filter((pack) => !isBox(k, pack) && pack.text !== null && pack.useWhen);
 /** WAS EIN START WIRKLICH TRÄGT (fix-4): die Ids, die im Start-Block stehen oder als Skill-Datei geschrieben werden — ein Skill zählt als
  *  getragen; ein Pack ohne lesbaren Text trägt er nicht. Die Regel der persönlichen Packs liest daraus (server.ts#startDesSitzes). Rein. */
 export const getragenImStart = (k: SeatKnowledge): string[] => [...boxOf(k), ...skillsOf(k)].map((pack) => pack.id);
@@ -224,7 +235,7 @@ const ersterAbsatz = (text: string): string | null => {
 export function seatKatalog(k: SeatKnowledge): KatalogPack[] {
   return [...boxOf(k), ...skillsOf(k)].filter((pack) => !pack.privat && !pack.mitgereist).map((pack) => ({
     id: pack.id, titel: pack.text!.match(/^#\s+(.+?)\s*$/m)?.[1] ?? pack.id, useWhen: pack.useWhen,
-    bytes: new TextEncoder().encode(pack.text!).length, weg: isBox(pack) ? "start" as const : "skill" as const,
+    bytes: new TextEncoder().encode(pack.text!).length, weg: isBox(k, pack) ? "start" as const : "skill" as const,
     konzept: pack.sources.some((source) => source.path.startsWith("docs/start/")),
     werkzeug: pack.sources.some((source) => source.path.startsWith("docs/skills/")), satz: ersterAbsatz(pack.text!) }));
 }

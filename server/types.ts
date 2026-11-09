@@ -2302,6 +2302,8 @@ interface Slot {
   startCompact: SlotStartCompact | null;
   // what the newest spawn handed over (SlotGeliefert above); null = not recorded for this occupation
   geliefert: SlotGeliefert | null;
+  // the first deliveries of this occupation as typed: header and pasted text (server/erste-zustellung.ts, maengel 139); absent = none booked
+  zustellungen?: import("./erste-zustellung").SlotZustellungen | null;
   // the stand reminder's once-per-stand memory (LaneStandNudged above); null = nothing fired yet
   laneStandNudged: LaneStandNudged | null;
   // the plan this occupation was started with (SlotPlan above); null = started without one

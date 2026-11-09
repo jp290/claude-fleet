@@ -49,6 +49,9 @@ export interface FassungAbschnittEingang {
   readonly hashText?: string;
   /** nur ein Pack unter „Wissen“: ob er eine Probe hat (docs/packs/proben/<id>.md, Owner, Zeile D). Anzeige wie `grund`: der Hash zählt sie nicht */
   readonly beleg?: PackBeleg;
+  /** NUR IM FENSTER (Orchestratorin 00000000): kein Spawn-Weg gibt diesen Text dem Modell; die Fassung zeigt ihn, damit die Person sieht, was
+   *  Fleet prüft, und die Leserprobe (tools/start-probe.ts) liest ihn nicht. Anzeige wie `beleg`: der Hash zählt sie nicht */
+  readonly nurFenster?: true;
 }
 export type PackBeleg = "proven" | "unproven";
 
@@ -65,6 +68,9 @@ export interface FassungAbschnitt {
   readonly eigentum?: "owner";
   readonly hashText?: string;
   readonly beleg?: PackBeleg;
+  /** NUR IM FENSTER (Orchestratorin 00000000): kein Spawn-Weg gibt diesen Text dem Modell; die Fassung zeigt ihn, damit die Person sieht, was
+   *  Fleet prüft, und die Leserprobe (tools/start-probe.ts) liest ihn nicht. Anzeige wie `beleg`: der Hash zählt sie nicht */
+  readonly nurFenster?: true;
 }
 
 export interface FassungTeil {
@@ -131,6 +137,7 @@ function normalisiere(a: FassungAbschnittEingang): FassungAbschnitt {
   const text = typeof a.text === "string" ? a.text : null;
   const bytes = a.bytes ?? (text !== null ? byteLength(text) : "unknown");
   const notizbuch = { ...(a.notizbuch ? { notizbuch: a.notizbuch } : {}), ...(a.eigentum ? { eigentum: a.eigentum } : {}), ...(a.beleg ? { beleg: a.beleg } : {}),
+    ...(a.nurFenster ? { nurFenster: true as const } : {}),
     ...(text !== null && a.hashText !== undefined && a.hashText !== text ? { hashText: a.hashText } : {}) };
   // Eine fehlende Quelle bleibt ein Abschnitt: unknown, Grund, nie leer.
   if (text === null)

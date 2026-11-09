@@ -13,6 +13,7 @@ import { agentVon, agentWort, effortVon, harnessOptionen, modelleVon, standardAg
 import { modelLabel, modelName } from "./modelname";
 import type { Answer } from "./founding";
 import type { Antwort } from "./start-tuer";
+import { gemachterBranch, type Gemacht } from "./gemachter-branch";
 import type { DirInfoResp } from "./client";
 import { morph } from "./dom-morph";
 import { mdInto } from "./md";
@@ -62,6 +63,9 @@ export interface FensterStand {
   // shows the proposal; kept across redraws, which would otherwise put the proposal back); „Delete…“ asked once
   brief: boolean; speichern: boolean; nameEntwurf: string | null; loeschen: boolean;
   letzte: { a: Answer; n: Answer } | null; busy: boolean; fehler: string | null;
+  // a branch this window made whose session did not start (the shown hash moved, or the open failed): the next Start opens only its session,
+  // since making it again would answer that the name is taken. Bound to the board name it was made under
+  gemacht: Gemacht | null;
   // „Share…“ shows what travels before the file is made; a dropped file shows what it starts and asks before it is written
   teilen: TeilenStand | null; einfuhr: EinfuhrStand | null;
 }
@@ -71,7 +75,7 @@ export interface VorlageZeile { id: string; name: string; satz: string; marke: s
   erbittet?: string[] }
 export const fensterStand0 = (): FensterStand => ({ schritt: 1, wechsel: false, liste: "agenten", agenten: new Map(), vorlagen: null, alle: false, startet: null, ordnerOffen: false, agent: null, name: "",
   wahl: normal(), basis: normal(), fremd: [], offen: null, falten: new Set(), roh: new Set(), nur: false, heiss: null, blitz: false, brief: false,
-  speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null, teilen: null, einfuhr: null });
+  speichern: false, nameEntwurf: null, loeschen: false, letzte: null, busy: false, fehler: null, gemacht: null, teilen: null, einfuhr: null });
 
 const KB = (b: number): string => b < 1000 ? `${b} B` : `${(b / 1000).toFixed(1)} kB`;
 const mehrzahl = (n: number, eins: string, mehr = `${eins}s`): string => `${n} ${n === 1 ? eins : mehr}`;
@@ -292,7 +296,10 @@ function urls(s: St): { n: string; a: string } | null {
   const z = s.sitz, n = planUrl(s.repo, "nur-ordner", {}), rolle = rolleVon(z.agent);
   if (rolle) return { n, a: planUrl(s.repo, rolle, {}) };
   // ...on its own branch it reads the mode as its worktree will: the branch it starts from, not this checkout's files (server.ts#modusImBranch)
-  const ab: Record<string, string> = z.wahl.branch !== null ? { ab: abzweig(s)?.branch ?? "" } : {};
+  // ...and once a refused start made the branch, the preview reads that branch where its worktree stands (checker 3b, D1): the hash the next
+  // Start sends is then the one its session gets, not again the checkout's
+  const gemacht = z.wahl.branch !== null ? gemachterBranch(z.gemacht, s.repo, z.wahl.branch.trim()) : undefined;
+  const ab: Record<string, string> = z.wahl.branch === null ? {} : gemacht ? { branch: gemacht } : { ab: abzweig(s)?.branch ?? "" };
   const q = new URLSearchParams(alsAgent(z) ? { agent: z.agent!.id, ...ab } : { ...vorschau(z.wahl), ...herkunft(z), ...ab }).toString();
   return { n, a: q ? `${n}&${q}` : n };
 }
@@ -375,7 +382,7 @@ function spalteRepos(s: St): HTMLElement {
       : [i.branch ?? (i.last ? "no branch" : "no commit yet"), i.dirty ? mehrzahl(i.dirty, "open change") : "clean", ...(r.sessions ? [`${mehrzahl(r.sessions, "session")} running`] : []),
         ...(i.last ? [vor(i.last.ts)] : [])].join(" · ");
     const b = knopf(`sfrepo${r.repo === s.repo ? " sel" : ""}`, [], () => {
-      if (s.repo !== r.repo) { s.repo = r.repo; z.liste = "agenten"; }
+      if (s.repo !== r.repo) { s.repo = r.repo; z.liste = "agenten"; z.gemacht = null; }
       z.ordnerOffen = false;
       if (z.schritt === 2) zurueck(s); else render();
     }, tilde(r.repo));
@@ -1749,8 +1756,12 @@ async function los(s: St): Promise<void> {
   const dreierWahl = ganz ? {} : dreier(w);
   const agent = ganz ? { agent: z.agent!.id } : {};
   const slot = freierPlatz(s);
+  // a branch start carries the hash its preview showed, as the open does (the preview reads the branch's base, server.ts#modusImBranch; the branch's
+  // name does not enter the hash, measured in server/geliefert-tueren.test.ts); a role's start does not, as below
+  const name = w.branch?.trim() ?? "", gemacht = gemachterBranch(z.gemacht, s.repo, name);
   const r: Antwort = w.branch !== null
-    ? await starte({ tuer: "branch", repo: s.repo, name: w.branch.trim(), punkte: [], ziel, dreier: dreierWahl, wahl, ...agent, ...(abzweig(s)?.branch ? { base: abzweig(s)!.branch! } : {}) })
+    ? await starte({ tuer: "branch", repo: s.repo, name, punkte: [], ziel, dreier: dreierWahl, wahl, ...agent, ...(abzweig(s)?.branch ? { base: abzweig(s)!.branch! } : {}),
+      ...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {}), ...(gemacht ? { gemacht } : {}) })
     : slot === null ? { ok: false, fehler: "No free slot in the bar." }
     : await starte({ tuer: "open", cwd: s.repo, slot, dreier: dreierWahl, plan: a.start.startbar ? { hash: a.plan.planHash, role: rolle ?? "nur-ordner" } : null,
       // a role's door writes its label and card itself: its Fassung is not the preview's of its plan, so it carries no hash to check
@@ -1760,12 +1771,14 @@ async function los(s: St): Promise<void> {
   if (S !== s) return;
   z.busy = false;
   if (r.ok) {
+    z.gemacht = null;
     s.shell.close();
     zeigeSlot(r.slot);
     if (r.hinweis) meldung(`The session is on slot ${r.slot}. ${r.hinweis}`);
     return;
   }
   z.fehler = r.fehler;
+  z.gemacht = w.branch !== null && r.gemacht ? { repo: s.repo, name, branch: r.gemacht } : z.gemacht;
   if (r.bewegt) s.plaene.clear();
   render();
 }

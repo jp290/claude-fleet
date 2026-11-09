@@ -130,10 +130,32 @@ export function rechteAnsicht(rechte: Rechte | null | undefined, rollen: readonl
   return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" && !FLEET_LESEZAUN.has(harness) };
 }
 
-// Die Zeilen des Startbriefs. Die erste nennt jedes wirksame Recht mit seiner Bedeutung, nicht nur seine Id; setzt der Start die
-// vier Schalter, folgt ihre Stufe als eigener Satz; die letzte sagt, wo Fleet keinen Zaun setzt. Alles ist Text, keine Prüfung:
-// geprüft wird an der Tür.
-export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string, rolle: RolleBundel | null = null): string[] {
+// DIE TÜR, MIT DER EIN SITZ OHNE STEHENDE ROLLE BERICHTET (Schritt 3, Leserprobe 08.11.; Orchestratorin 00000000, 00000000): sein gelieferter
+// Start nannte sie nirgends — die Regeln des Postfachs stehen nur in der Fassung und im 409 der Sendetür, die Tür selbst nur in Skills —,
+// also fand ein Leser der Prüferin aus „Lead with builders“, die „Report to whoever opened you“ liest, keine. Sie geht mit der Rechte-Zeile,
+// denn die ist, was Fleet einem solchen Sitz wirklich übergibt (server.ts#serverRechteZeile); Lane, MAIN und Orchestratorin nennen ihre
+// Türen in ihrem eigenen Vertrag. Sie nennt, WEM er berichtet: dem Sitz, der ihn öffnete (sein Slot steht beim Öffnen fest, Slot.openedBy),
+// sonst der Person in seiner Pane, und über das Postfach erreicht er die Orchestratorin. Nur ein Sitz, der jemanden hat, bekommt sie
+// (PostfachWem); der eigene Agent der Person, von Hand gestartet, bekommt keine.
+export interface PostfachWem { readonly oeffner: number | null }
+export function postfachZeile(wem: PostfachWem): string {
+  const an = wem.oeffner !== null
+    ? `you report to the seat that opened you, slot ${wem.oeffner}: {"to": {"kind": "session", "slot": ${wem.oeffner}}`
+    : `you report to the person in your pane; through the mailbox you reach the Orchestrator: {"to": {"kind": "role", "role": "orchestrator"}`;
+  return `FLEET MAILBOX: ${an}, "idempotencyKey": "<one per message>", "payload": {"kind": "text", "text": "…"}} with POST /api/self/messages at $FLEET_SELF_URL with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN), never the token itself in a command; read yours with GET /api/self/messages?unread=1. A refusal names whom else you may write.`;
+}
+// ...und die Türen, mit denen er seiner Nachfolgerin sein Setup gibt und übergibt, dieselben, die docs/packs/building-an-agent.md erklärt:
+// kommt der Pack nur als Skill, verlor ein Leser ohne diese Zeile handover und succeed, mit ihr fand er alle vier (Leserprobe 08.11.,
+// Orchestratorin 00000000: „only if a rerun with the pack as skill-only then loses no doors“).
+// Mit den Bodies und dem Moment (Handlungsprobe 8.11., docs/packs/proben/building-an-agent.md, A2): mit der Zeile davor schrieben ein Leser
+// ohne Pack und einer mit Skill je 0 von 3 einen Body, den die Tür annimmt, und 8 von 9 starteten die Nachfolgerin im selben Zug; mit dieser je 3 von 3, keiner.
+export const NACHFOLGE_ZEILE = 'FLEET SUCCESSION: what your successor should do differently goes into its setup: POST /api/self/einrichten {"purpose": "<sentences>", "packs": ["<ids>"]}, and a how-to of your own first with POST /api/self/packs {"id": "<kebab-id>", "useWhen": "<one line: when to read it>", "text": "# <title>\\n…"}. Write your handover with POST /api/self/handover {"intent": "<text>"}; start your successor with POST /api/self/succeed only when your work is at a good point, never in the middle of a request.';
+
+// Die Zeilen des Startbriefs. Die erste nennt jedes wirksame Recht mit seiner Bedeutung, nicht nur seine Id; ein Sitz ohne stehende Rolle
+// mit jemandem zum Schreiben (`postfach`) liest darunter seine Sendetür und seine Türen zur Nachfolge; setzt der Start die vier Schalter, folgt ihre Stufe als eigener Satz; die letzte sagt, wo
+// Fleet keinen Zaun setzt. Alles ist Text, keine Prüfung: geprüft wird an der Tür.
+export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], harness: string, rolle: RolleBundel | null = null,
+  postfach: PostfachWem | null = null): string[] {
   const view = rechteAnsicht(rechte, rollen, harness, rolle);
   // owner.bot steht nicht darin: die Marke ist die Seite des Owners, kein Recht, das der Sitz benutzt, und was er liest, ändert sie nicht
   const liest = view.effective.filter((id) => id !== "owner.bot");
@@ -151,5 +173,5 @@ export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly
     : view.noFence
     ? `FLEET SETS NO HARNESS FENCE for this seat: ${harness} applies its own rules; only the server rights above are checked at Fleet's doors.`
     : "FLEET'S FENCE: the four start switches are Claude Code permission rules, not server checks; file edits and shell commands beyond them are held only by Claude Code. The owner's key bypasses them.";
-  return [rightsLine, ...schalter, fence];
+  return [rightsLine, ...(postfach ? [postfachZeile(postfach), NACHFOLGE_ZEILE] : []), ...schalter, fence];
 }

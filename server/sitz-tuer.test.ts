@@ -118,11 +118,26 @@ describe("ein Fremder importiert die Datei, und beide Sitze starten mit dem Setu
     expect(start.args[start.args.indexOf("--model") + 1]).toBe(roh("finder").profil.modell);
   }, 90_000);
 
+  // DIE VORSCHAU DESSELBEN SITZES ist die mit dem Pass seiner Öffnerin (5e703b002, Mangel 189): der Prover öffnet ihn, also berichtet er dem Prover
+  // (tuer-rechte.ts#postfachZeile nennt seinen Slot). Ohne Pass zeigt die Vorschau den Start aus dem Fenster, der der Person in seiner Pane berichtet.
   test("der Finder läuft mit dem Hash, den die Vorschau desselben Sitzes zeigt, und seine Aufgabe ist sein Brief", async () => {
-    const [laufend, gezeigt] = await life(f, [get(`/api/slots/${finderSlot}/fassung?anlass=laufend`), plan(finderCwd, `${KID}/finder`)]);
+    const [laufend, gezeigt] = await life(f, [get(`/api/slots/${finderSlot}/fassung?anlass=laufend`),
+      { ...plan(finderCwd, `${KID}/finder`), self: String(recordOf(f, 3).selfToken) }]);
     expect([laufend?.status, gezeigt?.status]).toEqual([200, 200]);
     expect(laufend?.body.hash).toBe(gezeigt?.body.fassungsHash);
     expect(aufgabeVon(laufend)).toBe(brief("finder"));
+  }, 60_000);
+
+  // ...UND AUS DEM FENSTER, ohne Pass, während der Prover läuft (Prüfer Slot 2, 00000000): die Vorschau rät keine Öffnerin aus der Datei, denn die
+  // Öffnerin eines Starts ist, wer die Tür ruft; der Finder berichtet der Person in seiner Pane, und die Tür startet mit dem gezeigten Hash
+  test("der Owner startet den Finder aus dem Fenster, während der Prover läuft: gezeigt = laufend, und er berichtet der Person", async () => {
+    const [gezeigt] = await life(f, [plan(f.repo, `${KID}/finder`)]);
+    const hash = String(gezeigt?.body.fassungsHash);
+    const [offen, laufend] = await life(f, [post("/api/slots/5/open", { cwd: f.repo, sitz: `${KID}/finder`, fassung: hash }),
+      get("/api/slots/5/fassung?anlass=laufend"), "save"]);
+    expect([offen?.status, laufend?.body.hash]).toEqual([200, hash]);
+    const darf = ((laufend?.body.teile as Teil[] | undefined) ?? []).find((t) => t.id === "darf")?.abschnitte[0]?.text ?? "";
+    expect(darf).toContain("FLEET MAILBOX: you report to the person in your pane");
   }, 60_000);
 });
 

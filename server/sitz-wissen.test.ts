@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { SEAT_BOX, SEAT_START_HEAD, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
+import { SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
   seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
@@ -43,8 +43,11 @@ const pack = (id: string): RegisterPack => register.find((p) => p.id === id)!;
 // die Regel, wie sie der Auftrag beschreibt: überall `seat-start-any-repo`, im Fleet-Repo dazu `seat-start`
 const erwartet = (fleet: boolean): string[] => register.filter((p) => p.triggers.includes("seat-start-any-repo")
   || (fleet && p.triggers.includes("seat-start"))).map((p) => p.id);
-const box = (fleet: boolean): string[] => erwartet(fleet).filter((id) => id in SEAT_BOX);
-const skills = (fleet: boolean): string[] => erwartet(fleet).filter((id) => !(id in SEAT_BOX));
+// ...für einen Sitz auf Claude Code, wie jeder unten: was SKILL_AUF_CLAUDE nennt, kommt als Skill, wo sein Start die Nachfolge-Zeile trägt — in
+// Fleets Repo; ein Sitz, den der Owner im fremden Repo von Hand öffnet, hat sie nicht und trägt den Pack wörtlich (Prüferin 3c, D1)
+const imStart = (fleet: boolean) => (id: string): boolean => id in SEAT_BOX && !(fleet && SKILL_AUF_CLAUDE.has(id));
+const box = (fleet: boolean): string[] => erwartet(fleet).filter(imStart(fleet));
+const skills = (fleet: boolean): string[] => erwartet(fleet).filter((id) => !imStart(fleet)(id));
 // ...und die Skills, die ein Sitz wirklich bekommt: außerhalb von Fleets Repo kommt die Tür-Zeile dazu (server/sitz-wissen.ts#mitTuerenSkill)
 const skillsOfSeat = (fleet: boolean): string[] => fleet ? skills(true) : [...skills(false), "fleet-doors", "setting-up-agents"];
 // der Text eines Packs, unabhängig vom Server gelesen: der Abschnitt jeder Quelle am HEAD
@@ -106,6 +109,17 @@ describe("Die Regel: welche Packs zu welchem Sitz kommen, und wie", () => {
       expect(erwartet(true)).toContain(id);
       expect(grund.length).toBeGreaterThan(40);
     }
+  });
+});
+
+// Orchestratorin 00000000: building-an-agent zieht nur auf Claude Code in die Skills — die Handlungsprobe (docs/packs/proben/building-an-agent.md)
+// erreichte nur Claude Code; auf pi und Codex bleibt er wörtlich im Start
+describe("building-an-agent je Harness", () => {
+  const k = (skillsAufClaude: boolean | undefined): SeatKnowledge => ({ tree: "foreign", repoRoot: "/r", head: "c0ffee", ...(skillsAufClaude === undefined ? {} : { skillsAufClaude }),
+    packs: ["who-it-is-for", "building-an-agent", "sharpen3"].map((id) => ({ id, useWhen: `when ${id}`, sources: [{ path: `docs/${id}.md`, anchor: "# x" }], text: `# ${id}\n` })) });
+  test("als Skill nur in einem Start auf Claude Code mit der Nachfolge-Zeile; sonst, und ohne Angabe wie in einer Datei, wörtlich im Start", () => {
+    expect(seatPacks(k(true))).toMatchObject({ box: ["who-it-is-for"], skills: ["building-an-agent", "sharpen3"] });
+    for (const v of [false, undefined]) expect(seatPacks(k(v)).box).toEqual(["who-it-is-for", "building-an-agent"]);
   });
 });
 

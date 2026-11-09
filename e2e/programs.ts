@@ -15268,11 +15268,14 @@ exit 0
   // handover); the 12 000 B the card first named are reachable only by shortening the rail, which is
   // decided in ce3894a9, not here. The own Program's intent, successCriterion and nonGoals stand
   // verbatim; decisions, evidence and openQuestions are a counted pointer at GET /api/self/programs;
-  // role card, handover previews and the owner corrections pointer stay. ===
+  // role card, handover previews and the owner corrections pointer stay. The two succession ceilings
+  // rose by the measured growth of step 3 (Orchestratorin 00000000, 09.11.: 16 034 / 17 811 B): the
+  // rights line (447 B) and YOUR DOORS with full paths (+140 B) are what step 3 wants a seat to find
+  // in its start. ===
   {
     const BRIEF_FOUNDING_MAX = 14_000;
-    const BRIEF_SUCCESSION_ONE_MAX = 15_500;
-    const BRIEF_SUCCESSION_THREE_MAX = 17_500;
+    const BRIEF_SUCCESSION_ONE_MAX = 16_100;
+    const BRIEF_SUCCESSION_THREE_MAX = 18_400;
     const BRIEF_COMPANION_MAX = 1_000;
     const BRIEF_ATTACH_MAX = 4_000;
     const BRIEF_GROWTH_DECISIONS = 12;

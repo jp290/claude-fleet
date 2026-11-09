@@ -93,6 +93,12 @@ describe("das Wissen, das jeder Ordner wählen kann", () => {
     expect(imFleet?.status).toBe(200);
     const imFleetSkills = skillsIn((await startOf(12)).addDirs);
     for (const id of ["setting-up-agents", "system-concept"]) expect(imFleetSkills.get(id)?.endsWith(textOf(id))).toBe(true);
+    // ...building-an-agent too, as a skill and not word for word (Handlungsprobe 8.11., docs/packs/proben/building-an-agent.md): the succession
+    // line under its rights names the bodies and the moment, and with it the skill acts as well as the box
+    expect(imFleetSkills.get("building-an-agent")?.endsWith(textOf("building-an-agent"))).toBe(true);
+    expect((await startOf(12)).appended).not.toContain("--- building-an-agent ");
+    expect((await startOf(12)).appended).toContain('POST /api/self/einrichten {"purpose": "<sentences>", "packs": ["<ids>"]}');
+    expect((await startOf(12)).appended).toContain("only when your work is at a good point, never in the middle of a request");
     const [leih, leih2] = await life(f, [borrow(tokenOf(f, 10), "setting-up-agents"), borrow(tokenOf(f, 10), "system-concept")]);
     expect([leih?.status, leih2?.status]).toEqual([200, 200]);
     expect((leih?.body.sources as { content: string }[]).map((s) => s.content).join("\n")).toBe(textOf("setting-up-agents"));
@@ -114,6 +120,16 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
     const s12 = await startOf(12);
     expect(s12.appended).toContain(SEAT_START_HEAD);
     expect([...skillsIn(s12.addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+  }, LIFE_DEADLINE_MS * 2);
+  // Prüferin 3c, D1: the probe that moved building-an-agent into the skills gave every condition the succession line; a start without it keeps the box
+  test("ein einfacher Start mit der ganzen Bibliothek an hat keine Nachfolge-Zeile und trägt building-an-agent darum wörtlich", async () => {
+    const f = fixture();
+    const [an] = await life(f, [post("/api/slots/10/open", { cwd: fremd("bibliothek-an"), bibliothek: true }), "save"]);
+    expect(an?.status).toBe(200);
+    const s10 = await startOf(10);
+    expect(s10.appended).not.toContain("FLEET SUCCESSION:");
+    expect(s10.appended).toContain("--- building-an-agent ");
+    expect(skillsIn(s10.addDirs).has("building-an-agent")).toBe(false);
   }, LIFE_DEADLINE_MS * 2);
   test("ohne Wahl: eine Skill-Zeile, der Text erst beim Aufruf; mit Wahl von fleet-doors im Start; mit einer anderen Liste oder false trotzdem beide Zeilen: sie gehören dem Token, nicht der Wahl", async () => {
     const f = fixture();
@@ -162,7 +178,7 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
 });
 
 describe("der Start nennt die Server-Rechte des Sitzes", () => {
-  test("die Zeile FLEET SERVER RIGHTS steht in Fleets Repo und im fremden Ordner bei einem Recht, das der Owner an der Tür gibt, und ist die der Fassung; ein einfacher Sitz ohne Recht bekommt nichts", async () => {
+  test("die Zeile FLEET SERVER RIGHTS steht in Fleets Repo und im fremden Ordner bei einem Recht, das der Owner an der Tür gibt, und ist die der Fassung; ein einfacher Sitz ohne Recht bekommt nichts; die Sendetür nur, wer jemanden hat", async () => {
     const f = fixture();
     const fremder = fremd("rechte-ordner");
     const [frei, mit, imFleet, ohneBib] = await life(f, [post("/api/slots/10/open", { cwd: fremder }),
@@ -179,14 +195,132 @@ describe("der Start nennt die Server-Rechte des Sitzes", () => {
     // der Start mit einem Recht trägt genau die Zeile, die die Fassung nennt; „plus what you switch on“
     expect((await startOf(11)).appended).toContain(zeileDerFassung(fassung11));
     expect((await startOf(11)).appended).toContain("role.form — ");
+    // ...und unter ihr die Tür, mit der der Sitz berichtet, und wem (Schritt 3, Leserprobe; Orchestratorin 00000000): nur ein Sitz, der jemanden
+    // hat. Der eigene Agent der Person mit nur einem Recht liest seine Rechte und nichts mehr; ein Fleet-Sitz berichtet der Person in seiner
+    // Pane und erreicht die Orchestratorin; ein Sitz, den ein Sitz öffnete, berichtet ihm, mit seinem Slot. Im Start und in der Fassung dieselbe Zeile
+    const darfText = (a: Answer | undefined): string => (a?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[])
+      .find((t) => t.id === "darf")?.abschnitte.find((x) => x.id === "darf")?.text ?? "";
+    expect(darfText(fassung11)).not.toContain("/api/self/messages");
+    expect((await startOf(11)).appended).not.toContain("/api/self/messages");
+    expect((await startOf(11)).appended).not.toContain("FLEET SUCCESSION");
+    // ...a folder under the seat root (FLEET_SELF_SEAT_ROOT), as a seat opens one
+    const kindOrdner = join(TMP, "home", "rechte-kind");
+    mkdirSync(kindOrdner, { recursive: true });
+    const [kind] = await life(f, [{ ...post("/api/self/seats/open", { cwd: kindOrdner }), token: null, self: tokenOf(f, 10) }, "save"]);
+    expect([kind?.status, kind?.body.error]).toEqual([200, undefined]);
+    const kindSlot = Number(kind?.body.slot);
+    const [fassung12, fassungKind] = await life(f, [get("/api/slots/12/fassung?anlass=laufend"), get(`/api/slots/${kindSlot}/fassung?anlass=laufend`)]);
+    const postfach12 = darfText(fassung12).split("\n")[1] ?? "", postfachKind = darfText(fassungKind).split("\n")[1] ?? "";
+    expect(postfach12).toContain("POST /api/self/messages");
+    expect(postfach12).toContain("you report to the person in your pane");
+    expect(postfach12).toContain('{"kind": "role", "role": "orchestrator"}');
+    expect((await startOf(12)).appended).toContain(postfach12);
+    expect(postfachKind).toContain("you report to the seat that opened you, slot 10");
+    expect(postfachKind).toContain('{"kind": "session", "slot": 10}');
+    expect((await startOf(kindSlot)).appended).toContain(postfachKind);
+    // ...und die Türen, mit denen er seiner Nachfolgerin sein Setup gibt und übergibt (dieselben, die building-an-agent nennt), auch wenn
+    // der Pack nur als Skill kommt: Leserprobe 08.11., ohne die Zeile verlor ein Leser handover und succeed
+    const nachfolge = darfText(fassungKind).split("\n")[2] ?? "";
+    for (const tuer of ["/api/self/packs", "/api/self/einrichten", "/api/self/handover", "/api/self/succeed"]) expect(nachfolge).toContain(tuer);
+    expect((await startOf(kindSlot)).appended).toContain(nachfolge);
     // ein einfacher Sitz mit nichts angeschaltet: kein Text von Fleet, die Fassung nennt seine Rechte trotzdem
     zeileDerFassung(fassung10);
     expect((await startOf(10)).appended).not.toContain("FLEET SERVER RIGHTS");
+    expect((await startOf(10)).appended).not.toContain("/api/self/messages");
     expect((await startOf(13)).appended).not.toContain("FLEET SERVER RIGHTS");
     expect((await startOf(12)).appended).toContain("FLEET SERVER RIGHTS (checked at Fleet's doors):");
     // der Zaun gehört nicht in den Start: er ist die Auskunft der Fassung, was Fleet NICHT setzt
     expect((await startOf(10)).appended).not.toContain("FLEET'S FENCE");
   }, LIFE_DEADLINE_MS * 3);
+
+  // Prüfer 3b, D8: die Zeile nannte den Slot der Öffnerin auch, als sie beendet war und ein Fremder ihren Platz hatte; die Sendetür stellte
+  // ihm den Bericht zu. Jetzt nennt sie die lebende Öffnerin nach ihrer Linie: ihre Nachfolgerin ja, ein Fremder im selben Platz nicht
+  test("die Postfach-Zeile nennt die Nachfolgerin der Öffnerin, aber nie einen Fremden, der nach ihrem Ende in ihrem Platz sitzt", async () => {
+    const f = fixture();
+    const quick = { FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500" };
+    const kindOrdner = join(TMP, "home", "d8-kind");
+    mkdirSync(kindOrdner, { recursive: true });
+    const [eltern] = await life(f, [post("/api/slots/10/open", { cwd: fremd("d8-eltern") }), "save"]);
+    expect(eltern?.status).toBe(200);
+    const [kind] = await life(f, [{ ...post("/api/self/seats/open", { cwd: kindOrdner }), token: null, self: tokenOf(f, 10) }, "save"]);
+    expect([kind?.status, kind?.body.error]).toEqual([200, undefined]);
+    const kindSlot = Number(kind?.body.slot);
+    // die laufende Fassung hält, was der Start bekam; die Zeile, die jetzt gilt, liest die Nachfolgerin des Kindes in ihrem Start
+    const nachfolgeDesKinds = async (): Promise<{ postfach: string; start: string }> => {
+      rmSync(join(ARGV, `slot-${kindSlot}`), { force: true });
+      const [n] = await life(f, [post(`/api/slots/${kindSlot}/succeed`, {}), "save"], quick);
+      expect(n?.status).toBeLessThan(600);
+      const start = (await startOf(kindSlot)).appended;
+      const [a] = await life(f, [get(`/api/slots/${kindSlot}/fassung?anlass=laufend`)]);
+      const postfach = ((a?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[])
+        .find((t) => t.id === "darf")?.abschnitte.find((x) => x.id === "darf")?.text ?? "").split("\n")[1] ?? "";
+      return { postfach, start };
+    };
+    // die Nachfolgerin der Öffnerin ist die Öffnerin (ihre Linie): das Kind berichtet weiter Platz 10
+    const [nachfolge] = await life(f, [post("/api/slots/10/succeed", {}), "save"], quick);
+    expect(nachfolge?.status).toBeLessThan(600);
+    const vorher = await nachfolgeDesKinds();
+    expect(vorher.postfach).toContain("you report to the seat that opened you, slot 10");
+    expect(vorher.start).toContain(vorher.postfach);
+    // die Öffnerin endet, ein fremder Sitz nimmt Platz 10: die nächste Nachfolgerin des Kindes nennt keinen Slot, sondern Person und Orchestratorin
+    const [ende, fremderSitz] = await life(f, [post("/api/slots/10/kill", {}), post("/api/slots/10/open", { cwd: fremd("d8-fremd") }), "save"]);
+    expect([ende?.status, fremderSitz?.status]).toEqual([200, 200]);
+    const danach = await nachfolgeDesKinds();
+    expect(danach.postfach).toStartWith("FLEET MAILBOX:");
+    expect(danach.postfach).not.toContain("slot 10");
+    expect(danach.postfach).toContain('{"kind": "role", "role": "orchestrator"}');
+    expect(danach.start).toContain(danach.postfach);
+    expect(danach.start).not.toContain('{"kind": "session", "slot": 10}');
+  }, LIFE_DEADLINE_MS * 6);
+
+  // Orchestratorin 00000000: die Rechte-Zeile erreicht die Orchestratorin in ihrer Start-Datei, wie sie einen freien Sitz erreicht, und die
+  // Fassung nennt dieselbe Zeile; Postfach und Nachfolge nennt ihr eigener Vertrag, nicht diese Zeile
+  test("die Orchestratorin liest ihre Rechte-Zeile in ihrem Start, dieselbe, die ihre Fassung nennt", async () => {
+    const f = fixture();
+    const [orch] = await life(f, [post("/api/slots/14/open", { cwd: FLEET_WT, label: "Orchestrator" }), "save"]);
+    expect(orch?.status).toBe(200);
+    const [fassung] = await life(f, [get("/api/slots/14/fassung?anlass=laufend")]);
+    const darf = ((fassung?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[])
+      .find((t) => t.id === "darf")?.abschnitte.find((x) => x.id === "darf")?.text ?? "").split("\n");
+    expect(darf[0]).toStartWith("FLEET SERVER RIGHTS (checked at Fleet's doors):");
+    expect(darf[0]).toContain("Source: role orchestrator");
+    const start = (await startOf(14)).appended;
+    expect(start).toContain(darf[0]!);
+    expect(start).not.toContain("FLEET MAILBOX:");
+    expect(start).not.toContain("FLEET SUCCESSION:");
+  }, LIFE_DEADLINE_MS * 3);
+  // Prüferin 3c, D4: an Orchestratorin from an agent with a role of its own, outside Fleet's repo, starts from the agent's stones, not her own start.
+  // The agent carries the Orchestrator role itself: a label that reads as the role opens only an agent that carries it (Mangel 190, step 6).
+  test("eine Orchestratorin aus einem Agenten mit eigener Rolle im fremden Ordner liest dieselbe Rechte-Zeile wie ihre Fassung", async () => {
+    const f = fixture();
+    const [agent, orch] = await life(f, [post("/api/agenten", { id: "orchagent", name: "OrchAgent", wahlen: { rolle: "orchestratorin" } }),
+      post("/api/slots/10/open", { cwd: fremd("orch-agent"), label: "Orchestrator", agent: "orchagent" }), "save"]);
+    expect([agent?.status, orch?.status]).toEqual([201, 200]);
+    const [fassung] = await life(f, [get("/api/slots/10/fassung?anlass=laufend")]);
+    const darf = ((fassung?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[])
+      .find((t) => t.id === "darf")?.abschnitte.find((x) => x.id === "darf")?.text ?? "").split("\n");
+    expect(darf[0]).toContain("Source: role orchestrator");
+    const start = (await startOf(10)).appended;
+    expect(start.split("FLEET SERVER RIGHTS").length - 1).toBe(1);
+    expect(start).toContain(darf[0]!);
+  }, LIFE_DEADLINE_MS * 3);
+  // Prüferin 3c, D3: a lane's file keeps its founding, but its rights line says what holds at the spawn, as a free seat's does
+  test("eine Lane liest nach einem Recht und einem Neustart die Rechte-Zeile, die jetzt gilt", async () => {
+    const f = fixture();
+    const [lane] = await life(f, [post("/api/slots/5/open-worktree", { repo: f.repo, branch: "rechte-lane" }), "save"]);
+    expect(lane?.status).toBe(200);
+    const datei = join(String(lane?.body.cwd), "AGENTS.override.md");
+    const zeile = (): string => readFileSync(datei, "utf8").split("\n").find((l) => l.startsWith("FLEET SERVER RIGHTS")) ?? "";
+    expect(zeile()).toContain("Source: role lane + 0 grant(s).");
+    const [grant] = await life(f, [post("/api/slots/5/rechte", { grant: ["seat.open"] }), "save"]);
+    expect(grant?.status).toBe(200);
+    const [restart] = await life(f, [post("/api/slots/5/restart", {}), "save"]);
+    expect(restart?.status).toBe(200);
+    for (let i = 0; i < 100 && !zeile().includes("+ 1 grant(s)"); i++) await Bun.sleep(100);
+    expect(zeile()).toContain("seat.open");
+    expect(zeile()).toContain("Source: role lane + 1 grant(s).");
+    expect(readFileSync(datei, "utf8").split("FLEET SERVER RIGHTS").length - 1).toBe(1);
+  }, LIFE_DEADLINE_MS * 4);
 });
 
 describe("ein Sitz mit seat.open öffnet ein Kind und gibt ihm genau ein Pack und die Tür-Zeilen", () => {
@@ -321,7 +455,9 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     const [kind] = await life(f, [{ ...post("/api/self/seats/open", { cwd: FLEET_WT }), token: null, self: tokenOf(f, 1) }, "save"], env);
     expect([kind?.status, kind?.body.error]).toEqual([200, undefined]);
     const start = kind?.body.start as string[];
-    for (const id of ["who-it-is-for", "working-with-the-owner", "working-in-few-calls", "building-an-agent"]) expect(start).toContain(`+ pack ${id} · in the start`);
+    for (const id of ["who-it-is-for", "working-with-the-owner", "working-in-few-calls"]) expect(start).toContain(`+ pack ${id} · in the start`);
+    // ...building-an-agent steht in der Box, kommt auf Claude Code aber als Skill (sitz-wissen.ts#SKILL_AUF_CLAUDE)
+    expect(start).toContain("+ pack building-an-agent · as a skill");
     expect(start.some((z) => z.endsWith("· as a skill"))).toBe(true);
     expect([...start].sort()).toEqual(await zeilenAus(Number(kind?.body.slot)));
   }, LIFE_DEADLINE_MS * 4);

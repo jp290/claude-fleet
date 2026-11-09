@@ -35,6 +35,9 @@ export interface BranchLand { sha: string; at: number; tip: string; base: string
   // server/branch-land.ts): der Grund steht im Merge-Check und in der Land-Zeile, damit man später
   // sieht, welche Länder trotz rotem main liefen. Fehlt das Feld, war main nicht rot.
   repair?: boolean;
+  // der Check, auf dem das Land stand, war grün aus Wacklern (ci/wackler.ts): diese Prüfungen waren rot und liefen zweimal grün nach —
+  // Defekte der Tests für die Reparaturliste. Fehlt das Feld, hatte der Check keine.
+  flakes?: string[];
   form?: LandForm;
   // das Land stand auf dem „passt“ eines Sitzes mit dem Recht branch.passt (W3b): wer es gab
   passtVon?: PasstVonSitz }
@@ -223,7 +226,9 @@ export function chargeMessage(subject: string, o: { branch: string; tip: string;
 export interface MergeCheckRow { tip: string; base: string; main: string; candidate: string; tree: string; at: number; commits: string[];
   // der Branch behebt damit ein rotes main, und der Check hat es belegt (ci/repair-proof.ts):
   // nur dann durfte er auf rotem main „mergebar“ sagen, und das Land schreibt es an seinen Eintrag
-  repair: boolean }
+  repair: boolean;
+  // die Wackler des Checks (`<job>: <prüfung>`), nur wenn er welche hatte
+  flakes?: string[] }
 export function usableCheck(rows: readonly unknown[], want: { branch: string; base: string; tip: string; main: string }):
   { ok: true; row: MergeCheckRow } | { ok: false; why: string } {
   const mine = rows.filter((x): x is Record<string, unknown> => !!x && typeof x === "object"
@@ -238,7 +243,8 @@ export function usableCheck(rows: readonly unknown[], want: { branch: string; ba
   if (!Array.isArray(commits) || !commits.every((c): c is string => str(c) && SHA_RE.test(c)))
     return { ok: false, why: "die Merge-Check-Zeile nennt die geprüften Commits nicht — neu prüfen" };
   return { ok: true, row: { tip: want.tip, base: want.base, main: want.main, candidate: last.candidate, tree: last.tree, at: last.at,
-    commits: [...commits], repair: last.repair === true } };
+    commits: [...commits], repair: last.repair === true,
+    ...(Array.isArray(last.flakes) && last.flakes.length && last.flakes.every((f): f is string => typeof f === "string") ? { flakes: [...last.flakes] } : {}) } };
 }
 
 // WAS EINE ZEILE AM BRANCH SAGT: ein Lauf, der vor dem Urteil endete (exit 3 — kein Helfer, der Kandidat kam nicht
@@ -327,7 +333,10 @@ function landsOf(v: unknown): BranchLand[] {
       && (l.form === undefined || isLandForm(l.form)) && (l.zusage === undefined || typeof l.zusage === "boolean")
       ? [{ sha: l.sha, at: l.at, tip: l.tip, base: l.base, subject: l.subject, points: [...l.points], passt: l.passt, checked: l.checked,
         ...(l.zusage === true ? { zusage: true as const } : {}), ...(l.form ? { form: l.form } : {}),
-        ...(passtVonOf(l.passtVon) ? { passtVon: passtVonOf(l.passtVon)! } : {}) }] : [];
+        ...(passtVonOf(l.passtVon) ? { passtVon: passtVonOf(l.passtVon)! } : {}),
+        // repair und flakes kommen mit, sonst verlöre der Eintrag beim nächsten Lesen, wie das Land dazu kam
+        ...(l.repair === true ? { repair: true } : {}),
+        ...(Array.isArray(l.flakes) && l.flakes.length && l.flakes.every(str) ? { flakes: [...l.flakes] } : {}) }] : [];
   });
 }
 // ein Öffner kommt ganz oder gar nicht; ein kaputter nimmt den Datensatz nicht mit

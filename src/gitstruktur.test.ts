@@ -524,4 +524,11 @@ describe("the check step of a branch without a check command", () => {
     expect(mergeCheckLine({ state: "green", at: 1, why: "main ist grün" })).toBe("merge check green");
     expect(mergeCheckLine({ state: "green", at: 1, why: null })).toBe("merge check green");
   });
+  // step 1: a red test that comes back green twice on the same tree no longer holds the land — and the card names it
+  test("a green check from flakes names them on the card, before a time-limit warning", () => {
+    const why = "main ist grün · grün mit 1 Wackler (rot, dann zweimal grün auf demselben Baum — ein Defekt des Tests, für die Reparaturliste): a2: reland: x";
+    expect(mergeCheckLine({ state: "green", at: 1, why })).toBe(`merge check green — ${why.slice(why.indexOf("grün mit "))}`);
+    expect(mergeCheckLine({ state: "green", at: 1, why: `${why} · knapp am Zeitlimit: local 2200 von 2700 s` }))
+      .toBe("merge check green — grün mit 1 Wackler (rot, dann zweimal grün auf demselben Baum — ein Defekt des Tests, für die Reparaturliste): a2: reland: x · knapp am Zeitlimit: local 2200 von 2700 s");
+  });
 });

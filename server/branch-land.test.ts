@@ -138,3 +138,25 @@ describe("Ein rotes main: nur ein belegter Reparatur-Branch landet", () => {
     expect(books.find((b) => b.branch === "branch/normal")?.lands).toEqual([]);
   }, LIFE_DEADLINE_MS * 3);
 });
+
+// Orchestratorin 9.11.: ein Land auf einem Check, der aus Wacklern grün wurde, nennt sie in seiner Antwort und an seinem Eintrag —
+// wer landet, liest sie dort, statt dass sie in der Zeile des Checks verschwinden. Was die Tür annimmt, ändert sich nicht.
+describe("Ein Land auf einem grünen Check mit Wacklern trägt sie weiter", () => {
+  test("die Antwort 200 und der Eintrag des Landes nennen die Wackler; ein Land ohne nennt keine", async () => {
+    const f = checkedFixture();
+    const [flaky, clean] = await life(f, [post("/api/branches", { repo: f.repo, name: "Wackelt" }), post("/api/branches", { repo: f.repo, name: "Sauber" })]);
+    commitIn(String(flaky?.body.path), "w.txt", "Arbeit");
+    commitIn(String(clean?.body.path), "s.txt", "andere Arbeit");
+    const flakes = ["a2: reland: a land after ff-lost", "local: die Tür > wann jetzt"];
+    plantGreen(f, "branch/wackelt", { flakes, why: `main grün · grün mit 2 Wacklern (…): ${flakes[0]} (+1 weitere)` });
+    const [landed] = await life(f, [post("/api/branches/land", { repo: f.repo, branch: "branch/wackelt", subject: "Wackelt: Charge" })]);
+    expect(landed).toMatchObject({ status: 200, body: { ok: true, checked: true, flakes } });
+    plantGreen(f, "branch/sauber");
+    const [plain] = await life(f, [post("/api/branches/land", { repo: f.repo, branch: "branch/sauber", subject: "Sauber: Charge" })]);
+    expect(plain?.status).toBe(200);
+    expect(plain?.body.flakes).toBeUndefined();
+    const books = persisted(f).branches as { branch: string; lands: { subject: string; flakes?: string[] }[] }[];
+    expect(books.find((b) => b.branch === "branch/wackelt")?.lands.at(-1)).toMatchObject({ subject: "Wackelt: Charge", flakes });
+    expect(books.find((b) => b.branch === "branch/sauber")?.lands.at(-1)?.flakes).toBeUndefined();
+  }, LIFE_DEADLINE_MS * 3);
+});

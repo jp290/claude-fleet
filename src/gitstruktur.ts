@@ -352,8 +352,12 @@ export interface GsHead { at: "main" | "branch" | "lane" | "branch-check" | "lan
 // a green check that ran close to a job's time limit says so (ci/merge-check.ts#zeitlimitOf, Mangel 214): the warning has
 // to be seen BEFORE the limit ends a run as rc=124 with nothing measured
 const ZEITLIMIT_KNAPP = "knapp am Zeitlimit: ";
+// …and a green check from flakes names them (ci/merge-check.ts#wacklerSatz): a red test that came back green twice on the
+// same tree lands, but it is a defect of the test, and the card is where the person sees it
+const WACKLER = "grün mit ";
 export function mergeCheckLine(chk: BranchCheckView | null, proposedBy: string | null = null): string {
-  const knapp = chk?.why?.indexOf(ZEITLIMIT_KNAPP) ?? -1;
+  const at = [chk?.why?.indexOf(WACKLER) ?? -1, chk?.why?.indexOf(ZEITLIMIT_KNAPP) ?? -1].filter((i) => i >= 0);
+  const knapp = at.length ? Math.min(...at) : -1;
   return !chk ? (proposedBy ? `no check command yet — ${proposedBy} proposes one, “Use it” on the diamond` : "no check command in this repo")
     : chk.state === "running" ? "merge check running …"
     : chk.state === "green" ? `merge check green${knapp >= 0 ? ` — ${chk.why!.slice(knapp)}` : ""}` : chk.state === "red" ? `merge check red: ${chk.why ?? "no reason given"}`

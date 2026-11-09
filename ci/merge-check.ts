@@ -11,6 +11,8 @@
 // --base     wovon der Branch abzweigt, Default main (bau/*-Branches: --base bau/neuaufbau)
 // --repair   der Branch repariert ein rotes main: mergebar trotz rotem main, und die Zeile sagt es
 // Exit: 0 mergebar · 1 rot · 2 grün, aber main ist rot · 3 nicht prüfbar (Konflikt, Helfer, Eingabe)
+// Ein Rot aus Prüfungen, die in zwei Nachläufen auf demselben Baum grün waren, ist grün, und das Urteil nennt sie als Wackler
+// (`flakes`, in `why` und in der Note): ein Defekt des Tests für die Reparaturliste. Ein Rot in einem Nachlauf bleibt rot (ci/wackler.ts).
 // Ergebnis: eine Zeile in <git-common-dir>/merge-checks.jsonl und eine Note auf der Branch-Spitze
 // (refs/notes/merge-check): `git log --notes=merge-check <branch>` zeigt das Urteil am Branch.
 // Helfer: MERGE_CHECK_HOST=user@host, sonst Nutzer und Host des git-Remotes `hub`. Ist `hub` ein lokaler Pfad, ist
@@ -24,6 +26,7 @@ import { ADJUDICATION_CLEARS_RED } from "../server/adjudication";
 import { BIG_UNITS, bigUnitsFor, bigUnitsLine, type BigUnitSelection } from "./big-units";
 import { pathMitBun } from "./schnitte-vorprobe";
 import { repairProofOf, type RepairProof } from "./repair-proof";
+import { nachlaufUrteilOf, type NachlaufUrteil } from "./wackler";
 import { maschinenName, plattformHier, pushSiegel, schreibeSiegel } from "../server/pruef-siegel";
 
 const RUNNER = join(import.meta.dir, "merge-check-run.sh");
@@ -496,6 +499,8 @@ function noteText(row: Record<string, unknown>): string {
     // ein rotes Urteil trägt die Vorprobe schon in `why`: einmal
     + (typeof row.vorprobeLine === "string" && !String(row.why ?? "").includes(row.vorprobeLine) ? `\n${row.vorprobeLine}` : "")
     + (typeof row.bigUnitsLine === "string" ? `\n${row.bigUnitsLine}` : "")
+    // jeder Wackler mit Namen, nicht nur der erste der why-Zeile: die Note ist, was am Branch stehen bleibt
+    + (Array.isArray(row.flakes) && row.flakes.length ? `\nWackler (rot, dann zweimal grün auf demselben Baum — ein Defekt des Tests): ${row.flakes.join("; ")}` : "")
     // repariert ein Branch ein rotes main, steht es an der Spitze — und woran es belegt ist; ein
     // verlangtes, aber nicht belegtes repair steht mit seinem Grund da, damit niemand es für vergessen hält
     + (row.repair === true ? `\nrepair: ${String(row.repairWhy ?? "")}` : row.repairAsked === true ? `\nkein repair: ${String(row.repairWhy ?? "")}` : "");
@@ -571,7 +576,11 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     const modules: Record<string, number> = {};
     for (const m of run.out.matchAll(/^[sa]\d module (\S+) (\d+) ms$/gm)) modules[m[1]!] = Number(m[2]);
     const units: Record<string, number> = {};
-    for (const m of run.out.matchAll(/^[sa]\d shard-unit (\S+) (\d+) ms$/gm)) units[m[1]!] = Number(m[2]);
+    const unitsOfJob = new Map<string, string[]>();
+    for (const m of run.out.matchAll(/^([sa]\d) shard-unit (\S+) (\d+) ms$/gm)) {
+      units[m[2]!] = Number(m[3]);
+      unitsOfJob.set(m[1]!, [...(unitsOfJob.get(m[1]!) ?? []), m[2]!]);
+    }
     const shards = auditShardsLine(run.out, big.run);
     if (shards) row.bigUnitsLine = `${String(row.bigUnitsLine)} · ${shards}`;
     // die Handlauf-Bänder 5/6 nimmt der Helfer nur, wenn sie frei sind; fehlten sie, sagt die Zeile, warum es länger dauerte
@@ -585,18 +594,29 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     const runLine = /^merge-check (green|red) (\d+)(?: — (.*))?$/m.exec(run.out);
     const red = redOf(run.out);
     const notApplicable = [...(vor.na ? [`vorprobe: ${vor.na}`] : []), ...[...run.out.matchAll(/^na (\S+) — (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`)];
+    const nachlauf = nachlaufUrteilOf(run.out);
+    const wackler = runLine?.[1] === "red" && nachlauf?.gruen === true ? nachlauf : null;
     Object.assign(row, { jobs, modules, units, notApplicable, helperMs: runLine ? Number(runLine[2]) : null,
-      ...(red.fails.length ? { fails: red.fails } : {}),
+      ...(red.fails.length && !wackler ? { fails: red.fails } : {}),
+      ...(nachlauf ? { nachlauf: nachlaufZeile(nachlauf, red.fails) } : {}),
+      ...(wackler ? { flakes: wackler.wackler } : {}),
       run: /^run (\S+)/m.exec(run.out)?.[1] ?? null, helperWaitMs: Number(/^run \S+ wait=(\d+)/m.exec(run.out)?.[1] ?? 0) });
     if (!runLine) return finish("error", false, `der Helfer lieferte kein Urteil (${helper.kind === "ssh" ? "ssh" : "sh"} exit ${run.exit})`, 3);
-    const verdict = runLine[1] === "green" ? "green" : "red";
+    const verdict = runLine[1] === "green" || wackler ? "green" : "red";
     // PRÜF-GEDÄCHTNIS (server/pruef-siegel.ts): was dieser Check auf genau diesem Baum fuhr, bleibt als Siegel stehen und reist über den Hub.
     // Der Audit nach dem Land fährt dann nur die Lücke (dom und was der Check ausließ). Ein Rot wird mitgeschrieben und deckt nichts.
-    await siegelDesChecks(repo, row, verdict, units, helper, env);
+    // EIN GRÜN AUS WACKLERN SIEGELT NUR, WAS IM LAUF DES CHECKS GRÜN LIEF: ein grünes Siegel heißt weiter „diese Unit lief auf diesem Baum
+    // grün“. Die Units eines Shards mit Wackler liefen in diesem Lauf rot und erst im Nachlauf grün; sie bekommen ein rotes Siegel, das
+    // nichts deckt, also fährt sie der Audit nach dem Land noch einmal — eine weitere Messung des Wacklers auf main, die die Reparatur braucht.
+    const rotUnits = siegelRotOf(wackler, unitsOfJob);
+    await siegelDesChecks(repo, row, verdict, Object.keys(units).filter((u) => !rotUnits.includes(u)), helper, env);
+    if (rotUnits.length) await siegelDesChecks(repo, row, "red", rotUnits, helper, env);
     const d = decide(verdict, state, proof?.ok === true, proof ? proof.why : undefined);
     // grün, aber knapp am Limit: die Warnung steht in der why-Zeile, die Board und Note zeigen (Mangel 214)
     const warn = verdict === "green" && knapp.length ? ` · knapp am Zeitlimit: ${knapp.join(", ")}` : "";
-    return finish(verdict, d.mergeable, verdict === "red" ? red.why : `${d.why}${warn}`, d.code);
+    const flakeWhy = wackler ? ` · ${wacklerSatz(wackler)}` : "";
+    const nachRot = verdict === "red" && nachlauf && !nachlauf.gruen ? ` · Wackler-Nachlauf: ${nachlauf.grund}` : "";
+    return finish(verdict, d.mergeable, verdict === "red" ? `${red.why}${nachRot}` : `${d.why}${flakeWhy}${warn}`, d.code);
   } catch (e) {
     return finish("error", false, e instanceof Error ? e.message : String(e), 3);
   }
@@ -604,16 +624,15 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
 
 // Die Units stammen aus den `shard-unit`-Zeilen der Audit-Shards (units); Maschine und Plattform sind die des Helfers: lokal diese, über ssh
 // der Host und `unbekannt` (die Plattform eines fremden Helfers kennt dieser Prozess nicht, und raten wäre schlimmer als das).
-async function siegelDesChecks(repo: string, row: Record<string, unknown>, verdict: string, units: Record<string, number>, helper: Helper,
+async function siegelDesChecks(repo: string, row: Record<string, unknown>, verdict: string, ran: readonly string[], helper: Helper,
   env: Record<string, string | undefined>): Promise<void> {
   try {
     const tree = String(row.tree ?? "");
-    const ran = Object.keys(units);
     if (!/^[0-9a-f]{40}$/.test(tree) || !ran.length) return;
     const lokal = helper.kind === "local";
     const maschine = lokal ? maschinenName(env) : maschinenName({ FLEET_MACHINE: helper.host.split("@").pop()!.split(".")[0]! });
     const lauf = String(row.run ?? "").split("/").filter(Boolean).pop() ?? `check-${String(row.at)}`;
-    const ok = await schreibeSiegel(repo, { v: 1, tree, units: ran, tiefe: "check", ergebnis: verdict === "green" ? "green" : "red", maschine,
+    const ok = await schreibeSiegel(repo, { v: 1, tree, units: [...ran], tiefe: "check", ergebnis: verdict === "green" ? "green" : "red", maschine,
       plattform: lokal ? plattformHier() : { os: "unbekannt", arch: "-", bun: "-" }, lauf, at: Date.now() }, maschinenName(env));
     if (ok && git(["remote", "get-url", "hub"], undefined, repo).ok) await pushSiegel(repo, "hub", maschinenName(env));
   } catch (e) {
@@ -650,6 +669,22 @@ export function hiddenLayerOf(sha: string, dir = REPO_DIR): string[] {
   if (seeds.ok) for (const m of seeds.out.matchAll(/\bpath:\s*"([^"]*CLAUDE\.md)"/g))
     found.push(`eine Saat liest ${m[1]} (context-packs.ts)`);
   return found;
+}
+
+// was die why-Zeile eines grünen Checks über seine Wackler sagt: der erste beim Namen, der Rest gezählt (alle stehen in `flakes` und der Note)
+export function wacklerSatz(u: NachlaufUrteil): string {
+  return `grün mit ${u.wackler.length} Wackler${u.wackler.length === 1 ? "" : "n"} (rot, dann zweimal grün auf demselben Baum — ein Defekt des Tests, `
+    + `für die Reparaturliste): ${u.wackler[0]}${u.wackler.length > 1 ? ` (+${u.wackler.length - 1} weitere)` : ""}`;
+}
+// die Units, die ein grüner Check mit Wacklern rot siegelt: jede eines Shards (s<k>, a<k>), in dem ein Wackler war; auch dann, wenn
+// ein anderer, sauberer Shard dieselbe Unit trug — Rot gewinnt
+export function siegelRotOf(wackler: NachlaufUrteil | null, unitsOfJob: ReadonlyMap<string, readonly string[]>): string[] {
+  const jobs = new Set((wackler?.wackler ?? []).map((f) => f.slice(0, f.indexOf(":"))));
+  return [...new Set([...unitsOfJob].filter(([j]) => jobs.has(j)).flatMap(([, u]) => u))];
+}
+// das Feld `nachlauf` der Zeile: was rot war, wie die Nachläufe liefen, was daraus folgte
+function nachlaufZeile(u: NachlaufUrteil, fails: readonly string[]): Record<string, unknown> {
+  return { gruen: u.gruen, ...(u.grund ? { grund: u.grund } : {}), ms: u.ms, laeufe: u.laeufe, ...(fails.length ? { erstesRot: fails } : {}) };
 }
 
 // Rot ist nie mergebar; grün bei rotem main nur mit belegtem repair

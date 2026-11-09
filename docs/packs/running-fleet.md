@@ -20,6 +20,12 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
 - **Wait for the verdict by its tip, not by the clock.** A check takes minutes and the file keeps every earlier
   line of the same branch. The verdict for your check is the line whose `tip` is the branch tip you checked and
   whose `main` is the main it ran against; a wake-up after a fixed time reads the line before it.
+- **A flake no longer holds a land; a real red still does.** When the check's run is red, it re-runs what went red twice
+  on the same candidate tree, each time in the company it was red in (the unit tests as they ran, a red e2e job whole); both green
+  makes the check green, and its row (`flakes`), its `why`, its note and the card name each such test as a flake, a defect
+  of the test for the repair list. Any red in a re-run, a time limit, a red outside a test (pins, tsc, build, install) or
+  more than ten red tests: red as before. The land's answer and its record carry `flakes`. The shard a flake was in
+  seals red, so the audit after the land runs it again.
 - **The check replays commits, not merges.** `ci/merge-check.ts#candidateOf` sets the branch's commits one by one
   onto main and skips merge commits (`--no-merges`), so a conflict you resolved in a merge of main comes back at
   the commit that caused it. Before its first land, rebase a branch onto main instead.

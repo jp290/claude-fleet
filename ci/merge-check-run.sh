@@ -23,7 +23,9 @@
 # Ausgabe: je Teil eine Zeile `job <name> rc=<rc> ms=<ms>`, `na <was> — <warum>` für Nicht-Anwendbares,
 # je gefahrenem Audit-Shard `audit-shard <k>/<n> <units>`, dazu die `module`/`shard-unit`-Zeilen der
 # Shards, je rotem Teil seine roten Prüfungen als `fail <name> <prüfzeile>` (höchstens 5 je Teil, aus
-# $RUN/<name>.log), und als letzte Zeile `merge-check green|red <ms>`. Exit 0 nur, wenn jeder Teil 0 war.
+# $RUN/<name>.log), nach einem Rot die Zeilen des Wackler-Nachlaufs (`wackler …`, `wackler-lauf …`, `wackler-pruefung …`,
+# ci/wackler.ts), und als letzte Zeile `merge-check green|red <ms>`. Exit 0 nur, wenn jeder Teil 0 war; ob ein Rot aus
+# Wacklern grün wird, entscheidet ci/merge-check.ts#nachlaufUrteilOf.
 set -u
 SHA="${1:?commit fehlt}"
 BIG_RUN="${2:?große Units fehlen (unit,… oder -)}"
@@ -112,6 +114,8 @@ if ! TESTS=$(bun -e 'import { unitTestCommand } from "./ci/unit-tests";
   echo "merge-check red $(( $(now_ms) - T0 )) — Unit-Tests nicht ableitbar: $(cat "$RUN/tests.err")"; exit 3
 fi
 [ "$TESTS" != true ] || echo "na tests — $(cat "$RUN/tests.err")"
+# ein Wackler-Nachlauf von local fährt genau diese Unit-Tests noch einmal, ohne pins, tsc und build (ci/wackler.ts#plan)
+printf '%s\n' "$TESTS" > "$RUN/unit-tests.cmd"
 # die geschuldeten Audit-Shards, je Zeile `<k> <sekunden> <units>`, aus der Tabelle des Kandidaten
 SHARDS=""
 if [ "$BIG_RUN" != - ]; then
@@ -147,7 +151,9 @@ echo "big-units $BIG_RUN small=$SMALL plan=$(echo "$PLAN" | tr '\n' ' ')"
 # tötet sie ganz); ohne Sekunden gilt JOB_TIMEOUT_S
 run() {
   name=$1; band=$2; cmd=$3; secs=${4:-$JOB_TIMEOUT_S}
-  mkdir -p "$SCRATCH/$name"
+  mkdir -p "$SCRATCH/$name" "$(dirname "$RUN/$name")"
+  # der Befehl bleibt neben dem Log: ein Wackler-Nachlauf eines e2e-Jobs fährt genau ihn noch einmal (ci/wackler.ts#plan)
+  printf '%s\n' "$cmd" > "$RUN/$name.cmd"
   s=$(now_ms)
   # ohne die Sperren: ein Rest des Laufs (tmux-Server) hielte sonst ein Handlauf-Band oder run.lock fest
   TMPDIR="$SCRATCH/$name" FLEET_SUITE_LOCK="$RUN/$name.lock" FLEET_E2E_BAND=$band \
@@ -157,7 +163,8 @@ run() {
   # und stünden bis zum nächsten Kit, am Workhorse bis zum nächsten Check (Mangel 172). Geräumt wird nur, was einem toten Lauf gehört.
   bun -e 'import { raeumeToteLaeufe } from "./server/branches-testkit"; raeumeToteLaeufe();' > /dev/null 2>&1 3>&- 4>&- 9>&- || true
   # limit= ist das Zeitlimit des Jobs: ci/merge-check.ts#zeitlimitOf warnt daraus, bevor es erreicht ist (Mangel 214)
-  echo "job $name rc=$rc ms=$(( $(now_ms) - s )) limit=$(( secs * 1000 ))" >> "$RUN/jobs"
+  # die Nachläufe der Wackler schreiben in ihre eigene Datei (JOBS_FILE), damit sie nie als Teil des Urteils zählen
+  echo "job $name rc=$rc ms=$(( $(now_ms) - s )) limit=$(( secs * 1000 ))" >> "${JOBS_FILE:-$RUN/jobs}"
 }
 # job: dasselbe im Hintergrund
 job() { run "$@" & }
@@ -200,11 +207,47 @@ for name in $red; do
   done
 done
 red=$(grep -v ' rc=0 ' "$RUN/jobs" | sed 's/^job \([^ ]*\).*/\1/' | tr '\n' ' ')
+EXPECTED=$((3 + 3 * SMALL + $(echo "$PLAN" | awk 'NF' | wc -l)))
+# DER NACHLAUF DER WACKLER (Richtung Schritt 1): was rot war, läuft zweimal neu, auf diesem Baum und in diesem Lauf, und
+# ci/merge-check.ts urteilt: beide grün = grün, die Prüfungen als Wackler benannt; ein Rot = rot wie heute. Was nachläuft und warum
+# nicht, entscheidet ci/wackler.ts des Kandidaten (wie ci/unit-tests.ts); die Nachläufe gehen reihum auf die Bänder dieses Laufs,
+# jeder mit dem Zeitlimit seines Jobs. Ihre Zeilen heißen `wackler-lauf`, nie `job`: das Urteil zählt nur die Teile des ersten Laufs.
+if [ -n "$red" ]; then
+  if [ "$(grep -c '^job ' "$RUN/jobs")" -ne "$EXPECTED" ]; then
+    echo "wackler kein — nicht jeder Teil meldete sich, ein Nachlauf belegte nichts"
+  elif [ ! -f ci/wackler.ts ]; then
+    echo "wackler kein — der Kandidat bringt kein ci/wackler.ts mit"
+  elif ! bun ci/wackler.ts plan "$RUN" 2> "$RUN/wackler-plan.err"; then
+    echo "wackler kein — der Plan schlug fehl: $(head -c 300 "$RUN/wackler-plan.err" | tr '\n' ' ')"
+  elif [ -s "$RUN/w/plan" ]; then
+    : > "$RUN/w/jobs"
+    TASKS=$(awk '{ print $1 ":1:" $2; print $1 ":2:" $2 }' "$RUN/w/plan")
+    NB=$(echo $BANDS | wc -w)
+    k=0
+    for band in $BANDS; do
+      k=$((k + 1))
+      (
+        JOBS_FILE="$RUN/w/jobs"
+        i=0
+        for task in $TASKS; do
+          i=$((i + 1))
+          [ $(( (i - 1) % NB + 1 )) -eq "$k" ] || continue
+          j=${task%%:*}; rest=${task#*:}; t=${rest%%:*}; secs=${rest#*:}
+          run "w/$j-$t" "$band" "sh \"$RUN/w/$j.sh\"" "$secs"
+        done
+      ) &
+    done
+    wait
+    sed -n 's/^job w\/\([^ ]*\)-\([12]\) /wackler-lauf \1 \2 /p' "$RUN/w/jobs"
+    bun ci/wackler.ts urteil "$RUN" 2> "$RUN/wackler-urteil.err" \
+      || echo "wackler kein — das Ergebnis der Nachläufe ließ sich nicht lesen: $(head -c 300 "$RUN/wackler-urteil.err" | tr '\n' ' ')"
+  fi
+fi
 TOTAL=$(( $(now_ms) - T0 ))
 # alte Läufe weg: die letzten KEEP_RUNS behalten ihre Logs (ein rotes Instanzverzeichnis liegt in
 # $SCRATCH_ROOT), tree/ und Scratch nur die letzten KEEP_TREES — ci/keep-runs.sh, loggt jeden Abgang
 sh ./ci/keep-runs.sh "$CI_HOME/runs" "$SCRATCH_ROOT" "$KEEP_RUNS" "$KEEP_TREES"
-if [ -z "$red" ] && [ "$(grep -c '^job ' "$RUN/jobs")" -eq $((3 + 3 * SMALL + $(echo "$PLAN" | awk 'NF' | wc -l))) ]; then
+if [ -z "$red" ] && [ "$(grep -c '^job ' "$RUN/jobs")" -eq "$EXPECTED" ]; then
   echo "merge-check green $TOTAL"; exit 0
 fi
 echo "merge-check red $TOTAL — ${red:-ein Teil meldete sich nicht}"; exit 1

@@ -132,7 +132,7 @@ export async function landCharge(d: LandDeps, a: LandAsk): Promise<LandAnswer> {
     if (moved) return refuse(409, `main wurde nicht bewegt: ${moved.error}`);
     const landed = recordLand(d.book(), repo, branch, { sha, at: Date.now(), tip, base, subject, points: doneSinceLastLand(record), passt, checked, form,
       ...(aufZusage ? { zusage: true as const } : {}), ...(vonSitz ? { passtVon: vonSitz } : {}),
-      ...(use?.row.repair === true ? { repair: true as const } : {}) });
+      ...(use?.row.repair === true ? { repair: true as const } : {}), ...(use?.row.flakes ? { flakes: use.row.flakes } : {}) });
     if (landed.ok) d.setBook(landed.book);
     const wessen = passt ? "owner" : aufZusage ? "zusage" : vonSitz ? `seat ${vonSitz.slot}` : "none";
     d.audit?.(`${repo} ${branch} ${sha.slice(0, 12)} passt=${wessen}`, { repo, branch, sha, tip, own: a.own === true, passt: wessen,
@@ -140,7 +140,7 @@ export async function landCharge(d: LandDeps, a: LandAsk): Promise<LandAnswer> {
     await d.saveStateNow();
     await d.afterLand(repo, main, branch, sha);
     const deploy = d.deployNote(repo);
-    return { status: 200, body: { ok: true, sha, main, commits: commits.length, passt, zusage: aufZusage, ...(vonSitz ? { passtVon: vonSitz } : {}), checked, form, ...(use?.row.repair === true ? { repair: true } : {}), ...(deploy ? { deploy } : {}), ...(pruefung.hinweis ? { landPruefung: pruefung.hinweis } : {}) } };
+    return { status: 200, body: { ok: true, sha, main, commits: commits.length, passt, zusage: aufZusage, ...(vonSitz ? { passtVon: vonSitz } : {}), checked, form, ...(use?.row.repair === true ? { repair: true } : {}), ...(use?.row.flakes ? { flakes: use.row.flakes } : {}), ...(deploy ? { deploy } : {}), ...(pruefung.hinweis ? { landPruefung: pruefung.hinweis } : {}) } };
   } finally {
     d.landing.delete(repo);
   }

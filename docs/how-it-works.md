@@ -11,7 +11,8 @@ bun run test             # unit tests in server/, ci/ and src/
 ```
 Before a merge, `bun ci/merge-check.ts <branch>` checks something else: the tree main would have
 after the merge, on a helper machine — pins, typecheck, build, the unit tests of `ci/` and
-`server/` (not `src/`), the gate suites and the small e2e units.
+`server/` (not `src/`), the gate suites and the small e2e units. A red test that comes back green in two re-runs on the
+same tree lets the check go green and is named in its verdict as a flake (`ci/wackler.ts`).
 
 ## The core objects
 

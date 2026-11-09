@@ -265,6 +265,14 @@ describe("Merge-Check-Zeile: nur genau dieser Tip, diese Basis, dieser main", ()
     expect(usableCheck([row({ repair: false, mergeable: false, why: "main ist rot; nicht als Reparatur belegt: kein Quelltext nennt diese Prüfung" })], want))
       .toEqual({ ok: false, why: expect.stringContaining("nicht als Reparatur belegt") });
   });
+  // Orchestratorin 9.11.: ein Check, der aus Wacklern grün wurde, gibt ihre Namen ans Land weiter — nur dann, und nur als Text
+  test("eine Zeile mit Wacklern gibt sie weiter; ohne, leer oder kaputt trägt die Zeile kein Feld", () => {
+    expect(usableCheck([row({ flakes: ["a2: reland: x", "local: a > b"] })], want)).toMatchObject({ ok: true, row: { flakes: ["a2: reland: x", "local: a > b"] } });
+    for (const flakes of [undefined, [], [1], "a2: x"]) {
+      const r = usableCheck([row(flakes === undefined ? {} : { flakes })], want);
+      expect(r.ok && "flakes" in r.row).toBe(false);
+    }
+  });
   // was der Owner sieht, wird gemergt: die Liste der Zeile ist die einzige, die zum Baum des Kandidaten passt
   test("eine Zeile ohne die Liste ihrer Commits, oder mit einer kaputten, ist nicht verwendbar", () => {
     for (const commits of [undefined, "x", [K1, "kurz"], [K1, 7]])

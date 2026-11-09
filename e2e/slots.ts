@@ -12574,7 +12574,7 @@ export const ARBEITSORTE_MUTANTS: { name: string; state: string; claim: string |
     needle: "  for (const r of rows) r.classList.add(\"inst\");", with: "" },
   { name: "a linked instance says verlinkt again", state: "lane", claim: "each device's state is a dot and a word at the row's end",
     needle: "        [], null, { label: null, st }, [], \"A linked Fleet instance", with: "        [], machineState([st]), { label: null, st }, [], \"A linked Fleet instance" },
-  { name: "the Arbeitsorte carry their own head again", state: "lane", claim: "the Arbeitsorte are the first section of Info after the alarms",
+  { name: "the Arbeitsorte carry their own head again", state: "lane", claim: "the Arbeitsorte follow the alarms and the machine lines",
     needle: "  const sec = el(\"div\", \"bsec ranke\");\n  const wp = workplaces;", with: "  const sec = el(\"div\", \"bsec ranke\");\n  sec.appendChild(sectionHead(\"Arbeitsorte\", \"fleet\"));\n  const wp = workplaces;" },
   { name: "the files stand under History only", state: "mehr", claim: "Changes carries what the lane changes",
     needle: "  if (brief.files.length) work.appendChild(footprintBlock(slot, brief));", with: "" },

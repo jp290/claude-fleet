@@ -127,6 +127,10 @@ export const MODEL_REGISTER: readonly ModelEntry[] = [
   { harness: "claude", id: "claude-opus-5-5", status: "current", displayWindow: 1_000_000 },
   { harness: "claude", id: "claude-opus-5[1m]", status: "superseded", supersededBy: "claude-opus-5-5[1m]", displayWindow: 1_000_000 },
   { harness: "claude", id: "claude-opus-5", status: "superseded", supersededBy: "claude-opus-5-5[1m]", displayWindow: 1_000_000 },
+  // Fable 5.2, released 9.11.: `claude --model 'claude-fable-5-2[1m]' -p` answers with contextWindow 1000000 (Mein Agent, 9.11. ~22:1x,
+  // on the owner's own seat). Without these rows every seat on it read as another provider at the data boundary. No default or alias moves.
+  { harness: "claude", id: "claude-fable-5-2[1m]", status: "current", displayWindow: 1_000_000 },
+  { harness: "claude", id: "claude-fable-5-2", status: "current", displayWindow: 1_000_000 },
   { harness: "claude", id: "claude-fable-5-1[1m]", status: "current", displayWindow: 1_000_000 },
   { harness: "claude", id: "claude-fable-5-1", status: "current", displayWindow: 1_000_000 },
   { harness: "claude", id: "claude-sonnet-5-5[1m]", status: "current", displayWindow: 1_000_000 },
@@ -180,6 +184,7 @@ export const MODEL_ALIASES: Readonly<Record<string, string>> = {
   haiku: "claude-haiku-5-5", "haiku 5.5": "claude-haiku-5-5", "claude haiku 5.5": "claude-haiku-5-5",
   "sonnet 5": "claude-sonnet-5", "claude sonnet 5": "claude-sonnet-5",
   fable: "claude-fable-5-1[1m]", "fable 5.1": "claude-fable-5-1[1m]", "claude fable 5.1": "claude-fable-5-1[1m]",
+  "fable 5.2": "claude-fable-5-2[1m]", "claude fable 5.2": "claude-fable-5-2[1m]",
   // the Codex names point at their models, never at a role: a role can move off Codex, the name cannot
   astra: "gpt-6-astra", "gpt-6 astra": "gpt-6-astra",
   sol: "gpt-6.1-sol", "gpt-6 sol": "gpt-6.1-sol",

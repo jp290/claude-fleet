@@ -93,14 +93,16 @@ import {
   stampObservedSourceHashes, type ContextManifestRead,
 } from "./context-manifest";
 import {
-  CONTEXT_PACKS, CONTEXT_PACK_TRIGGERS, CONTEXT_POSITION_VARIANTEN, contextPackMcpServerOf,
+  CONTEXT_PACKS, CONTEXT_PACK_GROUPS, CONTEXT_PACK_TRIGGERS, CONTEXT_POSITION_VARIANTEN, contextPackMcpServerOf,
   type ContextPackCapability,
+  type ContextPackGroup,
   type ContextPackMcpServer,
   type ContextPackMode,
   type ContextPackTrigger,
   type ContextPosition,
   type ContextPositionVariante,
 } from "./context-packs";
+import { validUseWhen } from "./context-pack-validator";
 import { composerArrival, composerBuffer, composerCollapsedPaste, composerDeliveryResidue, composerHoldsExactly, composerRows,
   composerSettledPaste, type ComposerArrival, type ComposerForm } from "./composer";
 import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from "./continuity";
@@ -655,17 +657,23 @@ function claudeAnhang(seat: SeatStart | null, rechte: Rechte | null, agentMd: Ag
 // Without a cut no Claude Code row carries the auto line (autoModeZeile, or the pointer of a seat in its own setup, eigenAutoZeile), so it
 // counts as Fleet's text. The line (agentCmd) carries `text`, the start number (geliefertVon) counts `fleet`: one derivation, so the number is
 // the line's bytes (Grundlage 3 Start, bed2cdc3: an own-setup seat in auto showed 606 bytes against 796 on its line).
+// THE AUTO-MODE SENTENCE OF A START follows the mode the line sets (Mängel 144), with or without a list cut: a start whose HOME has nothing to
+// cut still runs under the classifier. A seat in its own setup reads only the pointer to the classifier's cases (eigenAutoZeile). The line
+// (claudeAppend) and the breakdown of Claude Code's part (claudeCodeAnatomie) read it here, so a seat opened in manual counts no auto line.
+function autoZeileDesStarts(listRole: SessionSpawnRole | null, fleetRepo: boolean, permissionMode: PermissionModeWahl | null):
+  { eigen: boolean; autoZeile: string | null; cut: ReturnType<typeof sessionListCut> | null } {
+  const claude = /^claude(\s|$)/.test(BASE_CMD);
+  const eigen = eigenesSetup({ claude, role: listRole, fleetRepo });
+  // the role's mode as startAspects sets it (the line's aspects.mode), then the door's choice over it (startMode)
+  const rolle = claude && listRole ? startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS }).mode : null;
+  const mode = startMode(rolle, eigen, permissionMode);
+  // ...and the list cut the line carries: none in a seat's own setup
+  const cut = listRole && !eigen ? sessionListCut(listRole === "generic" ? "main" : listRole) : null;
+  return { eigen, autoZeile: eigen ? eigenAutoZeile(mode) : autoModeZeile(mode), cut };
+}
 function claudeAppend(a: { readonly listRole: SessionSpawnRole | null; readonly fleetRepo: boolean; readonly permissionMode: PermissionModeWahl | null;
   readonly seat: SeatStart | null; readonly rechte: Rechte | null; readonly agentMd: AgentMd | null }): { text: string | null; fleet: (string | null)[] } {
-  const claude = /^claude(\s|$)/.test(BASE_CMD);
-  const eigen = eigenesSetup({ claude, role: a.listRole, fleetRepo: a.fleetRepo });
-  // the role's mode as startAspects sets it (the line's aspects.mode), then the door's choice over it (startMode)
-  const rolle = claude && a.listRole ? startAspects({ role: a.listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS }).mode : null;
-  const mode = startMode(rolle, eigen, a.permissionMode);
-  const cut = a.listRole && !eigen ? sessionListCut(a.listRole === "generic" ? "main" : a.listRole) : null;
-  // THE AUTO-MODE SENTENCE follows the mode the line sets (Mängel 144), with or without a list cut: a start whose HOME has nothing to
-  // cut still runs under the classifier. A seat in its own setup reads only the pointer to the classifier's cases (eigenAutoZeile).
-  const autoZeile = eigen ? eigenAutoZeile(mode) : autoModeZeile(mode);
+  const { autoZeile, cut } = autoZeileDesStarts(a.listRole, a.fleetRepo, a.permissionMode);
   const anhang = claudeAnhang(a.seat, a.rechte, a.agentMd);
   if (cut) return { text: [cut.line, autoZeile, ...anhang].filter(Boolean).join("\n"), fleet: anhang };
   const fleet = [autoZeile, ...anhang];
@@ -11995,7 +12003,9 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // ...and whether this spawn read a start this occupancy set for its running conversation (SlotSelbst.frisch, server/einrichten-jetzt.ts)
       const frisch = h.id === "claude" ? occupant.selbst?.frisch ?? null : null;
       // ...and what this line handed over, on every harness (geliefertVon); the comparison with the held Fassung follows below
-      s.geliefert = s.openedAt && !s.worktree ? { openedAt: s.openedAt, ...geliefertVon(h, z) } : null;
+      // (the card typed into this occupation after an earlier spawn stays with it: a restart or heal types none)
+      const karte = s.geliefert?.openedAt === s.openedAt ? s.geliefert.karte : undefined;
+      s.geliefert = s.openedAt && !s.worktree ? { openedAt: s.openedAt, ...geliefertVon(h, z), ...(karte !== undefined ? { karte } : {}) } : null;
       s.spawn = listRole && s.openedAt ? { role: listRole, openedAt: s.openedAt, ...(bau ? { bau: true as const } : {}), ...(eigen ? { eigen: true as const } : {}), ...(startModus ? { startModus } : {}), ...(seat?.text
         ? { bibliothek: bibliothekBeimSpawn(priorBib, resume, sha256Of(seat.text), s.compaction?.at ?? null, Date.now(), frisch !== null) } : {}),
         ...(frisch !== null ? { frisch } : {}) } : null;
@@ -12192,14 +12202,20 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   const habits = h.id === "claude" && HABITS_PROMPT_ENABLED && !eigen ? readPresent(HABITS_PROMPT_PATH) : null;
   const habitsText = habits?.ok && habits.bytes?.length ? habits.bytes.toString("utf8") : null;
   // the start file's text, and the file named by it: a dry run names it without writing it
-  const startText = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
+  const startText = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id), istAnthropic(h.id, s.model)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
   const startDatei = startText === null ? null : startDateiDerZeile(startText, fleetStart, pi, h.id, trocken);
   // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
   const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
   if (rolleImStart.length && !trocken) s.startWissen = { openedAt: occupant.openedAt, knowledge: s.startWissen?.knowledge ?? null, rolle: { name: s.rolleStein!.name, packs: rolleImStart }, unteragenten: s.startWissen?.unteragenten ?? [] };
   // ...the habits inside it are Claude Code's row of the start number (claudeCodeStart, „gepflogenheiten“), so Fleet's bytes leave them out
   const habitsImStart = startText !== null && habitsText && startText.endsWith(habitsText) ? Buffer.byteLength(habitsText) + (startText === habitsText ? 0 : 2) : 0;
-  return { occupant, listRole, handoverOn, eigen, bau, seat, zweckStart, startText, habitsImStart, skillFiles,
+  // ...and the role card the open types right after this spawn (deliverOrchestratorSpawnCard, the same text): on another harness than Claude Code
+  // it carries the orchestrator's whole start, so the start number counts it beside the line (gelieferteBytes `karte`). Once a card was typed
+  // into this occupation (her open's, or her succession brief), it counts what was typed: a successor never got the open's card
+  const getippt = s.geliefert?.openedAt === occupant.openedAt ? s.geliefert.karte ?? null : null;
+  const karte = getippt !== null ? getippt : isOrchestratorLabel(s.label) ? buildOrchestratorSpawnBrief(readOrchestratorStartParts(occupant.cwd, STATE_DIR, istAnthropic(h.id, s.model)),
+    orchestratorStartImSystemprompt(h.id), rolleRechteZeile(s, "orchestrator", h.id)) : null;
+  return { occupant, listRole, handoverOn, eigen, bau, seat, zweckStart, startText, habitsImStart, skillFiles, karte,
     /** the spawnCmd input without the conversation's identity (sessionId, resume, snapshotOff): ensureSlot adds it, geliefertVon fixes it */
     args: { model: occupant.model, effort: occupant.effort, cwd: occupant.cwd, ...boxFor(occupant),
       // the pane-inbox folder of THIS occupant: the fence reads it (pi-zai alone), so a seat can
@@ -12256,7 +12272,7 @@ function geliefertVon(h: Harness, z: SpawnZeile): Geliefert {
   const teile = { zeile: sha256Of(zeile), start: z.startText === null ? null : sha256Of(z.startText), skills };
   // ...and, beside the hash, how many of those bytes reach the model: the window's start number for this seat (startSumme)
   const bytes = gelieferteBytes({ startText: z.startText, skillFiles: z.skillFiles, ohneAmEnde: z.habitsImStart,
-    anhang: h.id === "claude" ? claudeAppend(z.args).fleet : [] });
+    anhang: h.id === "claude" ? claudeAppend(z.args).fleet : [], karte: z.karte });
   return { hash: sha256Of(JSON.stringify(teile)), ...teile, bytes };
 }
 // ...and the same before the spawn: the line this slot would run now, computed dry (spawnZeile trocken) with the occupant the spawn reads.
@@ -15785,6 +15801,8 @@ async function resendSuccessionDebt(id: string): Promise<Response> {
     s.history = [...s.history, { text: debt.brief, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
     saveHistory(s);
     logPrompt(s, debt.brief, "auto", sentAt);
+    // an orchestrator's start number counts the brief that crossed now, and her running Fassung says so (checker a8cf0060)
+    if (isOrchestratorLabel(s.label)) { merkeKarte(s, debt.brief); await halteGespawnt(s, debt.path === "founding" ? "laufend" : "nachfolge", "succession-resend"); }
     successionDebts = successionDebts.filter((d) => d.id !== id);
     closeSuccessionDebtEvent(debt);
     audit("succession_debt", s.id, `${id} brief delivered on resend (openedAt ${successorAt})`);
@@ -16938,7 +16956,8 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   const harness = spawn.harness !== undefined ? spawn.harness : s.harness;
   // DIE ROLLE, IHR START UND IHRE FÜNF PACKS — gelesen aus dem Baum, in dem die Vorgängerin steht.
   // Keine Box und kein Ankerblock mehr: der Start ist genau die acht Dateien.
-  const orchStart = orchestrator ? readOrchestratorStartParts(predecessor.cwd, STATE_DIR) : null;
+  // ...and through the data boundary: a successor of another provider reads neither the person's place nor the owner's private pack
+  const orchStart = orchestrator ? readOrchestratorStartParts(predecessor.cwd, STATE_DIR, istAnthropic(harness, spawn.model !== undefined ? spawn.model : s.model)) : null;
   const ritual = orchestrator && orchStart
     ? buildOrchestratorSuccessionBrief(orchStart, draft.lineageId, lineageFacts, carry, orchestratorStartImSystemprompt(harness),
       rolleRechteZeile(s, "orchestrator", harnessOf(harness).id))
@@ -17052,6 +17071,8 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
       audit("main_succession", s.id, `generic brief-undelivered: ${reason}`);
       const debt = recordSuccessionDebt(s, "generic", predecessorIdentity, openedAt, reason,
         { brief, path: "succession", draft: null, label: s.label });
+      // an orchestrator's successor got no card yet: her number counts none until the resend types the brief (checker a8cf0060)
+      if (orchestrator && orchStart && stillCurrent()) { merkeKarte(s, ""); await halteGespawnt(s, "nachfolge", "succession"); }
       await saveStateNow().catch((e: unknown) => logError("successionDebt", e));
       // the successor stands without its brief, and its watches run on all the same
       await rearmLineObligations(s, openedAt);
@@ -17076,7 +17097,7 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
     s.history = [...s.history, { text: brief, ts: now, source: "fleet" as const }].slice(-MAX_HISTORY);
     saveHistory(s);
     logPrompt(s, brief, "auto", now);
-    if (orchestrator && orchStart) await appendOrchestratorStartReceipt(s, orchStart, "nachfolge", brief, now);
+    if (orchestrator && orchStart) { merkeKarte(s, brief); await appendOrchestratorStartReceipt(s, orchStart, "nachfolge", brief, now); }
     else await halteGespawnt(s, "nachfolge", "succession");
     await saveStateNow();
     const rearm = await rearmLineObligations(s, openedAt);
@@ -23769,8 +23790,10 @@ function fassungOrchestratorRolle(repoRoot: string): FassungAbschnittEingang[] {
   ];
 }
 
-function fassungOrchestratorWissen(repoRoot: string): FassungAbschnittEingang[] {
-  const teile = readOrchestratorStartParts(repoRoot, STATE_DIR);
+// `persoenlich`: what the start of this harness and model carries (istAnthropic, as orchestratorStartText and the succession brief read it): a seat
+// of another provider gets neither the person's own text nor the private pack, so her Fassung, her preview and their hash name neither.
+function fassungOrchestratorWissen(repoRoot: string, persoenlich: boolean): FassungAbschnittEingang[] {
+  const teile = readOrchestratorStartParts(repoRoot, STATE_DIR, persoenlich);
   return [
     fassungStartDatei(teile.start, "wissen", ORCHESTRATOR_START_PATH, repoRoot),
     ...teile.packs.map((pack, index) => fassungStartDatei(pack, "wissen", pack?.pfad ?? ORCHESTRATOR_PACK_PATHS[index] ?? "", repoRoot)),
@@ -23794,8 +23817,8 @@ function fassungOrchestratorArbeitet(repoRoot: string): FassungAbschnittEingang[
 
 // DER PLAN ZEIGT DENSELBEN START WIE DIE FASSUNG: die acht Dateien, die server/orchestrator-start.ts
 // liest. Die Vorschau ist kein zweiter Text — sie rendert dieselben Bytes in derselben Ordnung.
-function orchestratorPlanSessionAgents(repoRoot: string): SessionAgents {
-  const teile = readOrchestratorStartParts(repoRoot, STATE_DIR);
+function orchestratorPlanSessionAgents(repoRoot: string, persoenlich: boolean): SessionAgents {
+  const teile = readOrchestratorStartParts(repoRoot, STATE_DIR, persoenlich);
   const dateien = orchestratorStartDateien(teile);
   const text = renderOrchestratorStartParts(teile);
   const parts: SessionAgentsPart[] = dateien.map((datei) => ({
@@ -23918,7 +23941,7 @@ const fassungSpawnRolle = (s: Slot, rolle: FassungRolle, harness: string): Sessi
   spawnListRole({ claude: harnessFamilie(harness) === "claude", lane: !!s.worktree, orchestrator: rolle === "orchestrator",
     boundMain: boundProgramsForMain(s).length > 0 });
 
-async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen = false): Promise<FassungAbschnittEingang[]> {
+async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen: boolean, persoenlich: boolean): Promise<FassungAbschnittEingang[]> {
   if (rolle === "lane" && s.worktree) {
     const rows = waveRowsOf(s.id);
     const sourceRows = rows[0]?.variantOf ? [variantSourceOf(rows[0])] : rows;
@@ -23933,7 +23956,7 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen = 
       return [unknownAbschnitt("wissen", `laneContextDelivery: ${e instanceof Error ? e.message : String(e)}`)];
     }
   }
-  if (rolle === "orchestrator") return fassungOrchestratorWissen(cwd);
+  if (rolle === "orchestrator") return fassungOrchestratorWissen(cwd, persoenlich);
   if (rolle === "program-main") {
     try {
       const pre = await preflightProgramMain(cwd);
@@ -24018,8 +24041,8 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
 // Die Fassung eines NEUEN Starts: derselbe Gründungsplan, dieselben Bauteile, nur ohne Slot. Was
 // der Plan vor dem Start nicht wissen kann (Aufgabe, Übergabe, Empfänger), steht als `unknown` mit
 // Grund da — nie geschätzt. Damit ist es dieselbe Form mit derselben Hash-Funktion (`anlass=neu`).
-async function fassungWissenFuerPlan(rolle: FassungRolle, repoRoot: string, harness: string, eigen = false): Promise<FassungAbschnittEingang[]> {
-  if (rolle === "orchestrator") return fassungOrchestratorWissen(repoRoot);
+async function fassungWissenFuerPlan(rolle: FassungRolle, repoRoot: string, harness: string, modell: string | null, eigen = false): Promise<FassungAbschnittEingang[]> {
+  if (rolle === "orchestrator") return fassungOrchestratorWissen(repoRoot, istAnthropic(harness, modell));
   if (rolle === "lane")
     return [unknownAbschnitt("wissen", "die Lane hat vor dem Start keinen Worktree — ihr Kontextplan entsteht erst beim Anlegen")];
   if (rolle === "program-main")
@@ -24085,6 +24108,9 @@ const fassungArbeitetFest = (empf: string): string => [empf, ...gegenseitenZeile
 // die Werkzeug- und Sperrliste und die Settings der Zeile. Dieselben Funktionen wie server.ts#agentCmd, damit der Hash sie sieht; die Adressen
 // (Fleet-URL, tmux-Socket, Hub) bleiben draußen, der Hash hängt am Inhalt und nicht am Ort. Nicht im Hash: `autoCompactEnabled`, das am
 // Slot hängt (Übergabe-Schwelle), nicht an der Rolle.
+// THE RIGHTS LINE STANDS ONCE IN A FASSUNG, under „Darf“ (the window's May; orchestrator dfaec89c): the line hands the model its server rights once,
+// and the part that shows the appended text names them there instead of repeating the line, so a reader of the Fassung reads them once too
+const RECHTE_VERWEIS = "Plus the line of its server rights, as it stands under May.";
 function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | null,
   mcp: { readonly browserMcp: boolean; readonly packMcp: readonly ContextPackMcpServer[] }, bau = false, fleetRepo = false,
   gewaehlt: readonly string[] = [], permissionMode: PermissionModeWahl | null = null, weglassen: Weglassen | null = null,
@@ -24097,7 +24123,7 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   if (!listRole && harness !== null && harnessFamilie(harness) === "pi")
     return { zusatz: textAbschnitt("systemzusatz", "server.ts#piStartDatei (--append-system-prompt)",
       "Fleet hängt seinen Start als Datei an den Systemprompt (--append-system-prompt): den Zweck, die Zeile seiner Server-Rechte und die "
-        + `Packs aus seiner Bibliothek.${serverRechte ? `\n${serverRechte}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
+        + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
   if (!listRole) return { zusatz: unknownAbschnitt("systemzusatz", "Fleet legt nur auf die Claude-Zeile eigene Teile; dieser Harness bekommt keine"), start: null, darf: [] };
   const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
   const flags = claudeMcpFlags(mcp.browserMcp, mcp.packMcp);
@@ -24116,7 +24142,7 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   // A SEAT IN ITS OWN SETUP (server/eigenes-setup.ts): the same reading as agentCmd, and the view names exactly what Fleet adds
   // ...with the pointer to the classifier's cases where the line runs auto, as agentCmd adds it (eigenAutoZeile)
   if (eigen) {
-    const eigenZusatz = [eigenAutoZeile(startMode(aspects.mode, true, permissionMode)), serverRechte].filter(Boolean).join("\n\n");
+    const eigenZusatz = [eigenAutoZeile(startMode(aspects.mode, true, permissionMode)), serverRechte ? RECHTE_VERWEIS : null].filter(Boolean).join("\n\n");
     return {
     zusatz: textAbschnitt("systemzusatz", "server/tuer-rechte.ts#rechteZeilen · server/session-start.ts#KLASSIFIZIERER_ZEIGER (--append-system-prompt)", eigenZusatz, false, undefined, undefined,
       eigenZusatz ? "eigenes Setup: Fleet hängt nur das an den Systemprompt: was dein Self-Token an Fleets Türen öffnet, und in auto den Zeiger auf die Fälle des Klassifizierers"
@@ -24157,7 +24183,7 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   const cut = sessionListCut(listRole === "generic" ? "main" : listRole);
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
   // the auto-mode sentence as agentCmd sets it: the line's mode, with or without a list cut (Mängel 144)
-  const zusatz = [cut?.line, autoModeZeile(startMode(aspects.mode, false, permissionMode)), serverRechte, habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n");
+  const zusatz = [cut?.line, autoModeZeile(startMode(aspects.mode, false, permissionMode)), serverRechte ? RECHTE_VERWEIS : null, habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n");
   const werkzeuge = (toolsWahl ?? startTools(listRole, bau))?.join(",") ?? "alle eingebauten";
   return {
     zusatz: textAbschnitt("systemzusatz", "server.ts#sessionListCut · server/session-start.ts#AUTO_MODE_BRIEF", zusatz, false),
@@ -24215,7 +24241,7 @@ async function fassungFuerNeuenPlan(o: { rolle: FassungRolle; harness: string; m
       ...(fleet.start ? [fleet.start] : []),
       ...fassungProjektregelnAus(o.repoRoot, o.harness, fassungImFleetCheckout(o.repoRoot, null), o.rolle === "orchestrator", false,
         o.rolle === "generic" ? fleetBaum : null, fleetBaum !== null),
-      ...(await fassungWissenFuerPlan(o.rolle, o.repoRoot, o.harness, eigen)),
+      ...(await fassungWissenFuerPlan(o.rolle, o.repoRoot, o.harness, o.modell, eigen)),
       ...(await fassungKorrekturZeiger(o.rolle, o.repoRoot, o.harness, null)),
       // the notebook of the role's first spawn: a MAIN founded in the window starts "generic" (spawnListRole)
       ...(await fassungGedaechtnisAus(claude ? await notizbuchFuerStart(o.repoRoot,
@@ -24522,8 +24548,8 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
       : steine?.block ? [
         ...steine.concepts.filter((c) => (c.text ?? "").trim()).map((c) => textAbschnitt("wissen",
           `server/setup-datei.ts#steineFuerAgentWahl (${c.id})`, startBlockAusSteinen(null, [c]), false)),
-        ...await fassungWissen(s, rolle, cwd, eigen)]
-      : await fassungWissen(s, rolle, cwd, eigen)),
+        ...await fassungWissen(s, rolle, cwd, eigen, istAnthropic(spawnPick.harness, spawnPick.model))]
+      : await fassungWissen(s, rolle, cwd, eigen, istAnthropic(spawnPick.harness, spawnPick.model))),
     ...(steine?.weggelassen.length ? [textAbschnitt("wissen", "server/datengrenze.ts#weggelassenZeile",
       steine.weggelassen.map((id) => weggelassenZeile(`concept ${id}`, spawnPick.harness, spawnPick.model)).join("\n"), false)] : []),
     ...(steine?.nichtGefunden.length ? [textAbschnitt("wissen", "server/setup-datei.ts#steineFuerAgentWahl",
@@ -24554,7 +24580,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
   const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null, s.weglassen?.hooks === true);
   const claudeCode = harnessFamilie(spawnPick.harness) === "claude" && s.cwd
     ? claudeCodeStart(rolle === "program-main" ? "main" : rolle === "orchestrator" ? "orchestratorin" : rolle === "lane" ? "lane" : "nur-ordner",
-      spawnPick.harness, { repo: cwd, modell: modell ?? DEFAULT_MODEL })
+      spawnPick.harness, { repo: cwd, modell: modell ?? DEFAULT_MODEL, modus: { permissionMode: s.permissionMode, fleetRepo: fleetBaum !== null, listRole: spawnRolle } })
     : null;
   return baueFassung({
     slot: s.id, anlass,
@@ -46114,11 +46140,15 @@ async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree
   const { repoPlan: plan, blobShas, blobModes, manifest } = await repoManifestContextPlan(fleetRoot, head, facts);
   // what the plan does not carry: whether a pack only comes chosen (trigger seat-choice), which one it takes the place of,
   // and whether the pack itself carries the personal mark (then its text stays home in a shared file)
-  const wahlVon = new Map((manifest.kind === "packs" ? manifest.packs : []).flatMap((raw): [string, { zurWahl: boolean; statt?: string; personal?: true }][] =>
+  // ...and its group and reason, which the start window shows it under (context-packs.ts#CONTEXT_PACK_GROUPS)
+  const wahlVon = new Map((manifest.kind === "packs" ? manifest.packs : []).flatMap((raw): [string, { zurWahl: boolean; statt?: string; personal?: true;
+    gruppe?: ContextPackGroup; grund?: string }][] =>
     raw && typeof raw === "object" && typeof (raw as { id?: unknown }).id === "string" ? [[(raw as { id: string }).id, {
       zurWahl: Array.isArray((raw as { triggers?: unknown }).triggers) && nurAufWahl((raw as { triggers: string[] }).triggers, tree),
       ...(typeof (raw as { statt?: unknown }).statt === "string" ? { statt: (raw as { statt: string }).statt } : {}),
-      ...((raw as { personal?: unknown }).personal === true ? { personal: true as const } : {}) }]] : []));
+      ...((raw as { personal?: unknown }).personal === true ? { personal: true as const } : {}),
+      ...((CONTEXT_PACK_GROUPS as readonly unknown[]).includes((raw as { group?: unknown }).group) ? { gruppe: (raw as { group: ContextPackGroup }).group } : {}),
+      ...(validUseWhen((raw as { reason?: unknown }).reason) ? { grund: (raw as { reason: string }).reason } : {}) }]] : []));
   // each source once and side by side (Abnahme 22.10. (b): read one after the other, a spawn waited for every read in turn);
   // raw, as the borrow door reads it (contextBorrowRoute): the size here is what a borrow delivers
   const root = fleetRoot;
@@ -46146,6 +46176,7 @@ async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree
     packs.push({ id: pack.id, useWhen: pack.useWhen ?? null,
       sources: pack.sources.map((source) => ({ path: source.path, anchor: source.anchor })), text: unread ? null : sections.join("\n"),
       ...(personal ? { personal: true as const } : {}),
+      ...(wahl?.gruppe ? { gruppe: wahl.gruppe } : {}), ...(wahl?.grund ? { grund: wahl.grund } : {}),
       // chosen, it goes word for word into the start like a pack of one's own: the start brief shows what the stone added
       ...(wahl?.zurWahl ? { weg: "start" as const, zurWahl: true as const, ...(wahl.statt ? { statt: wahl.statt } : {}) } : {}) });
   }
@@ -47008,6 +47039,7 @@ async function foundingSessionPlan(fp: FoundingPlan, o: { rolle: SessionRole; or
           const titel = (p: { id: string; sources: readonly { anchor: string }[] }) => (p.sources[0]?.anchor ?? p.id).replace(/^#+\s*/, "");
           const statt = pack.statt ? bibliothek.start.voll.find((x) => x.id === pack.statt) : undefined;
           return { id: pack.id, titel: titel(pack), useWhen: pack.useWhen ?? "", bytes: Buffer.byteLength(pack.text ?? ""),
+            ...(pack.gruppe ? { gruppe: pack.gruppe } : {}), ...(pack.grund ? { grund: pack.grund } : {}),
             ...(pack.statt ? { statt: pack.statt, stattTitel: statt ? titel(statt) : pack.statt } : {}) };
         }) };
       bytes["bibliothek-skills"] = Buffer.byteLength(bibliothek.skillListe);
@@ -47115,10 +47147,13 @@ function sealedPlanHash(decision: string, plan: ContextPlan, selection?: Readonl
 // ensureSlot's listRole: a MAIN founded in the window is bound only after its spawn, so it starts
 // "generic" and gets the MAIN list at its next spawn (`danach`). Only Claude: null for any other harness.
 // `ziel` (the plan's repo and model) adds the breakdown of the same start (claudeCodeAnatomie).
-function claudeCodeStart(rolle: SessionRole, harness: string, ziel: { repo: string; modell: string } | null = null): Record<string, unknown> | null {
+// `ziel.modus`: the mode the door opens it in and whether it lies in Fleet's tree, where a start knows them (a seat's Fassung, a window preview
+// of the open door); without, the role's own mode
+function claudeCodeStart(rolle: SessionRole, harness: string,
+  ziel: { repo: string; modell: string; modus?: StartLinieModus } | null = null): Record<string, unknown> | null {
   if (harnessFamilie(harness) !== "claude") return null;
   const spawn: ClaudeCodeRolle = rolle === "lane" ? "lane" : rolle === "orchestratorin" ? "orchestrator" : "generic";
-  const anatomie = ziel ? claudeCodeAnatomie(spawn, ziel.repo, ziel.modell) : null;
+  const anatomie = ziel ? claudeCodeAnatomie(spawn, ziel.repo, ziel.modell, ziel.modus ?? null) : null;
   const abschnitte = anatomie?.quelle ? anatomie.gruppen.find((g) => g.id === "systemprompt")?.teile.length ?? 0 : 0;
   const cut = sessionListCut(spawn === "generic" ? "main" : spawn);
   const tools = spawn === "generic" ? null : SESSION_TOOLS[spawn];
@@ -47160,10 +47195,18 @@ function claudeCodeStart(rolle: SessionRole, harness: string, ziel: { repo: stri
 // THE BREAKDOWN OF „SYSTEMPROMPT UND WERKZEUGE“ (K15, owner 16.10. 11:3x; Bauleitung 80917044, source B): Claude Code's own part as the
 // newest session in Fleet's own repo measured it at its start (server/claude-code-anatomie.ts — never a session of another repo), Fleet's
 // part from the very values agentCmd puts on this role's line, and what depends on the folder from the chosen repo's files.
-function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: string): CcAnatomie {
+// `listRole`: the role the slot's line spawns with (fassungSpawnRolle, as spawnZeile reads it): a bound MAIN is "main" there while her
+// ClaudeCodeRolle is "generic", and outside Fleet's tree only "generic" is a seat in its own setup. Absent: the ClaudeCodeRolle (a window preview).
+interface StartLinieModus { permissionMode: PermissionModeWahl | null; fleetRepo: boolean; listRole?: SessionSpawnRole | null }
+function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: string, modus: StartLinieModus | null = null): CcAnatomie {
   const listRole: SessionListRole = spawn === "generic" ? "main" : spawn;
-  const cut = sessionListCut(listRole);
-  const brief = startAspects({ role: spawn, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS }).briefLine;
+  // THE LIST CUT AND THE AUTO LINE AS THE LINE CARRIES THEM (claudeAppend through autoZeileDesStarts), where the door's mode and folder are known:
+  // with a cut both stand in Claude Code's part; without one (a seat in its own setup) neither does, and the auto line or the classifier pointer
+  // is Fleet's part (claudeAppend's `fleet`), so it is counted there once. Without them, the role's own mode and cut, as before.
+  const z = modus ? autoZeileDesStarts(modus.listRole !== undefined ? modus.listRole : spawn, modus.fleetRepo, modus.permissionMode) : null;
+  const cut = z ? z.cut : sessionListCut(listRole);
+  const brief = z ? (z.cut ? z.autoZeile : null)
+    : cut ? startAspects({ role: spawn, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS }).briefLine : null;
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
   const live = new Map<string, { slot: number; rolle: string; cwd: string }>();
   for (const s of slots) {
@@ -47179,7 +47222,7 @@ function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: st
     anhang: [
       { name: "Listenschnitt", weg: "--append-system-prompt", text: cut?.line ?? null,
         satz: cut ? "nennt, was Fleet dieser Rolle aus den Listen nimmt, und wie es zurückkommt" : "kein Schnitt bei dieser Rolle" },
-      { name: "Auto-Mode", weg: "--append-system-prompt", text: cut ? brief : null, satz: "sagt, was die Session tut, wenn der Klassifizierer des Auto-Mode sperrt" },
+      { name: "Auto-Mode", weg: "--append-system-prompt", text: brief, satz: "sagt, was die Session tut, wenn der Klassifizierer des Auto-Mode sperrt" },
       { name: "Gepflogenheiten", weg: "--append-system-prompt-file", text: habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null,
         satz: HABITS_PROMPT_ENABLED ? "Fleets Gepflogenheiten aus fleet-gepflogenheiten.md" : "aus: der Server läuft ohne FLEET_HABITS_PROMPT" },
     ],
@@ -47194,8 +47237,8 @@ function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: st
 // THE START IN ONE NUMBER (`tokens`, src/k15-startzahl.ts) and its raw parts: Fleet's delivered bytes at the measured
 // ratio (session-blocks.ts#FLEET_BYTES_JE_TOKEN), Claude Code's fixed measurement. Fleet's part is what this role's door delivers, each
 // row once (a row inside a delivered container is counted there); an unmeasured row is named, never 0.
-// A SEAT'S START (`zeile`: its Fassung computed the line dry, Fassung.geliefert.bytes) counts what that line hands the model instead of the
-// plan's rows, so the number and the Fassung name the same start (Schritt 3, Orchestratorin 7a606cba); the repo's rule files stay the plan's
+// A SEAT'S START (`zeile`: its Fassung computed the line dry, Fassung.geliefert.bytes) counts what that line hands the model, and the role card
+// the open types right after it (an orchestrator off Claude Code reads her whole start there), instead of the plan's rows, so the number and the Fassung name the same start (Schritt 3, Orchestratorin 7a606cba); the repo's rule files stay the plan's
 // row, which startZahlVon takes apart. A lane, a MAIN and a role without a seat line keep the plan (`fleetAus: "plan"`).
 function startSumme(plan: SessionPlan, lieferung: PlanDoorVerdict, claudeCode: Record<string, unknown> | null,
   zeile: GelieferteBytes | null = null): Record<string, unknown> {
@@ -47203,7 +47246,7 @@ function startSumme(plan: SessionPlan, lieferung: PlanDoorVerdict, claudeCode: R
   const alle = plan.bausteine.filter((b) => geliefert.has(b.id) && !(b.enthaltenIn !== undefined && geliefert.has(b.enthaltenIn)));
   const rows = zeile ? alle.filter((b) => b.id === NATIV_ID) : alle;
   const fleetBytes = rows.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0)
-    + (zeile ? zeile.start + zeile.anhang + zeile.skills : 0);
+    + (zeile ? zeile.start + zeile.anhang + zeile.skills + (zeile.karte ?? 0) : 0);
   const fleetTokens = Math.round(fleetBytes / FLEET_BYTES_JE_TOKEN.wert);
   const gemessen = claudeCode ? (claudeCode.messung as { tokens: number }).tokens : null;
   // `tokens` is the K15 window's start number, ONE rule for both (src/k15-startzahl.ts): Claude Code from its breakdown plus the
@@ -47318,7 +47361,7 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
   });
   // DIE ORCHESTRATORIN SIEHT IHREN ECHTEN START: Richtung, Rolle, Systemkonzept und die fünf Packs,
   // nicht die alte Session-Datei mit der Rollenkarte. Der Plan ist ihre Fassung, kein Nachbau daneben.
-  const planSessionAgents = rolle === "orchestratorin" ? orchestratorPlanSessionAgents(fp.value.repoRoot) : sessionAgents;
+  const planSessionAgents = rolle === "orchestratorin" ? orchestratorPlanSessionAgents(fp.value.repoRoot, istAnthropic(resolveContextHarness(ho.harness), mo.model)) : sessionAgents;
   const body = {
     repo: fp.value.repoRoot, head: fp.value.head, branch: fp.value.branch,
     mode, harness: resolveContextHarness(ho.harness), plannedAt, selected, omitted, role: rolle, sessionAgents: planSessionAgents,
@@ -47341,7 +47384,7 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
   // what really reaches THIS role's start, row by row with its way: the start door's verdict, except a
   // MAIN, which the window founds over bootstrap-main ("main", display only) and not over /open
   const lieferung = rolle === "main" ? planDoorVerdict(resolved.plan, fp.value, "main", false, false) : verdict;
-  const claudeCode = claudeCodeStart(rolle, resolveContextHarness(ho.harness), { repo: fp.value.repoRoot, modell: mo.model ?? DEFAULT_MODEL });
+  let claudeCode = claudeCodeStart(rolle, resolveContextHarness(ho.harness), { repo: fp.value.repoRoot, modell: mo.model ?? DEFAULT_MODEL });
   // 4b: EINE Form, EIN Hash. `anlass=neu` liefert dieselbe Fünf-Teile-Fassung wie
   // `?anlass=laufend` eines Slots direkt nach seinem Start; `plan.planHash` bleibt der interne
   // Plan-Beleg und wird NICHT als Fassungs-Hash ausgegeben.
@@ -47408,6 +47451,9 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
       const wd = await weglassenDateienDesStarts(fassungSlotDerOeffnung(freierSlotFuerVorschau(), eingang));
       if (!wd.ok) return refuse(wd.error);
       fassung = { ...await fassungDerOeffnung(freierSlotFuerVorschau(), { ...eingang, weglassen: wd.wahl }), anlass: "neu" };
+      // ...and Claude Code's part with the mode this door opens it in: a seat opened in manual carries no auto line, so its number counts none
+      claudeCode = claudeCodeStart(rolle, resolveContextHarness(ho.harness), { repo: fp.value.repoRoot, modell: mo.model ?? DEFAULT_MODEL,
+        modus: { permissionMode: eingang.permissionMode ?? null, fleetRepo: hh.id === "claude" && (await fleetBaumVon(eingang.cwd)) !== null } });
     } else {
       // was die Öffnung außer dem Plan noch liest, gilt auch hier: `rechte` kommt aus derselben Adresse wie im Zweig oben,
       // und die Vorschau eines Lane- oder MAIN-Starts muss der Start sein, den die Tür dann prüft (fsg. FassungBewegt).
@@ -48591,9 +48637,9 @@ function piAgentDirOf(harness: string): string | null {
 }
 const orchestratorStartImSystemprompt = (harness: string | null): boolean => IS_CLAUDE && harnessOf(harness).id === "claude";
 // ...with her rights line between her start and Fleet's habits (rolleRechteZeile; the habits stay last, the start number counts them apart)
-function orchestratorStartText(cwd: string, rechte: string | null = null): string {
+function orchestratorStartText(cwd: string, rechte: string | null = null, persoenlich = true): string {
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
-  return [renderOrchestratorStartParts(readOrchestratorStartParts(cwd, STATE_DIR)), rechte,
+  return [renderOrchestratorStartParts(readOrchestratorStartParts(cwd, STATE_DIR, persoenlich)), rechte,
     habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null].filter(Boolean).join("\n\n");
 }
 function orchestratorStartDatei(cwd: string): string {
@@ -48601,6 +48647,14 @@ function orchestratorStartDatei(cwd: string): string {
 }
 const ORCHESTRATOR_START_IM_PROMPT = "Dein Start — Richtung, Rolle, Systemkonzept und fünf Packs — steht in deinem Systemprompt.";
 
+// THE CARD THIS OCCUPATION GOT (SlotGeliefert.karte): typed after the spawn, so the start number counts it from here on (spawnZeile)
+function merkeKarte(s: Slot, karte: string): void {
+  if (s.geliefert?.openedAt !== s.openedAt) return;
+  // ...and in the bytes the held Fassung counts (halteGespawnt takes them as they stand): the spawn counted the card it would type, not this one
+  const n = Buffer.byteLength(karte);
+  s.geliefert = { ...s.geliefert, karte: n, ...(s.geliefert.bytes ? { bytes: { ...s.geliefert.bytes, karte: n } } : {}) };
+  void saveStateNow().catch((e: unknown) => logError("merkeKarte", e));
+}
 function buildOrchestratorSpawnBrief(start: OrchestratorStartTeile, imSystemprompt = false, rechte: string | null = null): string {
   // THE OWNER'S CORRECTIONS STAY A MECHANISM, NOT A ROLE TEXT: the server binds the reader to the
   // session's position when it delivers this pointer (ownerKorrekturenPointer), for every harness.
@@ -48684,7 +48738,7 @@ async function deliverOrchestratorSpawnCard(s: Slot, acc?: AcceptedFoundingPlan)
     return { delivered: false, reason: `delivery held (${gate.gate}${gate.detail ? `: ${gate.detail}` : ""})` };
   const readiness = await waitForFoundingReadiness(s, stillCurrent);
   if (!readiness.ok) return { delivered: false, reason: readiness.reason };
-  const start = readOrchestratorStartParts(s.cwd!, STATE_DIR);
+  const start = readOrchestratorStartParts(s.cwd!, STATE_DIR, istAnthropic(s.harness, s.model));
   const brief = buildOrchestratorSpawnBrief(start, orchestratorStartImSystemprompt(s.harness), rolleRechteZeile(s, "orchestrator", harnessOf(s.harness).id));
   if (!stillCurrent()) return { delivered: false, reason: "the slot changed before the card was sent" };
   try {
@@ -48699,6 +48753,7 @@ async function deliverOrchestratorSpawnCard(s: Slot, acc?: AcceptedFoundingPlan)
   s.history = [...s.history, { text: brief, ts: at, source: "fleet" as const }].slice(-MAX_HISTORY);
   saveHistory(s);
   logPrompt(s, brief, "auto", at);
+  merkeKarte(s, brief);
   // the card crossed; the start receipt names its five sources, and a planned open keeps its plan row
   const planBlock = acc ? planReceiptBlock(acc, { anchorBlock: "", plan: { selected: [], omitted: [] } }) : null;
   await appendOrchestratorStartReceipt(s, start, "laufend", brief, at, planBlock);

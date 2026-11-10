@@ -23,7 +23,7 @@
 // Repo bekommt nur Allgemeines, nie Fleets Betriebswissen. Welcher Pack welchen Auslöser trägt, steht im Register.
 //
 // Rein: kein Dateizugriff, kein git. Der Server misst, plant und schreibt (server.ts#seatKnowledgeFor, #seatStartFor).
-import { CONTEXT_PACK_TRIGGERS, type ContextPackCapability, type ContextPackMode, type ContextPackTrigger } from "../context-packs";
+import { CONTEXT_PACK_TRIGGERS, type ContextPackCapability, type ContextPackGroup, type ContextPackMode, type ContextPackTrigger } from "../context-packs";
 import type { ContextPlanInput } from "../context-plan";
 import { existsSync } from "node:fs";
 import { textAbschnitt, unknownAbschnitt, type FassungAbschnittEingang, type PackBeleg } from "./fassung";
@@ -105,6 +105,9 @@ export interface SeatPack {
   readonly mitgereist?: true;
   /** sein Feld `statt`: wer ihn wählt, bekommt diesen Pack nicht */
   readonly statt?: string;
+  /** ein Pack des Registers: seine Gruppe und sein Grund (`group`, `reason`), unter denen ihn das Startfenster zeigt */
+  readonly gruppe?: ContextPackGroup;
+  readonly grund?: string;
   /** wer ihn diesem Start gab (die Vorgängerin über POST /api/self/einrichten), für die + Zeile mit Autor */
   readonly autor?: string;
   /** die Marke am Wissen: sein Text bleibt in einer geteilten Datei daheim */
@@ -226,6 +229,8 @@ export interface KatalogPack {
   /** der erste Absatz unter dem Titel, in den Worten des Packs („Read this when …“): der Satz, den das Fenster zeigt; die useWhen-Zeile
    *  steht im Register und ist für Claude geschrieben, oft auf Deutsch. null, wo kein kurzer Absatz folgt. */
   readonly satz: string | null;
+  /** seine Gruppe und sein Grund aus dem Register: das Fenster zeigt ihn unter seiner Gruppe, mit dem Grund unter dem Namen */
+  readonly gruppe?: ContextPackGroup; readonly grund?: string;
 }
 const ersterAbsatz = (text: string): string | null => {
   const nach = text.split(/^#\s+.+$/m)[1];
@@ -237,7 +242,8 @@ export function seatKatalog(k: SeatKnowledge): KatalogPack[] {
     id: pack.id, titel: pack.text!.match(/^#\s+(.+?)\s*$/m)?.[1] ?? pack.id, useWhen: pack.useWhen,
     bytes: new TextEncoder().encode(pack.text!).length, weg: isBox(k, pack) ? "start" as const : "skill" as const,
     konzept: pack.sources.some((source) => source.path.startsWith("docs/start/")),
-    werkzeug: pack.sources.some((source) => source.path.startsWith("docs/skills/")), satz: ersterAbsatz(pack.text!) }));
+    werkzeug: pack.sources.some((source) => source.path.startsWith("docs/skills/")), satz: ersterAbsatz(pack.text!),
+    ...(pack.gruppe ? { gruppe: pack.gruppe } : {}), ...(pack.grund ? { grund: pack.grund } : {}) }));
 }
 
 /** Eine SKILL.md: Name = Pack-Id, Beschreibung = useWhen (JSON-Zeichenkette ist gültiges YAML), dann die Quelle und

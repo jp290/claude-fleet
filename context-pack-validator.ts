@@ -96,7 +96,7 @@ type UnknownRecord = Record<string, unknown>;
 const PACK_KEYS = new Set([
   "id", "useWhen", "scope", "audience", "triggers", "hardness", "sources", "requiredCapabilities",
   "harnesses", "modes", "estimatedBytes", "evidence", "owner", "status", "supersedes", "statt",
-  "privateSourceId", "sourceHash", "observedAt", "group",
+  "privateSourceId", "sourceHash", "observedAt", "group", "reason",
   // a Fleet seed's anatomy (context-packs.ts, e.g. verify-e2e's live-bau Kern): judged by
   // context-manifest.ts#packAnatomyIssues, which a manifest pack meets after splitPackAnatomy took
   // these keys off before this validator ever saw it
@@ -190,7 +190,10 @@ export function validateContextPacks(input: ContextPackValidationInput): Context
       if (!inVocabulary(raw[field], vocabulary)) emit(code, "error", packId, `unknown ${field}: ${String(raw[field])}`);
     };
     if ("group" in raw && !inVocabulary(raw.group, CONTEXT_PACK_GROUPS))
-      emit("PACK_FIELD_INVALID", "error", packId, "group must name one of the four context groups");
+      emit("PACK_FIELD_INVALID", "error", packId, `group must name one of the context groups: ${CONTEXT_PACK_GROUPS.join(", ")}`);
+    // the reason stands in the start window under the pack's name, one line like useWhen
+    if ("reason" in raw && !validUseWhen(raw.reason))
+      emit("PACK_FIELD_INVALID", "error", packId, "reason must be one line of 1..120 trimmed characters");
     scalarVocabulary("scope", CONTEXT_PACK_SCOPES, "SCOPE_UNKNOWN");
     scalarVocabulary("audience", CONTEXT_PACK_AUDIENCES, "AUDIENCE_UNKNOWN");
     scalarVocabulary("hardness", CONTEXT_PACK_HARDNESS, "HARDNESS_UNKNOWN");

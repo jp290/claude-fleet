@@ -286,6 +286,10 @@
 .k15sitz .sfart { font-size: 12.5px; color: var(--sf-ink3); margin: 10px 0 6px; }
 .k15sitz .sfprow > .sfart:first-child { margin-top: 8px; }
 .k15sitz .sfart b { color: var(--sf-ink2); font-weight: 600; margin-right: 7px; }
+/* a group of context packs (context-packs.ts#CONTEXT_PACK_GROUPS): a line above its name, so the packs of one use stand together */
+.k15sitz .sfart.sfgrp { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--sf-line); }
+.k15sitz .sfart.sfgrp b { color: var(--sf-ink); }
+.k15sitz .sfart + .sfart.sfgrp { margin-top: 6px; }
 .k15sitz .sfpaar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
 .k15sitz .sfgedanke { font-size: 12.5px; color: var(--sf-ink3); margin: 12px 0 4px; line-height: 1.5; }
 .k15sitz .sfserver { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; max-width: 440px; }
@@ -343,6 +347,9 @@
   .k15sitz .sfplabel { padding: 0 0 6px; }
   .k15sitz .sfdrawer { grid-column: 1; }
   .k15sitz .sftiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  /* a group's packs: one column, so each pack's name and its whole reason stand readable without a pointer to hover with */
+  .k15sitz .sftiles.sfgrpr { grid-template-columns: minmax(0, 1fr); }
+  .k15sitz .sftiles.sfgrpr .sftile.stein .sfts, .k15sitz .sftiles.sfgrpr .sftile.sw .sftv { display: block; -webkit-line-clamp: unset; overflow: visible; }
   .k15sitz .sftile { min-width: 0; }
   .k15sitz .sftile .sfpk { max-width: 100%; white-space: normal; text-align: left; }
   .k15sitz .sfpk svg { flex: none; }

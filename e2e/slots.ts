@@ -5347,7 +5347,7 @@ async function runFoundingPlanProbe(scratch: string): Promise<void> {
       messung: { tokens: number; gilt: boolean }; danach?: { tokens: number };
       anatomie?: { quelle: { bytesJeToken: number | null } | null; gruppen: { id: string; teile: { stand: string; bytes: number | null }[] }[] } } | null;
     startSumme?: { fleetBytes: number; fleetTokens: number; bytesJeToken: { wert: number }; claudeCodeTokens: number | null; tokens: number | "unknown";
-      fleetAus?: "plan" | "geliefert"; geliefertBytes?: { start: number; anhang: number; skills: number } } };
+      fleetAus?: "plan" | "geliefert"; geliefertBytes?: { start: number; anhang: number; skills: number; karte?: number } } };
   const startOf = async (query: string, harness = "claude"): Promise<Start> =>
     await (await get(`/api/founding-plan?repo=${encodeURIComponent(repo)}&harness=${harness}&${query}`)).json() as Start;
   // THE START NUMBER is the K15 window's (src/k15-startzahl.ts, Bauleitung 2a2ec0d0: one rule for startSumme and the window), said
@@ -5374,10 +5374,10 @@ async function runFoundingPlanProbe(scratch: string): Promise<void> {
     const on = new Set(b.lieferung.geliefert.map((r) => r.id));
     const rows = b.plan.bausteine.filter((x) => on.has(x.id) && !(x.enthaltenIn !== undefined && on.has(x.enthaltenIn)));
     // a seat's start whose line the preview computed (the Orchestratorin's, Nur Ordner with anlass=neu) counts what that line hands the
-    // model, beside the repo's own files; every other start counts the plan's delivered rows
+    // model and the role card her open types after it, beside the repo's own files; every other start counts the plan's delivered rows
     const g = b.startSumme.fleetAus === "geliefert" ? b.startSumme.geliefertBytes : undefined;
     const bytes = rows.filter((x) => !g || x.id === "native-agents").reduce((n, x) => n + (typeof x.bytes === "number" ? x.bytes : 0), 0)
-      + (g ? g.start + g.anhang + g.skills : 0);
+      + (g ? g.start + g.anhang + g.skills + (g.karte ?? 0) : 0);
     return b.startSumme.fleetBytes === bytes && b.startSumme.fleetTokens === Math.round(bytes / b.startSumme.bytesJeToken.wert)
       && b.startSumme.tokens === startNumber(b);
   };

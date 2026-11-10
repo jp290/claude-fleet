@@ -14,6 +14,9 @@ export interface GelieferteBytes {
   readonly anhang: number;
   /** the skill list the model sees: `- name: description` per file of the skills folder, as server/sitz-wissen.ts#seatPacks counts it */
   readonly skills: number;
+  /** the role card the open types into the pane right after the spawn (server.ts#deliverOrchestratorSpawnCard): an orchestrator whose start
+   *  is not in her system prompt (another harness than Claude Code) reads her whole start there. Absent where the open types no card. */
+  readonly karte?: number;
 }
 
 // a frontmatter value as the skills writers put it: JSON-quoted (server/sitz-skills.ts, server/unteragenten.ts), or bare
@@ -40,8 +43,9 @@ export function skillListeDerDateien(files: readonly { readonly text: string }[]
 
 /** `ohneAmEnde`: bytes at the end of the start file that another part of the number counts already (Fleet's habits are Claude Code's row) */
 export function gelieferteBytes(o: { readonly startText: string | null; readonly anhang: readonly (string | null)[];
-  readonly skillFiles: readonly { readonly text: string }[]; readonly ohneAmEnde?: number }): GelieferteBytes {
+  readonly skillFiles: readonly { readonly text: string }[]; readonly ohneAmEnde?: number; readonly karte?: string | number | null }): GelieferteBytes {
   return { start: o.startText === null ? 0 : Math.max(0, Buffer.byteLength(o.startText) - (o.ohneAmEnde ?? 0)),
     anhang: Buffer.byteLength(o.anhang.filter(Boolean).join("\n\n")),
-    skills: Buffer.byteLength(skillListeDerDateien(o.skillFiles)) };
+    skills: Buffer.byteLength(skillListeDerDateien(o.skillFiles)),
+    ...(o.karte ? { karte: typeof o.karte === "number" ? o.karte : Buffer.byteLength(o.karte) } : {}) };
 }

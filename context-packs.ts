@@ -53,8 +53,19 @@ export type ContextPackEvidence = (typeof CONTEXT_PACK_EVIDENCE)[number];
 export const CONTEXT_PACK_STATUSES = ["active", "superseded", "retired"] as const;
 export type ContextPackStatus = (typeof CONTEXT_PACK_STATUSES)[number];
 
-export const CONTEXT_PACK_GROUPS = ["grundlagen", "pruefen-landen", "sessions-fuehren", "vor-arbeiten"] as const;
+// THE GROUPS OF PACKS, from how an agent is used, not from the desk, so the person sees in the start window why each pack is in an agent.
+// The window shows each pack under its group, in this order, with the group's name and sentence (CONTEXT_PACK_GROUP_WORT) and the pack's own `reason`.
+export const CONTEXT_PACK_GROUPS = ["with-you", "in-fleet", "shaping-agents", "leading", "for-a-lead", "building-checking", "visible-work"] as const;
 export type ContextPackGroup = (typeof CONTEXT_PACK_GROUPS)[number];
+export const CONTEXT_PACK_GROUP_WORT: Readonly<Record<ContextPackGroup, { readonly name: string; readonly satz: string }>> = {
+  "with-you": { name: "Working with you", satz: "how it understands you, thinks with you and finishes what you asked for" },
+  "in-fleet": { name: "Its place in Fleet", satz: "what any agent here needs: its doors, its limits, its memory, its handover" },
+  "shaping-agents": { name: "Shaping agents", satz: "for changing how an agent works, or setting one up" },
+  "leading": { name: "Leading other agents", satz: "for an agent that hands work to others and judges what comes back" },
+  "for-a-lead": { name: "Working for a lead", satz: "for an agent another one opened: its order, its questions, its one report" },
+  "building-checking": { name: "Building and checking", satz: "for code it builds or accepts, and how work lands in Fleet" },
+  "visible-work": { name: "Things people see", satz: "for screens, pages and pictures, made and checked from the side of who meets them" },
+};
 export const CONTEXT_PART_SORTEN = ["anleitung", "wissen"] as const;
 export type ContextPartSorte = (typeof CONTEXT_PART_SORTEN)[number];
 export const CONTEXT_POSITIONS = ["lane", "main", "orchestratorin"] as const;
@@ -191,6 +202,8 @@ interface ContextPackBase {
   // the source file, which is why the content firewall applies to this field like any other.
   readonly useWhen: string;
   readonly group?: ContextPackGroup;
+  /** why an agent carries it, in one line the person reads in the start window under its group: what the pack gives the agent */
+  readonly reason?: string;
   readonly scope: ContextPackScope;
   readonly audience: ContextPackAudience;
   readonly triggers: readonly ContextPackTrigger[];
@@ -256,7 +269,7 @@ const VERIFY_PROPORTION = { id: "verify-e2e.proportion", path: "docs/verify-tier
 export const CONTEXT_PACKS = [
   {
     id: "portable-core",
-    group: "grundlagen",
+    group: "in-fleet",
     useWhen: "Read first, always: the vocabulary and the hard invariants that bind every session in this tree.",
     scope: "portable-core",
     audience: "agent",
@@ -278,7 +291,7 @@ export const CONTEXT_PACKS = [
   },
   {
     id: "verify-e2e",
-    group: "pruefen-landen",
+    group: "building-checking",
     useWhen: "When you need to prove your change holds: which proof is enough when, and what the gate really runs.",
     scope: "verify-e2e",
     audience: "agent",
@@ -302,7 +315,7 @@ export const CONTEXT_PACKS = [
   },
   {
     id: "jev-use",
-    group: "vor-arbeiten",
+    group: "building-checking",
     useWhen: "When the task involves Jev: read how it is used and where it sits in the attribute topology.",
     scope: "product-quality",
     audience: "agent",
@@ -319,7 +332,7 @@ export const CONTEXT_PACKS = [
   },
   {
     id: "land-mechanics",
-    group: "pruefen-landen",
+    group: "building-checking",
     useWhen: "Before you land a lane or touch the landing path: what really moves at a land.",
     scope: "land-mechanics",
     audience: "maintainer",
@@ -339,7 +352,7 @@ export const CONTEXT_PACKS = [
   },
   {
     id: "harness-adapter",
-    group: "sessions-fuehren",
+    group: "shaping-agents",
     useWhen: "When you choose a harness or touch the adapter contract: probe sets and automation limits.",
     scope: "harness-adapter",
     audience: "maintainer",
@@ -368,7 +381,7 @@ export const CONTEXT_PACKS = [
     // it as harness-unsupported before a path or a verdict is rendered. `container` stays out too: a
     // boxed session does not see the host's private root, and a path it cannot open is no pointer.
     id: "konzept-claude-fleet",
-    group: "grundlagen",
+    group: "in-fleet",
     useWhen: "When a task has to understand what Claude Fleet is and the principles it works by.",
     scope: "konzept",
     audience: "private-ops",

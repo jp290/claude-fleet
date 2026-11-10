@@ -550,10 +550,16 @@ describe("ein Recht an der Tür steht in der Vorschau", () => {
   test("die Zeile FLEET SERVER RIGHTS steht in der Vorschau eines einfachen Starts mit einem Recht, die Tür nimmt ihren Hash, und der laufende Sitz trägt ihn", async () => {
     const d = ordner("b1r-recht"), recht = { recht: ["role.form"] };
     const ohne = await vorschau(d), mit = await vorschau(d, `rechte=${encodeURIComponent(JSON.stringify(recht))}`);
-    // die Fassung nennt die Rechte immer unter „darf“; im Start steht die Zeile nur mit einem Recht an der Tür (server.ts#rechtAnDerTuer)
+    // die Fassung nennt die Rechte immer unter „darf“ (May), und dort allein; im Start steht die Zeile nur mit einem Recht an der Tür
+    // (server.ts#rechtAnDerTuer), und dann verweist der angehängte Text auf May, statt sie ein zweites Mal zu zeigen (Orchestratorin dfaec89c)
     const zusatz = (x: Record<string, any>): string => abschnitt(x.fassung, "liest", "systemzusatz")?.text ?? "";
-    expect(zusatz(ohne)).not.toContain("FLEET SERVER RIGHTS");
-    expect(zusatz(mit)).toContain("FLEET SERVER RIGHTS");
+    const darf = (x: Record<string, any>): string => abschnitt(x.fassung, "darf", "darf")?.text ?? "";
+    expect(zusatz(ohne)).not.toContain("under May");
+    expect(zusatz(mit)).toContain("the line of its server rights, as it stands under May");
+    for (const x of [ohne, mit]) {
+      expect(zusatz(x)).not.toContain("FLEET SERVER RIGHTS");
+      expect(darf(x)).toStartWith("FLEET SERVER RIGHTS (checked at Fleet's doors):");
+    }
     const slot = frei();
     const o = await call(`/api/slots/${slot}/open`, { body: { cwd: d, rechte: recht, fassung: mit.fassungsHash } });
     expect([o.status, o.body.error]).toEqual([200, undefined]);

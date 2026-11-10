@@ -325,7 +325,7 @@ async function foundingPacksServerHalf(check: ContextPackCheck): Promise<void> {
   writeFileSync(join(fixture, "AGENTS.md"), "# Target contract\n\n## Repo contract\nProve with the repo's own chain.\n");
   writeFileSync(join(fixture, "docs", "promise.md"), "# Promise\n\n## Product promise\nThe first minute must feel good.\n");
   writeFileSync(join(fixture, ".fleet", "context-packs.json"), JSON.stringify([
-    packEntry({ id: "promise-anchor", group: "vor-arbeiten", useWhen: "The repo's own contract, before the first act.", sources: [
+    packEntry({ id: "promise-anchor", group: "building-checking", useWhen: "The repo's own contract, before the first act.", sources: [
       { id: "promise-anchor.contract", path: "AGENTS.md", anchor: "## Repo contract", sorte: "anleitung", positions: { lane: "box", main: "box", orchestratorin: "ausleihe" } },
       { id: "promise-anchor.promise", path: "docs/promise.md", anchor: "## Product promise", sorte: "wissen", positions: { lane: "ausleihe", main: "box", orchestratorin: "ausleihe" } }] }),
     packEntry({ id: "broken-pointer", scope: "repo-contract",
@@ -388,7 +388,7 @@ async function foundingPacksServerHalf(check: ContextPackCheck): Promise<void> {
     const file = plan.body.sessionAgents as FoundingSessionAgents | undefined;
     check("founding plan: the session file and repo part metadata reach the window with exact bytes",
       !!file && file.bytes === Buffer.byteLength(file.text) && file.text.includes("## Rolle")
-      && file.text.includes("The first minute must feel good.") && promiseRow?.group === "vor-arbeiten"
+      && file.text.includes("The first minute must feel good.") && promiseRow?.group === "building-checking"
       && promiseRow.parts?.map((part) => part.id).join(",") === "promise-anchor.contract,promise-anchor.promise"
       && promiseRow.parts.every((part) => part.ort === "box" && part.sha256?.length === 64 && part.bytes === Buffer.byteLength(part.content ?? "")));
     const switched = await planRoute(`?repo=${encodeURIComponent(fixture)}&mode=main&harness=claude&parts=promise-anchor.contract`);

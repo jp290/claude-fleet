@@ -20,7 +20,7 @@ import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
 import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, gespeichertSatz, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, rechteGegeben, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
-import { PACK_GIBT } from "./pack-saetze";
+import { CONTEXT_PACK_GROUPS, CONTEXT_PACK_GROUP_WORT, type ContextPackGroup } from "../context-packs";
 import { absageKeinAgent } from "./import-absage";
 
 // an agent as GET /api/agenten lists it (server/agenten.ts#AgentAnsicht), with `zuletzt` for this repo
@@ -111,7 +111,7 @@ const fassungVon = (a: Answer | null | undefined): Fassung | null => (a as unkno
 // and the packs sessions wrote (server/eigene-packs.ts); each is a stone of its own, with a switch
 // ...and Fleet's packs to choose (trigger seat-choice, `zurWahl`): in the library, never by themselves, `statt` the variant one takes the place of
 interface KatalogPack { id: string; titel: string; useWhen: string | null; bytes: number; weg: "start" | "skill"; konzept: boolean; werkzeug?: boolean; satz?: string | null;
-  statt?: string; stattTitel?: string }
+  statt?: string; stattTitel?: string; gruppe?: ContextPackGroup; grund?: string }
 interface EigenerPack { id: string; titel: string; useWhen: string; bytes: number }
 function bibliothekVon(a: Answer | null | undefined): { standard: string[]; katalog: KatalogPack[]; eigene: EigenerPack[] } {
   const d = (id: string) => a?.plan.bausteine.find((b) => b.id === id)?.details as { packs?: unknown; katalog?: unknown; eigene?: unknown; zurWahl?: unknown } | undefined;
@@ -123,6 +123,8 @@ function bibliothekVon(a: Answer | null | undefined): { standard: string[]; kata
   return { standard: [...ids(d("bibliothek")?.packs), ...ids(d("bibliothek-skills")?.packs)], katalog: [...katalog, ...zurWahl],
     eigene: liste<EigenerPack>(d("bibliothek")?.eigene) };
 }
+// WHY A PACK IS IN THE AGENT, in one line: its register's reason, else its moment (a pack sessions wrote has only that)
+const grundVon = (pk: KatalogPack | EigenerPack): string => ("grund" in pk && pk.grund ? pk.grund : pk.useWhen) ?? "";
 // THE PACKS THIS PLACE GIVES WITHOUT A CHOICE: Fleet's library in Fleet's repo, none in your own setup (server.ts#seatLibraryOn)
 const ortPacks = (s: St): string[] => {
   const n = s.sitz.letzte?.n ?? null;
@@ -895,7 +897,9 @@ function aendere(s: St, ids: string[]): void {
 // choice only where this start may differ) and what it gives; a stone of Fleet on top (`stein`) its name, what it gives the agent and its
 // switch, its controls once it is on, dashed while it is off. Moment and size stand only on the right
 interface Kachel { id: string; name: string; icon: IconName; wert: Node | string | null; satz: string; war?: string; leise?: boolean; breit?: boolean; koerper?: Node;
-  gehalten?: boolean; stein?: boolean; schalter?: { an: boolean; wort: string; tu?: () => void } }
+  gehalten?: boolean; stein?: boolean; schalter?: { an: boolean; wort: string; tu?: () => void };
+  /** a context pack's reason (its register line `reason`, else its useWhen): visible under its name, on a phone too, so the person sees why it is in this agent */
+  grund?: string }
 // WHAT EACH BLOCK GIVES THE AGENT, short (owner 26.10. on soll.html: „[Zitat entfernt]“
 // ), in words a newcomer reads without Fleet's own (cold read 26.10.: owner, seat, successor, land stopped him)
 const GIBT: Readonly<Record<string, string>> = {
@@ -1133,7 +1137,7 @@ function kacheln(s: St, fj: Fassung, fn: Fassung | null): Map<string, Kachel> {
       koerper.append(seg, ...(VARIANTE_SATZ[id] ? [el("span", "", VARIANTE_SATZ[id])] : []));
     }
     K.set(`pack:${id}`, { id: `pack:${id}`, name, icon: "info", stein: true, leise: !aktiv, wert: null, koerper,
-      satz: !pk ? "Not in this library." : PACK_GIBT[id] ?? pk.useWhen ?? "",
+      satz: !pk ? "Not in this library." : grundVon(pk), grund: !pk ? "Not in this library." : grundVon(pk) || undefined,
       war: neben(aktiv !== ueblich, aktiv && ueblich ? `normally ${variantWort(s, ueblich)}` : aktiv ? "normally off" : "normally on"),
       schalter: { an: !!aktiv, wort: name, tu: gehalten || (!pk && !aktiv) ? undefined : () => aktiv ? stellePacks(s, an.filter((x) => !alle.includes(x))) : schaltePack(s, id) } });
   }
@@ -1187,7 +1191,7 @@ function kachelEl(s: St, k: Kachel): HTMLElement {
   t.tabIndex = 0;
   t.setAttribute("role", "button");
   t.setAttribute("aria-expanded", String(offen));
-  if (k.stein) t.append(el("span", "sftv sfsn", k.name));
+  if (k.stein) t.append(el("span", "sftv sfsn", k.name), ...(k.grund ? [el("span", "sfts", k.grund)] : []));
   else {
     const n = el("span", "sftn");
     n.append(ic(k.icon), k.name);
@@ -1235,7 +1239,7 @@ const art = (name: string, satz: string): HTMLElement => { const a = el("div", "
 // Fleet puts on top (▲, dashed while off), side by side in the part they belong to.
 function zoneTeile(s: St, fj: Fassung, fn: Fassung | null): HTMLElement {
   const z = s.sitz, K = kacheln(s, fj, fn), i = infoDa(s);
-  const { katalog } = bibliothekVon(z.letzte?.n);
+  const { katalog, eigene } = bibliothekVon(z.letzte?.n);
   const packs = [...K.keys()].filter((id) => id.startsWith("pack:")), von = (id: string) => katalog.find((x) => `pack:${x.id}` === id);
   // a skill Fleet gives is a tool it runs when you ask, not knowledge (owner 25.10.: „[Zitat entfernt]“)
   const wissen = packs.filter((id) => !von(id)?.konzept && !von(id)?.werkzeug), konzepte = packs.filter((id) => von(id)?.konzept), werkzeuge = packs.filter((id) => von(id)?.werkzeug);
@@ -1261,7 +1265,25 @@ function zoneTeile(s: St, fj: Fassung, fn: Fassung | null): HTMLElement {
   const start = ["task"].filter(da);
   teilAus("Start", [], fl(start), start);
   const liest: Node[] = [];
-  if (wissen.length) liest.push(art("Context packs", "how-tos Fleet wrote"), reihe(s, K, wissen, true));
+  // EACH PACK UNDER ITS GROUP (context-packs.ts#CONTEXT_PACK_GROUPS): the group's name and
+  // what it is for, then its packs, each with its reason; a pack sessions wrote stands under its own head, and one no register groups under „Other packs“
+  if (wissen.length) {
+    liest.push(art("Context packs", "how-tos Fleet wrote, by what the agent does with them"));
+    const gruppeVon = (id: string): string => { const g = von(id)?.gruppe;
+      return g && CONTEXT_PACK_GROUPS.includes(g) ? g : !von(id) && eigene.some((x) => `pack:${x.id}` === id) ? "eigene" : "andere"; };
+    const koepfe: [string, string, string][] = [...CONTEXT_PACK_GROUPS.map((g): [string, string, string] => [g, CONTEXT_PACK_GROUP_WORT[g].name, CONTEXT_PACK_GROUP_WORT[g].satz]),
+      ["eigene", "Written here", "packs sessions on this Fleet wrote"], ["andere", "Other packs", "no group in their register"]];
+    for (const [g, name, satz] of koepfe) {
+      const ids = wissen.filter((id) => gruppeVon(id) === g);
+      if (!ids.length) continue;
+      const kopf = art(name, satz);
+      kopf.classList.add("sfgrp");
+      kopf.dataset.gruppe = g;
+      const zeile = reihe(s, K, ids, true);
+      zeile.classList.add("sfgrpr");
+      liest.push(kopf, zeile);
+    }
+  }
   const paar = el("div", "sfpaar");
   if (da("notebook")) { const b = el("div", ""); b.append(art("Notebook", ""), reihe(s, K, ["notebook"], true)); paar.append(b); }
   if (konzepte.length) { const b = el("div", ""); b.append(art("Concepts", ""), reihe(s, K, konzepte, true)); paar.append(b); }

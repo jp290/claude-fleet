@@ -855,7 +855,7 @@ export interface FoundingPlanPack {
   id: string; bytes: number; source: "fleet-seed" | "repo-manifest"; useWhen?: string;
   // absent on a server older than these fields — the window says "nicht gemeldet", never guesses
   harnesses?: string[]; triggers?: string[]; anchors?: PackAnchors; sourceHash?: string;
-  group?: "grundlagen" | "pruefen-landen" | "sessions-fuehren" | "vor-arbeiten"; parts?: readonly FoundingPlanPart[];
+  group?: "with-you" | "in-fleet" | "shaping-agents" | "leading" | "for-a-lead" | "building-checking" | "visible-work"; parts?: readonly FoundingPlanPart[];
 }
 export interface FoundingPlanOmission { id: string; reason: string; harnesses?: string[] }
 

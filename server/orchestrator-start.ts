@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
-import { liesEigenePacks, PRIVATER_OWNER_PACK_ID } from "./eigene-packs";
+import { liesEigenePacks, PLATZ_DER_PERSON_ID, PRIVATER_OWNER_PACK_ID } from "./eigene-packs";
 
 /** Der erste Startteil: die Richtung, in der die Orchestratorin arbeitet. */
 export const ORCHESTRATOR_DIRECTION_PATH = "docs/start/direction.md";
@@ -111,18 +111,32 @@ function privaterOwnerPack(stateDir: string | null | undefined): OrchestratorSta
   return pack ? { id: "pack-owner", pfad: pack.pfad, text: pack.text, bytes: pack.bytes } : null;
 }
 
+/** DER PLATZ DER PERSON (server/eigene-packs.ts#PLATZ_DER_PERSON_ID): hat die Person unter `working-with-the-owner` ihren eigenen Text geschrieben, liest
+ *  die Orchestratorin ihn statt des neutralen aus dem Repo — so verspricht es docs/packs/fleet-doors.md (POST /api/self/packs), und so gibt ihn
+ *  die Ausleih-Tür (GET /api/self/context/working-with-the-owner). Ohne ihn bleibt der neutrale Text des Repos. */
+const PLATZ_DER_PERSON_PFAD = "docs/packs/working-with-the-owner.md";
+function platzDerPerson(stateDir: string | null | undefined): OrchestratorStartDatei | null {
+  if (!stateDir) return null;
+  const pack = liesEigenePacks(stateDir).find((eigen) => eigen.id === PLATZ_DER_PERSON_ID);
+  return pack ? { id: "", pfad: pack.pfad, text: pack.text, bytes: pack.bytes } : null;
+}
+
 /** Die Texte einzeln, mit den fehlenden als `null` und ihrem Grund — nie eine leere Zeile. `stateDir` adds the owner's private
  *  pack when it exists there; without it the start is exactly the repo texts (owner 26.10.). */
-export function readOrchestratorStartParts(repoRoot: string, stateDir: string | null = null): OrchestratorStartTeile {
+/** `persoenlich` false: a seat of another provider than Anthropic (server/datengrenze.ts#istAnthropic) — neither the owner's private pack nor the
+ *  person's own place reaches it; it reads the repo's neutral texts only. */
+export function readOrchestratorStartParts(repoRoot: string, stateDir: string | null = null, persoenlich = true): OrchestratorStartTeile {
   const direction = lese(repoRoot, "direction", ORCHESTRATOR_DIRECTION_PATH);
   const rolle = lese(repoRoot, "rolle", ORCHESTRATOR_ROLE_PATH);
   const start = lese(repoRoot, "start", ORCHESTRATOR_START_PATH);
+  const platz = persoenlich ? platzDerPerson(stateDir) : null;
   const allgemein = ORCHESTRATOR_PACK_QUELLEN.map((quelle, index) => {
+    if (platz && quelle.pfad === PLATZ_DER_PERSON_PFAD) return { ...platz, id: `pack-${index + 1}` };
     const datei = lese(repoRoot, `pack-${index + 1}`, quelle.pfad);
     const teil = datei ? orchestratorPackTeil(datei.text, quelle) : null;
     return datei && teil !== null ? { ...datei, text: teil, bytes: Buffer.byteLength(teil) } : null;
   });
-  const privat = privaterOwnerPack(stateDir), packs = [...allgemein, ...(privat ? [privat] : [])];
+  const privat = persoenlich ? privaterOwnerPack(stateDir) : null, packs = [...allgemein, ...(privat ? [privat] : [])];
   const fehlt: string[] = [];
   if (!direction) fehlt.push(ORCHESTRATOR_DIRECTION_PATH);
   if (!rolle) fehlt.push(ORCHESTRATOR_ROLE_PATH);

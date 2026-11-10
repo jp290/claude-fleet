@@ -8,7 +8,7 @@
 // worktree, a MAIN is the slot a program names, and a lane belongs to a program when a task of
 // that program was sent to its slot. Where that join finds nothing, the row says so instead of
 // guessing.
-import { CONTEXT_PACKS } from "../context-packs";
+import { CONTEXT_PACKS, CONTEXT_PACK_GROUP_WORT } from "../context-packs";
 
 interface Git { branch: string; dirty: number; ahead: number; behind: number }
 interface Ctx { usedTokens: number; windowTokens: number; pct: number }
@@ -219,10 +219,10 @@ function el<K extends keyof HTMLElementTagNameMap>(t: K, c?: string, x?: string)
       return hit.length ? kb(hit.reduce(function (n, p) { return n + num(p.bytes); }, 0)) : null;
     };
     const box = function (sorte: string) { return function (p: Record<string, unknown>) { return p.sorte === sorte && p.ort === "box"; }; };
-    const groups: Record<string, string> = { "grundlagen": "Basics", "pruefen-landen": "Checking and landing", "sessions-fuehren": "Running sessions", "vor-arbeiten": "Before certain work" };
+    const groups: Record<string, { name: string }> = CONTEXT_PACK_GROUP_WORT;
     const groupOf = function (p: Record<string, unknown>): string {
       const own = typeof p.group === "string" ? p.group : CONTEXT_PACKS.find(function (c) { return c.id === p.id; })?.group;
-      return own && groups[own] ? groups[own]! : "No group";
+      return own && groups[own] ? groups[own]!.name : "No group";
     };
     const byGroup: Record<string, string[]> = {};
     selected.forEach(function (p) { (byGroup[groupOf(p)] = byGroup[groupOf(p)] || []).push(String(p.id)); });

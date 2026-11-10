@@ -47,9 +47,9 @@ export interface SessionAgents {
 
 export { contextPartId } from "./context-packs";
 
-export function contextPackGroup(packId: string): ContextPackGroup {
-  return CONTEXT_PACKS.find((pack) => pack.id === packId)?.group
-    ?? (packId === "orchestrator-eigenarten" ? "sessions-fuehren" : "vor-arbeiten");
+// a pack of Fleet's names its group itself; one Fleet doesn't know (another repo's register) has none, never a guessed one
+export function contextPackGroup(packId: string): ContextPackGroup | undefined {
+  return CONTEXT_PACKS.find((pack) => pack.id === packId)?.group;
 }
 
 function textPart(id: string, text: string, path: string, anchor: string): SessionAgentsPart {

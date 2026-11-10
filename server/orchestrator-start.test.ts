@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectionAt } from "../context-sections";
-import { PRIVATER_OWNER_PACK_ID, schreibEigenenPack } from "./eigene-packs";
+import { PLATZ_DER_PERSON_ID, PRIVATER_OWNER_PACK_ID, schreibEigenenPack } from "./eigene-packs";
 import { roleStein } from "./setup-datei";
 import { ORCHESTRATOR_PACK_QUELLEN, orchestratorPackTeil, readOrchestratorStart, readOrchestratorStartParts, renderOrchestratorStartParts } from "./orchestrator-start";
 
@@ -51,6 +51,29 @@ describe("the Orchestratorin's start", () => {
     const mitText = renderOrchestratorStartParts(mit);
     expect(mitText).toContain("Read the whole conversation, not only the last message.");
     expect(mitText).toContain(PRIVAT);
+  }));
+});
+
+// THE PERSON'S OWN PLACE (docs/packs/fleet-doors.md, POST /api/self/packs): what the person wrote under working-with-the-owner replaces the neutral
+// text in her start, as the borrow door already gives it; without it she reads the repo's neutral text (Fassung 9.11.: the neutral one stood there).
+describe("the Orchestratorin's start at the person's place", () => {
+  test("reads the person's own working-with-the-owner instead of the neutral one, and the neutral one without it", () => mitZustand((dir) => {
+    const EIGEN = "# Working with this person\n\nOnly this test's sentence: the person's own place, written by a seat of theirs.";
+    const neutral = renderOrchestratorStartParts(readOrchestratorStartParts(ROOT, dir));
+    expect(neutral).toContain("Read the whole conversation, not only the last message.");
+    schreibEigenenPack(dir, { id: PLATZ_DER_PERSON_ID, useWhen: "When you talk with the person.", text: EIGEN }, "test");
+    const teile = readOrchestratorStartParts(ROOT, dir);
+    const text = renderOrchestratorStartParts(teile);
+    expect(teile.fehlt).toEqual([]);
+    expect(text).toContain("Only this test's sentence: the person's own place");
+    expect(text).not.toContain("Read the whole conversation, not only the last message.");
+    expect(teile.packs.length).toBe(ORCHESTRATOR_PACK_QUELLEN.length);
+    // ...and a start of another provider reads neither the person's place nor the owner's private pack (the data boundary)
+    schreibEigenenPack(dir, { id: PRIVATER_OWNER_PACK_ID, useWhen: "Read this when you talk with this owner.", text: PRIVAT }, "test");
+    const fremd = renderOrchestratorStartParts(readOrchestratorStartParts(ROOT, dir, false));
+    expect(fremd).toContain("Read the whole conversation, not only the last message.");
+    expect(fremd).not.toContain("Only this test's sentence: the person's own place");
+    expect(fremd).not.toContain(PRIVAT);
   }));
 });
 

@@ -2,7 +2,7 @@
 // nicht mehr zu ihrem Hash passt, gilt nicht; was Fleet selbst in den Start legt, zählt im Hash; die Tür lehnt einen gezeigten Hash ab,
 // der nicht mehr stimmt.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { baueFassung, textAbschnitt, type FassungEingang } from "./fassung";
@@ -734,6 +734,371 @@ describe("ein Sitz ohne Rolle in Fleets Repo, dem ein CLAUDE.md die AGENTS.md ni
       expect(z.fremd.grund ?? "").not.toContain("Basis fehlt");
       expect(z.fleet).toBe(real(ROOT));
       expect(z.draussen).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+// CLAUDE CODE'S PART OF THE START NUMBER COUNTS THE AUTO LINE ONLY WHERE THE LINE CARRIES IT (checker of step 3): the breakdown of Claude Code's part
+// (server.ts#claudeCodeAnatomie, „Was Fleet anhängt“) took the auto sentence from the role's mode, so a seat opened in manual counted a line it never
+// reads. Now the preview and the running Fassung take it from the mode the door opens with, as the line does (server.ts#autoZeileDesStarts).
+describe("die Auto-Mode-Zeile in Claude Codes Teil folgt dem Modus der Tür", () => {
+  test("ein Sitz im eigenen Setup zählt in Claude Codes Teil weder Listenschnitt noch Auto-Zeile, in manual wie in auto", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-automode-"));
+    try {
+      gitRepo(join(dir, "repo"));
+      mkdirSync(join(dir, "state"), { recursive: true });
+      mkdirSync(join(dir, "home", ".claude"), { recursive: true });
+      const out = join(dir, "out.json");
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "automode-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (path) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path,
+            { headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner } }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const auto = async (modus) => {
+          const v = await call("/api/founding-plan?" + new URLSearchParams({ repo: process.env.FIX_REPO, role: "nur-ordner", anlass: "neu", permissionMode: modus }));
+          const fleet = v.body?.claudeCode?.anatomie?.gruppen?.find((g) => g.id === "fleet")?.teile ?? [];
+          const teil = (name) => { const x = fleet.find((t) => t.name === name); return x ? { stand: x.stand, text: x.text ?? null } : null; };
+          return { status: v.status, auto: teil("Auto-Mode"), schnitt: teil("Listenschnitt") };
+        };
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify({ manual: await auto("manual"), auto: await auto("auto") }));
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir);
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      type Teil = { stand: string; text: string | null } | null;
+      const z = JSON.parse(readFileSync(out, "utf8")) as Record<"manual" | "auto", { status: number; auto: Teil; schnitt: Teil }>;
+      // the fixture is a foreign repo, so the seat starts in its own setup: its line carries no list cut, and the classifier pointer it carries
+      // in auto is Fleet's part (claudeAppend's `fleet`), so Claude Code's part counts neither, in either mode (checker of step 3, case B)
+      const nichts = { stand: "aus", text: null };
+      expect(z.manual).toEqual({ status: 200, auto: nichts, schnitt: nichts });
+      expect(z.auto).toEqual({ status: 200, auto: nichts, schnitt: nichts });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+// A FAKE `claude` AND `pi` ON PATH (checker of step 3, probes 5 and 6): each answers with a prompt and then waits as a process of the harness's name
+// (a link to sleep), so the pane counts as alive and a brief can be delivered to it
+const falscheHarnesse = (dir: string): string => {
+  const bin = join(dir, "bin"), echt = join(dir, "echt");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(echt, { recursive: true });
+  for (const name of ["claude", "pi"]) {
+    symlinkSync("/bin/sleep", join(echt, name));
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "❯ "\nexec ${join(echt, name)} 120\n`, { mode: 0o755 });
+  }
+  return `${bin}:${TMUX_DIR}:/usr/local/bin:/usr/bin:/bin`;
+};
+
+// A BOUND MAIN COUNTS IN CLAUDE CODE'S PART WHAT HER LINE CARRIES (checker of step 3, defect 1 of the fix for B): outside Fleet's tree only a "generic"
+// spawn is a seat in its own setup, but the breakdown took the ClaudeCodeRolle ("generic" for a MAIN) instead of the role her line spawns with ("main"),
+// so after her restart the line carried the list cut and the auto line while Claude Code's part counted 0 and 0.
+describe("eine gebundene MAIN außerhalb Fleets Baum", () => {
+  test("nach dem Neustart zählt Claude Codes Teil den Listenschnitt und die Auto-Zeile, die ihre Fassung trägt", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-main-"));
+    try {
+      gitRepo(join(dir, "repo"));
+      Bun.spawnSync(["git", "checkout", "-q", "-b", "arbeit"], { cwd: join(dir, "repo") });
+      mkdirSync(join(dir, "state"), { recursive: true });
+      const out = join(dir, "out.json");
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "main-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (method, path, body) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path, { method,
+            headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner, "content-type": "application/json" },
+            ...(body ? { body: JSON.stringify(body) } : {}) }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const B = (t) => t ? Buffer.byteLength(t) : 0;
+        const zaehle = (f) => {
+          const alles = (f?.teile ?? []).flatMap((t) => t.abschnitte ?? []).map((x) => x.text ?? "").join("\\n");
+          const teile = f?.claudeCode?.anatomie?.gruppen?.find((g) => g.id === "fleet")?.teile ?? [];
+          const zeile = (name) => { const x = teile.find((t) => t.name === name); return x && x.stand === "an" ? x.bytes : 0; };
+          return { fassung: { schnitt: B(/FLEET LIST CUT[^\\n]*/.exec(alles)?.[0]), auto: B(/AUTO-MODE:[^\\n]*/.exec(alles)?.[0]) },
+            anatomie: { schnitt: zeile("Listenschnitt"), auto: zeile("Auto-Mode") } };
+        };
+        const pc = await call("POST", "/api/programs", { title: "Probe", intent: "Count the MAIN's start.", successCriterion: "It counts.",
+          nonGoals: ["x"], decisions: ["x"], evidence: ["x"], openQuestions: ["x"] });
+        const pid = pc.body?.program?.id;
+        await call("POST", "/api/programs/" + pid + "/confirm", {});
+        await call("POST", "/api/programs/" + pid + "/activate", {});
+        const bm = await call("POST", "/api/programs/" + pid + "/bootstrap-main", { cwd: process.env.FIX_REPO });
+        const slot = Number(bm.body?.slot ?? 0);
+        await Bun.sleep(1500);
+        const rs = await call("POST", "/api/slots/" + slot + "/restart", {});
+        let z = null;
+        for (let i = 0; i < 100 && !(z?.fassung.schnitt > 0); i++) {
+          await Bun.sleep(100);
+          z = zaehle((await call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend")).body);
+        }
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify({ program: pc.status, main: bm.status, restart: rs.status, ...z, fehler: [bm.body?.error ?? null, rs.body?.error ?? null] }));
+        Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir, { PATH: falscheHarnesse(dir), FLEET_SELF_SEAT_ROOT: dir,
+        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_MERGE_IDLE_MS: "500", FLEET_DISPATCH_REPO: join(dir, "repo") });
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      const z = JSON.parse(readFileSync(out, "utf8")) as { program: number; main: number; restart: number;
+        fassung: { schnitt: number; auto: number }; anatomie: { schnitt: number; auto: number }; fehler: (string | null)[] };
+      expect({ status: [z.program, z.main, z.restart], fehler: z.fehler }).toEqual({ status: [200, 200, 200], fehler: [null, null] });
+      // bound now, she spawns "main": her line carries the cut and the auto line in Claude Code's part, and the breakdown counts them as they stand
+      expect(z.fassung.schnitt).toBeGreaterThan(0);
+      expect(z.fassung.auto).toBeGreaterThan(0);
+      expect(z.anatomie).toEqual(z.fassung);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
+});
+
+// THE ORCHESTRATOR'S FASSUNG NAMES WHAT HER START CARRIES (checker of step 3, defect 2 of the fix for A): the start of another provider than Anthropic
+// reads neither the person's own text nor the private pack, but her running Fassung and the window's preview read both, so their hash named texts
+// the seat never got. Claude is the control: there all three carry both.
+describe("die Fassung einer Orchestratorin und die Texte der Person", () => {
+  test("bei pi zeigen Vorschau und laufende Fassung keinen der beiden Texte, bei Claude beide", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-orch-"));
+    try {
+      const packs = join(dir, "state", "eigene-packs");
+      mkdirSync(packs, { recursive: true });
+      writeFileSync(join(packs, "working-with-the-owner.md"),
+        `---\nuseWhen: "When you work with the person."\npersonal: true\n---\n# Working with the owner\n\nMARKERPLATZ the person's own text.\n`);
+      writeFileSync(join(packs, "working-with-this-owner.md"),
+        `---\nuseWhen: "The owner's private pack."\npersonal: true\n---\n# Working with this owner\n\nMARKERPRIVAT private.\n`);
+      const out = join(dir, "out.json");
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "orch-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (method, path, body) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path, { method,
+            headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner, "content-type": "application/json" },
+            ...(body ? { body: JSON.stringify(body) } : {}) }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const marken = (x) => { const t = JSON.stringify(x ?? {}); return { platz: t.includes("MARKERPLATZ"), privat: t.includes("MARKERPRIVAT") }; };
+        const fleet = ${JSON.stringify(ROOT)};
+        const res = {};
+        let slot = 0;
+        for (const harness of ["claude", "pi"]) {
+          const s = ++slot;
+          const v = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo: fleet, role: "orchestratorin", anlass: "neu", harness }));
+          const o = await call("POST", "/api/slots/" + s + "/open", { cwd: fleet, harness, label: "Orchestrator " + harness });
+          let l = null;
+          for (let i = 0; i < 100 && l?.status !== 200; i++) { await Bun.sleep(100); l = await call("GET", "/api/slots/" + s + "/fassung?anlass=laufend"); }
+          res[harness] = { status: [v.status, o.status, l?.status], vorschau: marken(v.body), laufend: marken(l?.body), fehler: o.body?.error ?? l?.body?.error ?? null };
+          // one orchestrator at a time: the next opens after this one ends
+          await call("POST", "/api/slots/" + s + "/kill", {});
+          await Bun.sleep(1500);
+        }
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify(res));
+        Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir, { PATH: falscheHarnesse(dir), FLEET_SELF_SEAT_ROOT: dir,
+        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_MERGE_IDLE_MS: "500", FLEET_DISPATCH_REPO: join(dir, "repo") });
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      type Marken = { platz: boolean; privat: boolean };
+      const z = JSON.parse(readFileSync(out, "utf8")) as Record<"claude" | "pi", { status: number[]; vorschau: Marken; laufend: Marken; fehler: string | null }>;
+      const beide = { platz: true, privat: true }, keiner = { platz: false, privat: false };
+      expect(z.claude).toEqual({ status: [200, 200, 200], vorschau: beide, laufend: beide, fehler: null });
+      expect(z.pi).toEqual({ status: [200, 200, 200], vorschau: keiner, laufend: keiner, fehler: null });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
+});
+
+// THE ORCHESTRATOR'S START NUMBER COUNTS WHAT SHE READS (Schritt 3, orchestrator dfaec89c): the number counted only the spawn's line, and an
+// orchestrator off Claude Code reads her whole start in the role card the open types right after the spawn, so her number counted 0 bytes of
+// Fleet's 58 KB. The oracle is the card itself as the open delivered it (the slot's history): the window's number counts exactly its bytes.
+describe("die Startzahl einer Orchestratorin zählt die Karte, die ihre Öffnung tippt", () => {
+  test("bei pi zählt Fleets Teil die ganze zugestellte Karte, bei Claude die Startdatei und die kurze Karte", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-karte-"));
+    try {
+      mkdirSync(join(dir, "state"), { recursive: true });
+      const out = join(dir, "out.json");
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "karte-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (method, path, body) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path, { method,
+            headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner, "content-type": "application/json" },
+            ...(body ? { body: JSON.stringify(body) } : {}) }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const fleet = ${JSON.stringify(ROOT)};
+        const res = {};
+        let slot = 0;
+        for (const harness of ["claude", "pi"]) {
+          const s = ++slot;
+          const v = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo: fleet, role: "orchestratorin", anlass: "neu", harness }));
+          const o = await call("POST", "/api/slots/" + s + "/open", { cwd: fleet, harness, label: "Orchestrator " + harness });
+          const h = await call("GET", "/api/slots/" + s + "/history");
+          const karte = (h.body?.history ?? []).filter((e) => e.source === "fleet").at(-1)?.text ?? null;
+          res[harness] = { status: [v.status, o.status, h.status], zugestellt: o.body?.roleCard?.delivered ?? null,
+            karte: karte === null ? null : Buffer.byteLength(karte), summe: v.body?.startSumme ?? null };
+          // ...and her successor: she gets the succession brief, never the open's card, and her running Fassung counts that brief
+          const n = await call("POST", "/api/slots/" + s + "/succeed", {});
+          const hn = await call("GET", "/api/slots/" + s + "/history");
+          const brief = (hn.body?.history ?? []).filter((e) => e.source === "fleet").at(-1)?.text ?? null;
+          const ln = await call("GET", "/api/slots/" + s + "/fassung?anlass=laufend");
+          res[harness].nachfolge = { status: [n.status, ln.status], brief: brief === null ? null : Buffer.byteLength(brief),
+            nachfolgeBrief: (brief ?? "").startsWith("[fleet Orchestrator succession]"), karte: ln.body?.geliefert?.bytes?.karte ?? null };
+          await call("POST", "/api/slots/" + s + "/kill", {});
+          await Bun.sleep(1500);
+        }
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify(res));
+        Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir, { PATH: falscheHarnesse(dir), FLEET_SELF_SEAT_ROOT: dir,
+        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_MERGE_IDLE_MS: "500" });
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      type Summe = { fleetBytes: number; fleetAus: string; geliefertBytes: { start: number; anhang: number; skills: number; karte?: number } };
+      const z = JSON.parse(readFileSync(out, "utf8")) as Record<"claude" | "pi", { status: number[]; zugestellt: boolean | null; karte: number | null; summe: Summe;
+        nachfolge: { status: number[]; brief: number | null; nachfolgeBrief: boolean; karte: number | null } }>;
+      // the successor's number counts the brief her succession typed (checker 7813cc9f: it counted the open's card she never got)
+      for (const h of ["claude", "pi"] as const) {
+        expect({ status: z[h].nachfolge.status, nachfolgeBrief: z[h].nachfolge.nachfolgeBrief }).toEqual({ status: [200, 200], nachfolgeBrief: true });
+        expect(z[h].nachfolge.karte).toBe(z[h].nachfolge.brief!);
+        expect(z[h].nachfolge.karte).not.toBe(z[h].karte);
+      }
+      for (const h of ["claude", "pi"] as const) {
+        expect({ status: z[h].status, zugestellt: z[h].zugestellt, aus: z[h].summe.fleetAus }).toEqual({ status: [200, 200, 200], zugestellt: true, aus: "geliefert" });
+        // the card the open typed is the card the number counts, byte for byte
+        expect(z[h].summe.geliefertBytes.karte).toBe(z[h].karte!);
+        const g = z[h].summe.geliefertBytes;
+        expect(z[h].summe.fleetBytes).toBe(g.start + g.anhang + g.skills + (g.karte ?? 0));
+      }
+      // pi: her whole start is the card, so Fleet's part is tens of KB, not 0; Claude Code: the start file carries it and the card only points to it
+      expect(z.pi.summe.geliefertBytes.start).toBe(0);
+      expect(z.pi.karte!).toBeGreaterThan(20_000);
+      expect(z.claude.summe.geliefertBytes.start).toBeGreaterThan(20_000);
+      expect(z.claude.karte!).toBeLessThan(2_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
+});
+
+// ...AND THE BRIEF A RESEND TYPES (checker a8cf0060): a successor whose pane was not alive at her succession got her brief only through the
+// succession debt's resend, and her number counted the open's card all the while. Until the resend she got no card, then the brief it typed.
+describe("die Startzahl einer Orchestratorin, deren Nachfolge-Brief erst über die Schuld ankommt", () => {
+  test("bis zum Resend zählt sie keine Karte, danach den Brief, den der Resend tippt (pi)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-schuld-"));
+    try {
+      mkdirSync(join(dir, "state"), { recursive: true });
+      const out = join(dir, "out.json"), lebendig = join(dir, "lebendig");
+      // the fake pi of the second spawn (the successor) waits for a file before it answers, so the pane is not alive at her succession. It waits
+      // in an exec'd sh: Linux names a script's process after its file (ps comm "pi", which the alive probe counts), macOS after its interpreter
+      const bin = join(dir, "bin"), echt = join(dir, "echt");
+      mkdirSync(bin, { recursive: true });
+      mkdirSync(echt, { recursive: true });
+      symlinkSync("/bin/sleep", join(echt, "pi"));
+      writeFileSync(join(bin, "pi"), `#!/bin/sh\nn=$(cat ${dir}/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${dir}/n\n`
+        + `if [ $n -ge 2 ]; then exec /bin/sh -c 'until [ -f ${lebendig} ]; do sleep 0.2; done; echo "❯ "; exec ${join(echt, "pi")} 120'; fi\n`
+        + `echo "❯ "\nexec ${join(echt, "pi")} 120\n`, { mode: 0o755 });
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "schuld-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (method, path, body) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path, { method,
+            headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner, "content-type": "application/json" },
+            ...(body ? { body: JSON.stringify(body) } : {}) }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const karteVon = async () => (await call("GET", "/api/slots/1/fassung?anlass=laufend")).body?.geliefert?.bytes?.karte ?? null;
+        const o = await call("POST", "/api/slots/1/open", { cwd: ${JSON.stringify(ROOT)}, harness: "pi", label: "Orchestrator pi" });
+        const offen = await karteVon();
+        const n = await call("POST", "/api/slots/1/succeed", {});
+        const schuld = await karteVon();
+        await Bun.write(${JSON.stringify(lebendig)}, "1");
+        let r = null;
+        for (let i = 0; i < 40 && r?.status !== 200; i++) { await Bun.sleep(500); r = await call("POST", "/api/succession-debts/" + n.body?.debt + "/resend", {}); }
+        const h = await call("GET", "/api/slots/1/history");
+        const brief = (h.body?.history ?? []).filter((e) => e.source === "fleet").at(-1)?.text ?? "";
+        const res = { status: [o.status, n.status, r?.status], debt: typeof n.body?.debt === "string", offen, schuld, danach: await karteVon(),
+          brief: Buffer.byteLength(brief), nachfolgeBrief: brief.startsWith("[fleet Orchestrator succession]") };
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify(res));
+        Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir, { PATH: `${bin}:${TMUX_DIR}:/usr/local/bin:/usr/bin:/bin`, FLEET_SELF_SEAT_ROOT: dir,
+        FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_MERGE_IDLE_MS: "500" });
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      const z = JSON.parse(readFileSync(out, "utf8")) as { status: number[]; debt: boolean; offen: number | null; schuld: number | null;
+        danach: number | null; brief: number; nachfolgeBrief: boolean };
+      expect({ status: z.status, debt: z.debt, nachfolgeBrief: z.nachfolgeBrief, schuld: z.schuld })
+        .toEqual({ status: [200, 500, 200], debt: true, nachfolgeBrief: true, schuld: 0 });
+      expect(z.offen!).toBeGreaterThan(20_000);
+      expect(z.danach).toBe(z.brief);
+      expect(z.danach).not.toBe(z.offen);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
+});
+
+// THE RIGHTS LINE STANDS ONCE (Schritt 3, orchestrator dfaec89c): the line hands the model its server rights once, but the Fassung showed them
+// twice, under „Darf“ (May) and again in the appended text it shows under „Liest“, so a reader of the start (tools/start-probe.ts) read them
+// twice. They stand under May now, and the appended text points there.
+describe("die Zeile der Server-Rechte steht in einer Fassung einmal", () => {
+  test("im eigenen Agenten mit einem Recht (Claude und pi) und im Sitz in Fleets Repo steht sie unter May und nur dort", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "start-fassung-rechte-"));
+    try {
+      gitRepo(join(dir, "repo"));
+      mkdirSync(join(dir, "state"), { recursive: true });
+      const out = join(dir, "out.json");
+      const script = `
+        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const owner = "rechte-" + process.pid;
+        process.env.FLEET_TOKEN = owner;
+        S.adoptTokens();
+        const server = { requestIP: () => null };
+        const call = async (path) => {
+          const res = await S.serveOptions.fetch.call(server, new Request("http://127.0.0.1:" + process.env.FLEET_PORT + path,
+            { headers: { host: "127.0.0.1:" + process.env.FLEET_PORT, authorization: "Bearer " + owner } }), server);
+          return { status: res.status, body: await res.json().catch(() => null) };
+        };
+        const recht = JSON.stringify({ recht: ["role.form"] });
+        const faelle = { "eigen-claude": [process.env.FIX_REPO, "claude", recht], "eigen-pi": [process.env.FIX_REPO, "pi", recht],
+          "fleet-claude": [${JSON.stringify(ROOT)}, "claude", null], "fleet-pi": [${JSON.stringify(ROOT)}, "pi", null] };
+        const res = {};
+        for (const [name, [repo, harness, rechte]] of Object.entries(faelle)) {
+          const v = await call("/api/founding-plan?" + new URLSearchParams({ repo, role: "nur-ordner", anlass: "neu", harness, ...(rechte ? { rechte } : {}) }));
+          const wo = [];
+          for (const t of v.body?.fassung?.teile ?? []) for (const a of t.abschnitte ?? [])
+            if (!a.nurFenster) for (let i = 0; i < (a.text ?? "").split("FLEET SERVER RIGHTS").length - 1; i++) wo.push(t.id + "/" + a.id);
+          res[name] = { status: v.status, wo };
+        }
+        await Bun.write(${JSON.stringify(out)}, JSON.stringify(res));
+        process.exit(0);
+      `;
+      const r = await runServer(script, dir);
+      expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
+      const z = JSON.parse(readFileSync(out, "utf8")) as Record<string, { status: number; wo: string[] }>;
+      for (const name of ["eigen-claude", "eigen-pi", "fleet-claude", "fleet-pi"]) expect({ name, ...z[name] }).toEqual({ name, status: 200, wo: ["darf/darf"] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

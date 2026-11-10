@@ -826,6 +826,8 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const rolleSteinBlock = () => null, zweckOhneRollentext = (agentMd) => agentMd;
       // ...nor the owner's corrections: a codex seat carries no stone of them (server.ts#freierSitzKorrekturStein)
       const positionRole = () => "generic", freierSitzKorrekturStein = async () => null;
+      // ...nor is it the Orchestratorin: no role card follows its spawn (server.ts#spawnZeile, the card's bytes beside the line)
+      const isOrchestratorLabel = () => false;
       const modelOf=()=>({ok:true}),modelsForHarness=()=>[],codexSpawnSupport=async()=>null;
       const fleetCheckoutForSpawn=()=>false;
       // what the line hands over and its comparison with the held Fassung (server.ts#geliefertVon, #vergleicheGeliefert): a codex fixture holds none

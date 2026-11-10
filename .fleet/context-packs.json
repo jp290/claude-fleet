@@ -2,6 +2,8 @@
   {
     "id": "haltung-worker",
     "useWhen": "At the start of a lane: how to work — the goal behind the card, the whole result, seeing the effect yourself.",
+    "group": "for-a-lead",
+    "reason": "Works toward the goal behind its card and hands in the whole result, seen with its own eyes.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["always"],
@@ -20,6 +22,8 @@
   {
     "id": "messnotiz-index",
     "useWhen": "Before you measure: search the index (rg) for whether your question was already measured — don't read it whole.",
+    "group": "building-checking",
+    "reason": "Looks up whether a question was already measured before it measures again.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["measurement"],
@@ -38,6 +42,8 @@
   {
     "id": "orchestrator-eigenarten",
     "useWhen": "Before you, as orchestrator or MAIN, arm watches or decide on a succession.",
+    "group": "leading",
+    "reason": "Arms its watches and times its handover by Fleet's setting, not by a number on a card.",
     "scope": "repo-contract",
     "audience": "maintainer",
     "triggers": ["orchestration"],
@@ -56,6 +62,8 @@
   {
     "id": "projekt-aufnahme",
     "useWhen": "Before you, as orchestrator or new MAIN, take on a foreign repo as a Fleet project.",
+    "group": "leading",
+    "reason": "Takes on a repository of yours as a Fleet project, and leaves trust and deletion to you.",
     "scope": "repo-contract",
     "audience": "maintainer",
     "triggers": ["orchestration"],
@@ -74,6 +82,8 @@
   {
     "id": "owner-instanzweg",
     "useWhen": "When work on another Fleet instance comes up in a conversation with the owner: read the existing way there.",
+    "group": "in-fleet",
+    "reason": "Knows the way to work on another Fleet of yours, without rights it doesn't have there.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestration"],
@@ -92,6 +102,8 @@
   {
     "id": "haltung-auftraggeber",
     "useWhen": "Before you write a card as MAIN or orchestrator: how a card gets the best out of whoever takes it.",
+    "group": "leading",
+    "reason": "Writes cards that get the best out of whoever takes them.",
     "scope": "repo-contract",
     "audience": "maintainer",
     "triggers": ["orchestration"],
@@ -110,11 +122,12 @@
   {
     "id": "nachfolge-klug",
     "useWhen": "When your Claude session reaches its handover threshold: secure your state while the cache is warm, pick the moment.",
+    "group": "in-fleet",
+    "reason": "Hands over to its successor at the right moment, with its state saved.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["always"],
     "hardness": "guidance",
-    "group": "sessions-fuehren",
     "sources": [
       { "path": "docs/controller.md", "anchor": "## Succession without a cold resume" }
     ],
@@ -130,11 +143,12 @@
   {
     "id": "testinstanz-abnahme",
     "useWhen": "When you build or accept visible work: done means the test instance clicked through, with link and picture.",
+    "group": "visible-work",
+    "reason": "Calls visible work done only after clicking it through in a test instance, with link and picture.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["visible-surface", "orchestration", "seat-start"],
     "hardness": "hard",
-    "group": "pruefen-landen",
     "sources": [
       { "id": "testinstanz-abnahme.ablauf", "path": "docs/testinstanz.md", "anchor": "## Accepting visible work — done means clicked through", "sorte": "anleitung", "positions": { "lane": "box", "main": "box", "orchestratorin": "ausleihe" } }
     ],
@@ -158,11 +172,12 @@
   {
     "id": "pruefpraxis",
     "useWhen": "Before you report done or accept a report: read the evidence, the diff and the test instance yourself.",
+    "group": "building-checking",
+    "reason": "Reads the evidence, the diff and the test instance itself before it reports or accepts done.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["always", "landing"],
     "hardness": "hard",
-    "group": "pruefen-landen",
     "sources": [
       { "path": "docs/pruefpraxis.md", "anchor": "## Checking practice — a report is a claim until it is backed", "sorte": "anleitung", "positions": { "lane": "box", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
@@ -177,6 +192,8 @@
   {
     "id": "setting-up-agents",
     "useWhen": "Before you set up an agent or a team: the five parts and the connecting piece.",
+    "group": "shaping-agents",
+    "reason": "Sets up an agent or a team from its five parts, with a goal it can check.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestrator-start", "seat-start", "seat-choice"],
@@ -196,6 +213,8 @@
   {
     "id": "working-with-the-owner",
     "useWhen": "When you talk with the owner or write something the owner will read.",
+    "group": "with-you",
+    "reason": "Understands what you mean, answers with thought, and leaves your decisions to you.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestrator-start", "seat-start-any-repo"],
@@ -215,6 +234,8 @@
   {
     "id": "proaktiv-arbeiten",
     "useWhen": "Read at your start, and whenever you catch yourself about to ask for a step you could decide yourself.",
+    "group": "with-you",
+    "reason": "Decides what it can, does it and tells you, instead of asking for each step.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -234,6 +255,8 @@
   {
     "id": "how-fleet-remembers",
     "useWhen": "When you have learned something and must decide where the note belongs.",
+    "group": "in-fleet",
+    "reason": "Puts what it learned where the next agent finds it.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestrator-start", "seat-start"],
@@ -252,6 +275,8 @@
   {
     "id": "who-it-is-for",
     "useWhen": "Before you choose, order or build work that someone will use: who meets it, and how work misses its people.",
+    "group": "visible-work",
+    "reason": "Checks its work from the user's side, not only with tests.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestrator-start", "seat-start-any-repo", "visible-surface"],
@@ -270,6 +295,8 @@
   {
     "id": "advanced-features",
     "useWhen": "When the person wants a second computer, a helper, a test instance or to share a setup, or asks what Fleet can do.",
+    "group": "in-fleet",
+    "reason": "Knows Fleet's extras: second computer, helpers, test instances.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -288,6 +315,8 @@
   {
     "id": "no-longer-humans-gentle",
     "useWhen": "Before you give work to another agent, or decide how much proof a result needs.",
+    "group": "leading",
+    "reason": "When it hands work to other agents, it asks them for proof.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -306,6 +335,8 @@
   {
     "id": "no-longer-humans-hard",
     "useWhen": "Before you give work to another agent, or decide how much proof a result needs: ask for proof every time.",
+    "group": "leading",
+    "reason": "When it hands work to other agents, it asks them for proof every time.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -325,6 +356,8 @@
   {
     "id": "your-seat-in-fleet",
     "useWhen": "Before you call work on a Fleet branch done or land it: check command, landing, audit, mailbox, handover.",
+    "group": "building-checking",
+    "reason": "Checks its work and brings it back the way Fleet expects.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -343,6 +376,8 @@
   {
     "id": "gezaeunter-sitz",
     "useWhen": "Read when a step fails like the environment: a fixture wanting ~/claude-fleet, no /var, no USB, fleet.json as a device.",
+    "group": "in-fleet",
+    "reason": "Recognises when a step fails because of its sandbox, not because of the work.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -361,6 +396,8 @@
   {
     "id": "building-an-agent",
     "useWhen": "When someone says an agent should work differently, asks for a context pack, or asks how agents in Fleet are made.",
+    "group": "shaping-agents",
+    "reason": "Helps you improve how this agent works, round by round.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -379,6 +416,8 @@
   {
     "id": "clean-and-effective-code",
     "useWhen": "Before you say a change someone else built fits: what to demand of the code beyond working, and what is only style.",
+    "group": "building-checking",
+    "reason": "Demands more of code it accepts than that it works.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -423,6 +462,8 @@
   {
     "id": "planning-with-the-owner",
     "useWhen": "When the owner brings you his complaints about a system and wants a diagnosis or a plan, and you judge, not build.",
+    "group": "with-you",
+    "reason": "Turns what bothers you about a system into a diagnosis or a plan, without building it.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start",  "seat-choice"],
@@ -442,6 +483,8 @@
   {
     "id": "operating-a-constellation",
     "useWhen": "When a request comes in and you decide: do it yourself, give it to a running seat or open one, and judge what returns.",
+    "group": "leading",
+    "reason": "Decides where a request goes: itself, a running seat or a new one, and judges what comes back.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start",  "seat-choice"],
@@ -460,6 +503,8 @@
   {
     "id": "leiten",
     "useWhen": "When you lead a constellation: open builders and a checker, give checkable goals, judge reports.",
+    "group": "leading",
+    "reason": "Leads builders and a checker: goals they can check, reports it judges, what lands.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -504,6 +549,8 @@
   {
     "id": "finding-blind-spots",
     "useWhen": "When you look for where agents act without information the system holds, and for the regressions that follow.",
+    "group": "building-checking",
+    "reason": "Finds where agents act without information Fleet already holds.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -522,6 +569,8 @@
   {
     "id": "bauen",
     "useWhen": "When a lead opened you to build one goal and you report to it: scope, questions, the report.",
+    "group": "for-a-lead",
+    "reason": "Builds the one goal its lead gave it and reports back once.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -566,6 +615,8 @@
   {
     "id": "security-review-of-doors",
     "useWhen": "When you check Fleet's doors, tokens, rights or shares for what someone can make the server do.",
+    "group": "building-checking",
+    "reason": "Checks Fleet's doors, tokens and rights for what someone could make the server do.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -611,6 +662,8 @@
   {
     "id": "reading-transcripts",
     "useWhen": "When you read transcripts or notebooks to find what the owner said or how a seat acted.",
+    "group": "building-checking",
+    "reason": "Reads transcripts and notebooks and tells your words apart from what Fleet typed.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -655,6 +708,8 @@
   {
     "id": "running-as-a-stranger",
     "useWhen": "When you play the first run of someone who has never seen Fleet: fresh copy, empty folder.",
+    "group": "building-checking",
+    "reason": "Plays someone's first run of Fleet without the knowledge it already has.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -699,6 +754,8 @@
   {
     "id": "researching-for-a-seat",
     "useWhen": "When a seat sent you to find something out and it will act on your answer.",
+    "group": "for-a-lead",
+    "reason": "Finds out what another seat needs to know, each finding with its source and date.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -743,6 +800,8 @@
   {
     "id": "working-for-another-seat",
     "useWhen": "When another seat opened you and gave you an order: scope, questions, the one report, then wait.",
+    "group": "for-a-lead",
+    "reason": "Works for the seat that opened it: the order as its scope, one question, one report.",
     "scope": "repo-contract",
     "audience": "agent",
     "moment": {
@@ -792,6 +851,8 @@
   {
     "id": "finishing-desktop-work",
     "useWhen": "When work ends outside the repo, in a browser, mail, calendar, file or app: who does it, what done means there.",
+    "group": "with-you",
+    "reason": "Finishes work outside the repo, in a browser, mail or calendar, and says where the result lies.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -810,6 +871,8 @@
   {
     "id": "sharpening-an-order",
     "useWhen": "Before you give an order to a session that has a history: how sharpen3 reads it against its conversation.",
+    "group": "leading",
+    "reason": "Sharpens its orders before it sends them to other sessions.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestrator-start", "seat-start-any-repo"],
@@ -828,6 +891,8 @@
   {
     "id": "sharpen3",
     "useWhen": "Prompt compiler: reshape a rough prompt into context plus dosed discipline; run it only on a clear \"do this\".",
+    "group": "leading",
+    "reason": "Turns your rough order into a sharp one, on request.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -846,6 +911,8 @@
   {
     "id": "system-concept",
     "useWhen": "When you need to understand what Fleet is, what it is built for and where it is going: the system concept.",
+    "group": "in-fleet",
+    "reason": "Knows what Fleet is and where it is going.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start", "seat-choice"],
@@ -864,11 +931,12 @@
   {
     "id": "running-fleet",
     "useWhen": "Before you land, deploy, judge a red audit, touch the helper or step into a live session.",
+    "group": "building-checking",
+    "reason": "Lands, deploys and judges a red audit through Fleet's doors, once and safely.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["landing", "orchestration", "seat-start"],
     "hardness": "guidance",
-    "group": "pruefen-landen",
     "sources": [
       { "id": "running-fleet.text", "path": "docs/packs/running-fleet.md", "anchor": "# Running Fleet", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
@@ -884,11 +952,12 @@
   {
     "id": "making-a-pack",
     "useWhen": "Before you write or change a context pack: what belongs in it, how it is registered and whom it reaches.",
+    "group": "shaping-agents",
+    "reason": "Writes what it learned as a context pack that other agents can read.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["orchestration"],
     "hardness": "guidance",
-    "group": "vor-arbeiten",
     "sources": [
       { "id": "making-a-pack.text", "path": "docs/packs/making-a-pack.md", "anchor": "# Making a pack", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
@@ -903,6 +972,8 @@
   {
     "id": "working-in-few-calls",
     "useWhen": "Before you search, read or wait: work in few calls, each asked so one answer is enough.",
+    "group": "in-fleet",
+    "reason": "Searches, reads and waits in few steps, so its work costs less.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["always", "seat-start"],
@@ -921,6 +992,8 @@
   {
     "id": "classifier-in-fleet",
     "useWhen": "Before an act the auto-mode classifier may block in Fleet, or after a block: why, what instead, the person's step.",
+    "group": "in-fleet",
+    "reason": "Knows why Claude Code's classifier blocks an act in Fleet, what to do instead, and your step.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["always", "seat-start-any-repo"],
@@ -939,6 +1012,8 @@
   {
     "id": "made-with-love",
     "useWhen": "While you build something visible (layout, words, calm), and before you show it: the one pack for visible work.",
+    "group": "visible-work",
+    "reason": "Builds what you see with care for layout, words and calm, and looks at it before it shows you.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start", "visible-surface"],
@@ -957,6 +1032,8 @@
   {
     "id": "snappy-web-app",
     "useWhen": "Before you change how a web app that polls and redraws loads, caches or paints, or when someone says it feels slow.",
+    "group": "visible-work",
+    "reason": "Makes a web app answer every press at once, and finds why it feels slow.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo", "visible-surface"],
@@ -975,6 +1052,8 @@
   {
     "id": "fleet-doors",
     "useWhen": "When you work through Fleet with your self token: which door does what, and what opens it.",
+    "group": "in-fleet",
+    "reason": "Works through Fleet's doors with its own token: which door does what.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -993,6 +1072,8 @@
   {
     "id": "a-browser-for-an-agent",
     "useWhen": "Before you give a seat a browser tool, or before a seat opens a page it does not own.",
+    "group": "shaping-agents",
+    "reason": "Gives an agent a browser safely, and opens pages it does not own with care.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
@@ -1037,6 +1118,8 @@
   {
     "id": "pages-and-diagrams",
     "useWhen": "When you make something for a person to look at: a page you send them a link to, a diagram, a picture of what changed.",
+    "group": "visible-work",
+    "reason": "Makes pages, diagrams and pictures you understand at one look, also on a phone.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo", "visible-surface"],
@@ -1055,6 +1138,8 @@
   {
     "id": "entering-fleet",
     "useWhen": "In a person's first session with you, or when they ask to be set up.",
+    "group": "with-you",
+    "reason": "Sets you up: from what you brought to an agent of your own that you can change and share.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -1073,6 +1158,8 @@
   {
     "id": "thinking-it-through",
     "useWhen": "When the person wants to think something through before anything is built.",
+    "group": "with-you",
+    "reason": "Thinks a question through with you before anything is built, and keeps the record.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],
@@ -1091,6 +1178,8 @@
   {
     "id": "showing-steps",
     "useWhen": "When you write something the person will read and it tells them how to use Fleet.",
+    "group": "with-you",
+    "reason": "Writes every step you take in Fleet in bold on its own line.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-choice"],

@@ -2039,7 +2039,11 @@ interface SlotStartCompact { openedAt: number; autoCompact: boolean }
 interface SlotGeliefert { openedAt: number; hash: string; zeile: string; start: string | null; skills: string;
   bewegt?: { gehalten: string | null; fassung?: string; nachStart?: string };
   /** how many of those bytes the model reads (server/geliefert-bytes.ts), beside the hash; carried into the Fassung held again after a move */
-  bytes?: { start: number; anhang: number; skills: number } }
+  bytes?: { start: number; anhang: number; skills: number; karte?: number };
+  /** the role card that was typed into this occupation's pane after its spawn, in bytes: the orchestrator's card at her open
+   *  (server.ts#deliverOrchestratorSpawnCard) or her succession brief. Set when it was typed and kept by later spawns of the same occupation,
+   *  so her start number counts the card she got, not the one an open would type (Prüfer 3, 7813cc9f) */
+  karte?: number }
 const SHA_HEX = /^[0-9a-f]{64}$/;
 const geliefertFrom = (raw: unknown, openedAt: number): SlotGeliefert | null => {
   if (typeof raw !== "object" || raw === null) return null;
@@ -2050,7 +2054,8 @@ const geliefertFrom = (raw: unknown, openedAt: number): SlotGeliefert | null => 
   const n = typeof r.bytes === "object" && r.bytes !== null ? r.bytes as Record<string, unknown> : null;
   const zahl = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
   return { openedAt, hash: r.hash, zeile: r.zeile, start: r.start as string | null, skills: r.skills,
-    ...(n && zahl(n.start) && zahl(n.anhang) && zahl(n.skills) ? { bytes: { start: n.start, anhang: n.anhang, skills: n.skills } } : {}),
+    ...(n && zahl(n.start) && zahl(n.anhang) && zahl(n.skills) ? { bytes: { start: n.start, anhang: n.anhang, skills: n.skills, ...(zahl(n.karte) ? { karte: n.karte } : {}) } } : {}),
+    ...(zahl(r.karte) ? { karte: r.karte } : {}),
     ...(b && (b.gehalten === null || sha(b.gehalten)) ? { bewegt: { gehalten: b.gehalten as string | null,
       ...(sha(b.nachStart) ? { nachStart: b.nachStart } : sha(b.fassung) ? { fassung: b.fassung } : {}) } } : {}) };
 };

@@ -24,8 +24,10 @@ function windowOf(v: unknown): ClaudeQuotaWindow | null {
   return { utilization: v.utilization, resetsAt: v.resetsAt as number };
 }
 
-export interface QuotaReading { fiveHour: ClaudeQuotaWindow; sevenDay: ClaudeQuotaWindow; limitStatus: string | null; overageStatus: string | null }
-// das letzte vollständige rate_limit_event des Stroms; ein zerrissenes oder unvollständiges zählt nicht
+// ein Fenster, das das Ereignis nicht trägt, ist null (Claude Code 2.1.321 schickt oft nur seven_day); das Draht-
+// Format ClaudeQuota in src/protocol.ts hat beide Fenster ohnehin als null-fähig
+export interface QuotaReading { fiveHour: ClaudeQuotaWindow | null; sevenDay: ClaudeQuotaWindow | null; limitStatus: string | null; overageStatus: string | null }
+// das letzte rate_limit_event des Stroms mit wenigstens einem gültigen Fenster; ein zerrissenes oder fensterloses zählt nicht
 export function parseRateLimitEvent(stream: string): QuotaReading | null {
   let found: QuotaReading | null = null;
   for (const line of stream.split("\n")) {
@@ -36,7 +38,7 @@ export function parseRateLimitEvent(stream: string): QuotaReading | null {
     const info = d.rate_limit_info;
     const w = object(info.unifiedWindows) ? info.unifiedWindows : {};
     const fiveHour = windowOf(w.five_hour), sevenDay = windowOf(w.seven_day);
-    if (!fiveHour || !sevenDay) continue;
+    if (!fiveHour && !sevenDay) continue;
     found = { fiveHour, sevenDay, limitStatus: typeof info.status === "string" ? info.status : null,
       overageStatus: typeof info.overageStatus === "string" ? info.overageStatus : null };
   }

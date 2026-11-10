@@ -5,26 +5,35 @@ Read this before you set up an agent or a constellation. It covers what to decid
 ## The five parts
 
 Every agent gets five things when it starts. Decide the ones that matter for this work and leave the rest at
-their defaults. The start window shows what fills each part as stones (a purpose, a context pack, a rule file, a
-right) and settings (harness, model, effort).
+their defaults. The owner's start window (Info → Setup) shows what fills each part (a purpose, a role, a context pack, a right, the
+agent's own rule file) and the settings (harness, model, effort).
 
 - **Who:** harness, model and effort. Choose for the work. Does it need judgment, breadth, speed or low cost? What
-  this machine can run right now: `GET /api/self/harnesses` with your self token. Pass model and effort explicitly on
-  every open and every succession; a seat without them inherits a default you didn't choose. Before you say a model or a capability is
-  missing, ask the harness itself: its own inventory (for Claude, `claude --model <id> -p` with a
-  control probe) and one mechanical probe. Env keys and app folders prove nothing, and Fleet accepts any model id
-  that fits its pattern, so a wrong id dies in the pane, not at the route. Switching a living Claude pane is a
-  pair: the slot's model route and `/model` typed into the pane itself. Claude Code also saves that `/model` as
-  the default in the user's own `settings.json`; read its `model` afterwards and set it back.
+  this machine can run right now: `GET /api/self/harnesses` with your self token.
+- **Pass model and effort on every open and every succession.** An open without them runs Fleet's default (in
+  a Claude seat's own setup, the model of its own settings), which you didn't choose; a succession without them keeps the predecessor's, which may no longer fit the work.
+- **Ask the harness before you say a model or a capability is missing.** Its own inventory (for Claude, `claude --model <id> -p`
+  with a control probe) and one mechanical probe. Env keys and app folders prove nothing, and Fleet accepts a model
+  id it does not know as long as it fits its pattern, so a wrong id dies in the pane, not at the route; only an id
+  registered for another harness is refused at the door.
+- **Switching a living Claude pane is the owner's.** The slot's model route (`POST /api/slots/<n>/model`, owner's
+  key) records the model, and with `push: true` types `/model` into the pane itself. A seat with a self token has no
+  such door: it chooses the model at its succession. Claude Code also saves that `/model` as the default in the
+  user's own `settings.json`; read its `model` afterwards and set it back.
 - **Start:** what the agent is told first. An agent that works for someone else gets the connecting piece below. An
-  agent the owner will talk to needs a sentence, or nothing at all. There is no goal field.
+  agent the owner will talk to needs a sentence, or nothing at all. The order comes at the door that opens it, as
+  its first message (`goal`); an agent you save has none of its own, and one from a file may bring one, which the
+  door sends only when the open names no goal.
 - **Reads:** its role if it has one, the project's rules, and pointers to knowledge. Point instead of pasting. Leave
   out what it doesn't need, because everything in its start takes attention away from the task.
 - **May:** its rights and its permission mode. Keep them pragmatic: block only what has real consequences. An act
-  that only the owner's token can do stays with you. A setup someone else shared starts with the classifier on,
-  never in bypass, until the owner has looked at it.
-- **Works with:** who gives it work, whom it reports to and when it ends. Each event has one reporter, and only
-  results and stops come to you.
+  that only the owner's token can do stays with you.
+- **A shared setup never starts in bypass.** An agent from someone else's file starts in manual and asks first
+  until the owner changes its mode; a position of a constellation from someone else's file asks first too (a wider
+  mode in the file counts as manual) until the person saves the constellation as their own. A file from elsewhere
+  has not been looked at by the person yet.
+- **Works with:** who gives it work, whom it reports to and when it ends. Each event has one reporter (the seat whose
+  work it is), and only results and stops come to you.
 
 ## One agent or two
 
@@ -35,13 +44,18 @@ One well set-up agent is the default. A second seat earns its place only if it b
 - other rights
 - more breadth than one agent can hold
 
-If you can't name which of the four it brings, set up one agent.
+- **Name the reason before you open a second seat.** If you can't name which of the four it brings, set up one
+  agent: every seat costs its own start and a round of reports.
+- **What an orchestrator is.** The system concept says it (Steering): you steer Fleet through your own agent, and
+  "an orchestrator is such an agent with a direction to work toward; Fleet's own orchestrator is one with Fleet's
+  direction."
 
 ## The connecting piece
 
 Whatever you hand an agent (a task, a card, a message) has at most five parts:
 
-- **Why:** who it is for and what they can do afterwards.
+- **Why:** who it is for and what they can do afterwards, in a sentence or two: a long why takes the attention the
+  goal needs.
 - **Goal:** the result, and how anyone can tell it is done.
 - **What you need to know:** facts and pointers it can't find on its own, plus known traps.
 - **Limit:** only if there is a real one.
@@ -51,30 +65,45 @@ It never says how to do the work.
 
 ## Before you hand it over
 
-- Run every command, path and wake-up in the brief yourself.
-- Say what the agent may decide on its own. Without that sentence, a good agent asks instead of building.
-- When the result replaces a text that exists, name that text's path; a seat that doesn't know it finds it after
-  its first plan. When the material it reads is a cut tree, say so: otherwise a missing file reads as a finding.
-- When the work needs a read its classifier may take for a credential, such as the token of a test instance whose
-  real window it must open (`.testinstanz.token` in the instance's folder, `docs/testinstanz.md`), say in the brief
-  that it may and where. A refused seat stands on a question in its pane and shows only as quiet.
-- A clock time in a brief reads as the seat's limit. Say what the time is: when you look in, or a real limit.
-- Write for the model that gets it. A weaker or less familiar model needs more about the situation and more
+- **Run it first.** Run every command, path and wake-up in the brief yourself.
+- **Say what it may decide.** Without that sentence, a good agent asks instead of building.
+- **Name the text it replaces.** When the result replaces a text that exists, name that text's path; a seat that
+  doesn't know it finds it after its first plan.
+- **Say when the tree is cut.** When the material it reads is a cut tree (a copy with files left out), say so:
+  otherwise a missing file reads as a finding.
+- **Allow the read its classifier would refuse.** When the work needs a read its classifier may take for a
+  credential, such as the token of a test instance whose real window it must open (`.testinstanz.token` in the
+  instance's folder, `docs/testinstanz.md`), say in the brief that it may and where. A refused seat stands on a
+  question in its pane and looks quiet; after a while Fleet writes a note (`FLEET_WARTE_HINWEIS_SEC`, Claude panes
+  only) to its living opener; without one to the Orchestratorin, else to the owner, but for a lane to nobody; the opener or the Orchestratorin reads and
+  answers the question with `GET`/`POST /api/self/rueckfrage`.
+- **Say what a clock time is.** A clock time in a brief reads as the seat's limit. Say what the time is: when you
+  look in, or a real limit.
+- **Write for the model that gets it.** A weaker or less familiar model needs more about the situation and more
   material, not more prohibitions.
-- Ask for a report that carries its evidence: file and line, a short excerpt, the command and its result. A claim
-  without them sends whoever receives it back to search.
-- Ask it to say at the end, in one sentence, what was missing from its start.
-- Say what it does after its report. If the work ends there, write "then stop and wait"; a seat that isn't told
-  goes looking for more. Never forbid a handover: when Fleet says its context is due, it hands over its open work,
-  and a seat that may not runs full.
-- A seat that starts outside the repo, in its own setup, gets no hint from Fleet's context threshold until you give it
-  one. What it does get since 3.11.: a mailbox message from another seat that reaches it at 25 % of its window or more
-  (and at least 100k tokens) carries one line, once per occupant, that names the door (`$FLEET_SELF_URL`, the header
-  `x-fleet-self-token`, the body field `intent`) and asks it to hand over before it starts on the message, with what the
-  message asks for in the handover. The owner's own words bring no line, Fleet's own notes bring none, and a MAIN gets none.
-  So tell such a seat when to hand over, or give it a threshold; the line alone is a nudge at the next order, not a brake.
-- Say in one sentence when it stops and reports instead of searching on, for example "If the test only turns green
-  with a change to server.ts, stop and report." A stop turns a failure into a planned outcome.
+- **Ask for evidence.** Ask for a report that carries it: file and line, a short excerpt, the command and its
+  result. A claim without them sends whoever receives it back to search.
+- **Ask what was missing.** Ask it to say at the end, in one sentence, what was missing from its start.
+- **Say what comes after the report.** If the work ends there, write "then stop and wait"; a seat that isn't told
+  goes looking for more.
+- **Never forbid a handover.** When Fleet says its context is due, a seat hands over its open work, and a seat that
+  may not runs full. A seat that must not be handed over right now declines the offer itself, with a line that
+  starts `No handover:` and gives its reason; the line stops Fleet's own handover at rest, not the one at the cap
+  where the owner chose a succession.
+- **Tell a seat in its own setup when to hand over.** A seat that starts outside the repo in its own setup has no
+  threshold of Fleet's. Only while the owner has handover switched on for this Fleet (`FLEET_MIGRATE_PCT` above 0;
+  it is off by default), one nudge per conversation still reaches it, one of two. A mailbox message from another
+  seat that arrives above Fleet's between-orders mark carries one line, once per occupant and never to a lane, a
+  MAIN or the Orchestratorin, that names the handover door (`$FLEET_SELF_URL`, the header `x-fleet-self-token`, the
+  body field `intent`) and asks it to hand over before it starts on the message, with what the message asks for in
+  the handover. Or, on Claude Code, when it rests above that mark right after a complete answer to the person, it
+  gets one offer, and Fleet may hand it over itself once nobody writes to it and it did not decline. A seat led only
+  by mailbox orders answers no person, so it gets the line, not the offer. The owner's own words bring no line,
+  Fleet's own notes bring none. The mark is 25 % of the window with at
+  least 100k tokens, or a cold cache holding 135,000 tokens or more (constants, `server/succession.ts:757-763`). Both are a
+  nudge, not a plan: the order says when this work should hand over.
+- **Say when it stops.** Say in one sentence when it stops and reports instead of searching on, for example "If the
+  test only turns green with a change to server.ts, stop and report." A stop turns a failure into a planned outcome.
 
 ## Leading the work
 
@@ -82,31 +111,46 @@ A lead sets up the seats a task needs, tells each what it needs, and holds what 
 things decide whether that work is excellent:
 
 - **Never call your own work done.** Someone else looks: a checker you set up, independent (its own examples, its own
-  oracle, never the author's tests), free to say "no defects found, and this is what I covered". After you fix what it
-  found, it looks again. The loop ends when the checker finds nothing, not when you do. In the first trial of these
-  doors the lead fixed three real defects and stopped there; nobody looked at the fix.
+  oracle written outside the tree it checks, never the author's tests), free to say "no defects found, and this is what I covered". After you fix what it
+  found, it looks again. The loop ends when the checker finds nothing, not when you do: a fix is new work, and nobody
+  has looked at it yet.
 - **What must hold on every turn stands in the purpose you give, never in a skill.** A skill is opened only when its
-  one-line description names the moment, and never for a rule: in that trial the lead never opened the three skills it
-  was given. So a lead's purpose says it: you lead; you never call your own work done; you set up the checker
-  yourself; it looks again after each fix. Four sentences are enough.
-- **Sharpen the order before you give it.** An order to another seat is the connecting piece above, compiled against
-  your own context (`sharpen3`: why, goal with its done-when, what it needs to know, limit, back to). The owner wants
-  agents to sharpen each other's orders; a vague order costs a round.
+  one-line description names the moment, and a rule that holds on every turn has no such moment, so its skill stays
+  closed. A lead's purpose says it: you lead; you never call your own work done; you set up the checker yourself; it
+  looks again after each fix. Four sentences are enough.
+- **Sharpen the order before you give it.** Write it as the connecting piece (why, goal with its done-when, what
+  it needs to know, limit, back to), tight: a vague order costs a round. The owner wants agents to sharpen each other's orders. When the receiver already has
+  work behind it, it reads your order against its own conversation with the skill `sharpen3`; when to ask for that is
+  the pack `sharpening-an-order`.
 
 ### The doors of leading
 
-The mechanics: open the checker through `POST /api/self/seats/open` with the model and effort you chose, in a role you
-formed (`POST /api/self/roles`) when it needs rights or a start text of its own; write through the mailbox (the door names
-its cap and its rules itself; a message may be a short probe before the report: answer it, then report); when its work is done, tell it to end its seat (`POST /api/self/retire`) so your cap of live seats
-stays free. Everything you give a seat shows in the owner's start brief as a + line with you as its author. The bodies
-of these doors are in `fleet-doors`. A seat that shows as quiet while mail waits for it may be standing on a question
-in its pane: look at the pane before you wait longer.
+The bodies of these doors, the base URL and the token header are in the pack `fleet-doors` (borrow it with
+`GET /api/self/context/fleet-doors` when your start does not carry it).
 
-### Two texts from the trial
+- **Open the checker through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
+  in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
+  `checker`, `researcher`), or one you formed with
+  `POST /api/self/roles` (right `role.form`, which the owner grants per seat; without it give `purpose` and `rechte`
+  at the open).
+- **Give each writer a tree of its own.** In a git repo, a board branch per seat (`POST /api/self/branches`, then
+  `POST /api/self/branches/open`) keeps two writers out of each other's files; the checker reads the builder's
+  branch and changes no file.
+- **Write through the mailbox, and wait for the report.** The door names its cap and its rules itself. A seat's
+  report reaches your pane as a mailbox message; a message may be a short probe before the report: answer it, then
+  report.
+- **End a seat when its work is done.** Tell it to retire (`POST /api/self/retire`), or end it yourself
+  (`POST /api/self/seats/<slot>/end`), so your cap of live seats stays free.
+- **What you write for a seat shows in its start.** The owner sees it in the seat's start brief as a + line; what you
+  wrote names you as its author.
+- **Look at a quiet seat's question before you wait longer.** A seat that shows as quiet while mail waits for it may
+  be standing on a question in its pane: read it with `GET /api/self/rueckfrage`.
 
-A purpose for a lead, from the trial, four sentences: "You lead this task. You never call your own work done: you set
-up an independent checker through Fleet's seat and role doors, fix what it finds, and it looks again after each fix.
-You give every seat you open a sharpened order with a done-when. You end a seat when its work is done."
+### Two texts to start from
+
+A purpose for a lead, four sentences: "You lead this task. You never call your own work done: you set up an
+independent checker through Fleet's seat and role doors, fix what it finds, and it looks again after each fix. You
+give every seat you open a sharpened order with a done-when. You end a seat when its work is done."
 
 A start text for a checker's role, three sentences: "You check independently: your own examples, your own oracle,
 never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say
@@ -114,32 +158,40 @@ that you found none and what you covered. You look again after every fix until y
 
 ## How seats start today
 
-- **A free session in its own folder:** `POST /api/slots/<n>/open` with cwd, label, model and effort. Its purpose and its
-  packs go in at the door; they show as + lines in its start brief.
+- **A free session in its own folder:** `POST /api/slots/<n>/open` (the owner's door) with cwd, label, model and
+  effort; from a session the same open is `POST /api/self/seats/open`. Its purpose and its packs go in at the door;
+  they show as + lines in its start brief.
 - **A branch session with a task:** `POST /api/branches/open`, or `POST /api/self/branches/open` from a session.
-  Open it with your own self token, never with the owner credential: a branch session opened the other way has no
-  mailbox back to you, and you none to it (the door's 409 names the rules). If the worktree holds an earlier conversation, the open resumes it; pass `"fresh": true` for a new start.
-- **A model from another provider:** pi, inside the bwrap fence, in rounds. One round is one run with the task and
-  the last verdict, and report and verdict are stored as files. The cost of a round is the sum of `cost.total` over
-  the `message_end` lines of its `pi.jsonl`; report it per run. A pi call with tools started from a Claude session's
-  shell is blocked by the classifier. The owner starts it or sets a rule; you don't work around it.
-- **Reporting back:** `./ctl.sh send --orchestrator <file>`, so a report goes in one piece (the door names the cap). A lane gets a 409 there; its result arrives as a fleet-report.
-  Session-to-session traffic goes through this mailbox, never through Claude Code's own cross-session messages,
+- **Open with your own self token, never with the owner credential:** a branch session opened the other way has no
+  mailbox back to you, and you none to it (the door's 409 names the rules). If the worktree holds an earlier
+  conversation, the open resumes it; pass `"fresh": true` for a new start.
+- **A model from another provider:** pi. Only `pi-zai` and `pi-deepseek` run inside Fleet's fence (`pi-deepseek`
+  only on Linux); `pi` and the `-unfenced` variants run with the owner's full local access, so give them no tree
+  they must not read. Work with it in rounds: one round is one run with the task and the last verdict, and report
+  and verdict are stored as files. That is a way of working, not something Fleet does for you.
+- **Report the cost of a pi run per run,** from pi's own usage lines: the sum of `message.usage.cost.total` over the
+  assistant `message` lines of its session log; on a subscription it is 0, so report the summed `message.usage.totalTokens` beside it.
+- **A pi call with tools from a Claude session's shell is blocked by the classifier.** The owner starts it or sets
+  a rule; you don't work around it.
+- **Reporting back:** in Fleet's repo `./ctl.sh send --orchestrator <file>` (or `--seat <slot>`), elsewhere
+  `POST /api/self/messages`, so a report goes in one piece (the door names the cap). A lane gets a 409 there; its
+  result arrives as a fleet-report.
+- **Session-to-session traffic goes through this mailbox,** never through Claude Code's own cross-session messages,
   which type into the pane and show the whole coordination in the owner's chat.
-- A mailbox message reaches the session's pane after about a minute, with sender and full text; a session with its
+- **When a message arrives.** A mailbox message reaches the session's pane after about a minute, with sender and full text; a session with its
   own worktree gets it with its next bundle. The slot's delivery setting decides (`server/zustellung.ts`).
 
 ## Seeing what a start costs
 
-Measure a start in tokens, not bytes. The usage of the first assistant turn in the session's transcript
-(`~/.claude/projects/<cwd-slug>/<sessionId>.jsonl`: input plus cache creation plus cache read) is the whole
-start; the cache-read part is the shared prefix of Claude Code itself, the cache-creation part is ours. The byte
-size of a brief or a start window is not its context.
+- **Measure a start in tokens, not bytes.** The usage of the first assistant turn in the session's transcript
+  (`~/.claude/projects/<cwd-slug>/<sessionId>.jsonl`: input plus cache creation plus cache read) is the whole
+  start; the cache-read part is the shared prefix of Claude Code itself, the cache-creation part is ours. The byte
+  size of a brief or a start window is not its context.
 
 ## Two examples
 
 - **One agent.** A free session whose whole setup is a purpose of a few sentences, given at the door, with no role
-  card. It starts with far fewer tokens than a seat with a role.
+  card. It starts with fewer tokens than a seat with a role; measure it as above before you rely on how many.
 - **Two seats.** A builder and a checker for a server change. The builder is a model from another provider, working
   in rounds through pi. The checker is a Claude seat on the machine that holds the real transcripts, the only one
   that can test against them. The second seat brings another model, an independent check and access the builder

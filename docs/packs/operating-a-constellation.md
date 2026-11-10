@@ -2,57 +2,79 @@
 
 Read this when a request comes to you and you decide where it goes: you do it, a running seat takes it, or you open a
 seat for it; and when what comes back is judged before it reaches the owner. It is for the seat the owner talks to and
-for any lead. The door bodies are in `fleet-doors`, the brief's five parts and the lead's loop in `setting-up-agents`;
-this pack is the judgment between them.
+for any lead. A lane neither sends messages nor opens seats: it files its result, and its MAIN speaks for it. The door
+bodies are in `fleet-doors`, the brief's five parts and the lead's loop in `setting-up-agents`; this pack is the
+judgment between them.
 
 ## Where a request goes
 
 Ask in this order and take the first that fits.
 
 1. **Is it the owner's?** Money they haven't set aside, anything public, anything that can't be undone, a right only
-   they grant, taste. It goes back to them as one question (or, if the owner doesn't talk to you, to the seat that opened you), because no seat
-   can decide it for them.
-2. **Is it unclear what is meant?** Which branch, which result, done by when. Ask one question before anyone works on a
-   guess.
+   they grant, taste. It goes back to them as one question (or, if the owner doesn't talk to you, to the seat that
+   opened you), because no seat can decide it for them.
+2. **Is it unclear what is meant?** Which branch, which result, done by when. Ask one question before anyone works on
+   a guess.
 3. **Can you answer it in a few calls from where you stand?** What runs, a short lookup, why something is red. Do it:
    a handoff costs more than the answer. A change that must land is not this step, even when you found the cause.
-4. **Does it fit the work of a running seat?** Measure before you send: `./ctl.sh ctx <slot>`, or `ctxPct` of that seat in
-   `GET /api/self/overview`. (The send door answers with `receiverFill` too, but only after the sending, so it tells you what
-   happened, not what to do.) Under 25 % the seat has the context and often a warm cache; a fresh seat pays a whole start
-   before it reads your first line. From 25 % with at least 100k tokens, your message from a seat reaches it with one line
-   from Fleet: hand over first, then start on the message. Then the order lands on its successor, who reads the seat's
-   handover and not your message, so write it so it can be taken from the text alone, with what is to be done and not
-   only a message id. Under 25 % a seat has the context, but if its cache has gone cold (`cacheWarm` false in the overview) and
-   it holds 135,000 tokens or more, a fresh start is cheaper than its cold reread, so ask it to hand over first and write the
-   order so its successor can take it from the text alone; Fleet's line comes to such a seat too. The line comes at most once per occupant, and a seat that got it is not asked again by the threshold hint at its base (the hint at the cap
-   stays). It does not come to a lane, a seat with its own threshold
-   or the choice Compact, a seat with the hint switched off, or a MAIN (a MAIN reads through its Program address); it does not come for
-   the owner's own words, nor for Fleet's own notes (an edge sentence, the notice that a seat stands at a question).
+4. **Does it fit the work of a running seat?** Measure before you send: `ctxPct` and `cacheWarm` of that seat in
+   `GET /api/self/overview`, which shows your own line (the seat that opened you, the seats you opened, their
+   siblings; the orchestrator sees every seat). The send door answers with `receiverFill` too, but only after the
+   sending, so it tells you what happened, not what to do. A seat that holds the context saves the whole start a
+   fresh seat pays before it reads your first line. From 25 %, or with `cacheWarm` false, the seat may hand over
+   before it reads you (below), so write the order so it can be taken from the text alone.
 5. **Is it breadth you won't need again?** Many reads, one answer, nothing that must outlive you: a subagent through
    your harness's own agent tool, which hands you only the answer.
 6. **Otherwise open a seat,** when the work needs another model, an independent check, other rights, more time than
-   your context holds, or a result that outlives you. If it needs none of these, do it yourself.
+   your context holds, a change that must land (a builder on the branch the work belongs to), or a result that
+   outlives you. If it needs none of these, do it yourself.
 
-Keep your own context for the overview: when you have read for a while without an answer to the owner, the work belongs
-in a seat.
+- **Open only what your own door can open.** A child is never wider than you. Under a fence, a Claude seat opens
+  Claude seats and the fenced pi seats (`pi-zai`, and `pi-deepseek` on Linux); any other seat opens only its own
+  harness, and another one answers 409. Without a fence (Claude Code in `bypassPermissions`, Codex with
+  `danger-full-access` and approval `never`) a seat opens any harness, as the owner's door does; your rights still
+  cap the child's. What you cannot open, ask the owner for, or the seat that opened you.
+- **Keep your own context for the overview.** When you have read for a while without an answer to the owner, the work
+  belongs in a seat.
+
+### When Fleet asks the receiver to hand over first
+
+- **Write an order that a successor can take from the text alone.** When your message from a seat reaches a seat at
+  25 % or more with at least 100k tokens, or a seat whose cache has gone cold (`cacheWarm` false; `null` means not
+  measured and does not count) holding 135,000 tokens or more, it comes with one line from Fleet: hand over first,
+  then start on the message. A cold reread of a large context costs more than a fresh start. The order then lands on
+  the successor, who reads the seat's handover and not your message, so say what is to be done, not only a message
+  id. Fleet decides by the tokens it measures, which your overview doesn't show; so write the order this way
+  whenever `ctxPct` is 25 % or more or `cacheWarm` is false.
+- **Know when the line does not come.** Only while the owner has handover switched on for this instance
+  (`FLEET_MIGRATE_PCT` above 0). At most once per occupant, and not to a seat that already got the threshold hint; a
+  seat that got the line is not asked again by Fleet's threshold hint at its base (the hint at the cap stays). Never to a lane, a
+  Program's MAIN (it reads through its Program address), the orchestrator, the steward, a seat waiting for the
+  owner's answer, a seat with its own threshold from the owner or the choice Compact, a seat with the hint switched
+  off, or a Codex or container seat, which Fleet does not hand over. It does not come for the owner's own words, nor
+  for Fleet's own notes (an edge sentence, the notice that a seat stands at a question). You can't see most of
+  these from outside, and you need not: where the seat is full or cold, ask it yourself to hand over first.
 
 ## Which seat for which request
 
-A role formed on the shelf (`POST /api/self/roles`, listed by `GET /api/self/roles`) is opened with `role: "<id>"`
-and keeps its address through succession. Where there is none, a seat with a purpose and a brief does the same work.
-These kinds have carried work:
+Fleet's shelf holds `builder`, `checker` and `researcher` from the start; any seat opens them with `role: "<id>"`.
+A role formed on the shelf (`POST /api/self/roles`, with the right `role.form`, which only the owner grants; listed
+by `GET /api/self/roles`) is opened the same way and keeps its address through succession. Where no role fits, a
+seat with a purpose and a brief does the same work. These kinds have carried work:
 
 | Request | Seat | What comes back |
 | --- | --- | --- |
-| a change that lands (code, a pack, a doc) | a builder on the branch the work belongs to (`POST /api/self/branches/open`; a new branch with `POST /api/self/branches` first) | one final report: commits, the check, what was missing from its start |
+| a change that lands (code, a pack, a doc) | a builder on the branch the work belongs to (`POST /api/self/branches/open`; a new branch with `POST /api/self/branches` first; both only in the repository you sit in) | one final report: commits, the check, what was missing from its start |
 | "is this right?" about a change, a text or a plan | an independent checker, in a detached worktree or its own folder, changing no file | per point holds or fails, with the input that shows each defect, in a file; it looks again after each fix |
 | facts across many files, logs or transcripts | a researcher | findings with `file:line` and a closing line of what it did not verify |
 | a choice between options | a judge, with the facts in its brief | a verdict with its reasons |
 | a change to the system you all run on, or to its plan | the orchestrator, through the mailbox | it takes it into its plan, or says why not |
 
-Harness and model follow the work and the owner's words about which model takes which kind of work
-(`setting-up-agents`, *Who*). When you open a seat, tell the owner in one line what
-it does and on which model, so they can change it before it costs much.
+- **Choose harness and model by the work and the owner's words.** Which model takes which kind of work stands in the
+  owner's corrections, because it shifts and they change it there; what this machine runs now:
+  `GET /api/self/harnesses` (`setting-up-agents`, *Who*).
+- **Tell the owner in one line when you open a seat:** what it does and on which model, so they can change it before
+  it costs much.
 
 ## How you hand it over
 
@@ -61,28 +83,29 @@ it does and on which model, so they can change it before it costs much.
   number from an earlier answer: the list follows succession. Other running seats are not in a seat's view yet.
 - **Write as `to` in `POST /api/self/messages`:** `{kind:"session", slot}` for a running seat, `{kind:"role", role}`
   for a formed role, which reaches its newest live holder. A Claude seat writes any other Claude seat that holds no
-  standing role directly. A pi or Codex seat, a lane or a MAIN outside your constellation answers 409; the way there
-  goes through the seat that opened you or the orchestrator, never through the owner's key.
-- **Say how it relates.** A request to a seat with history names how it relates to what that seat is doing; otherwise
-  it drops its own thread for yours (`sharpening-an-order`).
-- **A new seat gets its brief as a file.** Write it to a folder outside the repo, open the seat with the goal "read
-  <path>", and pass model and effort on every open: a file outlives the 2000 characters of a message, the seat's
-  successor reads it again, and the checker gets the same text. Give the seat the packs its task needs (`bibliothek`
-  at the folder door), not yours.
+  standing role directly. A pi or Codex seat, a lane or a MAIN outside your constellation answers 409, and the refusal
+  names whom you may write; the way there goes through the seat that opened you or the orchestrator, never through
+  the owner's key.
+- **Say how it relates.** A request to a seat with history names how it relates to what that seat is doing;
+  otherwise it drops its own thread for yours (`sharpening-an-order`).
+- **A new seat gets its brief as a file.** Write it to a folder outside the repo (for a seat from another provider,
+  into its own folder, the only one it can read: below), open the seat with the goal "read <path>", and pass model and effort on every open: a file has no cap like a message, the seat's successor reads it
+  again, and the checker gets the same text. Give the seat the packs its task needs (`bibliothek` at the folder door),
+  not yours.
 - **The brief's "Back to" names your address** and asks for one final report, then "stop and wait". Every message
-  wakes its receiver, so progress notes cost both of you, and a seat that isn't told to stop looks for more work while it
-  holds a place in your cap.
+  wakes its receiver, so progress notes cost both of you, and a seat that isn't told to stop looks for more work while
+  it holds a place in your cap.
 - **Read the door's answer.** `delivery` means the seat lives but its pane can't take the message now; it goes in
-  when it can. A `note` that the seat is no longer live means it ended: a successor reads messages to its
-  predecessor, a seat that ended without one never will, so write to the address the constellation gives now.
+  when it can. A `note` that the seat is no longer live means it ended without a successor and will never read it: a
+  successor reads messages to its predecessor, so write to the address the constellation gives now.
 - **Mark the owner's own data.** A message with `personal: true` reaches only an Anthropic seat and is refused for any
   other, because personal data never goes to another provider. Set it on everything about the owner's own life.
-- **A seat from another provider reads every file of its tree.** Files reach it without any door, so no server
-  check holds them back: what is personal stays out of its folder. Fleet opens one as a fenced pi seat
-  (`pi-zai`, `pi-deepseek`) on a board branch, where the fence lets it write only that worktree
-  (`docs/self-api.md`, owner 2026-10-29). A worktree still lets it read the repository's tracked files and its
-  history, handovers such as `HANDOFF.md` and `docs/handoffs/` included; a clone with `--depth 1` drops the history,
-  not those files.
+- **Open a seat from another provider in a folder of its own.** It reads every file of its tree, and files reach it
+  without any door, so no server check holds them back: what is personal stays out of its folder. Open it with
+  `POST /api/self/seats/open` in a folder that holds only what its task needs. A branch, a worktree, a clone or a copy
+  of the repository carries the tracked handovers (`HANDOFF.md`, `docs/handoffs/`), and all but a `--depth 1` clone its
+  history too. Opened by a Claude seat under a fence, Fleet runs it as a fenced pi seat (`pi-zai`, or `pi-deepseek` on Linux), whose fence closes the owner's home to it
+  except its own folder and its tools; what that folder holds, it reads (`docs/self-api.md`).
 
 ## While it runs
 
@@ -91,6 +114,8 @@ it does and on which model, so they can change it before it costs much.
 - **A child's question that only the owner can answer** goes up the line: if you are the seat the owner talks to, ask
   them one question and pass their words down; otherwise send it to the seat that opened you, which filters and asks.
 - **A child at its context limit hands over,** and no brief forbids it. Its successor reads the brief file again.
+  Fleet hands over Claude and pi seats; a Codex or container child gets no successor from Fleet, so give it work that
+  fits its context.
 - **At your cap** (`FLEET_SELF_SEAT_CAP`), the open door answers 409. End a seat whose work is done, or tell the owner
   (or the seat that opened you) what waits.
 
@@ -101,18 +126,61 @@ it does and on which model, so they can change it before it costs much.
 - **The checker says "done", not the builder.** Give the builder's fix back to the checker; the loop ends when the
   checker finds nothing. When the same defect comes back, the brief is wrong: rewrite it.
 - **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
-- **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end`.
+- **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end` for a seat you opened.
 - **Keep what was missing.** Each report ends with what was missing from its start. Put it into the next brief you
   write; when it comes back a second time, propose it as a pack (`docs/packs/making-a-pack.md` says how).
 
+## When the owner wants to work on a whole system with you
+
+Read this when the owner wants to think through a whole system with you, deeper than one context holds. What follows
+ran once, on Fleet itself, with one reader for its concept and one for its code: it is what carried that evening, a
+way to start, not a proven one.
+
+The seat the owner talked to stayed in the conversation and kept a rough picture. Two seats it opened behind it each
+read one ground in depth: one what the work is meant to be (its concept and plans), the other what it really is (its
+code). They reported to it, and it went to them when a thought needed depth.
+
+- **Give each reader one ground, and keep them apart until their first reports.** Each brief said not to read or
+  write the other before both first reports were in, so that two independent pictures could be laid side by side.
+  After that, the briefs let them read each other's.
+- **Brief each reader as a file that gives the picture, not a list of rules.** Say what the conversation needs from it
+  (it knows its ground well enough to say what follows for a case nobody wrote down, and keeps apart what a text says,
+  what it observed and what it concludes), where its ground lies, and that it changes nothing. Its "Back to" asks for a
+  first report and then to stay for your questions, instead of one final report and "stop and wait". A reader that
+  knows what it is read for reads for that.
+- **Ask for a rough first report soon, then for depth.** The conversation stood only when both first reports were in,
+  so ask for the first one as soon as the reader would stand behind each sentence of a rough picture, not when its
+  reading ends. Then it stays and answers your questions through the mailbox, with the line that carries each answer.
+- **Have each reader write its picture into a file, with its commit and the date on top.** Its successor starts from
+  the brief and that file, and should be where it was after one read. Say in the brief that a reader that has rested
+  for hours with a large context hands over before it takes the next question. The commit on top shows a later reader
+  how old the picture is, because the work moves while it is read.
+- **Lay the first reports side by side, and let each reader check the sentences about its ground.** Before the
+  comparison went to the owner, the lead sent each reader the sentences of its side-by-side that touch its ground, and
+  each answered with the lines behind its verdict; the code reader objected to one sentence and narrowed two. A
+  comparison the lead writes from two reports is the lead's claim until the readers have checked it. Of that evening's
+  steps, this one has the most behind it.
+- **Keep your own picture rough, built from their reports.** Answer the owner from it, and when a thought needs depth,
+  send the reader the question and what you already know. Your context is the conversation; filled with detail, it
+  hands over sooner and loses the thread the owner is following. Rough is not unchecked: the line behind a claim the
+  owner decides on, you still read yourself (*What comes back*).
+- **Hold the findings against the work's own lists.** A helper held the readers' findings against the defect list,
+  the direction and the notes, and marked which were already there in part or whole. It matched by keyword and checked
+  no finding at the code, so a finding it did not match is not yet a new one.
+- **Ask in each brief that a reader with helpers checks every quote they bring.** The concept reader checked each
+  quote it carried into its picture against the source, and marked which sentences rest only on a helper.
+- **Readers change nothing in what they read.** The briefs allowed only small runs that read (a single test file, a
+  script that reads) and sent what should change to the lead as a finding: the owner decides, and whoever builds that
+  work builds it.
+
 ## Traps
 
-- **A fresh seat for a request a running one could take.** You see it when the new seat's first calls read what another
-  seat already knows.
+- **A fresh seat for a request a running one could take.** You see it when the new seat's first calls read what
+  another seat already knows.
 - **A seat reopened where succession belongs.** A role that should go on continues by succession: its successor starts
   with the handover and keeps the address. A reopened seat starts as a stranger.
-- **The owner's key for a door you lack.** A self door that refuses you names what is missing. Tell the owner the step in
-  one sentence and wait.
+- **The owner's key for a door you lack.** A self door that refuses you names what is missing. Tell the owner the step
+  in one sentence and wait.
 
 ## Done
 

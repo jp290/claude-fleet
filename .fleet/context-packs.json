@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 10768,
+    "estimatedBytes": 15067,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -267,7 +267,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2204,
+    "estimatedBytes": 6456,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -355,9 +355,9 @@
   },
   {
     "id": "your-seat-in-fleet",
-    "useWhen": "Before you call work on a Fleet branch done or land it: check command, landing, audit, mailbox, handover.",
-    "group": "building-checking",
-    "reason": "Checks its work and brings it back the way Fleet expects.",
+    "useWhen": "When you work as a seat in Fleet: how text reaches you, your pass, writing other seats, handover, landing your branch.",
+    "group": "in-fleet",
+    "reason": "Works as a seat in Fleet: its deliveries, its pass, other seats, its handover and its land.",
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": ["seat-start-any-repo"],
@@ -368,7 +368,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 5577,
+    "estimatedBytes": 11351,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -495,7 +495,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 9698,
+    "estimatedBytes": 15948,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -843,7 +843,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 2098,
+    "estimatedBytes": 2839,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1064,7 +1064,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 39364,
+    "estimatedBytes": 46891,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

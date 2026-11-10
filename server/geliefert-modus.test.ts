@@ -121,6 +121,8 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
     let bewege = false, bewegeNachSpawn = false;
     // the second mover acts after the spawn, before the succession's later hold: that hold must name what the spawn handed over (Prüfer 3, D1)
     S.fassungTestHaken.nachSpawn = async (s, cause) => {
+      // the heal's spawn ends slower than its start shows (the merge check's flake of 10.11.): the succession that follows must wait for it
+      if (cause === "heal") await Bun.sleep(1500);
       if (bewegeNachSpawn && echt(s.cwd) === echt(bewegeNachSpawn)) {
         s.rechte = { ...(s.rechte ?? { stufe: "bauen", an: [], aus: [] }), recht: s.rechte?.recht?.includes("overview.fleet") ? [] : ["overview.fleet"] };
         bewegeNachSpawn = false;
@@ -188,6 +190,9 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       S.healAlleSlots();
       await nimm("heal", harness, slot, cwd, { status: 200, body: {} }, null, n);
       // SUCCESSION: the owner's door hands the seat to a successor in the same folder; in the moved round the move comes after its spawn
+      // ...once the heal's spawn has ended: its start shows before it ends, and the door refuses a slot still spawning (slot-changing), as
+      // the board's button says through the same read
+      await warte(async () => (await call("GET", "/api/slots/" + slot + "/succeed")).body?.refusal?.reason !== "slot-changing");
       bewegeNachSpawn = bewegt && cwd; n = starts(cwd).length;
       await nimm("succession", harness, slot, cwd, await call("POST", "/api/slots/" + slot + "/succeed", {}), null, n);
       // JETZT: the successor sets a purpose for its running conversation; Fleet restarts the pane after its turn

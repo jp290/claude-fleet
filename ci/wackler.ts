@@ -40,10 +40,21 @@ const e2eName = (rest: string): string => {
 const bunName = (rest: string): string => rest.replace(/\s+\[[^\]]*\]\s*$/, "").trim();
 
 const lines = (log: string): string[] => log.split("\n");
+// bun test names each red test twice: in the run, and again in the block „N tests failed:“ before the counts at the end of its process
+// (merge check 1110064304, bun 1.4.2: one red, two `(fail)` lines, ` 1 fail`). The block repeats; only the run counts.
+const ohneSchlussblock = (log: string): string[] => {
+  let imBlock = false;
+  return lines(log).filter((l) => {
+    if (/^\d+ tests? failed:$/.test(l)) { imBlock = true; return false; }
+    if (imBlock && l.startsWith("(fail) ")) return false;
+    imBlock = false;
+    return true;
+  });
+};
 
 // die roten Prüfungen eines bun-test-Logs — oder warum es kein reines Test-Rot ist
 export function bunRotOf(log: string): Rot | { kein: string } {
-  const keys = lines(log).map((l) => /^\(fail\) (.*)$/.exec(l)).filter((m) => !!m).map((m) => bunName(m![1]!));
+  const keys = ohneSchlussblock(log).map((l) => /^\(fail\) (.*)$/.exec(l)).filter((m) => !!m).map((m) => bunName(m![1]!));
   if (!keys.length) return { kein: "rot ohne eine rote Prüfung von bun test (pins, tsc oder build)" };
   const banner = log.match(/^bun test v\S+/gm)?.length ?? 0;
   const ran = log.match(/^Ran \d+ tests? across \d+ files?\./gm)?.length ?? 0;

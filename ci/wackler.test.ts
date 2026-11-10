@@ -87,6 +87,16 @@ describe("was ein reines Test-Rot ist, und was nachläuft", () => {
     const zwei = bunLog("server/x.test.ts:\n(fail) a [1ms]") + bunLog("ci/y.test.ts:\n(fail) b [1ms]");
     expect(bunRotOf(zwei)).toEqual({ art: "bun", keys: ["a", "b"] });
   });
+  // the shape of merge check 1110064304 (bun 1.4.2): a green process, then one with a red test that its summary block names a second time
+  test("zwei Prozesse, der zweite mit dem Schlussblock „1 tests failed:“: eine rote Prüfung, nicht zwei", () => {
+    const rot = "(fail) Schritt 3 nach Schritt 4: Klassifizierer > gehalten = geliefert, keine Marke [0.28ms]";
+    const log = "bun test v1.4.2 (744846f84)\nci/a.test.ts:\n(pass) a [1.00ms]\n\n 1428 pass\n 0 fail\n 4000 expect() calls\nRan 1428 tests across 125 files. [1786.37s]\n"
+      + `bun test v1.4.2 (744846f84)\nserver/geliefert-modus.test.ts:\n${rot}\n(todo) die übrigen Türen > Plan-Packs\n\n`
+      + `1 tests failed:\n${rot}\n\n 1608 pass\n 1 skip\n 1 todo\n 1 fail\n 6493 expect() calls\nRan 1611 tests across 125 files. [1108.00s]\n`;
+    expect(bunRotOf(log)).toEqual({ art: "bun", keys: ["Schritt 3 nach Schritt 4: Klassifizierer > gehalten = geliefert, keine Marke"] });
+    // ...and a real mismatch still refuses: two reds in the run, the counts name one
+    expect(bunRotOf(log.replace(`${rot}\n(todo)`, `${rot}\n(fail) noch eine [1ms]\n(todo)`))).toEqual({ kein: "bun test zählt 1 rote, das Log nennt 2" });
+  });
   test("tsc, pins oder build rot, ein Fehler zwischen den Tests, ein abgebrochener Prozess: kein Nachlauf", () => {
     expect(bunRotOf("FAIL  Fleet writes no global plugin settings\n\n1 FAILURES\n")).toEqual({ kein: "rot ohne eine rote Prüfung von bun test (pins, tsc oder build)" });
     expect(bunRotOf("server.ts(3,1): error TS2304: Cannot find name 'x'.\n")).toMatchObject({ kein: expect.stringContaining("pins, tsc oder build") });

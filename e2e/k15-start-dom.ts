@@ -92,7 +92,7 @@ export const K15_START_CLAIM = {
   vorschau: "the start brief reads two previews from GET /api/founding-plan (role nur-ordner, anlass=neu): normal without any choice, and this choice with its fields under the door's names (Rules only → weglassen { claudeMd, rules }) and nothing else",
   harness: "under Who it is the Harness block offers Claude Code as the standard and every other harness GET /api/harnesses says starts here (Codex); choosing Codex makes the zone's title Codex, takes away the blocks only Claude Code reads (Rule files, Skills & tools, Connectors, Asks you, Plan first, Hooks), offers exactly Codex's models and effort levels, reads the preview with harness=codex and, once chosen, the model and effort, names „~ Harness: Codex“ in the banner, and Start sends harness \"codex\" with that model and effort and none of Claude Code's settings",
   start: "Start sends exactly one POST /api/slots/<free>/open: with Rules only { cwd, fassung, weglassen: { claudeMd, rules } }, with nothing changed { cwd, fassung } — fassung the fassungsHash of the preview that read this choice, and plan { hash, role: \"nur-ordner\" } beside it only when that plan says start.startbar",
-  packs: "under Fleet on top, „What it knows“ shows „Context packs“ with each pack of the library as a stone with a switch (Who it is for, Testing a build) and „Concepts“ with the concept (System concept), all off in your own setup; Who it is for switched on asks the preview for exactly that pack (bibliothek=who-it-is-for), the start brief adds it with every request as a + part of its own, no group around it, that reads, opened, as its Markdown („Who it is for“ as heading), the banner names „+ Context pack: Who it is for“, and Start sends bibliothek [\"who-it-is-for\"]; switched off again, nothing differs from normal",
+  packs: "under Fleet on top, „What it knows“ shows „Context packs“ with each pack of the library under its group as a stone with a switch and its reason (Who it is for, Testing a build under the group „Things people see“) and „Concepts“ with the concept (System concept), all off in your own setup; Who it is for switched on asks the preview for exactly that pack (bibliothek=who-it-is-for), the start brief adds it with every request as a + part of its own, no group around it, that reads, opened, as its Markdown („Who it is for“ as heading), the banner names „+ Context pack: Who it is for“, and Start sends bibliothek [\"who-it-is-for\"]; switched off again, nothing differs from normal",
   rechte: "the stone Rights under Fleet on top, switched on, sets „Builds“; „Looks only“ chosen in its block goes into the preview and the start as rechte { stufe: \"lesen\", an: [], aus: [] }, and the start brief shows its rights sentence as a + part with every request, read as text when opened",
   agent: "a saved agent unchanged reads its preview with agent=<id> and starts with { cwd, fassung, agent } and none of its fields; changed in the window it says „not saved yet“ and reads and starts with its fields spelled out and no agent; „Save as agent…“ on the repo's agent posts /api/agenten { name, wahlen } with the choice and the name as typed, also when the model changed while it was typed; „Delete…“, asked once more, sends DELETE /api/agenten/<id> and goes back to the agents",
   agentLabel: "a saved agent unchanged starts with label: its name, so its slot carries its name",
@@ -101,11 +101,11 @@ export const K15_START_CLAIM = {
   ruhig: "a change of Rules and the preview that follows it change only what changed (owner 24.10.: no flicker): the window, its columns, the repo rows, the zones and every tile but Rule files stay the same elements, and nothing changes in the repo column, in another tile or anywhere else; the changes stand in the banner that comes, the Rule files tile and its block, the head with Start, and the start brief, where a block that reads the same afterwards is the same element; nothing that stays is moved (a move inserts it again, and it fades in); a second click on the Rule files tile closes its block, and switching Rights on leaves the other stones the same elements",
   laden: "while the preview of a new choice is read, Start is blocked with „Reading what this session gets …“ and a press sends nothing, and the start brief says „Comparing …“ instead of „Nothing differs“ while the banner already names the change; once read, the brief shows the change and Start carries the fassungsHash of that read",
   aufgabe: "the stone First task switched on, with a goal typed in two goes, the window redrawn between them, starts with exactly { cwd, fassung, goal } at /api/slots/<free>/open and the goal whole",
-  branchStart: "the stone Branch & land switched on blocks Start until it has a name; with a name typed in two goes, Rights and a first task Start sends POST /api/branches { repo, name, points: [] }, then POST /api/branches/open { repo, branch, goal, rechte } and no /open",
+  branchStart: "the stone Branch & land switched on blocks Start until it has a name; with a name typed in two goes, Rights and a first task Start sends POST /api/branches { repo, name, points: [] }, then POST /api/branches/open { repo, branch, goal, rechte, fassung } — fassung the fassungsHash of the branch's preview — and no /open",
   ohneGit: "in a folder without git, and in a repo the branch doors don't take (dirinfo branches:false, no session works there yet), neither Branch & land nor Own notebook stands under Fleet on top, nor is a branch offered in the Workplace block, while the other stones are",
   connectors: "Connectors shows the MCP servers Fleet measured at a session's start as a choice, each ticked with where it comes from (Gmail · claude.ai, playwright · plugin), and its block says that /mcp turns a server on or off later in the session; unticking Gmail reads the preview with weglassen { mcp: [\"claude_ai_Gmail\"] }, the tile says „1 of 2 servers“, the banner names „− Connectors: 1 left out“, and Start sends weglassen { mcp: [\"claude_ai_Gmail\"] }",
   plan: "Plan first is a choice of its own beside Asks you (owner 25.10. 19:50): On reads the preview and starts with permissionMode \"plan\", the banner names „+ Plan first“, and Asks you offers its five choices with „No limits“ last and never as what is chosen, without „Only plans“",
-  quick: "⎇+ under a session opens the start window (orchestrator 26.10.: a session on a branch of its own, no lane): on the repo's agent Branch & land is on and blocks Start until it has a name; named, the sentence under Start says it starts from that session's branch, and Start sends POST /api/branches { repo, name, points: [], base: <that branch> }, then POST /api/branches/open, and never /api/lanes",
+  quick: "⎇+ under a session opens the start window (orchestrator 26.10.: a session on a branch of its own, no lane): on the repo's agent Branch & land is on and blocks Start until it has a name; named, the sentence under Start says it starts from that session's branch, and Start sends POST /api/branches { repo, name, points: [], base: <that branch> }, then POST /api/branches/open with the fassung its preview showed, and never /api/lanes",
   plus: "the + of a repo opens the start window with that repo chosen; its own agent unchanged starts in the checkout with exactly { cwd, fassung } at /api/slots/<first free>/open, and never /api/lanes",
   unreadable: "a plan that cannot be read (500, network, malformed) blocks the start in the start window with a sentence that says so („The preview is not readable: …“), and nothing is sent",
   ordnerOhneGit: "„Another folder…“ takes a folder without git: Add on its row and Add <folder> in it each pin it (POST /api/pins), and the window then lists it as the chosen place with its badge „no git“, its agents beside it",
@@ -216,6 +216,10 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
     needle: "...(liste !== null ? { bibliothek: liste }", with: "...(liste !== null ? { bibliothek: true }" },
   { name: "a pack switched on is not counted against the place", claim: C.packs, file: "src/start-wahl.ts",
     needle: "if (!ort.standard.includes(id)) D.push(", with: "if (ort.standard.includes(id)) D.push(" },
+  { name: "the packs stand in one row, not under their groups", claim: C.packs, file: "src/start-fenster.ts",
+    needle: "return g && CONTEXT_PACK_GROUPS.includes(g) ? g :", with: "return false ? g :" },
+  { name: "a pack's stone shows no reason under its name", claim: C.packs, file: "src/start-fenster.ts",
+    needle: '...(k.grund ? [el("span", "sfts", k.grund)] : [])', with: "...([])" },
   { name: "the lines of an open tile point nowhere", claim: C.pfeil, file: "src/start-fenster.ts",
     needle: "const t = hb.querySelector<HTMLElement>(`.sfbk[data-ob=\"${CSS.escape(r.dataset.ziel!)}\"]`), rr", with: "const t = null as HTMLElement | null, rr" },
   { name: "a file's line ends at another part", claim: C.pfeil, file: "src/start-fenster.ts",
@@ -234,11 +238,14 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
     needle: "const q = new URLSearchParams(alsAgent(z) ? { agent: z.agent!.id, ...ab } : { ...vorschau(z.wahl), ...herkunft(z), ...ab }).toString();",
     with: "const q = new URLSearchParams(alsAgent(z) ? { agent: z.agent!.id, ...ab } : { ...herkunft(z), ...ab }).toString();" },
   { name: "the start drops the chosen harness", claim: C.harness, file: "src/start-wahl.ts",
-    needle: "return { ...(h ? { harness: h } : {}), ...(w.model", with: "return { ...(false ? { harness: h } : {}), ...(w.model" },
+    // the start's own dreier (src/start-wahl.ts#dreier), not the saved agent's wahlenVon beside it
+    needle: "return { ...(h ? { harness: h } : {}), ...(w.model ? { model: w.model } : {}), ...(w.effort ? { effort: w.effort } : {}) };",
+    with: "return { ...(false ? { harness: h } : {}), ...(w.model ? { model: w.model } : {}), ...(w.effort ? { effort: w.effort } : {}) };" },
   { name: "the start drops the choice", claim: C.start, file: "src/start-fenster.ts",
     needle: "const wahl = ganz ? {} : { ...felder, ...herkunft(z) };", with: "const wahl = ganz ? {} : herkunft(z);" },
   { name: "the start carries no fassungsHash", claim: C.start, file: "src/start-fenster.ts",
-    needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {})", with: "...({})" },
+    // the open start's carry (the branch start carries its own since it reads the branch's preview): the claim starts /open
+    needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {}), wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }", with: "...({}), wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }" },
   { name: "rights go neither into the preview nor the start", claim: C.rechte, file: "src/start-wahl.ts",
     needle: "...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [], ...(w.recht.length ? { recht: [...w.recht] } : {}) } } : {})", with: "...({})" },
   { name: "a saved agent never starts by its id", claim: C.agent, file: "src/start-fenster.ts",
@@ -277,6 +284,8 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
     needle: "wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }", with: "wahl: { ...wahl }" },
   { name: "Branch & land starts in the checkout", claim: C.branchStart, file: "src/start-fenster.ts",
     needle: "const r: Antwort = w.branch !== null", with: "const r: Antwort = false" },
+  { name: "the branch start carries no fassungsHash", claim: C.branchStart, file: "src/start-fenster.ts",
+    needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {}), ...(gemacht ? { gemacht } : {})", with: "...({}), ...(gemacht ? { gemacht } : {})" },
   { name: "Branch & land is offered without git", claim: C.ohneGit, file: "src/start-fenster.ts",
     needle: "    && (branchGeht(i) || (id !== \"branch\" && id !== \"notebook\")) && (claude", with: "    && (claude" },
   { name: "Branch & land is offered where the branch door refuses the repo", claim: C.ohneGit, file: "src/start-fenster.ts",
@@ -327,7 +336,8 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "a backslash before a space stays in the path", claim: C.ordnerRelativ, file: "src/k15-repo.ts",
     needle: '.replace(/\\\\ /g, " ");', with: ";" },
   { name: "a typed path is read from the home, not from the folder shown", claim: C.ordnerRelativ, file: "src/k15-repo.ts",
-    needle: "o.liste?.path ?? o.pfad", with: '"~"' },
+    // the pin's reading (nimmPfad), not the path line's display (tilde beside it)
+    needle: "pfadAus(roh, o.liste?.path ?? o.pfad)", with: 'pfadAus(roh, "~")' },
   { name: "an unreadable folder typed shows the system's message", claim: C.ordnerSatz, file: "src/k15-repo.ts",
     needle: "return sagt(ordnerSatz(res.status, j?.error));", with: 'return sagt(j?.error ?? "");' },
   { name: "an unreadable folder in the tree shows the system's message", claim: C.ordnerSatz, file: "src/k15-zustand.ts",
@@ -363,7 +373,8 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "⎇+ starts in the checkout instead of on a branch of its own", claim: C.quick, file: "src/start-fenster.ts",
     needle: "if (abzweig(s) && !fremd.length && wahl.branch === null) wahl.branch = \"\";", with: "" },
   { name: "⎇+ branches from the repo's main instead of the session's branch", claim: C.quick, file: "src/start-fenster.ts",
-    needle: "...(abzweig(s)?.branch ? { base: abzweig(s)!.branch! } : {})", with: "" },
+    // the comma goes with it: the carry that follows on the line (the fassung) must keep the door body whole
+    needle: "...(abzweig(s)?.branch ? { base: abzweig(s)!.branch! } : {}),", with: "" },
   { name: "the + of a repo opens nothing", claim: C.plus, file: "src/board.ts",
     needle: "add.onclick = (e) => { e.stopPropagation(); openK15Entwurf({ repo: R.repo }); };", with: "add.onclick = (e) => { e.stopPropagation(); };" },
   { name: "an unreadable preview reads as loading in the start window", claim: C.unreadable, file: "src/start-fenster.ts",
@@ -393,7 +404,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "the Start of a row loses every saved agent's name", claim: C.bereit, file: "src/start-fenster.ts",
     needle: '...(b.key === "repo" || agent?.wahlen.rolle !== undefined ? {} : { label: b.name })', with: '...(b.key === "repo" || agent ? {} : { label: b.name })' },
   { name: "a refused Start on the page closes the window", claim: C.rolleGehalten, file: "src/start-fenster.ts",
-    needle: "  z.busy = false;\n  if (r.ok) {\n    s.shell.close();\n    zeigeSlot(r.slot);\n    if (r.hinweis) meldung(`The session", with: "  z.busy = false;\n  if (true) {\n    s.shell.close();\n    zeigeSlot(r.ok ? r.slot : 1);\n    if (r.ok && r.hinweis) meldung(`The session" },
+    needle: "  z.busy = false;\n  if (r.ok) {\n    z.gemacht = null;\n    s.shell.close();\n    zeigeSlot(r.slot);\n    if (r.hinweis) meldung(`The session", with: "  z.busy = false;\n  if (true) {\n    z.gemacht = null;\n    s.shell.close();\n    zeigeSlot(r.ok ? r.slot : 1);\n    if (r.ok && r.hinweis) meldung(`The session" },
   { name: "a refused Start on the page shows no sentence under Start", claim: C.rolleGehalten, file: "src/start-fenster.ts",
     needle: "nein = z.fehler ?? halt;", with: "nein = halt;" },
   { name: "the window keeps the preview from before a save", claim: C.fremdGesichert, file: "src/start-fenster.ts",
@@ -443,11 +454,15 @@ const ROWS: { id: string; wort: string; funktion: string[]; noetig: boolean; rd:
   { id: "native-agents", wort: "Lädt nativ", funktion: ["vertrag"], noetig: false, rd: ALL("an", "an"), bytes: 1000, frage: "hintergrund", fest: "Der Agent lädt den Ordner selbst." },
   { id: "bibliothek", wort: "Bibliothek", funktion: ["orientierung"], noetig: false, rd: ALL("an", "aus"), bytes: 2400, frage: "howto" },
 ];
-// FLEET'S LIBRARY as the plan's row names it (server/sitz-wissen.ts#seatKatalog): a pack in the start, one as a skill, a concept
+// FLEET'S LIBRARY as the plan's row names it (server/sitz-wissen.ts#seatKatalog): a pack in the start, one as a skill, a concept —
+// each under its register's group, with the one-line reason the start window shows beside it (.fleet/context-packs.json: group, reason)
 const PACK_KATALOG = [
-  { id: "who-it-is-for", titel: "Who it is for", useWhen: "Read this when you choose, brief or build work that someone will use.", bytes: 2400, weg: "start", konzept: false },
-  { id: "testinstanz-abnahme", titel: "Testing a build", useWhen: "When you build or accept something visible.", bytes: 3100, weg: "skill", konzept: false },
-  { id: "system-concept", titel: "System concept", useWhen: "When you need to know what Fleet is and where it goes.", bytes: 9000, weg: "skill", konzept: true },
+  { id: "who-it-is-for", titel: "Who it is for", useWhen: "Read this when you choose, brief or build work that someone will use.", bytes: 2400, weg: "start", konzept: false,
+    gruppe: "visible-work", grund: "Checks its work from the user's side, not only with tests." },
+  { id: "testinstanz-abnahme", titel: "Testing a build", useWhen: "When you build or accept something visible.", bytes: 3100, weg: "skill", konzept: false,
+    gruppe: "visible-work", grund: "Calls visible work done only after clicking it through in a test instance, with link and picture." },
+  { id: "system-concept", titel: "System concept", useWhen: "When you need to know what Fleet is and where it goes.", bytes: 9000, weg: "skill", konzept: true,
+    gruppe: "in-fleet", grund: "Knows what Fleet is and where it is going." },
 ];
 // the files Claude Code loads by itself in the fixture repo (native-agents' details): three of yours, two of the folder
 const NATIV = [[`${HOME}/.claude/CLAUDE.md`, 3000], [`${HOME}/.claude/rules/typescript.md`, 2000], [`${HOME}/AGENTS.md`, 2500],
@@ -1617,16 +1632,18 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, rechte: { stufe: "lesen", an: [], aus: [] } });
       });
 
-      // EACH CONTEXT PACK A STONE (owner 25.10.: „[Zitat entfernt]“): rows under Fleet on top, a switch each; one
-      // switched on goes into the preview, the start brief, the banner and the start as exactly that pack
+      // EACH CONTEXT PACK A STONE UNDER ITS GROUP (owner 25.10.: „[Zitat entfernt]“; each pack its group and its
+      // reason, context-packs.ts#CONTEXT_PACK_GROUPS): under „[Zitat entfernt]“ the group's name and what it is for, then its packs as stones
+      // with a switch and their reason; a concept stands under „Concepts“; one switched on goes into the preview, the start brief, the banner and the start as exactly that pack
       await caseOf("packs", async () => {
         await fresh();
         await fenster();
         await mitAgent("repo");
-        // each kind under „What it knows“ with the stones that follow its name
-        const reihen = () => evaluate<{ reihe: string; packs: { id: string; an: string | null }[] }[]>(`[...(${WIN}?.querySelectorAll('.sfzone .sfpart') ?? [])]
+        // each kind under „What it knows“ with the stones that follow its name; a group head (data-gruppe) carries the pack row beside it
+        const reihen = () => evaluate<{ reihe: string; gruppe: string | null; packs: { id: string; an: string | null; grund: string | null }[] }[]>(`[...(${WIN}?.querySelectorAll('.sfzone .sfpart') ?? [])]
           .filter((p) => p.querySelector('.sfplabel')?.textContent === 'Reads').flatMap((p) => [...p.querySelectorAll('.sfart')].map((a) => ({
-          reihe: a.querySelector('b')?.textContent ?? '', packs: [...(a.nextElementSibling?.querySelectorAll('.sftile[data-b^="pack:"]') ?? [])].map((t) => ({ id: t.dataset.b, an: t.querySelector('.sfsw')?.getAttribute('aria-checked') ?? null })) })))`);
+          reihe: a.querySelector('b')?.textContent ?? '', gruppe: a.dataset.gruppe ?? null,
+          packs: [...(a.nextElementSibling?.classList.contains('sftiles') ? a.nextElementSibling.querySelectorAll('.sftile[data-b^="pack:"]') : [])].map((t) => ({ id: t.dataset.b, an: t.querySelector('.sfsw')?.getAttribute('aria-checked') ?? null, grund: t.querySelector('.sfts')?.textContent ?? null })) })))`);
         const banner = () => evaluate<{ dev: boolean; chips: string[] }>(`(() => { const b = ${WIN}?.querySelector('.sfbanner');
           return { dev: !!b?.classList.contains('dev'), chips: [...(b?.querySelectorAll('.sfdchip') ?? [])].map((c) => c.textContent) }; })()`);
         const schalte = async (id: string) => { await click(`${WIN}?.querySelector('.sftile[data-b="pack:${id}"] .sfsw')`); await idle(); };
@@ -1648,9 +1665,15 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const st = await sfStart();
         facts.packs = { vorher, an, wieder, gelesen, teil, posts: st, expect: h };
         const reihe = (r: typeof vorher, wort: string) => r.find((x) => x.reihe === wort)?.packs ?? [];
-        verdicts[C.packs] = canon(reihe(vorher, "Context packs")) === canon([{ id: "pack:who-it-is-for", an: "false" }, { id: "pack:testinstanz-abnahme", an: "false" }])
-          && canon(reihe(vorher, "Concepts")) === canon([{ id: "pack:system-concept", an: "false" }])
-          && reihe(an.reihen, "Context packs")[0]?.an === "true" && an.banner.dev && canon(an.banner.chips) === canon(["+Context pack: Who it is for"])
+        const gruppe = (r: typeof vorher, g: string) => r.find((x) => x.gruppe === g)?.packs ?? [];
+        verdicts[C.packs] = canon(vorher.filter((x) => x.reihe === "Context packs" || x.gruppe !== null).map((x) => [x.reihe, x.gruppe, x.packs.length]))
+            === canon([["Context packs", null, 0], ["Things people see", "visible-work", 2]])
+          && canon(gruppe(vorher, "visible-work")) === canon([
+            { id: "pack:who-it-is-for", an: "false", grund: "Checks its work from the user's side, not only with tests." },
+            { id: "pack:testinstanz-abnahme", an: "false", grund: "Calls visible work done only after clicking it through in a test instance, with link and picture." }])
+          && canon(gruppe(an.reihen, "visible-work").map((p) => p.an)) === canon(["true", "false"])
+          && canon(reihe(vorher, "Concepts")) === canon([{ id: "pack:system-concept", an: "false", grund: "Knows what Fleet is and where it is going." }])
+          && an.banner.dev && canon(an.banner.chips) === canon(["+Context pack: Who it is for"])
           && !wieder.dev && wieder.chips.length === 0 && gelesen && teil?.zeichen === "+" && teil.text === "Who it is for" && !teil.gruppe && teil.moment === "With every request"
           && h !== null && st.length === 1 && canon(st[0]!.body) === canon({ cwd: REPO, fassung: h, bibliothek: ["who-it-is-for"] });
       });
@@ -1887,11 +1910,14 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await type(`${WIN}?.querySelector('[data-feld="aufgabe"]')`, "Die Uhr steht rechts.");
         await idle();
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
+        // the branch start carries the hash the branch's preview showed, as the open start does (src/start-fenster.ts#los, both doors);
+        // that preview is the choice's own read, at its base (urls: ab) with Rights its only field beside it
+        const h = fassungDerVorschau((q) => q.ab === "" && Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "rechte");
         const s = await sfStart();
-        facts.branchStart = { ohne, sentOhne, posts: s };
-        verdicts[C.branchStart] = ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0 && canon(s) === canon([
+        facts.branchStart = { ohne, sentOhne, posts: s, expect: h };
+        verdicts[C.branchStart] = h !== null && ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0 && canon(s) === canon([
           { url: "/api/branches", body: { repo: REPO, name: "Uhr in der Statuszeile", points: [] } },
-          { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", goal: "Die Uhr steht rechts.", rechte: { stufe: "bauen", an: [], aus: [] } } }]);
+          { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", goal: "Die Uhr steht rechts.", rechte: { stufe: "bauen", an: [], aus: [] }, fassung: h } }]);
       });
 
       // a folder without git, and a git repo the branch doors refuse: no branch offered anywhere, the other additions are
@@ -2514,12 +2540,14 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await idle();
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
         const mit = await sfKopf();
+        // the branch start carries the hash the preview showed — the choice's own read at its base (urls: ab=that session's branch)
+        const h = fassungDerVorschau((q) => Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "" && q.ab === "bau/uhr-alt");
         const s = await sfStart();
-        facts.quick = { ohne, sentOhne, mit, posts: s };
-        verdicts[C.quick] = ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0
+        facts.quick = { ohne, sentOhne, mit, posts: s, expect: h };
+        verdicts[C.quick] = h !== null && ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0
           && mit.hint === "On its own branch from bau/uhr-alt; Fleet opens it in a free slot." && canon(s) === canon([
             { url: "/api/branches", body: { repo: REPO, name: "Uhr in der Statuszeile", points: [], base: "bau/uhr-alt" } },
-            { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile" } }]);
+            { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", fassung: h } }]);
       });
 
       // 5 · the + in a repo's head of the git structure (K16: the Ranke's Projekte are gone): the start window in that repo

@@ -23,7 +23,9 @@ export const K15_START_LIVE_MUTANTS: readonly K15StartLiveMutant[] = [
   { name: "a free place opens no window", claim: "opens", file: "src/client.ts",
     needle: `row.onclick = () => openK15Entwurf({ slot: s.id });`, with: `row.onclick = () => undefined;` },
   { name: "the start window sends a Fassung its start brief did not show", claim: "fenster", file: "src/start-fenster.ts",
-    needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {})", with: "...(a.fassungsHash && !rolle ? { fassung: \"0\".repeat(64) } : {})" },
+    // the open start's carry (the branch start beside it carries its own since it reads the branch's preview): this test starts /open
+    needle: "...(a.fassungsHash && !rolle ? { fassung: a.fassungsHash } : {}), wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }",
+    with: "...(a.fassungsHash && !rolle ? { fassung: \"0\".repeat(64) } : {}), wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }" },
 ];
 
 export async function runK15StartLiveDom(o: { base: string; token: string; repo: string; sourceRoot: string; mutate?: K15StartLiveMutant }): Promise<K15StartLiveResult> {

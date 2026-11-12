@@ -86,9 +86,10 @@ Fleet's environment allows only typing a stuck delivery plus Enter into a siblin
 seat through the mailbox. The person's step: the model or effort switch for that seat on the board.
 
 ### Git acts that can't be undone
-`commit --amend` on a commit that isn't yours, deleting branches, `reset`, rewriting history, any push.
-`[Git Destructive]`, `[Irreversible Local Destruction]` or `[Out-of-Place Publication]`. A Fleet seat never pushes,
-and the others need the person's word anyway. Instead, use a new commit, or ask. The person's step: they run the
+`commit --amend` on a commit that isn't yours, deleting branches, `reset`, rewriting history, any push beyond your
+own branch to the hub. `[Git Destructive]`, `[Irreversible Local Destruction]` or `[Out-of-Place Publication]`. Fleet
+tells the classifier that sessions push their own branches to the hub and that `origin` is published by the person only,
+never from this machine (`server/automode-environment.ts`); every other push needs the person's word. Instead, use a new commit, or ask. The person's step: they run the
 command themselves in the pane or over ssh.
 
 ## Done

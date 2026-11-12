@@ -177,9 +177,10 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   only through a line under "Read when you need it" in her role, which is the owner's text. Propose that line in
   your report, as one sentence that names the moment and the path.
 - **Her start is listed twice.** `e2e/programs.ts` keeps its own list of her start texts (`ORCH_START_FILES`), and
-  the merge check doesn't run that module; only the full audit after the land does. A change to
-  `ORCHESTRATOR_PACK_PATHS` changes that list too, and `FLEET_E2E_MODULES=programs ./e2e-isolated.sh` proves it
-  before the land.
+  the merge check runs that module itself whenever a changed path lies in its footprint (`ci/big-units.ts`:
+  `programs` is one of the big units, and `server/orchestrator-start.ts` and everything under `docs/packs/` are in the
+  footprint); the full audit after the land runs it always. A change to `ORCHESTRATOR_PACK_PATHS` changes that list too,
+  and `FLEET_E2E_MODULES=programs ./e2e-isolated.sh` proves it by hand before the land.
 - A pointer is read less than you think. Measured in October for one pack: Claude lanes didn't open it as a
   pointer, Codex lanes mostly did (`docs/messungen/2026-10-08-pack-zeiger-gelesen.md`). If the work can't go well
   without it, give it `box` for that role, or name it in the brief.

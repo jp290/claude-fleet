@@ -14,11 +14,12 @@ secrets, other sessions, their process environments and the live tmux socket are
 
 - **Fine inside the fence:** `bun test`, typecheck, build, git in your own worktree, your branch's ref, `tmux`,
   `chromium`, playwright — a fenced seat can run the repo's own suite.
-- **NOT faithful inside the fence: Fleet's own merge check.** `ci/merge-check.ts` spawns `e2e-isolated.sh`, whose base
-  fixture opens `POST /api/slots/1/open { cwd: "~/claude-fleet" }`. Your `~` is the sandbox: the door answers 400, the
-  shard dies in five seconds, and the verdict reads as a red gate. Measured 2026-10-28: three of four audit shards
-  failed this way while `local`, `gate` and `review` were green — the check was fine, the runner's HOME was not.
-  The faithful runner is the server's own door (`POST /api/self/branches/check`): it runs with the host's HOME.
+- **Fleet's own merge check no longer fails on the fence's HOME.** `ci/merge-check.ts` spawns `e2e-isolated.sh`, whose
+  base fixture opens `POST /api/slots/1/open` with a throwaway repository the runner makes and removes again, naming
+  nothing from `$HOME` (`e2e/base-fixture.ts`). Before that it opened `{ cwd: "~/claude-fleet" }`: behind the fence
+  the door answered 400, the shard died in five seconds and the verdict read as a red gate (measured 2026-10-28:
+  three of four audit shards failed this way while `local`, `gate` and `review` were green). The server's own door
+  (`POST /api/self/branches/check`) starts the check with the host's HOME.
 - **Out of reach:** the owner's home (`~/ci`, `~/.claude`, `~/seat-home`), other sessions' panes, the live tmux socket,
   USB and the owner's `fleet.json`/`.env` (they show up as a character device `1,3` — that is `denied for you`, not
   `broken`). A step that needs one of those is not yours: say so in one sentence and name the exact step for the owner.

@@ -273,6 +273,26 @@
     "status": "active"
   },
   {
+    "id": "fleet-text-layer",
+    "useWhen": "When you explain to the person what a seat reads and is told, or fit their idea to how Fleet talks to seats.",
+    "group": "in-fleet",
+    "reason": "Explains what a seat reads and is told, from the texts Fleet writes, as of a dated commit.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-text-layer.text", "path": "docs/packs/fleet-text-layer.md", "anchor": "# Fleet's text layer", "sorte": "wissen", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 11061,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
     "id": "who-it-is-for",
     "useWhen": "Before you choose, order or build work that someone will use: who meets it, and how work misses its people.",
     "group": "visible-work",
@@ -307,7 +327,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 14821,
+    "estimatedBytes": 14891,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -388,7 +408,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2275,
+    "estimatedBytes": 2350,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -883,7 +903,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 5356,
+    "estimatedBytes": 5536,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -944,7 +964,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 29050,
+    "estimatedBytes": 30112,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -964,7 +984,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 20914,
+    "estimatedBytes": 21123,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1004,7 +1024,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 6935,
+    "estimatedBytes": 7321,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

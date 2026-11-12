@@ -176,8 +176,9 @@ gains a `⇄` switch to it.
 
 ## Sharing a setup
 
-**What it is:** an agent the person made travels as one file, `<name>.fleet-agent.json`: its model and effort, its
-rights, its packs, its own instructions (the Agent-MD), and what it leaves out of the person's own setup. Another
+**What it is:** an agent the person made travels as one file, `<name>.fleet-setup.json` (format `fleet-setup/1`; an
+older `fleet-agent/1` file still imports): its model and effort, its rights, its packs, its own instructions (the
+Agent-MD), and what it leaves out of the person's own setup. Another
 Fleet imports it and starts it with the same hash, the fingerprint of everything its start reads. In the start
 window, **Share…** on the person's own agent downloads the file and **Import…** takes it in; a built-in agent is
 copied first. A whole team of seats travels the same way from the build view, whose button reads

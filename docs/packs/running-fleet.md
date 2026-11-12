@@ -15,8 +15,9 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   `POST /api/branches/check {repo, branch}` do it: it computes the base itself, answers 202, and the verdict
   comes as a line in `<git-common-dir>/merge-checks.jsonl`, which the land door reads, and as a git note under
   `refs/notes/merge-check`. `repo` in the land and check bodies is the checkout's path;
-  a bare repo name answers 400 `not a directory`. A branch session has no self door there; the orchestrator
-  starts that check.
+  a bare repo name answers 400 `not a directory`. A branch session has a self door there:
+  `POST /api/self/branches/check` starts the check of its own branch and computes the base itself (another branch
+  answers 403). A repair stays the owner's door: `POST /api/branches/check { repair: true }`; the self door answers it 409.
 - **Wait for the verdict by its tip, not by the clock.** A check takes minutes and the file keeps every earlier
   line of the same branch. The verdict for your check is the line whose `tip` is the branch tip you checked and
   whose `main` is the main it ran against; a wake-up after a fixed time reads the line before it.
@@ -66,9 +67,10 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   `seconds`, so one changed weight can move a dozen units to another shard and run modules in a new order in the
   same instance. Before you commit a weight, diff `shardPlan` old against new and name the modules that now run
   before one that counts the instance's absolute state.
-- **Gate fixtures cut `server.ts` as text.** `fleet-e2e-harness.ts` slices `openSlot`, `ensureSlot`, `respawnInPlace`,
+- **Gate fixtures cut `server.ts` as text.** `e2e/gate-schnitte.ts` slices `openSlot`, `ensureSlot`, `respawnInPlace`,
   `respawnLost`, `rebindLaneAnchors` and the succession closure `=> openSlot(...)` out of the source and runs them
-  in a scope of its own. A new slot map, a new `carried*` variable or any new name that `ensureSlot`, `openSlot` or
+  in a scope of its own; `fleet-e2e-harness.ts` imports and runs them. A new slot map, a new `carried*` variable or
+  any new name that `ensureSlot`, `openSlot` or
   the closure calls belongs in that scope too (a missing one has cost three check runs), and the
   closure must not contain `"),\n"` before its end, because the cut stops there. `./e2e-claude-gate.sh` runs these
   fixtures, and the merge check runs it as its job `gate`; on a red there, read that job's log for the fixture.
@@ -226,8 +228,9 @@ reads as his.
   state of a working branch, and either command deletes it. Probe with `git stash push -- <file>` and `stash pop`,
   or on a copy.
 - **A watch message is a server predicate, not the seat's report.** It says the seat looks done (idle, clean,
-  ahead); read the pane before you act on it. Keep `idleSec` at 0 (the default): a working seat that lands and
-  closes never sits idle for 60 s. Acknowledge events with `./ctl.sh events --ack`, because each unacknowledged one holds
+  ahead); read the pane before you act on it. Pass `idleSec: 0`: the doors default it to 60, and a working seat
+  that lands and closes never sits idle for 60 s (`ctl.sh watch` sets 0 itself). Acknowledge events with
+  `./ctl.sh events --ack`, because each unacknowledged one holds
   delivery budget.
 - **Read the session's own brief first.** Before `POST /api/slots/<n>/model` or any other act on a session that
   isn't yours, read its pane for younger owner words. The owner credential carries no speaker, so your act looks
@@ -284,9 +287,10 @@ reads as his.
 ## The public copy
 
 - **A tool cleans Fleet's history for the public copy, and you leave it as it is.** `tools/veroeffentlichung.ts` sits in
-  a worktree on the tag `archiv/veroeffentlichung-lauf-5`. It clones `--quelle <repo>`, rewrites the clone with the
-  lists of the local binding (`--bindung`, default `~/.config/claude-fleet`), scans before and after and writes a report;
-  `--ohne-bauen` skips its unit-test step. The lists stay on this machine: nothing from them goes into a commit, a
+  the repository, under `tools/`. It clones `--quelle <repo>`, rewrites the clone with the lists of the local binding,
+  read from `~/.config/claude-fleet` (`server/bindung.ts#BINDUNG_DIR`; the tool takes only `--quelle` and `--weiter`),
+  scans before and after and writes a report; `--weiter` goes on rewriting when the scan before it finds a known secret
+  or a private key. The lists stay on this machine: nothing from them goes into a commit, a
   report or a message.
 - **Probe the cleaning on one commit before you ask for a push, about 45 seconds.** `git clone --depth 1` your branch,
   name the branch `main` in the clone (`git branch -m main`; the tool reads `refs/heads/main`), run the tool on it, then

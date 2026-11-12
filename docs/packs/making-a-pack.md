@@ -30,6 +30,7 @@ you land" is not.
 
 ## What goes in
 
+- **The picture first.** Before the rules, say in a few sentences what good work in this situation looks like and the idea the rules follow from, so an agent can judge a case no rule names; keep a rule only where the picture alone would not get it there.
 - **The moment to read it,** in the first line: "Read this before you land, deploy …". Name the role it is for.
 - **Rules as a sentence with its reason,** half a sentence each: "Trigger a deploy once: the door answers 202 and
   the verdict comes with the next boot." The reason lets an agent judge a case the rule didn't foresee. A rule

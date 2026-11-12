@@ -34,7 +34,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 162000,
+    "estimatedBytes": 199893,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -561,7 +561,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 5629,
+    "estimatedBytes": 5640,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -627,7 +627,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 2485,
+    "estimatedBytes": 2496,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -964,7 +964,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 30112,
+    "estimatedBytes": 30532,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -984,7 +984,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 21123,
+    "estimatedBytes": 21378,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1130,7 +1130,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 3985,
+    "estimatedBytes": 4034,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1170,7 +1170,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 6528,
+    "estimatedBytes": 6813,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

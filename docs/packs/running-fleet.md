@@ -189,6 +189,7 @@ The same refusal twice means your act does not fix it: report the `error` and yo
   `/var/lib/fleet-helper/work/run-…/tmp`, a merge check under `~/ci/runs/…`, so a test whose screen depends on the
   path's length (a prompt that wraps) can be red only in the audit. Rerun it with `TMPDIR` as long as the audit's
   before you call it a flake (tmux-locale, 24.10.).
+- **A red seen only in the nightly is reproduced by rebuilding its shard.** Ask `e2e/ctx.ts#shardPlan(n, skip, domMutants)` which units that shard held (the nightly plans with the DOM mutants on), then run exactly those on this Mac: `FLEET_E2E_SHARD=1/1` with `FLEET_E2E_SKIP_UNITS` naming every other unit (and `FLEET_E2E_DOM_MUTANTS=1` where the shard had them). The summary repair of 12.11. found its cause that way.
 
 A red audit without a verdict stays with the owner, and he wants out of that loop. The orchestrator judges it
 through her own door, `POST /api/self/post-land-audits/adjudicate {at, verdict, note}` (`at` is the audit row's

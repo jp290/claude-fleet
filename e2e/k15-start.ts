@@ -258,6 +258,9 @@ export async function runK15RolleSatzDom(o: { base: string; token: string; repo:
   const facts: Record<string, unknown> = { mutant: m?.name ?? null, faelle: [] as unknown[] };
   const agents: string[] = [];
   const pins: string[] = [];
+  // the one place this probe starts its seats on: the cleanup closes that place and no other, because every
+  // other open place belongs to the instance (the base fixture's slots 1 and 2, which later modules read)
+  let place: number | null = null;
   try {
     const before = ((await (await own("GET", "/api/dirs?path=~")).json()) as { pins?: string[] }).pins ?? [];
     for (const repo of [o.repo, o.fleetRepo]) {
@@ -328,6 +331,7 @@ export async function runK15RolleSatzDom(o: { base: string; token: string; repo:
       if (String(p).includes("/api/agenten")) { const c = r.clone(); c.text().then((t) => window.__fetchlog.push({ url: String(p), status: r.status, body: t.slice(0, 400) })).catch(() => {}); } return r; })`);
     const free = (await rows()).find((r) => r.id <= 16 && !r.cwd);
     if (!free) throw new Error("k15 satz: no free band slot");
+    place = free.id;
     await wait(`document.querySelector('.slot.empty[data-slot="${free.id}"]')`, 15000);
     // one case = one agent, one repo, one start: the banner in the window, then the Fassung of the seat it opened
     const fall = async (wort: string, wahlen: Record<string, unknown>, repo: string): Promise<
@@ -394,7 +398,9 @@ export async function runK15RolleSatzDom(o: { base: string; token: string; repo:
   } finally {
     socket?.close();
     browser.kill();
-    const row = (await rows().catch(() => [] as { id: number; cwd: string | null }[])).find((r) => r.id <= 16 && r.cwd);
+    // a case that threw between its start and its own kill leaves its seat on `place`; the first occupied
+    // place would be slot 1, and summary.ts met it closed in the nightly of 9.–11.11.
+    const row = place === null ? undefined : (await rows().catch(() => [] as { id: number; cwd: string | null }[])).find((r) => r.id === place);
     if (row?.cwd) await own("POST", `/api/slots/${row.id}/kill`, {}).catch(() => undefined);
     for (const id of agents) await own("DELETE", `/api/agenten/${encodeURIComponent(id)}`, {}).catch(() => undefined);
     for (const p of pins) await own("POST", "/api/pins", { path: p, on: false }).catch(() => undefined);

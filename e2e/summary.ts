@@ -224,6 +224,13 @@ export async function run(): Promise<void> {
 
   // --- ✨ summary agent (FLEET_SUMMARY_CMD points at a stand-in that answers in
   // claude -p's json envelope — tests the real gather→spawn→parse→cache pipeline) ---
+  // Slot 1 is the open session slots.ts (or the base fixture) leaves for every module up to restart.ts. A module
+  // before this one that closes it leaks into every check below as "slot not active": in the nightly of 9.–11.11.
+  // the k15 satz probe's cleanup (e2e/k15-start.ts#runK15RolleSatzDom) killed the first occupied place, slot 1.
+  const slot1 = ((await (await get("/api/sessions")).json()) as { slots: { id: number; cwd: string | null }[] })
+    .slots.find((r) => r.id === 1);
+  check("summary precondition: slot 1 is still open when the module starts — no earlier module closed it",
+    !!slot1?.cwd, JSON.stringify(slot1 ?? null).slice(0, 200));
   const sm0 = (await (await get("/api/slots/1/summary")).json()) as { cached: boolean; summary?: string };
   check("summary GET before any run → cache miss, no spawn", sm0.cached === false && sm0.summary === undefined);
   const cmdRunsBefore = workerRuns().length;

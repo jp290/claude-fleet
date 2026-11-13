@@ -134,6 +134,11 @@ describe("die Ausleihe eines persönlichen eigenen Packs", () => {
     expect(persoenlicheAusleiheFehlt("p", lage({ harness: "pi", model: "glm-5.3" })))
       .toEqual({ refusal: "personal-text", error: persoenlichAbgelehnt("pack p", "pi", "glm-5.3") });
     expect(persoenlicheAusleiheFehlt("p", lage({ harness: "pi", model: null, orchestrator: true }))?.refusal).toBe("personal-text");
+    // die eigene Linie: sie leiht und gibt weiter, was sie schrieb; ein anderer Anbieter bleibt auch dann an der Datengrenze
+    expect(persoenlicheAusleiheFehlt("p", lage({ eigeneLinie: true }))).toBeNull();
+    expect(persoenlicheAusleiheFehlt("p", lage({ harness: "pi", model: "glm-5.3", eigeneLinie: true }))?.refusal).toBe("personal-text");
+    expect(persoenlicheAusleiheFehlt("p", lage({ harness: "claude", model: "glm-5.3", eigeneLinie: true }))?.refusal).toBe("personal-text");
+    expect(persoenlicheAusleiheFehlt("p", lage({ eigeneLinie: false }))?.refusal).toBe("personal-not-named");
   });
 });
 

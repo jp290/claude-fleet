@@ -4557,8 +4557,18 @@ async function startDesSitzes(s: Slot): Promise<StartDesSitzes> {
 }
 // DIE REGEL EINES PACKS MIT DER MARKE FÜR EINEN SITZ (server/datengrenze.ts#persoenlicheAusleiheFehlt): dieselbe an der Ausleih-Tür und an
 // einrichten (D1, fix-1) — ein Sitz gibt den Pack nur weiter, wenn er ihn selbst ausleihen darf, und das darf er, wo sein Start ihn trägt.
+// DIE EIGENE LINIE: ein eigener Pack, den diese Linie schrieb — die Herkunft, die POST /api/self/packs aus Slot.linie des
+// Schreibenden in die Datei setzt (server/pack-herkunft.ts#herkunftDesSchreibenden), ist die Linie dieses Sitzes, die jede Nachfolge auf dem Slot
+// weiterträgt. Nur Fleets Aufzeichnung zählt: ein Pack ohne Herkunft (von Hand, von vor der Marke) oder mit einer anderen Linie gehört ihr nicht,
+// eine Slotnummer in der `von`-Zeile ist keine Identität, und eine Id des Registers ist nie ein eigener Pack (der Platz der Person folgt seiner Regel).
+function packDerEigenenLinie(s: Slot, id: string): boolean {
+  if (!s.linie || registerIds().has(id)) return false;
+  return liesEigenePacks(STATE_DIR).find((pack) => pack.id === id)?.herkunft?.linie === s.linie;
+}
 async function persoenlicheAusleiheFehltFuerSitz(s: Slot, id: string, start?: StartDesSitzes): Promise<{ refusal: string; error: string } | null> {
   const orchestrator = positionRole(s) === "orchestrator";
+  if (!orchestrator && istAnthropic(s.harness, s.model) && packDerEigenenLinie(s, id))
+    return persoenlicheAusleiheFehlt(id, { harness: s.harness, model: s.model, orchestrator, startTraegt: false, eigeneLinie: true });
   return persoenlicheAusleiheFehlt(id, { harness: s.harness, model: s.model, orchestrator,
     startTraegt: !orchestrator && istAnthropic(s.harness, s.model) && (start ?? await startDesSitzes(s)).traegt.has(id) });
 }

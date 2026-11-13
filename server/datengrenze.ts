@@ -105,13 +105,16 @@ export const weggelassenZeile = (stein: string, harness: string | null | undefin
  *  Start-Block oder als Skill — durch seine Rolle, die Packs, die er beim Öffnen bekam, Fleets Bibliothek, wo sie an ist, oder das einrichten
  *  seiner Vorgängerin; server.ts#startDesSitzes rechnet es aus dem Start, wie seatStartFor ihn zusammensetzt). Jeder andere Sitz bekommt eine
  *  Absage, die die Regel nennt und wer ihm den Pack geben kann: die Person, beim Öffnen (der Öffner kann es nicht — seine Türen weisen einen
- *  eigenen Pack ab). Sitze anderer Anbieter bleiben an der Datengrenze: personal-text, wie an jeder anderen Tür. Rein. */
+ *  eigenen Pack ab). Sitze anderer Anbieter bleiben an der Datengrenze: personal-text, wie an jeder anderen Tür.
+ *  DIE EIGENE LINIE: einen eigenen Pack, den seine eigene Linie schrieb, leiht
+ *  ein Sitz auch und gibt ihn seiner Nachfolgerin, gelesen aus Fleets Herkunft am Pack und der Linie des Sitzes, nie aus dem Body
+ *  (`eigeneLinie`, server.ts#packDerEigenenLinie). Rein. */
 export function persoenlicheAusleiheFehlt(id: string, lage: { harness: string | null | undefined; model: string | null | undefined;
-  orchestrator: boolean; startTraegt: boolean }): { refusal: string; error: string } | null {
+  orchestrator: boolean; startTraegt: boolean; eigeneLinie?: boolean }): { refusal: string; error: string } | null {
   if (!istAnthropic(lage.harness, lage.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`pack ${id}`, lage.harness, lage.model) };
-  if (lage.orchestrator || lage.startTraegt) return null;
-  return { refusal: "personal-not-named", error: `pack ${id} is marked personal and is borrowed only where it makes sense: by the orchestrator, or by a seat whose own start carries it (in its start or as a skill) — through its role, the packs it got at open, Fleet's library where it is on, or its predecessor's einrichten. `
-    + `Your start does not carry it. The person gives it to you by naming pack ${id} at your open (bibliothek); no borrow reaches you before.` };
+  if (lage.orchestrator || lage.startTraegt || lage.eigeneLinie === true) return null;
+  return { refusal: "personal-not-named", error: `pack ${id} is marked personal and is borrowed only where it makes sense: by the orchestrator, by a seat whose own start carries it (in its start or as a skill) — through its role, the packs it got at open, Fleet's library where it is on, or its predecessor's einrichten —, or by the line that wrote it (Fleet's record of who wrote the pack names this seat's line). `
+    + `Your start does not carry it, and your line did not write it. The person gives it to you by naming pack ${id} at your open (bibliothek); no borrow reaches you before.` };
 }
 
 /** DER PLATZ DER PERSON AM EIGENEN START (fix-3, D8a/D8b; fix-4, R4-1): ein Sitz trägt den Text der Person genau dort, wo sein eigener Start

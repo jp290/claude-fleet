@@ -50,7 +50,7 @@ const aenderungAus = (v: unknown): PackAenderung | undefined => {
 };
 /** Wo der Text vor einem Überschreiben erhalten bleibt: `<eigene-packs>/verlauf/<id>.<am>.md` */
 export const PACK_VERLAUF_ORDNER = "verlauf";
-/** Woher ein eigener Pack stammt (Punkt 8): `linie` ist die Linie des Sitzes, der ihn schrieb (Slot.lineageId), `agent` der gespeicherte Agent, aus dem er startete,
+/** Woher ein eigener Pack stammt (Punkt 8): `linie` ist die Linie des Sitzes, der ihn schrieb (Slot.linie), `agent` der gespeicherte Agent, aus dem er startete,
  *  `fremd` ein Sitz, der aus einer fremden Datei oder als Kind eines anderen Sitzes kam und darum nicht zu den eigenen Sitzen der Person zählt. */
 export interface PackHerkunft { readonly linie?: string; readonly agent?: string; readonly fremd?: true }
 const herkunftAus = (v: unknown): PackHerkunft | undefined => {

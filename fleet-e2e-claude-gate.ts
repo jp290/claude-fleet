@@ -28,6 +28,7 @@ import { AUTOS_TICK_MS, BASE, ROOT, afterTick, check, failures, get, post, resul
 import { FLEET_DEFAULT_MODEL } from "./src/protocol";
 import { runFreshPinnedTranscriptIsolation } from "./e2e/history";
 import { runPackMcpSpawn, runSessionRollover } from "./e2e/slots";
+import { run as runLastSeat } from "./e2e/zuletzt";
 const FAKEBIN = process.env.FAKE_CLAUDE_DIR!;
 
 interface AutoInfo { id: string; slot: number; lastResult: string | null }
@@ -969,6 +970,11 @@ for (const s of (await dispSess()).slots) if (s.worktree && !lanesBefore.has(s.i
   rmSync(trFile, { force: true });
   try { rmdirSync(trDir); } catch { /* not ours to empty — leave it */ }
 }
+
+// --- WHO SAT LAST ON A FREE PLACE (e2e/zuletzt.ts): its start again resumes the SAME session id, and only this harness pins one at
+// spawn (the main suite's FLEET_CMD=true pins none, so a resumed seat there would read as a fresh one). Last, because it restarts the
+// server; the session id is pinned at spawn whichever fake binary the sleep block left installed. ---
+await runLastSeat();
 
 console.log(results.join("\n"));
 console.log(failures() ? `\n${failures()} FAILURES` : "\nALL PASS");

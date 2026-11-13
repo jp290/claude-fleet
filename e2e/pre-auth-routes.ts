@@ -184,6 +184,12 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // `reason` travels onto the row as `refusedReason` prose. No new state value, no pane write, no
   // foreign slot, no status change: the row ends `refused`, which the owner's list already renders.
   String.raw`~ /^\/api\/self\/attention\/([0-9a-f]{24})\/withdraw$/`,
+  // The quietest entry after the attention pair: WHO SAT LAST ON A PLACE is the owner's door
+  // (server/zuletzt-am-platz.ts), and this line only tells a seat so. A caller without the owner
+  // token whose self principal resolves gets the constant 409 ZULETZT_NUR_OWNER naming the owner's
+  // right; it reads no body, no slot, no transcript and writes nothing. Every other caller falls
+  // through to the owner gate as before, and the door itself runs only behind it.
+  String.raw`~ /^\/api\/slots\/\d+\/last-seat(?:\/(?:transcript|resume))?$/`,
   // ACP-16, and it is the entry on this list that comes closest to the queue: a bound Program-MAIN
   // releases a PENDING row of its own Program, `pending → queued` and nothing else. It is on the
   // pre-auth surface for the same reason as its neighbours — the exact self principal IS the

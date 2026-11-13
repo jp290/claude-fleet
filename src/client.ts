@@ -50,6 +50,7 @@ import { RUECKFRAGE_SATZ, sendFailureMessage, sendFailureToastMs, VERTRAUEN_SATZ
 import { isSlashLine, slashCommand, slashOutput, slashSentence, type SlashCommand, type SlashOutput } from "./slashcommand";
 import { askRisk, onDialogWillOpen } from "./dialog";
 import { openKonstellation, renderKonstellation } from "./konstellation";
+import { lastSeatLine, type LastSeat } from "./zuletzt";
 import { gitUnquote, porcelainPath } from "./gitpath";
 import { matchTree, treeOf, type TreeNode } from "./filetree";
 import { PLA_ACK_KEY, postLandAlarm } from "./plaudit";
@@ -574,6 +575,8 @@ export interface SlotInfo {
   // Both are optional for compatibility with an older server. `repo` is the canonical toplevel;
   // cwd can be a subdirectory and therefore cannot substitute for it in an ownership join.
   openedAt?: number; repo?: string | null;
+  // a FREE place's last seat, while it ended inside the server's window (server.ts#lastSeatView); absent on every other row
+  lastSeat?: LastSeat;
   // the owner's mark „[Zitat entfernt]“ (the right owner.bot, server.ts poll): Info's button to /bot; absent = not marked
   ownBot?: true;
   share?: ShareInfo | null; git?: GitInfo | null; worktree?: WorktreeInfo | null; mergePending?: boolean;
@@ -7824,6 +7827,9 @@ function emptyRow(s: SlotInfo): HTMLElement {
   markItems.push({ el: mk, facts: null }); // bare soil: the place holds the column's axis
   r1.append(mk, el("span", "n", String(s.id)), el("span", "lbl dim", "free · start a session"));
   row.appendChild(r1);
+  // ...and who sat here last, one quiet line under it while it ended inside the window (src/zuletzt.ts)
+  const last = lastSeatLine(s);
+  if (last) { row.classList.add("hadseat"); row.appendChild(last); }
   row.onclick = () => openK15Entwurf({ slot: s.id });
   // The ⎇+ quick-lane chip used to hang here, on EVERY empty row — twelve identical chips the
   // moment a repo session had focus, none of them saying which repo they meant. It lives on the

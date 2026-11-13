@@ -292,6 +292,7 @@ import { k15Freigabe, k15Speicher } from "./server/k15-speicher";
 import { konstFassungen } from "./server/konst-fassungen";
 import { bindePosition, k15Laeufe, liesLaeufe, laufGeladen, laufNachfolge, laufZu, merkeLaufNachricht, type LaufServer } from "./server/laeufe";
 import { HISTORIE_MAX, liesHistorie, merkeNachfolge, merkeNachtrag, merkeStart, startHistorie } from "./server/start-historie";
+import { neustartGrund, ZULETZT_NUR_OWNER, zuletztAusHistorie, zuletztName, zuletztSichtbar, type Zuletzt } from "./server/zuletzt-am-platz";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD, ORCHESTRATOR_CONTEXT_LINE, ORCHESTRATOR_CONTEXT_LINE_CODEX,
   ORCHESTRATOR_ROLE_CARD } from "./server/rollenkarten";
 import { baueFassung, fassungsHash, fuehreNach, textAbschnitt, unknownAbschnitt, type Fassung, type FassungAbschnittEingang,
@@ -3667,6 +3668,15 @@ let successionDebts: SuccessionDebt[] = [];
 // THE LINES THAT ENDED (server/opener.ts#EndeteLinie): an owner open of the Orchestratorin, or one that resumes an ended occupant's
 // conversation, continues that line; persisted in fleet.json
 let endeteLinien: EndeteLinie[] = [];
+// WHO SAT LAST ON EACH PLACE (server/zuletzt-am-platz.ts): read from the start history, the one record of it, at boot and after every end
+let zuletztBuch = new Map<number, Zuletzt>();
+let zuletztLesung = 0;
+async function zuletztNeuLesen(): Promise<void> {
+  // two ends close together read at once; the read that STARTED last saw every row before it, so only it writes the book, whichever finishes first
+  const n = ++zuletztLesung;
+  const buch = zuletztAusHistorie(await liesHistorie(STATE_DIR, Number.MAX_SAFE_INTEGER).catch(() => []));
+  if (n === zuletztLesung) zuletztBuch = buch;
+}
 // A LINE BEING HANDED ON (an in-place succession, a lane restart) is alive through its window: the predecessor is gone, the successor not
 // yet open, and no owner open may take it meanwhile (Prüfung Runde 2, N1 b). Counted, so a nested handover cannot free it early. Persisted
 // in fleet.json (R3-1 b): a server that stops in the window finds it on load and ends it there unless the successor's slot carries it.
@@ -12795,6 +12805,9 @@ async function teardownSlotOccupant(s: Slot, streamOccupant: SlotStreamOccupant,
   // (a line a succession is handing on is not ended: gibLinieWeiter ends it only if no successor carries it)
   const ende = endeDerLinie(s);
   if (ende && !linienInUebergabe.has(ende.linie)) endeteLinien = linieEndet(endeteLinien, ende);
+  // ...and its start row learns when and how it ended, so its free place can name it (server/zuletzt-am-platz.ts); awaited at the end like the run
+  const zuletztEnde = merkeNachtrag(s.id, s.openedAt, { ende: { at: Date.now(), why, label: s.label, sessionId: s.sessionId,
+    permissionMode: s.permissionMode } }, STATE_DIR).then(zuletztNeuLesen, () => {});
   s.label = null;
   s.openedAt = 0;
   s.successionRetirement = null;
@@ -12885,6 +12898,7 @@ async function teardownSlotOccupant(s: Slot, streamOccupant: SlotStreamOccupant,
   s.cwd = null;
   saveState();
   await laufEnde;
+  await zuletztEnde;
 }
 
 async function killSlot(s: Slot, why: Exclude<SlotEnding, "unknown">): Promise<void> {
@@ -31854,6 +31868,91 @@ async function pastTranscript(s: Slot, n: number, after: number) {
     : undefined;
   return { ...base, assigned: true as const, ctx: past.ctx, ...payload,
     ...transcriptJournal.pastMissingOf(past.who.sessionId, start?.harness ?? null, past.startedAt) };
+}
+
+// WHO SAT LAST ON A FREE PLACE — the owner's three doors (server/zuletzt-am-platz.ts): GET /api/slots/:n/last-seat names it and what a
+// start again costs, GET …/last-seat/transcript reads its conversation as the 💬 view reads a past session (transcriptPayload on a copy of
+// the place, with the occupant's own session id: transcriptFile reads only the file of that id, never a neighbour's), and
+// POST …/last-seat/resume opens the place again on that conversation. Only the place's own last occupant, only inside the window, only
+// while the place is free; a seat's pass gets the 409 that names the missing right (ZULETZT_NUR_OWNER), so no seat reads another's.
+function zuletztAm(s: Slot): Zuletzt | null {
+  const z = zuletztBuch.get(s.id);
+  return zuletztSichtbar(z, !s.cwd && !laneSpawn.has(s.id), Date.now()) ? z : null;
+}
+function zuletztNeustartGrund(z: Zuletzt): string | null {
+  const h = harnessOf(z.harness);
+  return neustartGrund(z, { harnessId: h.id, ordner: existsSync(z.cwd),
+    transkript: !!z.sessionId && existsSync(`${projDir(z.cwd)}/${z.sessionId}.jsonl`),
+    laeuftWoanders: z.sessionId ? slots.find((x) => x.cwd && x.sessionId === z.sessionId)?.id ?? null : null });
+}
+// the line on the 2 s poll, for a free place only; omitted when there is nobody to name
+const lastSeatView = (s: Slot): { lastSeat?: { name: string; endedAt: number } } => {
+  const z = s.cwd ? null : zuletztAm(s);
+  return z ? { lastSeat: { name: zuletztName(z), endedAt: z.endedAt } } : {};
+};
+async function zuletztTuer(req: Request, url: URL): Promise<Response | null> {
+  const m = /^\/api\/slots\/(\d+)\/last-seat(?:\/(transcript|resume))?$/.exec(url.pathname);
+  if (!m) return null;
+  if (resolvePrincipal(req)?.kind !== "owner") return json(ZULETZT_NUR_OWNER, 409);
+  const s = slotFrom(m[1]);
+  if (!s) return json({ error: "bad slot" }, 400);
+  const z = zuletztAm(s);
+  if (!z) return json({ error: "nobody ended on this place in the last 24 hours, or a seat sits there again" }, 404);
+  const name = zuletztName(z);
+  if (!m[2] && req.method === "GET") {
+    // the price of a start again: the whole conversation is read anew, because its cache went cold when it ended
+    const fill = z.sessionId ? contextFillOf({ ...s, harness: z.harness, model: z.model }, z.cwd, z.sessionId) : null;
+    const grund = zuletztNeustartGrund(z);
+    return json({ slot: s.id, name, endedAt: z.endedAt, why: z.why, cwd: z.cwd, harness: z.harness, model: z.model,
+      tokens: fill?.usedTokens ?? null, windowTokens: fill?.windowTokens ?? null, cache: "cold", readable: z.sessionId !== null,
+      resume: grund ? { ok: false, reason: grund } : { ok: true } });
+  }
+  if (m[2] === "transcript" && req.method === "GET") {
+    if (!z.sessionId) return json({ error: "Fleet does not know which conversation it held" }, 404);
+    const was: Slot = { ...s, cwd: z.cwd, sessionId: z.sessionId, harness: z.harness, model: z.model, openedAt: z.openedAt };
+    const payload = await transcriptPayload(was, Number(url.searchParams.get("after") ?? 0));
+    return json({ name, endedAt: z.endedAt, ...payload });
+  }
+  if (m[2] === "resume" && req.method === "POST") return await zuletztNeustart(s, z);
+  return json({ error: "not found" }, 404);
+}
+async function zuletztNeustart(s: Slot, z: Zuletzt): Promise<Response> {
+  const grund = zuletztNeustartGrund(z);
+  if (grund) return json({ error: grund }, 409);
+  const limit = sessionLimitError();
+  if (limit) return json({ error: limit }, 409);
+  const holder = z.branch ? workplaceHolder(z.cwd) : null;
+  if (holder) return json({ error: `its worktree is open in place ${holder.slot}`, session: holder }, 409);
+  const pm = permissionModeDerTuer(z.permissionMode ?? undefined);
+  if (isOrchestratorLabel(z.label)) {
+    const traeger = orchestratorTraegerAusser(s);
+    if (traeger) return json({ error: orchestratorVergeben(z.label!, traeger), holder: traeger.id }, 409);
+    orchestratorVorgemerkt.add(s.id);
+  }
+  laneSpawn.add(s.id); // reserved before the first await, as every door that opens a place does
+  try {
+    const opened = await openSlot(s, z.cwd, null, z.model, z.label, z.harness, z.effort, NO_BOX, null, false, null, false, undefined, false,
+      null, undefined, undefined, undefined, undefined, z.sessionId ?? undefined, z.rechte, null, null, null, undefined, null, null, null,
+      pm.ok ? pm.wahl : null, null, null, null, null, null, z.branch);
+    if (opened.superseded || s.cwd !== opened.occupant.cwd || s.openedAt !== opened.occupant.openedAt)
+      throw new Error("slot occupant changed during the start again");
+    const resumed = s.sessionId === z.sessionId;
+    // ...and it continues its own line (server/opener.ts), as an owner open that resumes an ended conversation does at the branch door
+    if (resumed && z.sessionId) {
+      const fort = fortgesetzteLinie(endeteLinien, { sessionId: z.sessionId }, lebendeLinien());
+      if (fort) { s.linie = fort; linieLebtWieder(fort); saveState(); }
+    }
+    // ...and who opened it, as the open door stamps it: the same seat comes back, so it stays its opener's child (matched by line, so a
+    // successor of the opener still finds it), not one the owner opened
+    if (z.openedBy) { s.openedBy = z.openedBy; saveState(); await merkeNachtrag(s.id, s.openedAt, { openedBy: z.openedBy }, STATE_DIR); }
+    if (z.branch) await merkeNachtrag(s.id, s.openedAt, { branch: z.branch.branch, repo: z.branch.repo }, STATE_DIR);
+    return json({ ok: true, slot: s.id, openedAt: s.openedAt, label: s.label, resumed: resumed ? z.sessionId : null });
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "start again failed" }, e instanceof TmuxNewSessionUnavailable ? 503 : 400);
+  } finally {
+    laneSpawn.delete(s.id);
+    orchestratorVorgemerkt.delete(s.id);
+  }
 }
 
 // A STANDING HANDOVER NO LONGER SILENCES THE HINT (W3 Auftrag 16, owner 01.11.: „[Zitat entfernt]“). Until then a
@@ -50842,6 +50941,7 @@ if (existsSync(file)) {
         return d ? [d] : [];
       }).slice(-SUCCESSION_DEBTS_MAX);
     endeteLinien = endeteLinienGeladen((persisted as { endeteLinien?: unknown }).endeteLinien);
+    void zuletztNeuLesen();
     // WHAT EACH CONVERSATION WAS ASKED ALREADY (Mangel 219): the hint, the resting line, the offer at the pause and the between-orders line stay
     // once per occupant across a restart. A malformed row is dropped: the worst is one more ask, never a seat that is never asked.
     hintsGivenLoad((persisted as Record<string, unknown>)[HINTS_GIVEN_KEY]);
@@ -57134,9 +57234,15 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       return answerAttention(attentionAnswer[1], body, orchestrator);
     }
 
+    // WHO SAT LAST ON A PLACE is the owner's door: a seat's pass alone hears which right it lacks, not the gate's flat 401
+    if (/^\/api\/slots\/\d+\/last-seat(?:\/(?:transcript|resume))?$/.test(url.pathname) && !tokenOk(tokenFrom(req)) && resolveSelfPrincipal(req))
+      return json(ZULETZT_NUR_OWNER, 409);
+
     // everything below carries authority — token required
     if (!(await tokenGate(tokenFrom(req)))) return json({ error: "unauthorized" }, 401);
     if (INSTANCE_SOURCE && tokenChannel(req) === "cookie") noteInstanceLook();
+    const zuletzt = await zuletztTuer(req, url);
+    if (zuletzt) return zuletzt;
 
     // K15: eigene Profile, Fassungen und Packs des Fensters „Neue Session“, eine Datei im Zustandsverzeichnis (server/k15-speicher.ts)
     if (url.pathname === K15_SPEICHER_ROUTE) return await k15Speicher(req, STATE_DIR);
@@ -57407,6 +57513,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           const modelSuperseded = s.cwd ? supersededModel(harnessOf(s.harness).id, s.model) : undefined;
           return {
             id: s.id, cwd: s.cwd, label: s.label, openedAt: s.openedAt,
+            // who sat last on this FREE place, inside its window (lastSeatView); omitted on every other row
+            ...lastSeatView(s),
             // Canonical checkout identity, separate from cwd: a main session may live in a
             // subdirectory. Older clients ignore it; a null before the slow git tick is UNKNOWN.
             repo: s.cwd ? (s.worktree?.repo ?? repoInfo.get(s.id) ?? null) : null,

@@ -38,7 +38,7 @@ function welt() {
   const bauer = bild({ slot: 2, cwd: bau, label: "Bauer", openedBy: von, rechte: { stufe: "deployen", an: ["landen"], aus: [], recht: ["seat.open"] }, permissionMode: "bypassPermissions" });
   const pruefer = bild({ slot: 3, cwd: pruef, label: "Prüfer", openedBy: von, rolleStein: { id: "prufer", name: "Prüfer", hash: PRUEFER.hash } });
   const start = (s: SitzBild, goal: string | null, aufgabe = null): StartEintrag => ({ slot: s.slot, openedAt: s.openedAt, at: s.openedAt, cwd: s.cwd, label: s.label,
-    harness: "claude", model: null, effort: null, branch: null, repo: null, goal, aufgabe, lauf: null, rechte: null, profil: null, openedBy: s.openedBy, agent: null });
+    harness: "claude", model: null, effort: null, branch: null, repo: null, goal, aufgabe, lauf: null, rechte: null, profil: null, openedBy: s.openedBy, agent: null, ende: null });
   const historie = [start(bauer, "Baue die Funktion."), start(pruefer, "Prüfe, was der Bauer baut.")];
   return { wurzel, dir, oeffnerin, bauer, pruefer, historie, start,
     eingang: { name: "Bau und Prüfung", oeffnerin, kinder: [bauer, pruefer], root: wurzel, dir, wissen: WISSEN, historie } };

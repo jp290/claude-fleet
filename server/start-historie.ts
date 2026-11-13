@@ -25,7 +25,11 @@ export interface StartEintrag {
   branch: string | null; repo: string | null; goal: string | null; aufgabe: Aufgabe | null;
   lauf: LaufNachtrag | null; rechte: Rechte | null; profil: { id: string; titel: string; sha256: string; name: string | null } | null; openedBy: Opener | null;
   agent: { id: string; name: string; hash: string } | null;
+  // wann und wie die Belegung endete (teardownSlotOccupant); null = sie läuft noch, oder sie endete, bevor Fleet das Ende hier festhielt
+  ende: StartEnde | null;
 }
+// DAS ENDE EINER BELEGUNG (server/zuletzt-am-platz.ts): der Name, den sie zuletzt trug, das Gespräch, das sie führte, und der Modus, in dem sie lief
+export interface StartEnde { at: number; why: string; label: string | null; sessionId: string | null; permissionMode: string | null }
 
 export function merkeStart(s: Belegung, dir: string, jetzt = Date.now()): Promise<void> {
   if (!s.cwd) return Promise.resolve();
@@ -37,7 +41,7 @@ export function merkeStart(s: Belegung, dir: string, jetzt = Date.now()): Promis
 }
 // was eine Tür erst nach dem Öffnen weiß: wer sie geöffnet hat, der Branch einer Branch-Session mit ihrem Ziel und ihrer Aufgabe
 export type Nachtrag = { openedBy: Opener | null } | { branch: string; repo: string; goal?: string; aufgabe?: Aufgabe } | { goal: string; aufgabe?: Aufgabe }
-  | { lauf: LaufNachtrag };
+  | { lauf: LaufNachtrag } | { ende: StartEnde };
 export interface LaufNachtrag { id: string; pos: string; posName: string; konst: string; name: string; version: number | null; hash: string }
 export function merkeNachtrag(slot: number, openedAt: number, n: Nachtrag, dir: string): Promise<void> {
   return binnenGrenze(appendEvent(join(dir, HISTORIE_DATEI), { art: "nachtrag", slot, openedAt, ...n }));
@@ -74,6 +78,12 @@ const agentVon = (v: unknown): StartEintrag["agent"] => {
   const o = v && typeof v === "object" ? v as Record<string, unknown> : null;
   return o && typeof o.id === "string" && typeof o.name === "string" && typeof o.hash === "string" ? { id: o.id, name: o.name, hash: o.hash } : null;
 };
+const endeVon = (v: unknown): StartEnde | null => {
+  const o = v && typeof v === "object" ? v as Record<string, unknown> : null;
+  return o && typeof o.at === "number" && Number.isFinite(o.at) && typeof o.why === "string"
+    ? { at: o.at, why: o.why, label: typeof o.label === "string" ? o.label : null, sessionId: typeof o.sessionId === "string" ? o.sessionId : null,
+      permissionMode: typeof o.permissionMode === "string" ? o.permissionMode : null } : null;
+};
 const zahl = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
 const text = (v: unknown): string | null => typeof v === "string" ? v : null;
 export async function liesHistorie(dir: string, max = HISTORIE_MAX): Promise<StartEintrag[]> {
@@ -90,7 +100,7 @@ export async function liesHistorie(dir: string, max = HISTORIE_MAX): Promise<Sta
       branch: text(n.branch) ?? text(r.branch), repo: text(n.repo), goal: text(n.goal), aufgabe: typeof au === "string" ? null : au, lauf: laufVon(n.lauf),
       rechte: r.rechte && typeof r.rechte === "object" ? r.rechte as Rechte : null,
       profil: r.profil && typeof r.profil === "object" ? r.profil as StartEintrag["profil"] : null,
-      openedBy: by && typeof by === "object" ? by as Opener : null, agent: agentVon(r.agent) });
+      openedBy: by && typeof by === "object" ? by as Opener : null, agent: agentVon(r.agent), ende: endeVon(n.ende) });
   }
   return out.reverse().slice(0, max);
 }

@@ -42,6 +42,7 @@ import { TIMELINE_MUTANTS, runTimelineDom } from "./timeline-ui";
 import { runPostfachDom } from "./role-address";
 import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation";
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
+import { runZuletztDom } from "./zuletzt-dom";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
 import { K15_START_LIVE_MUTANTS, runK15StartLiveDom, K15_ROLLE_SATZ_MUTANTS, runK15RolleSatzDom } from "./k15-start";
 import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
@@ -104,6 +105,7 @@ export async function run(): Promise<void> {
   await postfachDom(sourceRoot);
   await konstellationDom(sourceRoot);
   await uebergabeDom(sourceRoot);
+  await zuletztDom(sourceRoot);
   await leisteDom(sourceRoot);
   await k15StartDom(sourceRoot);
   mutantNeedlesStand(sourceRoot);
@@ -458,6 +460,17 @@ async function uebergabeDom(sourceRoot: string): Promise<void> {
       check(`uebergabe DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
   } catch (error) {
     probeFailed("uebergabe DOM", error);
+  }
+}
+
+// --- from e2e/zuletzt.ts: who sat last on a free place — the line, the read-only sheet, the price before a start again. Every claim at
+// both widths: the phone's drawer is where the owner meets it away from the desk.
+async function zuletztDom(sourceRoot: string): Promise<void> {
+  try {
+    for (const [result, claim, ok] of atOneViewport(await runZuletztDom(sourceRoot, process.env.FLEET_E2E_ZULETZT_SHOTS || undefined), 1440, { alsoAt: () => true }))
+      check(`last seat DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
+  } catch (error) {
+    probeFailed("last seat DOM", error);
   }
 }
 

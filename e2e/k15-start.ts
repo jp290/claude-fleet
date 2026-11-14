@@ -28,6 +28,14 @@ export const K15_START_LIVE_MUTANTS: readonly K15StartLiveMutant[] = [
     with: "...(a.fassungsHash && !rolle ? { fassung: \"0\".repeat(64) } : {}), wahl: { ...wahl, ...(ziel ? { goal: ziel } : {}) }" },
 ];
 
+// WHERE A PERSON PRESSES A FREE PLACE: its words „free · start a session“ (line 1 of src/client.ts#emptyRow; the press bubbles to the
+// row's own onclick). Never the row's centre: with a last seat's line under it the centre lies on that line, which opens the reader.
+const freeWords = (slot: number) => `document.querySelector('.slot.empty[data-slot="${slot}"] > .r1 .lbl')`;
+// what the place carried when it was pressed: whether a last seat's line stood under its words, and what lies at the row's centre
+const platzAt = (slot: number) => `(() => { const row = document.querySelector('.slot.empty[data-slot="${slot}"]'); if (!row) return null;
+  const r = row.getBoundingClientRect(); const mitte = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return { lastSeat: !!row.querySelector('.r2.lastseat'), mitte: mitte?.closest('.lastseat') ? 'lastseat' : mitte?.closest('.r1') ? 'r1' : mitte?.className ?? null }; })()`;
+
 export async function runK15StartLiveDom(o: { base: string; token: string; repo: string; sourceRoot: string; mutate?: K15StartLiveMutant }): Promise<K15StartLiveResult> {
   const scratch = resolve(tmpdir(), `fleet-k15-start-${process.pid}-${crypto.randomUUID()}`);
   mkdirSync(scratch, { recursive: true });
@@ -149,8 +157,11 @@ export async function runK15StartLiveDom(o: { base: string; token: string; repo:
     const repos = JSON.stringify([o.repo, real(o.repo)]);
 
     // 1. the free place opens the start window; on the fixture repo the repo's agent with „Rights“ switched on (Builds) starts there, and
-    // the door takes the Fassung its start brief showed
-    await click(`document.querySelector('.slot.empty[data-slot="${free.id}"]')`);
+    // the door takes the Fassung its start brief showed. The press lands on the place's words „free · start a session“, as a person's
+    // does: a place whose last seat ended inside the window carries a second line (src/zuletzt.ts#lastSeatLine) that reads that seat's
+    // conversation, and the row's centre then lies on that line — a press there opens the reader, rightly, and no start window
+    facts.platz = await evaluate(platzAt(free.id));
+    await click(freeWords(free.id));
     const fenster = await wait(`document.querySelector('#shell-found.k15sitz .sf.s1 .sfag.repoag')`, 10000);
     if (fenster) {
       await click(`[...document.querySelectorAll('#shell-found .sfrepo')].find((r) => (${repos}).includes(r.dataset.repo))`);
@@ -343,7 +354,8 @@ export async function runK15RolleSatzDom(o: { base: string; token: string; repo:
       // the case before killed this place's seat: the board says so only after its poll, so the probe waits for the
       // empty place before it clicks — a click on a place still shown occupied opens nothing
       await wait(`document.querySelector('.slot.empty[data-slot="${free.id}"]')`, 15000);
-      await click(`document.querySelector('.slot.empty[data-slot="${free.id}"]')`);
+      const platz = await evaluate(platzAt(free.id));
+      await click(freeWords(free.id));
       const fenster = await wait(`document.querySelector('#shell-found.k15sitz .sf.s1 .sfag.repoag')`, 10000);
       const repos = JSON.stringify([repo]);
       facts.fenster = fenster;
@@ -370,7 +382,7 @@ export async function runK15RolleSatzDom(o: { base: string; token: string; repo:
         rows: [...document.querySelectorAll('#shell-found .sfag')].map((r) => ({ agent: r.dataset.agent ?? null, bereit: r.dataset.bereit ?? null, name: r.querySelector('.sfagn')?.textContent ?? null })),
         laedt: !!document.querySelector('#shell-found .sfsheet.laedt'), hint: document.querySelector('#shell-found .sfhint')?.textContent?.slice(0, 300) ?? null,
         fetchlog: window.__fetchlog ?? [] }))()`);
-      (facts.faelle as unknown[]).push({ wort, ...stand, cwd: amOrt?.cwd ?? null });
+      (facts.faelle as unknown[]).push({ wort, ...stand, cwd: amOrt?.cwd ?? null, platz });
       if (amOrt?.cwd) await own("POST", `/api/slots/${free.id}/kill`, {}).catch(() => undefined);
       await own("DELETE", `/api/agenten/${encodeURIComponent(gemacht.agent.id)}`, {}).catch(() => undefined);
       return stand;

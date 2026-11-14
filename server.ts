@@ -223,6 +223,7 @@ import { ERROR_KEEP, SERVER_BOOT_AT, serverErrors, errorTotal, logError, errorsV
 import { appendEvent, appendEventStrict, coalescedSaver, foreignStateOwner, readLedger, readEventLog,
   ledgerCut, resolveGeneration, scanGenerationBackward, type GenerationCut } from "./server/persist";
 import { pruneStreamFile, streamLowWater, streamMax } from "./server/stream-cap";
+import { graphBackupKeep, pruneGraphBackups } from "./server/graph-backups";
 import { buildVariantCompareRow, countCheckedMet, decideVariantCompare, doneEntriesFor, stageOneTied,
   UNMEASURED_DIFF, type VariantCompareVariant, type VariantDecidedAt, type VariantDiffStat,
   type VariantDoneEntry, type VariantDoneResult, type VariantGate, type VariantStageCandidate } from "./variant-compare";
@@ -42820,6 +42821,22 @@ async function rebuildMainCheckoutGraph(repo: string, main: string): Promise<num
     // the lanes read this graph through their view (linkLaneGraph): republish it now, not at the next spawn
     await laneGraphView(holder.path).catch((e) =>
       console.log(`graph: ${basename(repo)} — lane view not published: ${e instanceof Error ? e.message : "threw"}`.slice(0, 240)));
+    // THE BACKUPS' KEEPER (step 11): graphify keeps one dated copy per day and removes none; after
+    // this rebuild the newest graphBackupKeep() stay (server/graph-backups.ts says what may go).
+    // Fleet's own repository only: in another repo those copies are the owner's graph, not Fleet's output.
+    try {
+      if (FLEET_GIT_COMMON !== null && await gitCommonDirOf(holder.path) === FLEET_GIT_COMMON) {
+        const pruned = pruneGraphBackups(`${holder.path}/graphify-out`, graphBackupKeep());
+        const freed = pruned.removed.reduce((s, r) => s + r.bytes, 0);
+        if (pruned.removed.length) {
+          console.log(`graph: ${basename(repo)} — ${pruned.removed.length} old backup(s) removed (${freed} bytes), ${pruned.kept} kept`);
+        }
+        const first = pruned.refused.find((r) => !r.why.startsWith("a semantic"));
+        if (first) console.log(`graph: ${basename(repo)} — ${pruned.refused.length} dated folder(s) left, first ${first.path}: ${first.why}`.slice(0, 240));
+      }
+    } catch (e) {
+      console.log(`graph: ${basename(repo)} — backup keeper failed: ${e instanceof Error ? e.message : "threw"}`.slice(0, 240));
+    }
     return code;
   } catch (e) {
     console.log(`graph: ${basename(repo)} — rebuild failed: ${e instanceof Error ? e.message : "threw"}`.slice(0, 240));

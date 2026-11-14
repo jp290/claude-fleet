@@ -2,6 +2,8 @@ node_modules
 streams/
 # Fleets Bibliothek als Skills je Sitz (server.ts#SEAT_SKILLS_ROOT), im State-Ordner
 sitz-skills/
+# what each Claude seat cost so far, from Fleet's status line (server/sitz-kosten.ts), in the state dir: never committed
+sitz-kosten/
 # the private owner pack lives in Fleet's state dir (server/eigene-packs.ts), and on this machine
 # that state dir is the main checkout itself: this folder must never be committed by accident
 # (owner 2026-10-26).

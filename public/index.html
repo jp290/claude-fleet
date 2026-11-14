@@ -358,7 +358,7 @@
   .slot .pastcell .lbl { color: var(--chat-mute); }
   .slot .pastcell .when { flex: none; font-family: var(--chat-mono); font-size: var(--chat-ui-fs);
     color: var(--chat-faint); font-variant-numeric: tabular-nums; }
-  .slot .pastcell .ctxfill { color: var(--chat-faint); }
+  .slot .pastcell .ctxfill, .slot .pastcell .costfill { color: var(--chat-faint); }
   /* the hint, Fassung A "Kante": one 2px sliver — left while the present shows, right on a past */
   .slot.pull::before { content: ""; position: absolute; left: 2px; top: 7px; bottom: 7px; width: 2px;
     border-radius: 1px; background: var(--chat-edge); pointer-events: none; z-index: 1; }
@@ -375,7 +375,7 @@
   .slot .depth i.more { width: 2px; height: 2px; }
   /* on a past session the hover strip stays away: its ✕ would kill the RUNNING session */
   .slot.back .slotact, .slot.back:hover .slotact, .slot.back:focus-within .slotact { display: none; }
-  .slot.back:hover .r1 .ctxfill, .slot.back:hover .r1 .act, .slot.back:focus-within .r1 .ctxfill,
+  .slot.back:hover .r1 .ctxfill, .slot.back:hover .r1 .costfill, .slot.back:hover .r1 .act, .slot.back:focus-within .r1 .ctxfill, .slot.back:focus-within .r1 .costfill,
   .slot.back:focus-within .r1 .act { visibility: visible; }
   /* the lane's lifecycle dot (owner round 8): editing a filled amber disc, ready a green ring */
   .slot .lc { flex: none; width: 6px; height: 6px; border-radius: 50%; }
@@ -427,8 +427,9 @@
     justify-content: flex-end;
     gap: 2px; padding-left: 6px; background: var(--rb); }
   .slot.lane .slotact { height: calc(2px + 22px); }
-  .slot:hover .r1 .ctxfill, .slot:hover .r1 .act,
-  .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .act,
+  /* the cost chip is a reading like the ctx: the strip replaces it on hover (the label's tooltip names it, API price) */
+  .slot:hover .r1 .ctxfill, .slot:hover .r1 .act, .slot:hover .r1 .costfill,
+  .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .act, .slot:focus-within .r1 .costfill,
   .slot:hover .r1 .lc, .slot:focus-within .r1 .lc { visibility: hidden; }
   .slot:hover .slotact, .slot:focus-within .slotact { display: flex; }
   .slot .kill { color: var(--chat-faint); font-size: 13px; padding: 2px 5px; border-radius: 5px; }
@@ -449,7 +450,7 @@
   #side.collapsed #sidetitle, #side.collapsed #dot, #side.collapsed #sidetools, #side.collapsed #morepanel,
   #side.collapsed #instwrap,
   #side.collapsed #sidefoot, #side.collapsed .lbl, #side.collapsed .slotact,
-  #side.collapsed .r2, #side.collapsed .mark, #side.collapsed .ctxfill,
+  #side.collapsed .r2, #side.collapsed .mark, #side.collapsed .ctxfill, #side.collapsed .costfill,
   #side.collapsed .autobadge, #side.collapsed .quicklane, #side.collapsed .needline,
   #side.collapsed .slotsep { display: none; }
   #side.collapsed #sidehead { padding: 10px 0 6px; justify-content: center; }
@@ -1216,6 +1217,13 @@
     font-family: var(--chat-mono); font-size: var(--chat-ui-fs);
     color: var(--chat-mute); font-variant-numeric: tabular-nums; }
   .slot .ctxfill.unknown { color: var(--chat-faint); }
+  /* the cost so far, the same kind of reading: muted, mono, no threshold colour. Five characters wide at least ("$0.42", "$162"),
+     set to the right, so the ctx beside it stands in one column down the bar; "$–" (none yet) dimmer still, never $0 */
+  .slot .costfill { flex: none; display: inline-flex; align-items: center; justify-content: flex-end;
+    min-width: 5ch; height: 18px; line-height: 1; margin-right: 4px;
+    font-family: var(--chat-mono); font-size: var(--chat-ui-fs);
+    color: var(--chat-mute); font-variant-numeric: tabular-nums; }
+  .slot .costfill.unknown { color: var(--chat-faint); }
   /* the palette. Names are share.html's (the guest page) wherever the role is the same — the VALUES
      here are the board's own and unchanged by the naming, so the two pages share a vocabulary, not
      a look. Only the twelve most-used tones are named; one-off shades stay literal on purpose, so a
@@ -3735,8 +3743,8 @@
       align-self: stretch; }
     /* the strip is IN FLOW here, beside the readings — nothing to hide them for (same selectors as
        the hover rule, later in the sheet, so this wins) */
-    .slot:hover .r1 .ctxfill, .slot:hover .r1 .act,
-    .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .act { visibility: visible; }
+    .slot:hover .r1 .ctxfill, .slot:hover .r1 .costfill, .slot:hover .r1 .act,
+    .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .costfill, .slot:focus-within .r1 .act { visibility: visible; }
     .slotact .kill { display: none; }
     .rowmore { display: flex; flex: none; align-self: stretch; align-items: center; justify-content: center;
       width: 32px; margin: -2px -8px -2px 0; padding: 0; border: 0; border-radius: var(--r1);
@@ -3831,8 +3839,8 @@
     /* in flow under MOBILE_MQ whatever the pointer — a narrow desktop window has hover, and ⋯
        must not wait for it (same selectors as the hover rules above, later in the sheet) */
     .slotact, .slot.lane .slotact { display: flex; position: static; height: auto; padding-left: 0; background: none; }
-    .slot:hover .r1 .ctxfill, .slot:hover .r1 .act, .slot:hover .r1 .lc,
-    .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .act, .slot:focus-within .r1 .lc { visibility: visible; }
+    .slot:hover .r1 .ctxfill, .slot:hover .r1 .costfill, .slot:hover .r1 .act, .slot:hover .r1 .lc,
+    .slot:focus-within .r1 .ctxfill, .slot:focus-within .r1 .costfill, .slot:focus-within .r1 .act, .slot:focus-within .r1 .lc { visibility: visible; }
     .slotact .kill { display: none; }
     .rowmore { display: flex; flex: none; align-self: stretch; align-items: center; justify-content: center;
       width: 36px; min-height: 40px; margin: -7px -8px -7px 0; padding: 0; border: 0; border-radius: var(--r1);

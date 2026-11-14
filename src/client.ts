@@ -21,6 +21,7 @@ import { entityMatches, mdInto, type MdEntityKind } from "./md";
 import { selectionMarkdown } from "./mdcopy";
 import { Flakes } from "./flakes";
 import { MarkStage, markFacts, placeMarks, projectHue, type MarkItem } from "./marks";
+import { kostenKurz, kostenTitel, type Kosten } from "./kosten";
 import { harnessMark, icon, type IconName } from "./icons";
 import { modelLabel } from "./modelname";
 import type { ModelEntry, ModelAvailability } from "../model-register";
@@ -650,6 +651,8 @@ export interface SlotInfo {
   // tell for this slot (no pinned transcript, no usage line yet, a harness that writes none, or a
   // model whose window it cannot name) — and must never be painted as an empty/fresh context.
   ctx?: { usedTokens: number; windowTokens: number; pct: number } | null;
+  // what this session cost so far at API prices, helpers included (server.ts#kostenReading); null with costUnknown saying why
+  cost?: Kosten | null; costUnknown?: string | null;
   // B3 · what Fleet TYPED into this pane today (server.ts, the send ledger's own counter). ABSENT
   // means nothing was delivered today — the server omits the key on the 2 s poll — and absent is
   // therefore an answer, not a gap: a session nobody has written to since midnight.
@@ -7962,6 +7965,9 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
       if (s.parkedSend) facts.push(parkedSendLine(s.parkedSend));
       if (s.codexRecovery) facts.push(codexTurnLine(s));
       facts.unshift(roleLine(s));
+      // the cost chip's sentence (API price, not the subscription) here too: on a desktop the strip replaces the chip on hover
+      const kostenChip = !!s.cwd && s.cost !== undefined && (!s.harness || s.harness === "claude");
+      if (kostenChip) facts.push(kostenTitel(s.cost ?? null, s.costUnknown));
       facts.push("open the board for the diff, the files and the actions · double-click to rename");
       lbl.title = facts.join("\n");
       if (s.worktree) {
@@ -8012,6 +8018,16 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
         d.title = `Lane: ${life === "editing" ? "editing — changes not committed" : "ready — commits waiting to land"}`
           + ` · ${s.git.dirty} uncommitted, ${s.git.ahead} to land`;
         r1.appendChild(d);
+      }
+      // WHAT IT COST SO FAR: a reading like the ctx beside it, at API prices, never his subscription. A Claude seat
+      // without a number shows "$–" (none yet, never $0); another harness gets no chip, the cost does not apply there. A phone has
+      // no hover, so a tap there says the same sentence instead of opening the session.
+      if (kostenChip) {
+        const k = s.cost ?? null;
+        const cf = el("span", "costfill" + (k ? "" : " unknown"), k ? kostenKurz(k.usd) : "$–");
+        cf.title = kostenTitel(k, s.costUnknown);
+        cf.onclick = (e) => { if (matchMedia("(hover: none)").matches) { e.stopPropagation(); hinweis(cf.title, 6000); } };
+        r1.appendChild(cf);
       }
       // context fill — a SENSOR and nothing else: no threshold, no colour state, no action. The
       // unknown case is drawn as "?", never as 0% and never as an empty bar: a blank meter reads
@@ -8570,6 +8586,9 @@ async function readSessions(): Promise<void> {
         // leaving it out entirely would freeze the chip until some other field moved — the exact
         // bug `behind` above documents.
         s.ctx ? Math.round(s.ctx.pct) : null,
+        // …and the cost chip, at the resolution it paints plus the hover's cents and its line sum
+        // (the hover's cents are patched in place below: keying on them would rebuild the bar on every streamed turn and kill the hover)
+        s.cost ? kostenKurz(s.cost.usd) : s.cost === null ? `none:${s.costUnknown ?? ""}` : null,
         // …and the inbound chip, through the SAME function that paints it — keying on the raw byte
         // count would rebuild the sidebar for a change the chip does not show, and leaving it out
         // would freeze the chip until another field moved (the `behind` bug this list documents).
@@ -8585,6 +8604,16 @@ async function readSessions(): Promise<void> {
     if (key !== lastRender) {
       lastRender = key;
       renderSlots();
+    }
+    // the cost chip's sentence, to the cent, without a rebuild: on the chip and in the label's tooltip (and a lane's ref) that carry it
+    for (const s of data.slots) {
+      const row = s.cost !== undefined ? slotsEl.querySelector<HTMLElement>(`.slot[data-slot="${s.id}"]`) : null;
+      const cf = row?.querySelector<HTMLElement>(".costfill");
+      if (!row || !cf) continue;
+      const alt = cf.title, neu = kostenTitel(s.cost ?? null, s.costUnknown);
+      if (alt === neu) continue;
+      cf.title = neu;
+      for (const t of row.querySelectorAll<HTMLElement>(".lbl, .laneref")) if (t.title.includes(alt)) t.title = t.title.replace(alt, neu);
     }
     renderQueue(); // no-op unless the queue overlay is open; keeps it live
     renderKonstellation(); // the same for the constellation window

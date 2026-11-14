@@ -67,6 +67,12 @@ const CTX_PCT = { 1: 12, 2: 78, 3: 42, 9: 37, 10: 21, 12: 5 };
 // „Cache“ row reads warm with its minutes or cold since when (main 2 is past the hour, with a Claude
 // compaction earlier in its conversation); the ages run on from the planting
 const CTX_LAST_CALL_MIN = { 1: 20, 2: 75, 3: 70, 9: 3, 10: 50, 12: 2 };
+// WHAT EACH SEAT COST SO FAR (server/sitz-kosten.ts): the running process's number as Fleet's status line keeps it in the state dir,
+// slot 2 with an earlier run (a resume) in its transcript, the lanes' first past sessions with their cost-state line (the line's sum).
+// Slot 12 has none: a seat started before the status line reads "$–", never $0.
+const COST_USD = { 1: 4.18, 2: 26.4, 3: 0.42, 9: 12.9, 10: 1.6 };
+const COST_EARLIER_RUN = { 2: 11.2 };
+const COST_PAST = { 9: 6.4, 10: 2.75 };
 // claude's default here is claude-opus-5[1m] (src/protocol.ts#FLEET_DEFAULT_MODEL): one percent of
 // its window is 10 000 input tokens. The API is read back after the restart, never assumed.
 const WINDOW = 1_000_000;
@@ -149,6 +155,8 @@ if (PATCH) {
         usage: { input_tokens: Math.round((pct / 100) * WINDOW), cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } },
       { type: "user", timestamp: at(2), message: { content: "Gut — dann übergib den Staffelstab." } },
       { type: "assistant", timestamp: at(3), message: { content: [{ type: "text", text: "Übergeben: fertig, offen, nächster Schritt stehen im Report." }] } },
+      ...(COST_PAST[id] ? [{ type: "cost-state", sessionId: sid, totalCostUSD: COST_PAST[id], startTime: Date.now() - 6 * 60_000, totalDuration: 6 * 60_000,
+        modelUsage: { "claude-opus-5-5": { costUSD: COST_PAST[id] } } }] : []),
     ];
     writeFileSync(`${proj}/${sid}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   };
@@ -194,8 +202,16 @@ if (PATCH) {
     lines.push({ type: "assistant", timestamp: new Date(lastCall).toISOString(),
       message: { usage: { input_tokens: used, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1,
         cache_creation: { ephemeral_1h_input_tokens: 1, ephemeral_5m_input_tokens: 0 } } } });
+    if (COST_EARLIER_RUN[id]) lines.push({ type: "cost-state", sessionId: sid, totalCostUSD: COST_EARLIER_RUN[id], startTime: lastCall - 5 * HOUR,
+      totalDuration: 2 * HOUR, modelUsage: { "claude-opus-5-5": { costUSD: COST_EARLIER_RUN[id] } } });
     writeFileSync(`${proj}/${sid}.jsonl`, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    if (COST_USD[id] !== undefined) {
+      mkdirSync(`${DIR}/sitz-kosten`, { recursive: true });
+      writeFileSync(`${DIR}/sitz-kosten/${sid}.json`, JSON.stringify({ sessionId: sid, totalCostUSD: COST_USD[id], durationMs: HOUR, at: Date.now() }));
+    }
   }
+  planted.push(`cost on ${Object.entries(COST_USD).map(([id, c]) => `${id}=$${c}${COST_EARLIER_RUN[id] ? `+$${COST_EARLIER_RUN[id]} earlier run` : ""}`).join(" ")}`
+    + ` · past sessions ${Object.entries(COST_PAST).map(([id, c]) => `${id}=$${c}`).join(" ")} · slot 12 none yet`);
   planted.push(`ctx on ${Object.entries(CTX_PCT).map(([id, p]) => `${id}=${p}% (last call ${CTX_LAST_CALL_MIN[id]} min ago)`).join(" ")} · slot 2 compacted 487k → 9k`);
   // CODEX: slot 5 in the state Fleet will not guess its way out of, slot 8 bound and healthy.
   const cx = (id, state) => {

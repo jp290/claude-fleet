@@ -5,9 +5,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { KOSTEN_UNBEKANNT } from "./sitz-kosten";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh, type Answer, type Fixture } from "./branches-testkit";
 
-const { BIN, fixture, life, serve, cleanup } = branchTestkit();
+const { BIN, PROJECTS, fixture, life, serve, cleanup } = branchTestkit();
 afterAll(cleanup);
 
 const tokenOf = (f: Fixture, slot: number): string => {
@@ -83,6 +84,48 @@ describe("GET /api/self/overview", () => {
 
     // die Datengrenze: der Text der persönlichen Nachricht steht in keiner Antwort
     for (const a of [ausLead, ausBauer, ausEigen, ausOrch]) expect(JSON.stringify(a?.body)).not.toContain("12/345/67890");
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("die Kosten je Sitz: die Zahl der letzten cost-state-Zeile je Lauf plus der lebende Lauf aus Fleets Statuszeile, Helfer im Betrag, ohne Zahl none mit Grund statt 0", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    const { lead, bauer, pruefer } = await aufbau(f, env);
+    const sitz = (slot: number) => (persisted(f).slots as Record<string, { sessionId: string; cwd: string }>)[String(slot)]!;
+    // das Transkript, wie Claude Code es schreibt: viele Zeilen, und je beendetem Prozess eine cost-state-Zeile am Ende seines Laufs
+    const transkript = (slot: number, zeilen: unknown[]) => {
+      const s = sitz(slot), d = join(PROJECTS, s.cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+      mkdirSync(join(d, s.sessionId, "subagents"), { recursive: true });
+      writeFileSync(join(d, `${s.sessionId}.jsonl`), zeilen.map((z) => `${JSON.stringify(z)}\n`).join(""));
+      // ein Helfer: seine Datei trägt Züge, aber keine Zeile; er steckt im modelUsage des Hauptprozesses
+      writeFileSync(join(d, s.sessionId, "subagents", "agent-a.jsonl"), `${JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-5", usage: { output_tokens: 7 } } })}\n`);
+    };
+    const zug = { type: "assistant", message: { model: "claude-fable-5-2", usage: { output_tokens: 5 }, content: [{ type: "text", text: "totalCostUSD 999" }] } };
+    const kosten = (s: { sessionId: string }, usd: number, start: number, dauer = 1000) => ({ type: "cost-state", sessionId: s.sessionId, totalCostUSD: usd, startTime: start, totalDuration: dauer,
+      modelUsage: { "claude-fable-5-2": { costUSD: usd * 0.6 }, "claude-opus-5-5": { costUSD: usd * 0.4 } } });
+    const b = sitz(bauer), p = sitz(pruefer);
+    const jetzt = Date.now(), erster = jetzt - 3_600_000, zweiter = jetzt - 600_000;
+    // der Bauer: ein früherer Lauf (zwei Zeilen, die letzte gilt) und der laufende, dessen Zeile es noch nicht gibt, aus der Statuszeile
+    transkript(bauer, [zug, kosten(b, 1.25, erster), zug, kosten(b, 10.39, erster), zug]);
+    mkdirSync(join(f.state, "sitz-kosten"), { recursive: true });
+    writeFileSync(join(f.state, "sitz-kosten", `${b.sessionId}.json`), JSON.stringify({ sessionId: b.sessionId, totalCostUSD: 3.08, durationMs: 600_000, at: zweiter + 600_000 }));
+    // der Prüfer: ein früherer Lauf, aber sein laufender hat Fleets Statuszeile nicht: er sitzt ohne Rolle in einem Ordner außerhalb von Fleets
+    // Repo, also im eigenen Setup, und startet wie claude von Hand (server.ts#agentCmd). Keine Zahl statt einer zu kleinen, mit diesem Grund
+    transkript(pruefer, [zug, kosten(p, 4.7, erster), zug]);
+    const [bild] = await life(f, [as(lead, get(BILD))], env);
+    expect(zeile(bild, bauer)?.cost).toEqual({ usd: 10.39 + 3.08, lineUsd: null, lineSessions: null });
+    expect(zeile(bild, pruefer)?.cost).toBeNull();
+    expect(zeile(bild, pruefer)?.unknown.cost).toBe(KOSTEN_UNBEKANNT.eigenesSetup);
+    expect(String((bild?.body.sources as Record<string, string>).cost)).toMatch(/^what the seat's conversation cost so far at API prices \(not the subscription\), its helpers/);
+    // der laufende Lauf schreibt beim Ende seine Zeile: sie ersetzt die Statuszeile, nichts zählt doppelt
+    transkript(bauer, [zug, kosten(b, 10.39, erster), zug, kosten(b, 3.08, zweiter)]);
+    const [danach] = await life(f, [as(lead, get(BILD))], env);
+    expect(zeile(danach, bauer)?.cost).toEqual({ usd: 10.39 + 3.08, lineUsd: null, lineSessions: null });
+    // ein Resume, das den Zähler weiterträgt (Claude Code 2.1.322): derselbe startTime, Betrag und Dauer laufen weiter; die Statuszeile
+    // enthält die Zeile schon, sie zählt nicht noch einmal
+    transkript(bauer, [zug, kosten(b, 10.39, erster), zug, kosten(b, 3.08, zweiter, 31_343), zug]);
+    writeFileSync(join(f.state, "sitz-kosten", `${b.sessionId}.json`), JSON.stringify({ sessionId: b.sessionId, totalCostUSD: 3.2, durationMs: 31_565, at: jetzt }));
+    const [weiter] = await life(f, [as(lead, get(BILD))], env);
+    expect(zeile(weiter, bauer)?.cost).toEqual({ usd: 10.39 + 3.2, lineUsd: null, lineSessions: null });
   }, LIFE_DEADLINE_MS * 4);
 
   test("ein Kind auf einem Branch, bevor der Git-Tick es las: Branch null mit Grund — die Tür ruft kein git, sie rät nicht", async () => {

@@ -200,8 +200,10 @@ describe("die Startbytes der übrigen Rollen bleiben", () => {
     try {
       expect({ exitCode, stderr: exitCode === 0 ? "" : stderr.slice(-1200) }).toEqual({ exitCode: 0, stderr: "" });
       const before = JSON.parse(readFileSync(join(import.meta.dir, "fassung-spawn-bytes-uebrige.json"), "utf8"));
-      // a session in the server checkout names its paths in claudeMdExcludes (server.ts#agentCmd): the place is not the pin
-      const after = JSON.parse(readFileSync(out, "utf8").replaceAll(ROOT, "<checkout>").replaceAll(home, "<home>"));
+      // a session in the server checkout names its paths in claudeMdExcludes (server.ts#agentCmd): the place is not the pin;
+      // nor are the server's bun and its state dir, which Fleet's status line names (server/sitz-kosten.ts#kostenStatuszeile)
+      const after = JSON.parse(readFileSync(out, "utf8").replaceAll(ROOT, "<checkout>").replaceAll(home, "<home>")
+        .replaceAll(state, "<state>").replaceAll(process.execPath, "<bun>"));
       expect(after).toEqual(before);
     } finally {
       rmSync(dir, { recursive: true, force: true });

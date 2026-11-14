@@ -230,6 +230,8 @@ import { audit, AUDIT_FILE, auditActorScope, withAuditActor } from "./server/aud
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
+import { verketteteStatuszeile } from "./server/statuszeile-lesen";
+import { CostStateLeser, KOSTEN_UNBEKANNT, kostenOrdner, kostenStatuszeile, liesLebend, sitzungsKosten, type SitzKosten } from "./server/sitz-kosten";
 import { TRANSKRIPT_JOURNAL, openTranscriptJournal } from "./server/transkript-gesehen";
 import { repoGraph, roleOf } from "./server/deploy-classify";
 import { configureTmuxWacht, pruefeTmux, tmuxVerloren, tmuxWachtTakt } from "./server/tmux-wacht";
@@ -465,6 +467,10 @@ if (HABITS_PROMPT_VALUE !== undefined && !HABITS_PROMPT_ENABLED
     && !["0", "false", "off", "no"].includes(HABITS_PROMPT_VALUE))
   console.error("[fleet] FLEET_HABITS_PROMPT is invalid; habits prompt remains off");
 const HABITS_PROMPT_PATH = `${import.meta.dir}/fleet-gepflogenheiten.md`;
+// FLEETS STATUSZEILE AUF JEDER CLAUDE-ZEILE (server/kosten-zeile.ts): sie merkt die Kosten der Sitzung in Fleets State-Ordner und zeigt dann
+// die Statuszeile, die der Sitz ohne Fleet bekäme. Der Bun des Servers, damit die Zeile nicht vom PATH des Panes abhängt.
+const KOSTEN_ORDNER = kostenOrdner(STATE_DIR);
+const KOSTEN_STATUSZEILE = kostenStatuszeile(process.execPath, `${import.meta.dir}/server/kosten-zeile.ts`, KOSTEN_ORDNER);
 // THE SESSION LIST CUT (card 3eddb803). Owner 09.10.: „[Zitat entfernt]“,
 // bound by: a session that needs a cut entry must be able to load it. Every claude session Fleet
 // spawns saw the whole skill listing (~22 KB) and agent listing (~6.8 KB) of this machine, Office,
@@ -781,7 +787,11 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // die AGENTS.md aus: ihre Rolle und ihr Start stehen im Prompt (server/orchestrator-start.ts).
     // Ein Sitz in Fleets Repo lässt dazu die eigenen Regeln des Owners aus (eigeneRegelnExcludes). Alle Zweige: startExcludes.
     const excludes = startExcludes({ orchestrator: listRole === "orchestrator", fleetCheckout, bau: bau && !eigen, fleetRepo, weg: weg.excludes });
-    const settings = { ...(excludes.length ? { claudeMdExcludes: excludes } : {}), ...cutSettings };
+    // ...and Fleet's status line (KOSTEN_STATUSZEILE) on every claude line of Fleet's setup: what the seat cost so far, read while it runs.
+    // A seat in its own setup starts as claude by hand plus what the person chose (server/eigenes-setup.ts), so it gets none, and its
+    // cost row names why (KOSTEN_UNBEKANNT.eigenesSetup)
+    // A line without a role (the container adapter, a worker) stays the line of before: none there either
+    const settings = { ...(excludes.length ? { claudeMdExcludes: excludes } : {}), ...cutSettings, ...(listRole && !eigen ? KOSTEN_STATUSZEILE : {}) };
     if (Object.keys(settings).length) cmd += ` --settings ${shellSingleQuote(JSON.stringify(settings))}`;
     // THE LIBRARY'S SKILLS (server/sitz-wissen.ts): claude loads <dir>/.claude/skills of every --add-dir, the description
     // in context, the text on invocation (probe claude 2.1.308; code.claude.com/docs/en/skills)
@@ -9777,7 +9787,7 @@ function lageFaktenVon(x: Slot): LageFakten {
       vertrauenAt: vertrauen && vertrauen.openedAt === x.openedAt ? vertrauen.at : null },
     mail: unread ? { count: unread.length, oldestAt: unread.length ? Math.min(...unread.map((m) => m.at)) : null, missing: messageRetentionUnknown() } : null,
     hint: !x.sessionId ? "no-session" : hint ? { nudges: hint.nudges, lastAt: hint.lastAt, gaveUp: hint.gaveUp } : null,
-    ctxPct: contextFill(x)?.pct ?? null, cache: { at: cache.at, warm: cache.cache === "warm" } };
+    ctxPct: contextFill(x)?.pct ?? null, cache: { at: cache.at, warm: cache.cache === "warm" }, kosten: kostenReading(x) };
 }
 // der Branch je Sitz, nur für den eigenen Sitz und die, deren Öffner-Recht der Aufrufer hält: NIE git je Aufruf (Prüfung C1-3: zehn Aufrufe der
 // Orchestratorin machten hundert). Name und Kopf aus dem Git-Tick (gitInfo, gitHeadInfo), nur wenn der Tick diese Belegung las
@@ -24135,6 +24145,23 @@ const fassungArbeitetFest = (empf: string): string => [empf, ...gegenseitenZeile
 // THE RIGHTS LINE STANDS ONCE IN A FASSUNG, under „Darf“ (the window's May; orchestrator dfaec89c): the line hands the model its server rights once,
 // and the part that shows the appended text names them there instead of repeating the line, so a reader of the Fassung reads them once too
 const RECHTE_VERWEIS = "Plus the line of its server rights, as it stands under May.";
+// the status line's own row in the Fassung: Fleet's command, what it keeps, and the status line the seat shows after it (verketteteStatuszeile,
+// the same reading the script does at every redraw: local, project, user settings). `ordner` null = a new start whose folder is not known yet.
+function statuszeileText(ordner: string | null, hooksAus: boolean, tilde: (pfad: string) => string): string {
+  const danach = verketteteStatuszeile(ordner, claudeConfigDir(), `${import.meta.dir}/server/kosten-zeile.ts`);
+  return [`statusLine: ${tilde(KOSTEN_STATUSZEILE.statusLine.command)}`,
+    "Fleet merkt daraus, was diese Sitzung bisher kostet (cost.total_cost_usd, API-Preis, Helfer eingeschlossen), in seinem State-Ordner: nur Betrag und Sitzungs-Id.",
+    `Danach zeigt der Pane die Statuszeile, die er ohne Fleet bekäme: ${danach ? tilde(danach) : ordner ? "keine" : "die aus den Einstellungen seines Ordners, sonst keine"}.`,
+    ...(hooksAus ? ["Hooks sind weggelassen (disableAllHooks): Claude Code zeigt dann keine Statuszeile, und Fleet liest keine Kosten."] : [])].join("\n");
+}
+// ...and in its own setup: Fleet puts no status line on the line, the seat shows its own, and Fleet reads no cost while it runs
+function statuszeileEigenText(ordner: string | null, hooksAus: boolean, tilde: (pfad: string) => string): string {
+  const eigene = hooksAus ? null : verketteteStatuszeile(ordner, claudeConfigDir(), `${import.meta.dir}/server/kosten-zeile.ts`);
+  return ["Keine von Fleet: ein Sitz im eigenen Setup startet wie claude von Hand, ohne Fleets Statuszeile.",
+    hooksAus ? "Hooks sind weggelassen (disableAllHooks): Claude Code zeigt dann auch keine Statuszeile."
+      : `Der Pane zeigt die Statuszeile seiner Einstellungen: ${eigene ? tilde(eigene) : ordner ? "keine" : "die aus den Einstellungen seines Ordners, sonst keine"}.`,
+    "Darum liest Fleet keine Kosten, solange er läuft."].join("\n");
+}
 function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | null,
   mcp: { readonly browserMcp: boolean; readonly packMcp: readonly ContextPackMcpServer[] }, bau = false, fleetRepo = false,
   gewaehlt: readonly string[] = [], permissionMode: PermissionModeWahl | null = null, weglassen: Weglassen | null = null,
@@ -24198,12 +24225,17 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
       textAbschnitt("einstellungen", "--settings der Zeile", JSON.stringify({ ...(excludes.length ? { claudeMdExcludes: excludes } : {}),
         ...mitWeglassen(mitKlassifizierer({ ...(umgebung ? { autoMode: { environment: AUTOMODE_ENVIRONMENT } } : {}), ...rechteSettings(rechte),
           ...sitzRechte(rechte, aspects.settings.permissions?.deny) }, klassifizierer), weg) }), false),
+      // no Fleet status line here (agentCmd): the row says so, and that the seat shows the one of its own settings
+      textAbschnitt("statuszeile", "server.ts#agentCmd · server/statuszeile-lesen.ts", statuszeileEigenText(ordner, weg.settings.disableAllHooks === true, tilde), false),
       ...eigeneKlAbschnitt,
       textAbschnitt("mcp", "server.ts#claudeMcpFlags (das strikte Flag und die Server der Packs)",
         `--strict-mcp-config ${flags.strict ? "ja" : "nein"}\n${flags.config ?? MCP_CONFIG_KEINE}`, false),
     ],
     };
   }
+  // FLEETS STATUSZEILE (KOSTEN_STATUSZEILE) als eigene Zeile: was sie merkt, und welche Statuszeile der Sitz danach zeigt, wie kosten-zeile.ts sie findet
+  const statuszeileAbschnitt = textAbschnitt("statuszeile", "server/kosten-zeile.ts · server/sitz-kosten.ts#kostenStatuszeile",
+    statuszeileText(ordner, weg.settings.disableAllHooks === true, tilde), false);
   const cut = sessionListCut(listRole === "generic" ? "main" : listRole);
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
   // the auto-mode sentence as agentCmd sets it: the line's mode, with or without a list cut (Mängel 144)
@@ -24223,7 +24255,9 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
         undefined, undefined, werkzeugSchemaSatz(toolsWahl ?? startTools(listRole, bau), werkzeugSchemas()) ?? undefined),
       textAbschnitt("einstellungen", "--settings der Zeile (Vorlage ohne Adressen)", JSON.stringify({
         ...(excludes.length ? { claudeMdExcludes: excludes } : {}), ...mitWeglassen(mitKlassifizierer({ skillOverrides: cut?.skillOverrides ?? {},
-        autoMode: { environment: AUTOMODE_ENVIRONMENT }, ...rechteSettings(rechte), ...sitzRechte(rechte, aspects.settings.permissions?.deny) }, klassifizierer), weg) }), false),
+        autoMode: { environment: AUTOMODE_ENVIRONMENT }, ...rechteSettings(rechte), ...sitzRechte(rechte, aspects.settings.permissions?.deny) }, klassifizierer), weg),
+        ...KOSTEN_STATUSZEILE }), false),
+      statuszeileAbschnitt,
       ...eigeneKlAbschnitt,
       textAbschnitt("mcp", "server.ts#claudeMcpFlags (das strikte Flag und die Server der Packs)",
         `--strict-mcp-config ${flags.strict ? "ja" : "nein"}\n${flags.config ?? MCP_CONFIG_KEINE}`, false),
@@ -52743,6 +52777,47 @@ function contextReading(s: Slot): { ctx: ContextFill | null; apiError: ApiErrorL
   return { ctx: { usedTokens, windowTokens, pct: Math.round((usedTokens / windowTokens) * 1000) / 10 }, apiError, permissionMode };
 }
 
+// WHAT A CLAUDE SEAT HAS COST SO FAR (server/sitz-kosten.ts): its conversation's runs from the cost-state lines Claude Code writes when a
+// process ends, the running process from Fleet's status line (KOSTEN_STATUSZEILE), and the seat's predecessors on this line the same way.
+// API prices, helpers included. Of the transcript only cost-state lines are parsed, each file read whole once and then only what grew.
+const costStateLeser = new CostStateLeser();
+const KOSTEN_LINIE_MS = 60_000;
+const kostenLinieCache = new Map<number, { key: string; at: number; usd: number; sessions: number }>();
+function sitzungsKostenVon(cwd: string, sessionId: string, file: string | null = null, beendet = false): { usd: number; runs: number } | null {
+  const datei = file ?? CLAUDE_HARNESS.context?.file({ cwd, sessionId }) ?? null;
+  const laeufe = datei ? costStateLeser.lies(datei, sessionId) : null;
+  return sitzungsKosten(laeufe ?? new Map(), liesLebend(KOSTEN_ORDNER, sessionId), beendet);
+}
+// the predecessors' sum, at most once a minute per slot: they have ended, so their number moves only when a new one joins the line
+function kostenDerVorgaenger(s: Slot, now: number): { usd: number; sessions: number } | null {
+  const occupant = `${s.openedAt}\0${s.sessionId}`;
+  const hit = kostenLinieCache.get(s.id);
+  if (hit && hit.key === occupant && now - hit.at < KOSTEN_LINIE_MS) return hit.sessions ? { usd: hit.usd, sessions: hit.sessions } : null;
+  const past = successionLine(s).past.flatMap((p) => p.who ? [p.who] : []).filter((w) => w.sessionId !== s.sessionId);
+  const key = occupant;
+  let usd = 0, sessions = 0;
+  for (const w of past) {
+    const k = sitzungsKostenVon(w.cwd, w.sessionId, null, true);
+    if (k) { usd += k.usd; sessions++; }
+  }
+  kostenLinieCache.set(s.id, { key, at: now, usd, sessions });
+  return sessions ? { usd, sessions } : null;
+}
+function kostenReading(s: Slot, now = Date.now()): { cost: SitzKosten | null; unknown: string | null } {
+  if (harnessOf(s.harness) !== CLAUDE_HARNESS) return { cost: null, unknown: KOSTEN_UNBEKANNT.harness };
+  if (!s.cwd || !s.sessionId) return { cost: null, unknown: KOSTEN_UNBEKANNT.ohneSitzung };
+  // the running process has no cost-state line yet: without the status line's number the earlier runs alone would undercount, so none
+  if (!liesLebend(KOSTEN_ORDNER, s.sessionId))
+    return { cost: null, unknown: s.spawn?.eigen && s.spawn.openedAt === s.openedAt ? KOSTEN_UNBEKANNT.eigenesSetup
+      : s.weglassen?.hooks ? KOSTEN_UNBEKANNT.hooksAus : KOSTEN_UNBEKANNT.nochKeine };
+  const identity = `${CLAUDE_HARNESS.id}\0${s.cwd}\0${s.sessionId}`;
+  const known = ctxFiles.get(s.id);
+  const jetzt = sitzungsKostenVon(s.cwd, s.sessionId, known?.identity === identity ? known.file : null);
+  if (!jetzt) return { cost: null, unknown: KOSTEN_UNBEKANNT.nochKeine };
+  const vor = kostenDerVorgaenger(s, now);
+  return { cost: { usd: jetzt.usd, lineUsd: vor ? jetzt.usd + vor.usd : null, lineSessions: vor ? vor.sessions + 1 : null }, unknown: null };
+}
+
 // `refresh: false` when the caller has just run contextReading(s) itself (the sessions poll): one tail read per slot
 function deliveryCacheReading(s: Slot, refresh = true): DeliveryCacheFact {
   const h = harnessOf(s.harness);
@@ -57642,6 +57717,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             // its null is an ANSWER — "Fleet cannot tell" — distinct from an empty context. Cached against the
             // file's identity; the separately armed tickMigrate reads the SAME function.
             ctx: reading.ctx,
+            // what this session cost so far at API prices, helpers included (kostenReading); on an occupied row a null carries its reason
+            ...(() => { if (!s.cwd) return {}; const k = kostenReading(s, pollNow); return k.cost ? { cost: k.cost } : { cost: null, costUnknown: k.unknown }; })(),
             // a claude session parked on an API-error round (apiStallFact). OMITTED when null, the
             // `stalled` rule: absent and null say the same sentence ("not known to be stuck on the
             // API"), and an untroubled fleet pays nothing for it on this 2 s poll.

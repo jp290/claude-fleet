@@ -1589,17 +1589,21 @@ export default function (pi) {
   // settings.json in its agent home. That is a sandbox allow-literal for a directory pi creates, not a setting Fleet writes. The exception
   // is this module and this name only: any other mention of settings.json there, or the same name anywhere else, still fails the pin.
   const SANDBOX_LOCK_FILE = "server/pi-zai-fence.ts";
+  // ...and the status line a seat would get without Fleet (server/statuszeile-lesen.ts): read for Fleet's status line, which runs it after
+  // keeping the seat's cost (server/kosten-zeile.ts), and for the Fassung. It imports fs readers only and calls no write, as the readers above.
+  const STATUSZEILE_READER = "server/statuszeile-lesen.ts";
   const naming = (file: string, line: string): boolean => /settings\.json|enabledPlugins/.test(file === SANDBOX_LOCK_FILE ? line.replaceAll("settings.json.lock", "") : line);
-  const runtimeNaming = serverU.files.filter((f) => !f.file.endsWith(".test.ts") && f.file !== SETTINGS_READER && f.file !== KLASSIFIZIERER_READER && f.file !== LINE_BUILDER)
+  const runtimeNaming = serverU.files.filter((f) => !f.file.endsWith(".test.ts") && f.file !== SETTINGS_READER && f.file !== KLASSIFIZIERER_READER && f.file !== STATUSZEILE_READER && f.file !== LINE_BUILDER)
     .flatMap((f) => f.text.split("\n").filter((l) => !l.trim().startsWith("//") && naming(f.file, l))
       .map((l) => `${f.file}: ${l.trim().slice(0, 80)}`));
-  const reader = serverU.module(SETTINGS_READER), klReader = serverU.module(KLASSIFIZIERER_READER);
+  const reader = serverU.module(SETTINGS_READER), klReader = serverU.module(KLASSIFIZIERER_READER), szReader = serverU.module(STATUSZEILE_READER);
   const fsOf = (mod: string): string[] => [...mod.matchAll(/^import \{([^}]*)\} from "node:fs(?:\/promises)?";/gm)]
     .flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
   const readerFs = fsOf(reader), klReaderFs = fsOf(klReader);
   const WRITE_CALL = /\b(write\w*|append\w*|rename\w*|copyFile\w*|unlink\w*|rm\w*|mkdir\w*|truncate\w*|symlink\w*|createWriteStream|Bun\.write|spawn\w*|child_process)\b/;
   const readerWrites = reader.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
   const klReaderWrites = klReader.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
+  const szReaderFs = fsOf(szReader), szReaderWrites = szReader.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
   const builder = serverU.module(LINE_BUILDER);
   const builderFs = builder.split("\n").filter((l) => /from "(node:)?fs(\/promises)?"|require\(|import\(/.test(l));
   const builderWrites = builder.split("\n").filter((l) => !l.trim().startsWith("//") && WRITE_CALL.test(l));
@@ -1611,6 +1615,9 @@ export default function (pi) {
   pin("Fleet writes no global plugin settings: the classifier reader imports only fs readers and calls no write",
     klReader !== "" && klReaderFs.every((n) => FS_READERS.has(n)) && klReaderWrites.length === 0,
     JSON.stringify({ fs: klReaderFs, writes: klReaderWrites.map((l) => l.trim().slice(0, 80)) }));
+  pin("Fleet writes no global plugin settings: the status-line reader imports only fs readers and calls no write",
+    szReader !== "" && szReaderFs.every((n) => FS_READERS.has(n)) && szReaderWrites.length === 0,
+    JSON.stringify({ fs: szReaderFs, writes: szReaderWrites.map((l) => l.trim().slice(0, 80)) }));
   pin("Fleet writes no global plugin settings: the start-line builder imports no fs and calls no write",
     builder !== "" && builderFs.length === 0 && builderWrites.length === 0,
     JSON.stringify({ fs: builderFs.map((l) => l.trim().slice(0, 80)), writes: builderWrites.map((l) => l.trim().slice(0, 80)) }));

@@ -59,6 +59,8 @@ export interface LageFakten {
   cache: { at: number | null; warm: boolean };
   /** agentInfo, die Probe des Git-Ticks: lebt hinter dem Pane ein Agent; null = der Tick hat diesen Platz noch nicht geprüft */
   agent: string | null;
+  /** server.ts#kostenReading: was die Sitzung bisher kostet (API-Preis, Helfer eingeschlossen); ohne Zahl der Grund. Ohne Angabe: nicht gelesen */
+  kosten?: { cost: { usd: number; lineUsd: number | null; lineSessions: number | null } | null; unknown: string | null };
 }
 /** Der Branch eines Sitzes aus dem, was der Git-Tick schon hält (server.ts#lageZweig: Name und Kopf aus `git status` des Ticks), und der letzte
  *  Merge-Check aus dem Ledger; `why` nennt den Grund für einen Kopf oder Check, den Fleet nicht weiß. Oder der Grund, warum es keinen Branch gibt. */
@@ -124,6 +126,7 @@ export interface LageZeile {
   openedBy?: { slot: number; live: boolean } | null;
   waits?: Wartet[];
   ctxPct?: number | null; cacheWarm?: boolean | null; agent?: string | null;
+  cost?: { usd: number; lineUsd: number | null; lineSessions: number | null } | null;
   idleMs?: number | null; branch?: { name: string; head: string | null; check: { state: string; at: number | null } | null } | null;
   unknown?: Record<string, string>;
 }
@@ -152,6 +155,7 @@ export function lagebildQuellen(bootAt: number, gitAt: number | null = null, now
     cacheWarm: "the newest model call in that transcript tail and its tier's lifetime (server.ts#deliveryCacheState), as the program view's cacheWarm",
     idleMs: "Slot.lastOutput, the pane-output tick; only for a seat whose opener's right you hold",
     branch: `the git tick (server.ts#tickGit, every 10 s; ${zeit(gitAt, now)}): the branch checked out in the seat's folder and its head, read for this occupant; head and check only while the tick is fresh (its last run at most two ticks old); check = the board's rule (server/branches.ts#checkAusLedger, as GET /api/branches): running while a check runs for this tip, else the newest row for the branch in the repo's merge-check ledger (merge-checks.jsonl, read at most once per tick), stale when it checked another tip or another base — the base as the board's chargeBase: the last land's tip, else the branch's own base, else the repository's integration branch (repoBases, else the branch of its primary checkout, read at most once per tick); null with the reason for a branch outside Fleet's branch book or where no integration branch can be named; only for your own seat and a seat whose opener's right you hold`,
+    cost: "what the seat's conversation cost so far at API prices (not the subscription), its helpers (subagents) included, in US dollars: the running process from Fleet's status line on the claude line (server/kosten-zeile.ts, Claude Code's cost.total_cost_usd), earlier runs of the same conversation from the cost-state line Claude Code writes when a process ends (one per run, summed); lineUsd adds the seat's predecessors on this line the same way, lineSessions counts the sessions in it (null without a predecessor that has a number); null with unknown.cost saying why (another harness, or none yet)",
     agent: "the git tick's probe whether an agent runs behind the pane (agentInfo: alive, no-agent, no-pane, unprobed), as the board's agent",
   };
 }
@@ -209,9 +213,11 @@ export function lebendeZeile(f: LageFakten, relation: Relation, e: { alle: reado
   if (f.ctxPct === null) unknown.ctxPct = UNBEKANNT.ctx;
   if (f.cache.at === null) unknown.cacheWarm = UNBEKANNT.cache;
   if (f.agent === null) unknown.agent = UNBEKANNT.agent;
+  if (f.kosten && !f.kosten.cost && f.kosten.unknown) unknown.cost = f.kosten.unknown;
   const zeile: LageZeile = { slot: f.slot, relation, name: f.name, role: f.role ? { ...f.role } : null, purpose: f.purpose,
     harness: f.harness, model: f.model, effort: f.effort, state, since, openedBy, waits,
-    ctxPct: f.ctxPct, cacheWarm: f.cache.at === null ? null : f.cache.warm, agent: f.agent };
+    ctxPct: f.ctxPct, cacheWarm: f.cache.at === null ? null : f.cache.warm, agent: f.agent,
+    ...(f.kosten ? { cost: f.kosten.cost ? { ...f.kosten.cost } : null } : {}) };
   if (e.naeher) {
     zeile.idleMs = f.lastOutput > 0 ? Math.max(0, e.now - f.lastOutput) : null;
     if (zeile.idleMs === null) unknown.idleMs = UNBEKANNT.idle;
@@ -236,10 +242,10 @@ export function ownerZeile(f: LageFakten): LageZeile {
 // eine Zeile der Konstellation, für die Fleet keine lebenden Tatsachen hat: beendet, oder eine Position ohne Sitz
 function ohneLeben(s: SichtSitz, relation: Relation): LageZeile {
   const grund = s.state === "ended" ? UNBEKANNT.endedLive : UNBEKANNT.notStarted;
-  const unknown: Record<string, string> = { openedBy: grund, waits: grund, ctxPct: grund, cacheWarm: grund };
+  const unknown: Record<string, string> = { openedBy: grund, waits: grund, ctxPct: grund, cacheWarm: grund, cost: grund };
   if (s.state === "ended") unknown.since = UNBEKANNT.endedSince;
   return { slot: s.slot, relation, name: s.name, role: s.role ? { ...s.role } : null, purpose: s.purpose, harness: s.harness, model: s.model, effort: s.effort,
-    state: s.state === "live" ? "ended" : s.state, since: null, openedBy: null, waits: [], ctxPct: null, cacheWarm: null, unknown };
+    state: s.state === "live" ? "ended" : s.state, since: null, openedBy: null, waits: [], ctxPct: null, cacheWarm: null, cost: null, unknown };
 }
 
 const ERSTE_RELATION: readonly Relation[] = ["opener", "child", "sibling", "position"];

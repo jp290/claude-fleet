@@ -28,7 +28,8 @@ const proc = Bun.spawn([process.execPath, "--no-env-file", "-e", withOut], { cwd
 const code = await Promise.race([proc.exited, Bun.sleep(90_000).then(() => { proc.kill("SIGKILL"); return -1; })]);
 const stderr = await new Response(proc.stderr).text();
 if (code !== 0) { console.error(stderr.slice(-2000)); rmSync(dir, { recursive: true, force: true }); process.exit(1); }
-const after = JSON.parse(readFileSync(out, "utf8").replaceAll(ROOT, "<checkout>").replaceAll(home, "<home>"));
+const after = JSON.parse(readFileSync(out, "utf8").replaceAll(ROOT, "<checkout>").replaceAll(home, "<home>")
+  .replaceAll(state, "<state>").replaceAll(process.execPath, "<bun>"));
 writeFileSync(join(ROOT, "server/fassung-spawn-bytes-uebrige.json"), JSON.stringify(after, null, 2) + "\n");
 console.log("fixture written; freeBrief head:", (after as { freeBrief: string }).freeBrief.split("\n")[0]);
 rmSync(dir, { recursive: true, force: true });

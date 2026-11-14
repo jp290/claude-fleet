@@ -231,6 +231,7 @@ import { audit, AUDIT_FILE, auditActorScope, withAuditActor } from "./server/aud
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
+import { plattenHueterTick } from "./server/platten-hueter";
 import { verketteteStatuszeile } from "./server/statuszeile-lesen";
 import { CostStateLeser, KOSTEN_UNBEKANNT, kostenOrdner, kostenStatuszeile, liesLebend, sitzungsKosten, type SitzKosten } from "./server/sitz-kosten";
 import { TRANSKRIPT_JOURNAL, openTranscriptJournal } from "./server/transkript-gesehen";
@@ -52117,6 +52118,31 @@ for (const [role, selection] of Object.entries(WORKER_MODELS)) {
     console.warn(`[fleet] WORKER MODEL ${role} model=${selection.model}: ${warning}`);
 }
 console.log(`[fleet] card extractor ${CARD_ON ? `armed: FLEET_CARD_MS=${CARD_TICK_MS} model=${CARD_MODEL}` : "off (FLEET_CARD_MS unset or 0) — no tick registered"}`);
+// THE DISK KEEPERS' TICK (step 11, second cut, server/platten-hueter.ts): transcripts of a gone worktree
+// untouched for 30 days and Chrome's leftover app clones go, each one line in platten-hueter.reap.jsonl.
+// The live slots and the ended (resumable) lines are the seats it must not touch. The run is a child
+// process with a time limit, so a long or hung one never holds this loop or the next tick. Where it is
+// armed: plattenHueterTick.
+const PLATTEN_HUETER_MS = plattenHueterTick({ env: process.env, sock: SOCK, platform: process.platform });
+let plattenHueterRunning = false;
+function tickPlattenHueter(): void {
+  if (plattenHueterRunning) return;
+  try {
+    const seats = [...slots.filter((s) => s.cwd).map((s) => ({ cwd: s.cwd, sessionId: s.sessionId })),
+      ...endeteLinien.map((l) => ({ cwd: l.cwd, sessionId: l.sessionId }))];
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/server/platten-hueter.ts`, "tick", "--log", `${STATE_DIR}/platten-hueter.reap.jsonl`],
+      { stdin: new Blob([JSON.stringify(seats)]), stdout: "pipe", stderr: "pipe", timeout: 30 * 60_000 });
+    plattenHueterRunning = true;
+    void (async () => {
+      const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      const code = await child.exited;
+      for (const line of out.split("\n")) if (line.trim()) console.log(line);
+      if (code !== 0 && code !== 3) logError("plattenHueter", new Error(`exit ${code}: ${err.trim().slice(-500)}`));
+    })().catch((e: unknown) => logError("plattenHueter", e)).finally(() => { plattenHueterRunning = false; });
+  } catch (e) { plattenHueterRunning = false; logError("plattenHueter", e); }
+}
+if (PLATTEN_HUETER_MS > 0) { setTimeout(tickPlattenHueter, 10 * 60_000); setInterval(tickPlattenHueter, PLATTEN_HUETER_MS); }
+console.log(`[fleet] disk keepers ${PLATTEN_HUETER_MS > 0 ? `armed: every ${Math.round(PLATTEN_HUETER_MS / 60_000)} min, first in 10 min` : "off (not the production server on macOS, or FLEET_PLATTEN_HUETER_MS=0) — no tick registered"}`);
 setInterval(() => {
   void tickHarvest().catch((e: unknown) => logError("tickHarvest", e));
   void tickVariantCompare().catch((e: unknown) => logError("tickVariantCompare", e));

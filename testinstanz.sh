@@ -1013,6 +1013,16 @@ reap)
       TI_REAPED=$((TI_REAPED + 1))
     fi
   done
+  # STEP 11, SECOND CUT, RULE 1 (server/platten-hueter.ts): the Claude Code transcripts of seats that ran in
+  # an instance under this root go once that instance is gone — this pass's and those an earlier reap or
+  # down retired — one line each in reap.jsonl; a folder's notebooks stay. Before the summary, so that
+  # stays this command's last line.
+  if command -v bun >/dev/null 2>&1 && [ -f "$SRC/server/platten-hueter.ts" ]; then
+    bun "$SRC/server/platten-hueter.ts" testinstanz --root "$TI_ROOT" --log "$TI_ROOT/reap.jsonl" ${TI_DRY:+--dry-run} 2>&1 \
+      || echo "[platten-hueter transcript-testinstanz] FAILED — exit $?"
+  else
+    echo "[platten-hueter transcript-testinstanz] UNMEASURED — no bun or no server/platten-hueter.ts beside $0"
+  fi
   echo "[testinstanz-reap] ${TI_REAPED} expired reaped · ${TI_HELD} refused (open connection) · ${TI_OPEN} not yet expired · ${TI_OLD} without usable expiresAt (listed, never touched) · root $TI_ROOT"
   ;;
 *)

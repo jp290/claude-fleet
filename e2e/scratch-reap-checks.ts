@@ -282,7 +282,7 @@ time.sleep(120)
     `script=${existsSync(tiScript)} tick=${existsSync(tick)} tmux=${tmuxUp.status}${tmuxUp.stderr ? ` ${tmuxUp.stderr.trim()}` : ""} fullPort=${fullPort} heldPort=${heldPort} heldSeen=${heldSeen}`);
 
   const t = spawnSync(tick, [SCR], { encoding: "utf8",
-    env: { ...process.env, FLEET_TI_ROOT: TIFIX, TMUX_TMPDIR: TSOCK, FLEET_E2E_SCRATCH_RETENTION_H: "48" } });
+    env: { ...process.env, FLEET_TI_ROOT: TIFIX, TMUX_TMPDIR: TSOCK, FLEET_E2E_SCRATCH_RETENTION_H: "48", FLEET_CLAUDE_PROJECTS_DIR: `${FIXROOT}/claude-projects` } });
   const tickOut = `${t.stdout ?? ""}${t.stderr ?? ""}`;
   const tiLines = tickOut.split("\n").filter((l) => l.startsWith("[testinstanz-reap]")).join(" | ");
   const exited = (c: ReturnType<typeof spawn>) => Promise.race([
@@ -306,7 +306,7 @@ time.sleep(120)
     !readFileSync(tick, "utf8").split("\n").some((l) => !/^\s*#/.test(l) && l.includes("fleet-testinstanz-")),
     "a `fleet-testinstanz-*` glob in scratch-reap.sh is a second answer to where instances live");
   const forced = spawnSync(tiScript, ["reap", "--force"], { encoding: "utf8",
-    env: { ...process.env, FLEET_TI_ROOT: TIFIX, TMUX_TMPDIR: TSOCK } });
+    env: { ...process.env, FLEET_TI_ROOT: TIFIX, TMUX_TMPDIR: TSOCK, FLEET_CLAUDE_PROJECTS_DIR: `${FIXROOT}/claude-projects` } });
   await exited(heldListener);
   check("host-hygiene §e13 reap --force retires the held instance anyway — the refusal is a question, not a wall",
     forced.status === 0 && !existsSync(TI_HELD) && (!hasLsof || gone(heldListener)),

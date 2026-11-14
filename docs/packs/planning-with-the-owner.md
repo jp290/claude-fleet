@@ -48,8 +48,8 @@ reads code and live state, runs helpers, and hands the orchestrator a plan she c
 
 ## Use the system you are analysing
 
-- **Helpers as seats where it matters.** Pane subagents win on cost and breadth; a Fleet seat wins for another model,
-  other rights, an independent check or anything that must outlive you. A planning seat that runs a dozen helpers
+- **Helpers as seats where it matters.** Pane subagents win on cost and breadth; a Fleet seat wins for another provider,
+  other rights, another machine or anything that must outlive you. A planning seat that runs a dozen helpers
   outside Fleet's constellation shows `GET /api/self/constellation` empty, and the owner notices: it is the very
   dynamic such a plan tends to describe. Decide per round and say which you chose.
 - **Give your successor what you lacked** (`POST /api/self/einrichten` with the packs you had to go find) and give

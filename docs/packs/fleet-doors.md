@@ -133,7 +133,7 @@ carries is the owner's to grant to one seat.
 - **Tell a seat you opened to retire when its work is done.** It ends itself with `POST /api/self/retire`; until
   then it counts against your cap of live seats.
 
-## Opening a second seat (a checker)
+## Opening a second seat
 
 - **Open a seat through a door, never by launching an agent yourself:** it would escape your cap, "never wider than
   you" and the mailbox line. There are two doors, by where the seat works.
@@ -149,10 +149,10 @@ carries is the owner's to grant to one seat.
   its bundle and start text. Under a fence it is never wider than you in harness, fence and permission mode; in
   every case never wider in rights.
 - **On a board branch of your own git repo:**
-  1. `POST /api/self/branches {"name": "Checker"}` creates the board branch (repo defaults to your folder; `branch`
-     and `base` are optional). It answers `201` with `branch` (a fresh `Checker` usually gets `branch/checker`; a
+  1. `POST /api/self/branches {"name": "Partner"}` creates the board branch (repo defaults to your folder; `branch`
+     and `base` are optional). It answers `201` with `branch` (a fresh `Partner` usually gets `branch/partner`; a
      name already taken gets a suffix), `path` and `name`. The branch's Board-Name becomes the child's label.
-  2. `POST /api/self/branches/open {"branch": "branch/checker", "goal": "Check <what> against <where>."}` opens a
+  2. `POST /api/self/branches/open {"branch": "branch/partner", "goal": "<what> by <when>, back to <where>."}` opens a
      free session in that branch's worktree. It answers `200` with the child's `slot`, `openedAt` and `cwd`. `fresh`
      starts a new conversation instead of continuing the worktree's newest one, and `subagents` names its subagents
      as at the folder door; a branch that already has a session answers `409` with that slot. Both branch doors

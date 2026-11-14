@@ -43,7 +43,7 @@ describe("das Menü, der Standard agent und der Super FleetBot", () => {
     const agent = ok(imp).agent as { id: string; ziel?: string; agentMd: { titel: string; text: string } };
     expect(agent.agentMd.titel).toBe("Standard agent");
     expect(agent.agentMd.text.startsWith("You are the person's agent in Fleet, a general one: they can ask you for anything.")).toBe(true);
-    expect(agent.agentMd.text.endsWith("another model, other rights or more breadth.")).toBe(true);
+    expect(agent.agentMd.text.endsWith("an independent check is a fresh subagent.")).toBe(true);
     expect(agent.ziel).toBeUndefined();
     const [offen] = await life(f, [post("/api/slots/1/open", { cwd: ordner(f, "std"), agent: agent.id })]);
     ok(offen);

@@ -52,7 +52,8 @@ owner's word.
   default environment: that is the live server's port, tmux socket and `fleet.json`. Test with
   `./e2e-isolated.sh` or a test instance.
 - **The full e2e suite** never runs beside the live sessions. It runs on a helper.
-- **Nothing public from a seat.** No push to any remote; the owner publishes. Tracked files carry no real
+- **Nothing public from a seat.** A seat pushes only its own branches to the owner's internal hub; no push to
+  `origin` or any other public remote, the owner publishes. Tracked files carry no real
   hostnames, addresses, account names or tokens. Those live in the local binding.
 - **Destructive acts.** Prefer the reversible way. Before a force-push, a `git reset --hard` or dropping a table,
   ask. Never edit anything in `node_modules/`.

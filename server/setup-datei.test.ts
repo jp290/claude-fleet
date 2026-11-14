@@ -651,7 +651,7 @@ If you have no goal yet, ask for it in one question. Before you change anything,
 If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
 
 Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.`,
-    checker: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. You look again after every fix until you find nothing.
+    checker: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.`,
     researcher: `You find out what is true and report it with where you found it. You change nothing.

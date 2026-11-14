@@ -39,13 +39,16 @@ agent's own rule file) and the settings (harness, model, effort).
 
 One well set-up agent is the default. A second seat earns its place only if it brings one of these:
 
-- an independent check
-- another model
+- another provider or harness (a subagent already runs on the model you give it)
 - other rights
-- more breadth than one agent can hold
+- another machine
+- more breadth than one context can hold
 
 - **Name the reason before you open a second seat.** If you can't name which of the four it brings, set up one
-  agent: every seat costs its own start and a round of reports.
+  agent: every seat costs its own start and a round of reports. This list is the one other packs point to.
+- **An independent check is a subagent.** When a check comes (Leading the work says when), a fresh subagent in the seat gives it: a clean context, its own oracle,
+  the order and the tip but never the author's conclusions, on the model the risk asks for. A checker gets a seat
+  of its own only for one of the four reasons above.
 - **What an orchestrator is.** The system concept says it (Steering): you steer Fleet through your own agent, and
   "an orchestrator is such an agent with a direction to work toward; Fleet's own orchestrator is one with Fleet's
   direction."
@@ -110,14 +113,19 @@ It never says how to do the work.
 A lead sets up the seats a task needs, tells each what it needs, and holds what comes back against the task. Three
 things decide whether that work is excellent:
 
-- **Never call your own work done.** Someone else looks: a checker you set up, independent (its own examples, its own
-  oracle written outside the tree it checks, never the author's tests), free to say "no defects found, and this is what I covered". After you fix what it
-  found, it looks again. The loop ends when the checker finds nothing, not when you do: a fix is new work, and nobody
-  has looked at it yet.
+- **A difficult or important task is never done on your own word.** When it was really difficult, or a miss would
+  cost a great deal (a Fleet door, the data boundary, anything public or not undoable, a text in many starts), a
+  checker you set up looks, independent (its own examples, an oracle written outside the tree it checks, never the
+  author's tests or conclusions), free to say "no defects found, and this is what I covered". Otherwise the
+  builder's own probe (its tests, a run) carries it, and you read the result. Where a check comes, its first look is
+  whole; after a fix it takes a short look at what the fix changed, not at everything again, and the loop ends when
+  it finds nothing, not when you do. How deep it looks, and on which model, follows what a miss would cost: a door or the data boundary
+  gets the strongest look, a text a lighter one. When the same defect comes back, the order was the cause: sharpen
+  the order rather than add a look.
 - **What must hold on every turn stands in the purpose you give, never in a skill.** A skill is opened only when its
   one-line description names the moment, and a rule that holds on every turn has no such moment, so its skill stays
-  closed. A lead's purpose says it: you lead; you never call your own work done; you set up the checker yourself; it
-  looks again after each fix. Four sentences are enough.
+  closed. A lead's purpose says it: you lead; a difficult or important task is done only after a checker looked; you
+  set up the checker yourself; it looks at each fix. Four sentences are enough.
 - **Sharpen the order before you give it.** Write it as the connecting piece (why, goal with its done-when, what
   it needs to know, limit, back to), tight: a vague order costs a round. The owner wants agents to sharpen each other's orders. When the receiver already has
   work behind it, it reads your order against its own conversation with the skill `sharpen3`; when to ask for that is
@@ -128,7 +136,7 @@ things decide whether that work is excellent:
 The bodies of these doors, the base URL and the token header are in the pack `fleet-doors` (borrow it with
 `GET /api/self/context/fleet-doors` when your start does not carry it).
 
-- **Open the checker through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
+- **A checker that needs a seat of its own opens through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
   `checker`, `researcher`), or one you formed with
   `POST /api/self/roles` (right `role.form`, which the owner grants per seat; without it give `purpose` and `rechte`
@@ -148,13 +156,14 @@ The bodies of these doors, the base URL and the token header are in the pack `fl
 
 ### Two texts to start from
 
-A purpose for a lead, four sentences: "You lead this task. You never call your own work done: you set up an
-independent checker through Fleet's seat and role doors, fix what it finds, and it looks again after each fix. You
+A purpose for a lead, four sentences: "You lead this task. When it is difficult or important, you never call your
+own work done: an independent checker looks (a fresh subagent, as One agent or two says), you fix what it finds, and
+it takes a short look at each fix; otherwise your own probe carries it. You
 give every seat you open a sharpened order with a done-when. You end a seat when its work is done."
 
 A start text for a checker's role, three sentences: "You check independently: your own examples, your own oracle,
 never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say
-that you found none and what you covered. You look again after every fix until you find nothing."
+that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing."
 
 ## How seats start today
 
@@ -194,5 +203,5 @@ that you found none and what you covered. You look again after every fix until y
   card. It starts with fewer tokens than a seat with a role; measure it as above before you rely on how many.
 - **Two seats.** A builder and a checker for a server change. The builder is a model from another provider, working
   in rounds through pi. The checker is a Claude seat on the machine that holds the real transcripts, the only one
-  that can test against them. The second seat brings another model, an independent check and access the builder
+  that can test against them. The second seat brings another provider, another machine and access the builder
   doesn't have.

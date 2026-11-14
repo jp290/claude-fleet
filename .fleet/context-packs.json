@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 15067,
+    "estimatedBytes": 16240,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -494,7 +494,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 5393,
+    "estimatedBytes": 5391,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -515,14 +515,14 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 15948,
+    "estimatedBytes": 16241,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
   },
   {
     "id": "leiten",
-    "useWhen": "When you lead a constellation: open builders and a checker, give checkable goals, judge reports.",
+    "useWhen": "When you lead a constellation: open builders, have their work checked, give checkable goals, judge reports.",
     "group": "leading",
     "reason": "Leads builders and a checker: goals they can check, reports it judges, what lands.",
     "scope": "repo-contract",
@@ -561,7 +561,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 5640,
+    "estimatedBytes": 5753,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -863,7 +863,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 2839,
+    "estimatedBytes": 2865,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1084,7 +1084,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 46891,
+    "estimatedBytes": 46884,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

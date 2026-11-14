@@ -38,7 +38,7 @@ describe("das Register: drei Momente, jeder trifft seinen Abschnitt", () => {
     const land = momentLieferung(register, { door: "POST /api/self/branches/land" }, "refusal", "claude", lies);
     const schwelle = momentLieferung(register, { event: "succession-threshold" }, "first", "claude", lies);
     expect([tuer?.pack, land?.pack, schwelle?.pack]).toEqual(["setting-up-agents", "running-fleet", "nachfolge-klug"]);
-    expect(tuer?.text).toContain("Never call your own work done");
+    expect(tuer?.text).toContain("never done on your own word");
     expect(land?.text).toContain("POST /api/self/branches/check");
     expect(schwelle?.text).toContain("Be done before 55 minutes");
     expect(schwelle?.text).toContain("Make durable first");
@@ -106,7 +106,7 @@ describe("die Antwort von POST /api/self/seats/open", () => {
       as(lead, post("/api/self/seats/open", { cwd: ordner("pruef"), goal: "Prüfe es." }))], env);
     expect([erste?.status, zweite?.status]).toEqual([200, 200]);
     expect(momentOf(erste)).toMatchObject({ pack: "setting-up-agents", section: "Leading the work", rest: "GET /api/self/context/setting-up-agents" });
-    expect(momentOf(erste)?.text).toContain("Never call your own work done");
+    expect(momentOf(erste)?.text).toContain("never done on your own word");
     expect(momentOf(zweite)).toBeUndefined();
     // die Owner-Tür öffnet ohne Öffnerin: kein Moment
     const [owner] = await life(f, [post("/api/slots/9/open", { cwd: ordner("owner") })], env);

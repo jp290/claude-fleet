@@ -476,7 +476,7 @@ If a seat opened you, your questions and your report go to it (\`me.reportsTo\` 
 
 Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.` },
   { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code", "security-review-of-doors"], rights: [],
-    text: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. You look again after every fix until you find nothing.
+    text: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.` },
   { id: "researcher", name: "Researcher", stufe: "lesen", modus: "auto", packs: ["working-in-few-calls", "researching-for-a-seat"], rights: [],

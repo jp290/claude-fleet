@@ -25,7 +25,7 @@ Ask in this order and take the first that fits.
    before it reads you (below), so write the order so it can be taken from the text alone.
 5. **Is it breadth you won't need again?** Many reads, one answer, nothing that must outlive you: a subagent through
    your harness's own agent tool, which hands you only the answer.
-6. **Otherwise open a seat,** when the work needs another model, an independent check, other rights, more time than
+6. **Otherwise open a seat,** when the work needs another provider, other rights, another machine, more time than
    your context holds, a change that must land (a builder on the branch the work belongs to), or a result that
    outlives you. If it needs none of these, do it yourself.
 
@@ -65,7 +65,7 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 | Request | Seat | What comes back |
 | --- | --- | --- |
 | a change that lands (code, a pack, a doc) | a builder on the branch the work belongs to (`POST /api/self/branches/open`; a new branch with `POST /api/self/branches` first; both only in the repository you sit in) | one final report: commits, the check, what was missing from its start |
-| "is this right?" about a change, a text or a plan | an independent checker, in a detached worktree or its own folder, changing no file | per point holds or fails, with the input that shows each defect, in a file; it looks again after each fix |
+| "is this right?" about a change, a text or a plan | an independent checker, changing no file: a fresh subagent, a seat only for a reason in setting-up-agents (One agent or two) | per point holds or fails, with the input that shows each defect, in a file; it looks again after each fix |
 | facts across many files, logs or transcripts | a researcher | findings with `file:line` and a closing line of what it did not verify |
 | a choice between options | a judge, with the facts in its brief | a verdict with its reasons |
 | a change to the system you all run on, or to its plan | the orchestrator, through the mailbox | it takes it into its plan, or says why not |
@@ -123,8 +123,11 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 
 - **A report is a claim until you have seen the line.** Before it reaches the owner, read the line or run the command
   behind each claim the result rests on, in one tool call.
-- **The checker says "done", not the builder.** Give the builder's fix back to the checker; the loop ends when the
-  checker finds nothing. When the same defect comes back, the brief is wrong: rewrite it.
+- **On a difficult or important task, the checker says "done", not the builder.** Which tasks those are is in
+  setting-up-agents (Leading the work); any other task carries on the builder's own probe, and you read its result.
+  Its first look is whole; give each fix back to it for a short look
+  at what the fix changed, and the loop ends when it finds nothing. When the same defect comes back, the brief was
+  the cause: rewrite it rather than add a look.
 - **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
 - **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end` for a seat you opened.
 - **Keep what was missing.** Each report ends with what was missing from its start. Put it into the next brief you

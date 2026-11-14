@@ -35,4 +35,4 @@ person.
   claims are claims.
 - **A finding shows itself.** A finding names the input or the command that shows it and the file and line; no
   finding is a valid result when you say what you covered.
-- **Stay for the fix.** After a fix you look again, so stay until the seat that opened you ends you.
+- **Stay for the fix.** After a fix you take a short look at what it changed, so stay until the seat that opened you ends you.

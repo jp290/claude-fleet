@@ -1,6 +1,6 @@
 # Leading builders
 
-Read this when you lead a constellation: you open builders and a checker, brief them, judge their reports and
+Read this when you lead a constellation: you open builders and have their work checked, brief them, judge their reports and
 decide what lands. It is the MAIN's role card (`server/rollenkarten.ts#MAIN_ROLE_CARD`) for a seat without a Program:
 the same work, done through the self doors instead of Program rows and lanes.
 
@@ -62,8 +62,9 @@ to your recipient when you act. The start brief of the seat you open shows the s
 
 - A report is a claim until you read the diff and the check's tail yourself. Accept, or return it with the reason
   and the one thing that would change your mind.
-- Building and judging stay apart: the builder doesn't judge its own work. For anything that matters, open the
-  checker on the builder's branch with the claim to check, and accept only on its finding.
+- Building and judging stay apart: the builder doesn't judge its own work. For anything that matters, have it checked
+  independently (a fresh subagent with the claim to check; a seat on the builder's branch only for a reason in
+  setting-up-agents, One agent or two), and accept only on its finding.
 - Visible work is accepted only after someone clicked it through in a test instance (`testinstanz-abnahme`).
 - A red check is the builder's to fix. The same red twice means the cut was wrong: re-cut the goal instead of a
   third round.

@@ -829,7 +829,7 @@ describe("der Brief sagt in Worten, was scharf ist und was als Nächstes kommt",
     expect(handoverLines(facts([], { pointer: "docs/stand-2026-10-17.md#weiter" })).at(-2))
       .toBe("What your predecessor intended and what comes next is in docs/stand-2026-10-17.md#weiter.");
     const carried = successionBriefText(STEPS, "Erst den Audit lesen.", facts([], { carry: true }));
-    expect(carried).toContain("What your predecessor would do first stands at the end of this brief.");
+    expect(carried).toContain("Your predecessor wrote no handover, only its first step, which stands at the end of this brief.");
     expect(carried.endsWith("\n\nThe first thing your predecessor would do next:\nErst den Audit lesen.")).toBe(true);
     expect(carried).not.toContain("did not write down");
   });

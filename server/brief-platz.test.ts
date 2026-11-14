@@ -113,12 +113,12 @@ describe("the appendix speaks the language of its brief", () => {
   const GERMAN = /Übergabe|Vorgängerin|AUSGELÖST|TRANSKRIPT|ZUSAMMENFASSUNG|DATENGRENZE|geschrieben|prüfe/;
   test("English by default: no German framing word in any variant, and the self door note is English too", () => {
     for (const a of variants(false)) expect(a.split("\n").filter((l) => !l.startsWith("=== ")).join("\n")).not.toMatch(GERMAN);
-    expect(selfStandingNote(1_000)).toBe("--- The handover text above is the standing handover your predecessor wrote at 1970-01-01T00:00:01.000Z (POST /api/self/handover) ---");
+    expect(selfStandingNote(1_000)).toBe("--- The handover text in this brief (under: What your predecessor intended) is the standing handover your predecessor wrote at 1970-01-01T00:00:01.000Z (POST /api/self/handover) ---");
   });
   test("German for the Orchestratorin: the same variants keep their German words", () => {
     for (const a of variants(true)) expect(a).toMatch(/AUSGELÖST/);
     expect(freshSuccessionAppendix(null, tailOf(), 5_000, "generic", null, "owner", undefined, true, true)).toContain(SUCCESSION_GRENZ_ZEILE_DE);
-    expect(selfStandingNote(1_000, true)).toContain("Der Übergabetext oben ist die stehende Übergabe deiner Vorgängerin");
+    expect(selfStandingNote(1_000, true)).toContain("Der Übergabetext in diesem Brief (unter: Was sie vorhatte) ist die stehende Übergabe deiner Vorgängerin");
   });
   test("kept home, no sentence points at a transcript rest below, in either language", () => {
     for (const de of [false, true]) for (const a of variants(de).filter((x) => x.includes(de ? SUCCESSION_GRENZ_ZEILE_DE : SUCCESSION_GRENZ_ZEILE)))

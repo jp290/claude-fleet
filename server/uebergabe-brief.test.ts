@@ -253,10 +253,11 @@ describe("Post in der Lücke zwischen Brief und Kill, das Fenster und die abgele
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 
-  // Punkt 2: die stehende Übergabe ist älter als die Post, die Post älter als das Fenster, und der Body nennt einen Kanal. Das Fenster ist für den Test auf 2 s gekürzt.
-  // Mutant: `standingAt` wieder `standing?.at` (null, sobald der Body einen Kanal nennt) → rot für `intent` und für `carry`.
+  // Punkt 2: die stehende Übergabe ist älter als die Post, die Post älter als das Fenster, und der Body trägt `intent` oder `carry`. Das Fenster ist für den Test auf 2 s gekürzt.
+  // Mutant: `standingAt` wieder `standing?.at` (null, sobald der Body einen Kanal nennt) → rot für `intent`. Mit `carry` ist die stehende Übergabe
+  // selbst der Kanal (Defekt 377), und der Test hält nur, dass sie der Bezug der Post bleibt; die Übergabe im Brief prüft der Test zu 377 unten.
   for (const [wie, body] of [["intent", { intent: "Nichts offen, neue Worte im Body" }], ["carry", { carry: "Nichts offen, ein Satz für die Nachfolgerin" }]] as const) {
-    test(`die stehende Übergabe bleibt der Bezug der Post, auch wenn der Body einen Kanal nennt (${wie}), und die Post außerhalb des Fensters hat ihre Zeile`, async () => {
+    test(`die stehende Übergabe bleibt der Bezug der Post, auch wenn der Body ${wie} trägt, und die Post außerhalb des Fensters hat ihre Zeile`, async () => {
       alsMarke(false);
       const f = fixture();
       const srv = await serve(f, { ...FAST, FLEET_TEST_BRIEF_MAIL_WINDOW_MS: "2000" });
@@ -375,6 +376,39 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       expect(r.brief).toContain("In the last 10 minutes before its handover your predecessor read this mail or had it typed into its pane");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
+
+  // Defekt 377: ein Sitz schrieb seine stehende Übergabe und rief dann succeed mit `label` und `carry`. Der carry schaltete die stehende
+  // Übergabe ab; die Nachfolgerin fand an der Tür intent null und arbeitete aus dem einen Satz. Mutant: `&& carry === null` zurück in die
+  // Bedingung der stehenden Übergabe (server.ts#handleSelfSucceed) → rot.
+  test("stehende Übergabe, dann succeed mit label und carry: der Start der Nachfolgerin trägt die Übergabe ganz und den ersten Schritt dahinter", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a");
+      const uebergabe = "UEBERGABE-GANZ Stand: Teil 1 gebaut und committet.\nAls Nächstes: Teil 2 ansehen, dann Teil 3.";
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: uebergabe } })).status).toBe(200);
+      const r = await nachfolge(srv, a.token, { label: "Bau", carry: "ERSTER-SCHRITT erst den Stand lesen" });
+      expect(r.brief).toContain("What your predecessor intended and what comes next, it wrote down for you:");
+      for (const zeile of uebergabe.split("\n")) expect(r.brief).toContain(`  ${zeile}`);
+      expect(r.brief).toContain("The first thing your predecessor would do next:\nERSTER-SCHRITT erst den Stand lesen");
+      // die Notiz hinter dem Brief zeigt auf den Abschnitt der Übergabe, nicht auf die Zeile darüber (dort steht der erste Schritt)
+      expect(r.brief).toContain("--- The handover text in this brief (under: What your predecessor intended) is the standing handover");
+      expect(r.brief).not.toContain("wrote no handover");
+      expect(r.brief).not.toContain("did not write down");
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // ...und ohne stehende Übergabe sagt der Start in einem Satz, dass keine da ist, statt die Nachfolgerin an der Tür suchen zu lassen
+  test("ohne stehende Übergabe, nur mit carry: der Start sagt in einem Satz, dass keine Übergabe geschrieben wurde", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a");
+      const r = await nachfolge(srv, a.token, { label: "Bau", carry: "NUR-DER-SCHRITT" });
+      expect(r.brief).toContain("Your predecessor wrote no handover, only its first step, which stands at the end of this brief.");
+      expect(r.brief.endsWith("The first thing your predecessor would do next:\nNUR-DER-SCHRITT")).toBe(true);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
 });
 
 describe("der erste Schritt der Nachfolgerin hat eine Adresse", () => {
@@ -440,6 +474,71 @@ describe("wer die Zeile bekam, wird an der Basis nicht noch einmal gefragt", () 
       const sessionId = slotRow(f, 1).sessionId!;
       gespraech(a.cwd, sessionId, 0.31);
       expect(await warte(() => auditZeilen(f, 1, "migrate_gave_up")[0] ?? null, 15_000)).toBe(`gave up session=${sessionId} after 1 delivered nudges`);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+});
+
+// Defekt 376: ein Bausitz im 1M-Fenster mit eigener Schwelle 35 (am Board gewählt) gab in einer Nacht siebenmal ab. Jede Nachfolgerin
+// startete bei rund 51k, las bis rund 300k ein und bekam ihren Hinweis bei 35 bis 37 %. Nachgestellt: die eigene Schwelle geht mit der
+// Nachfolge mit (server/succession.ts#settingForSuccessor), die Nachfolgerin steigt von 51k bis 400k, und der eine Hinweis kommt erst ab
+// der Schwelle in ihrer Einstellung, mit Schwelle, Obergrenze und Fenster in Tokens, nicht vorher und nicht ein zweites Mal.
+describe("ein Sitz im 1M-Fenster: die Nachfolgerin bekommt den Hinweis dort, wo ihre Einstellung steht", () => {
+  test("eigene Schwelle 35 geht mit; Nachfolgerin bei 51k, 250k, 340k ohne Hinweis, bei 360k der eine Hinweis mit 35 %, 40 % und 1000000 Tokens", async () => {
+    const f = fixture();
+    const srv = await serve(f, { ...FAST, FLEET_MIGRATE_PCT: "30", FLEET_TEST_MIGRATE_TICK_MS: "300" });
+    try {
+      expect(contextWindowFor(MODELL)).toBe(1_000_000);
+      const a = await sitz(srv, f, 1, "a");
+      const wahl = await srv.call("/api/slots/1/handover", { method: "PATCH", body: { expectedOpenedAt: a.openedAt, thresholdPct: 35 } });
+      expect(wahl.status).toBe(200);
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: "Teil 1 fertig, als Nächstes Teil 2" } })).status).toBe(200);
+      await nachfolge(srv, a.token, { label: "Bau", carry: "erst den Stand lesen" });
+      const neu = await warte(() => { const r = slotRow(f, 1); return r.openedAt !== a.openedAt && r.sessionId ? r : null; });
+      if (!neu) throw new Error("keine Nachfolgerin auf Slot 1");
+      const einstellung = (await srv.call("/api/slots/1/handover")).body as { succession: { thresholdPct: number; capPct: number; pctFrom: string } };
+      expect(einstellung.succession).toMatchObject({ thresholdPct: 35, capPct: 40, pctFrom: "session" });
+      const hinweise = () => verlauf(f, 1).filter((t) => t.includes("[fleet] Your context is at "));
+      for (const anteil of [0.051, 0.25, 0.34]) {
+        gespraech(neu.cwd!, neu.sessionId!, anteil);
+        await Bun.sleep(2_500); // der Takt läuft alle 300 ms
+        expect(hinweise()).toEqual([]);
+      }
+      gespraech(neu.cwd!, neu.sessionId!, 0.36);
+      const hinweis = await warte(() => hinweise()[0] ?? null, 15_000);
+      expect(hinweis).toContain("(360000 of 1000000 tokens in the window)");
+      expect(hinweis).toContain("The threshold of this session is 35 %, the cap 40 %.");
+      gespraech(neu.cwd!, neu.sessionId!, 0.40);
+      await Bun.sleep(2_500);
+      expect(hinweise()).toHaveLength(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 5);
+});
+
+// Die Schwelle eines Sitzes entscheidet, wann er zur Übergabe gebeten wird, und seine Nachfolgerinnen erben sie (Defekt 376: der Setzer
+// war nicht belegt). Jedes PATCH auf /api/slots/:id/handover schreibt eine Zeile: wer (der Akteur der Anfrage), welcher Sitz und welche
+// Besetzung, die Schwelle vorher und nachher.
+describe("wer die Schwelle setzte, steht im Audit", () => {
+  test("zweimal gesetzt, vom Owner am Board und von einem Sitz mit dem Owner-Schlüssel: zwei Zeilen mit Akteur, vorher und nachher", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      // das Board: der Owner mit seinem Cookie
+      const board = await srv.call("/api/slots/1/handover", { method: "PATCH", owner: false, headers: { cookie: `fleet=${f.token}` },
+        body: { expectedOpenedAt: a.openedAt, thresholdPct: 50 } });
+      expect(board.status).toBe(200);
+      // ein Sitz, der mit dem Owner-Schlüssel ruft, und sein eigener Self-Token sagt, welcher er ist
+      const sitzRuf = await srv.call("/api/slots/1/handover", { method: "PATCH", headers: { "x-fleet-self-token": b.token },
+        body: { expectedOpenedAt: a.openedAt, thresholdPct: 35 } });
+      expect(sitzRuf.status).toBe(200);
+      const zeilen = readFileSync(join(f.state, "audit.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
+        .filter((x) => x.event === "handover_setting");
+      expect(zeilen).toHaveLength(2);
+      expect(zeilen[0]).toMatchObject({ slot: 1, openedAt: a.openedAt, actor: { kind: "owner" }, thresholdBefore: "fleet", thresholdAfter: "50" });
+      expect(zeilen[0]!.detail).toBe(`openedAt ${a.openedAt}: thresholdPct fleet -> 50`);
+      expect(zeilen[1]).toMatchObject({ slot: 1, openedAt: a.openedAt, actor: { kind: "session", slot: 2, openedAt: b.openedAt, via: "owner-bearer" },
+        thresholdBefore: "50", thresholdAfter: "35" });
+      expect(zeilen[1]!.detail).toBe(`openedAt ${a.openedAt}: thresholdPct 50 -> 35`);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

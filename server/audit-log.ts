@@ -371,6 +371,10 @@ type AuditEvent =
   // baton. The detail names the rail and, when it did not go through, the reason and what the slot
   // holds now — the predecessor is already gone at that point, so this row is the only account.
   | "main_succession"
+  // A SESSION'S HANDOVER SETTING CHANGED (server.ts#patchHandover, PATCH /api/slots/:id/handover): who set it is the row's actor (the owner,
+  // or the seat that called with the owner's credential), the slot and occupant are on the row, and `thresholdBefore`/`thresholdAfter`
+  // carry the session's own threshold before and after ("fleet" where none is set, 0 is off). The detail names every field the call changed.
+  | "handover_setting"
   // A LANE'S ANCHOR FOLLOWED ITS MAIN'S LINE (server.ts#rebindLaneAnchors): after an in-place
   // succession, or at load when a recorded line (Program lineage or role line) ties the anchored
   // occupation to the slot's live occupant. The detail names old and new openedAt and the evidence.

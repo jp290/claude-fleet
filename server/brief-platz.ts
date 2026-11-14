@@ -120,10 +120,11 @@ const ANHANG_DE: AnhangWorte = {
   summary: "--- ZUSAMMENFASSUNG: Fleets summary-Worker hat Commits, Diff und das Ende des Gesprächs "
     + "gelesen, ohne die Vorgängerin zu wecken (ihr Cache war kalt) — prüfe sie gegen git, bevor du darauf baust ---",
 };
-// THE SELF DOOR'S NOTE behind its brief (server.ts#handleSelfSucceed): the handover text the brief carries is the standing one
+// THE SELF DOOR'S NOTE behind its brief (server.ts#handleSelfSucceed): the handover text the brief carries is the standing one. It names
+// the section, not "above": with a carry, the line right above the note is the first step, not the handover
 export const selfStandingNote = (at: number, de = false): string => de
-  ? `--- Der Übergabetext oben ist die stehende Übergabe deiner Vorgängerin vom ${new Date(at).toISOString()} (POST /api/self/handover) ---`
-  : `--- The handover text above is the standing handover your predecessor wrote at ${new Date(at).toISOString()} (POST /api/self/handover) ---`;
+  ? `--- Der Übergabetext in diesem Brief (unter: Was sie vorhatte) ist die stehende Übergabe deiner Vorgängerin vom ${new Date(at).toISOString()} (POST /api/self/handover) ---`
+  : `--- The handover text in this brief (under: What your predecessor intended) is the standing handover your predecessor wrote at ${new Date(at).toISOString()} (POST /api/self/handover) ---`;
 export function freshSuccessionAppendix(standing: StandingHandover | null, tailRaw: FreshTail, now: number,
   rail: "generic" | "program" = "generic", summaryRaw: string | null = null, by: "owner" | "threshold" = "owner",
   room?: number, keepsHome = false, de = false): string {

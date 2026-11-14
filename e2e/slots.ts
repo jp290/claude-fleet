@@ -5038,11 +5038,13 @@ async function runThresholdAct(): Promise<void> {
   // the panes before the plant: P and Q record what is typed (the owner door's no-turn proof, as in the
   // keepCache fixture) and ECHO it — after the restart a pane is observed only by its output, and a pane
   // never observed does not rest (server.ts#thresholdResting); R prints every 200 ms; O and H record like P, so a hint
-  // or an act on them would be seen
+  // or an act on them would be seen. The recorder reads without line editing (stty -icanon): in a cooked tty macOS takes at
+  // most MAX_CANON (1024) bytes per line and drops the rest, Enter included, so a hint with its delivery header (about 1150 bytes
+  // for H's) never reached cat. Claude Code reads its pane raw and has no such limit.
   const rec = (x: typeof P): string => `${ROOT}/act-recorder-${x.slot}`;
   for (const x of [P, Q, O, H]) {
     rmSync(rec(x), { force: true });
-    await tmuxOut("send-keys", "-t", `=s${x.slot}:`, `cat > '${rec(x)}'`, "Enter");
+    await tmuxOut("send-keys", "-t", `=s${x.slot}:`, `stty -icanon; cat > '${rec(x)}'`, "Enter");
   }
   await tmuxOut("send-keys", "-t", `=s${R.slot}:`, "while :; do echo busy; sleep 0.2; done", "Enter");
   await stopSrv();

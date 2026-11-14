@@ -15958,7 +15958,8 @@ function briefMailFor(s: Slot, intent: string | null, standingAt: number | null,
 // names it (absent = now). It goes into the record as writtenAt (server/types.ts#LineageHandover).
 type LineageChannel = { intent: string | null; pointer: string | null; at?: number };
 const LINEAGE_POINTER_RE = /^(?!\/)(?!.*\.\.)[A-Za-z0-9._\/-]+\.md#[A-Za-z0-9._-]{1,120}$/;
-const LINEAGE_ONE_CHANNEL = "exactly one handover channel — `intent` OR `pointer` (and neither beside `carry`): two channels can disagree, and nobody could tell which one the successor followed";
+const LINEAGE_ONE_CHANNEL = "exactly one handover channel — `intent` OR `pointer`, and neither beside `carry`: two channels can disagree, and nobody could tell which one the successor followed. "
+  + "A `carry` is the first step behind the standing handover: write that with POST /api/self/handover, then give succeed only the carry";
 function lineageChannelOf(body: Record<string, unknown> | null, carry: string | null):
   { ok: true; channel: LineageChannel } | { ok: false; status: 400 | 409; error: string } {
   const raw = { intent: body?.intent, pointer: body?.pointer };
@@ -16862,8 +16863,11 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
     // THE STANDING HANDOVER IS THE CHANNEL when the body names none (Orchestratorin, 11.10.: handover
     // written, then succeed with model/effort only — the line record came out with intent and pointer
     // null). The generic rail reads it as the owner door does (handleOwnerSucceed); a body channel
-    // or a carry still wins, whole, so the two never mix.
-    const standing = bound.length === 0 && !namesChannel && carry === null ? liveStandingHandover(s) : null;
+    // still wins, whole, so the two never mix. A carry is no channel: it is the first step and stands behind
+    // the brief's steps, beside the standing handover. A seat that wrote its handover and then called
+    // succeed with a label and a carry used to lose the handover without a word (its successor found
+    // intent null at the door and worked from the carry alone).
+    const standing = bound.length === 0 && !namesChannel ? liveStandingHandover(s) : null;
     const lineChannel: LineageChannel = standing ? { intent: standing.intent, pointer: standing.pointer, at: standing.at } : channel;
     const pointerCommitted = bound.length === 0 && lineChannel.pointer !== null
       ? await lineagePointerCommitted(predecessorIdentity.cwd, lineChannel.pointer) : null;
@@ -31524,8 +31528,14 @@ function patchHandover(s: Slot, body: Record<string, unknown> | null): Response 
   // turns, retry window); a save with the same values is none, or saving again and again would
   // reset the warm cap and keep a session warm without end
   if (keepCacheRunKey(cur) !== keepCacheRunKey(next)) keepCacheRuns.delete(s.id);
-  // no audit row of its own: server/audit-log.ts#AuditEvent is outside this card's surface, and the
-  // setting is device-free owner state like a rename — fleet.json carries it with its occupant
+  // THE ROW SAYS WHO SET IT (a seat's threshold decides when it is told to hand over, and its successors inherit it): the actor of the
+  // request, the occupant, and the threshold before and after; the detail names what else changed
+  const vorher = cur ?? { thresholdPct: null, nudge: true, keepCache: null, keepCacheIdleMin: KEEP_CACHE_IDLE_MIN_DEFAULT, keepCacheText: null, atThreshold: null };
+  const wert = (v: unknown): string => v === null || v === undefined ? "fleet" : String(v);
+  const geaendert = (["thresholdPct", "nudge", "keepCache", "keepCacheIdleMin", "keepCacheText", "atThreshold"] as const)
+    .filter((k) => vorher[k] !== next[k]).map((k) => k === "keepCacheText" ? k : `${k} ${wert(vorher[k])} -> ${wert(next[k])}`);
+  audit("handover_setting", s.id, `openedAt ${s.openedAt}: ${geaendert.join(", ") || "no change"}`,
+    { openedAt: s.openedAt, thresholdBefore: wert(vorher.thresholdPct), thresholdAfter: wert(next.thresholdPct) });
   saveState();
   return handoverView(s);
 }

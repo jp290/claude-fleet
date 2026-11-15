@@ -127,6 +127,11 @@ function rotateEventLog(file: string): void {
   }
   renameSync(file, one);
 }
+// SETTLES WHEN EVERY EVENT QUEUED SO FAR IS WRITTEN (or failed): a process that ends right after a door answered would otherwise drop the rows
+// the door queued last — a row with nothing awaited after it, such as an audit "not adopted by", was then missing for the next reader
+export function eventsWritten(): Promise<void> {
+  return auditChain.then(() => undefined, () => undefined);
+}
 export function appendEvent(file: string, obj: Record<string, unknown>): Promise<void> {
   return queueEventWrite(file, obj).catch(() => undefined);
 }

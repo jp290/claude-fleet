@@ -101,12 +101,13 @@ describe("eine Pane an der Rechte-Frage bekommt nichts getippt", () => {
     expect(r[7]?.status).toBe(408);
     expect(r[10]?.status).toBe(200);
     expect(readFileSync(getippt, "utf8")).toContain("Geparkte Frage von der Leitung.");
-    // sie lief wirklich über den Parkweg: geparkt hinter dem Entwurf (die Zustellung danach belegt `.getippt`; die
-    // Schlusszeile des Parkens schreibt das Audit erst nach dem Ende dieses Lebens)
+    // sie lief wirklich über den Parkweg: geparkt hinter dem Entwurf (die Zustellung danach belegt `.getippt`). Die
+    // Schlusszeile des Parkens kommt, wenn das Parken vor dem Ende dieses Lebens schloss: das Leben wartet seit
+    // persist.ts#eventsWritten auf seine Ereigniszeilen, also darf sie dastehen, aber nach der ersten
     const rows = readFileSync(join(f.state, "audit.jsonl"), "utf8").split("\n").filter(Boolean)
       .map((l) => JSON.parse(l) as { event: string; slot?: number; phase?: string })
       .filter((x) => x.slot === S.slot && x.event === "send_parked");
-    expect(rows.map((x) => x.phase)).toEqual(["entry"]);
+    expect([["entry"], ["entry", "end"]]).toContainEqual(rows.map((x) => String(x.phase)));
   }, LIFE_DEADLINE_MS * 3);
 
   // Was dort getippt wird, startet neue Sitzungen in seiner Liste (Auftrag 7: 40 Irrläufer). Der gemessene Schirm, in einer echten Pane.

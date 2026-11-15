@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
+import { binnenGrenze, eventsWritten } from "./persist";
 
 // `self`: der Self-Token einer Session, als x-fleet-self-token neben (oder mit token: null statt) dem Owner-Bearer
 // `cookie`: das Owner-Token als Cookie des Boards (auth.ts#cookieName) statt als Bearer — so fragt ein Browser
@@ -147,5 +148,8 @@ for (const step of steps) {
   out.push(await call(step));
 }
 await Promise.all(pending);
+// erst beenden, wenn jede eingereihte Ereigniszeile geschrieben ist (höchstens EVENT_WARTEN_MAX_MS): ein Audit, das eine Tür als Letztes einreiht
+// und auf das sie nicht wartet, fehlte sonst dem Test, der nach diesem Leben liest (schuld-uebernahme.test.ts, H1-a: „not adopted by“)
+await binnenGrenze(eventsWritten());
 // erst beenden, wenn die Antwort ganz in der Pipe steht: ein exit direkt nach write kann eine große Antwort abschneiden
 process.stdout.write(`${JSON.stringify(out)}\n`, () => process.exit(0));

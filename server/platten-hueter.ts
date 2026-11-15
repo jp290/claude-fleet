@@ -10,6 +10,11 @@
 //                   Run by the server's tick and by hand.
 //   4. veroeffentlichung  a one-time cleanup: the run folders and aborted attempts older than the
 //                   last complete publishing run go. Run by hand once with --root <the runs' folder>; see PUBLISHING_OLD_RUNS.
+//   5. drops        the uploads of a working directory that no longer exists (server/drops.ts, one folder per
+//                   working directory under the state folder) go once nothing in its folder changed for 30
+//                   days: rule 2's question, asked of the uploads. A living directory's uploads stay; a
+//                   lifetime for them is a setting, FLEET_DROPS_KEEP_DAYS, off unless set. Run by the
+//                   server's tick and by hand.
 //
 // WHAT IS NEVER TOUCHED. A transcript folder's notebooks (`memory/`, and `notizbuecher/` of
 // server/notizbuch.ts) stay: the folder loses everything else and is removed only when nothing is
@@ -31,6 +36,7 @@ import { appendFileSync, chmodSync, closeSync, existsSync, lstatSync, openSync, 
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { DROPS_CWD_FILE, dropsCwdOf, dropsKeyOf } from "./drops";
 
 // bytes null: what the removal frees is not knowable per item (Chrome's clones share their blocks).
 export type Removal = { path: string; bytes: number | null; kind: string; reason: string };
@@ -216,6 +222,53 @@ export function goneWorktreeTranscripts(o: { projectsDir: string; now: number; i
   return run;
 }
 
+// RULE 5. A drops folder names its working directory in `.cwd` (server/drops.ts); a folder without one, or whose name is
+// not that directory's key, is not one the upload route made and stays. The folder goes as a whole when its directory
+// no longer exists, nothing in it changed for `idleMs` and no live seat sits there. `keepDays` (FLEET_DROPS_KEEP_DAYS,
+// dropsKeepDaysOf) is the lifetime of a LIVING directory's uploads: null keeps them all; set, each upload older than it
+// goes on its own, `.cwd` and the folder stay.
+export const DROPS_IDLE_MS = 30 * DAY;
+export function dropsKeepDaysOf(env: Record<string, string | undefined> = process.env): number | null {
+  const n = Number(env.FLEET_DROPS_KEEP_DAYS ?? "");
+  return env.FLEET_DROPS_KEEP_DAYS && Number.isFinite(n) && n > 0 ? n : null;
+}
+export function goneCwdDrops(o: { root: string; now: number; idleMs?: number; keepDays?: number | null; dry: boolean;
+  log: string | null; live: LiveSeats | null }): KeeperRun {
+  const run: KeeperRun = { kind: "drops", dry: o.dry, removed: [], kept: [], bytes: 0 };
+  const seen = new Set<string>();
+  if (!o.live) { run.refused = "no list of live seats: nothing looked at"; return run; }
+  const idleMs = o.idleMs ?? DROPS_IDLE_MS;
+  for (const name of safeList(o.root)) {
+    const folder = join(o.root, name);
+    if (!realDir(folder)) continue;
+    const cwd = dropsCwdOf(folder);
+    if (!cwd || dropsKeyOf(cwd) !== name) { run.kept.push({ path: folder, reason: "names no working directory" }); continue; }
+    if (existsSync(cwd)) {
+      if (!o.keepDays) continue;                                       // a living directory's uploads stay
+      for (const f of safeList(folder)) {
+        if (f === DROPS_CWD_FILE) continue;
+        const file = join(folder, f);
+        const age = o.now - newestMtime(file);
+        if (age < o.keepDays * DAY) continue;
+        const r: Removal = { path: file, bytes: treeBytes(file, seen), kind: run.kind,
+          reason: `older than ${o.keepDays} days (FLEET_DROPS_KEEP_DAYS), untouched ${Math.floor(age / DAY)} days` };
+        if (o.dry) { run.removed.push(r); run.bytes += r.bytes ?? 0; } else removeFolder(run, r, o.log, () => rmSync(file, { recursive: true, force: true }));
+      }
+      continue;
+    }
+    const newest = newestMtime(folder);
+    if (o.now - newest < idleMs) {
+      run.kept.push({ path: folder, reason: `working directory gone, touched ${Math.floor((o.now - newest) / DAY)} days ago` });
+      continue;
+    }
+    if (o.live.slugs.has(slugOf(cwd))) { run.kept.push({ path: folder, reason: "a live seat" }); continue; }
+    const r: Removal = { path: folder, bytes: treeBytes(folder, seen), kind: run.kind,
+      reason: `working directory gone (${cwd}), untouched ${Math.floor((o.now - newest) / DAY)} days` };
+    if (o.dry) { run.removed.push(r); run.bytes += r.bytes ?? 0; } else removeFolder(run, r, o.log, () => rmSync(folder, { recursive: true, force: true }));
+  }
+  return run;
+}
+
 // RULE 3. Chrome clones its app at each launch into `<user dir>/X/com.google.Chrome.code_sign_clone/
 // code_sign_clone.XXXXXX/` and a launch that did not end cleanly leaves its clone. A running browser
 // keeps a file of its clone open (measured: a running browser's live clone shows in lsof), so "held" is an open
@@ -315,12 +368,15 @@ export function plattenHueterTick(o: { env: Record<string, string | undefined>; 
   return ms > 0 && o.sock === "claudefleet" && !o.env.FLEET_SELF_SEAT_ROOT && o.platform === "darwin" ? ms : 0;
 }
 
-// What the server's tick runs: rules 2 and 3, with the server's own slots as the live list.
+// What the server's tick runs: rules 2, 3 and 5, with the server's own slots as the live list. `dropsRoot`: the state
+// folder's drops/ (server/drops.ts#dropsRootOf); absent, rule 5 does not run.
 export function serverTick(o: { seats: ReadonlyArray<{ cwd?: string | null; sessionId?: string | null }>; log: string;
-  now?: number; env?: Record<string, string | undefined> }): KeeperRun[] {
+  now?: number; env?: Record<string, string | undefined>; dropsRoot?: string }): KeeperRun[] {
   const env = o.env ?? process.env;
   const now = o.now ?? Date.now();
   const runs = [goneWorktreeTranscripts({ projectsDir: projectsDirOf(env), now, dry: false, log: o.log, live: liveSeatsOf(o.seats) })];
+  if (o.dropsRoot && existsSync(o.dropsRoot))
+    runs.push(goneCwdDrops({ root: o.dropsRoot, now, keepDays: dropsKeepDaysOf(env), dry: false, log: o.log, live: liveSeatsOf(o.seats) }));
   const root = chromeCloneRoot(env);
   if (root && existsSync(root)) runs.push(chromeClones({ root, now, open: openPathsUnder(root), dry: false, log: o.log }));
   return runs;
@@ -347,13 +403,14 @@ function freeBytes(p: string): number | null {
 }
 
 // THE CLI: `bun server/platten-hueter.ts <rule> [--dry-run] [--log <file>] [--root <dir>] [--state <dir>]`.
-// worktree reads the live seats from <--state or STATE_DIR>/fleet.json; without them it refuses.
+// worktree and drops read the live seats from <--state or STATE_DIR>/fleet.json; without them they refuse.
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const rule = args[0];
   const dry = args.includes("--dry-run");
   const opt = (k: string): string | undefined => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   const { STATE_DIR } = await import("./state-dir");
+  const { dropsRootOf } = await import("./drops");
   const log = opt("--log") ?? join(STATE_DIR, "platten-hueter.reap.jsonl");
   const now = Date.now();
   const projectsDir = projectsDirOf();
@@ -366,7 +423,7 @@ if (import.meta.main) {
     // run happens in this child so a first large cleanup never holds the server's event loop.
     const seats = JSON.parse(await Bun.stdin.text()) as { cwd?: string | null; sessionId?: string | null }[];
     let refused = false;
-    for (const r of serverTick({ seats, log, now })) {
+    for (const r of serverTick({ seats, log, now, dropsRoot: dropsRootOf(STATE_DIR) })) {
       refused ||= Boolean(r.refused);
       if (r.removed.length || r.refused) for (const l of describeRun(r)) console.log(l);
     }
@@ -376,6 +433,9 @@ if (import.meta.main) {
     run = testInstanceTranscripts({ projectsDir, tiRoot: opt("--root") ?? process.env.FLEET_TI_ROOT ?? "/tmp", dry, log });
   } else if (rule === "worktree") {
     run = goneWorktreeTranscripts({ projectsDir, now, dry, log, live: liveSeatsFromState(join(opt("--state") ?? STATE_DIR, "fleet.json")) });
+  } else if (rule === "drops") {
+    run = goneCwdDrops({ root: opt("--root") ?? dropsRootOf(STATE_DIR), now, keepDays: dropsKeepDaysOf(), dry, log,
+      live: liveSeatsFromState(join(opt("--state") ?? STATE_DIR, "fleet.json")) });
   } else if (rule === "chrome") {
     const root = opt("--root") ?? chromeCloneRoot();
     if (!root) { console.log("[platten-hueter chrome-clone] no clone folder on this host"); process.exit(0); }
@@ -386,7 +446,7 @@ if (import.meta.main) {
     if (!dir) { console.error("[platten-hueter veroeffentlichung] name the folder of the publishing runs with --root <dir>: it is a folder of this machine, and no default stands in the repo"); process.exit(2); }
     run = publishingOldRuns({ dir, dry, log });
   } else {
-    console.error("usage: bun server/platten-hueter.ts testinstanz|worktree|chrome|veroeffentlichung|tick [--dry-run] [--log <file>] [--root <dir>, required for veroeffentlichung] [--state <dir>]");
+    console.error("usage: bun server/platten-hueter.ts testinstanz|worktree|drops|chrome|veroeffentlichung|tick [--dry-run] [--log <file>] [--root <dir>, required for veroeffentlichung] [--state <dir>]");
     process.exit(2);
   }
   for (const l of describeRun(run)) console.log(l);

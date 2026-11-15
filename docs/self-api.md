@@ -868,8 +868,10 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
 - **Ein gesendeter Drop als Bild** (Owner-Route, seit 2026-10-03, Zeile 7d9c5394): `GET
   /api/slots/:id/drop?path=<abs>` liefert die Bytes hinter einer `attached: <path> — read it`-Zeile
   (`server.ts#dropMention`), damit die Chat-Blase das Bild zeigt (`src/client.ts#dropStrip`). Kein
-  Dateileser: `path` muss GLEICH `<realpath(cwd)>/drops/<Name aus dem Upload>` sein
-  (`server.ts#DROP_NAME_RE`), sonst 400/404 vor jedem Lesen; ein Symlink in `drops/` ist 404;
+  Dateileser: `path` muss GLEICH `<Zustandsordner>/drops/<Schlüssel des cwd>/<Name aus dem Upload>` sein
+  (`server/drops.ts#dropsDirOf`, `server.ts#DROP_NAME_RE`) oder, für die Zeile eines älteren Servers,
+  `<realpath(cwd)>/drops/<Name>` (gelesen aus dem neuen Ordner, sonst dem alten), sonst 400/404 vor jedem
+  Lesen; ein Symlink im Ordner ist 404;
   ausgeliefert wird nur, was die Bytes als PNG/JPEG/GIF/WebP ausweisen (`server.ts#dropRasterType`,
   sonst 415 — SVG und HEIC nie), mit `nosniff`. Nach dem Lesen wird der Occupant neu geprüft (409).
   Owner-Cookie, kein Token in der URL; ein Share-Gast bekommt 401, die Share-API hat kein Gegenstück.

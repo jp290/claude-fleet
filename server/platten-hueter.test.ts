@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromeClones, goneWorktreeTranscripts, liveSeatsFromState, liveSeatsOf, openPathsUnder, plattenHueterTick, PUBLISHING_LAST_RUN, PUBLISHING_OLD_RUNS,
+import { dropsDirOf, ensureDropsDir } from "./drops";
+import { chromeClones, dropsKeepDaysOf, goneCwdDrops, goneWorktreeTranscripts, liveSeatsFromState, liveSeatsOf, openPathsUnder, plattenHueterTick, PUBLISHING_LAST_RUN, PUBLISHING_OLD_RUNS,
   publishingOldRuns, recordedCwds, slugOf, testInstanceTranscripts } from "./platten-hueter";
 
 const dirs: string[] = [];
@@ -145,6 +146,72 @@ describe("rule 2: a gone worktree's transcripts go after 30 untouched days", () 
   });
 });
 
+// A drops folder as the upload route makes it (server/drops.ts): its `.cwd` and one upload.
+function dropsFolder(root: string, cwd: string, name = "1790787709834-bild.png"): string {
+  const dir = ensureDropsDir(root, cwd);
+  writeFileSync(join(dir, name), "png");
+  return dir;
+}
+
+describe("rule 5: a gone working directory's uploads go after 30 untouched days", () => {
+  test("gone and old goes whole; gone and recent, living, live, and a folder naming no directory stay", () => {
+    const root = scratch("ph-drops"), base = scratch("ph-cwd"), log = join(scratch("ph-log"), "reap.jsonl");
+    const old = dropsFolder(root, join(base, "weg-alt"));
+    age(old, 31 * DAY);
+    const recent = dropsFolder(root, join(base, "weg-neu"));
+    age(recent, 29 * DAY);
+    mkdirSync(join(base, "lebt"));
+    const living = dropsFolder(root, join(base, "lebt"));
+    age(living, 400 * DAY);
+    const liveCwd = join(base, "weg-live");
+    const live = dropsFolder(root, liveCwd);
+    age(live, 90 * DAY);
+    const stray = join(root, "irgendwas");
+    mkdirSync(stray);
+    writeFileSync(join(stray, "x.png"), "png");
+    age(stray, 90 * DAY);
+    // a `.cwd` that names a directory whose key is not the folder's name: not a folder the route made
+    const moved = join(root, "falscher-name");
+    mkdirSync(moved);
+    writeFileSync(join(moved, ".cwd"), `${join(base, "weg-x")}\n`);
+    age(moved, 90 * DAY);
+
+    const run = goneCwdDrops({ root, now: NOW, dry: false, log, live: liveSeatsOf([{ cwd: liveCwd }]) });
+    expect(run.removed.map((r) => r.path)).toEqual([old]);
+    expect(existsSync(old)).toBe(false);
+    for (const f of [recent, living, live]) expect(readdirSync(f).sort()).toEqual([".cwd", "1790787709834-bild.png"]);
+    expect([existsSync(join(stray, "x.png")), existsSync(join(moved, ".cwd"))]).toEqual([true, true]);
+    expect(run.kept.map((k) => k.path).sort()).toEqual([recent, live, stray, moved].sort());
+    expect(logRows(log).map((r) => [r.path, r.kind, r.who])).toEqual([[old, "drops", "fleet"]]);
+    expect(logRows(log)[0]!.reason).toContain(`working directory gone (${join(base, "weg-alt")})`);
+  });
+
+  test("a living directory's uploads stay unless FLEET_DROPS_KEEP_DAYS names a lifetime; then each older upload goes alone", () => {
+    expect([dropsKeepDaysOf({}), dropsKeepDaysOf({ FLEET_DROPS_KEEP_DAYS: "" }), dropsKeepDaysOf({ FLEET_DROPS_KEEP_DAYS: "0" }),
+      dropsKeepDaysOf({ FLEET_DROPS_KEEP_DAYS: "nie" }), dropsKeepDaysOf({ FLEET_DROPS_KEEP_DAYS: "14" })]).toEqual([null, null, null, null, 14]);
+    const root = scratch("ph-drops"), base = scratch("ph-cwd"), log = join(scratch("ph-log"), "reap.jsonl");
+    mkdirSync(join(base, "lebt"));
+    const dir = dropsFolder(root, join(base, "lebt"), "1790000000000-alt.png");
+    age(dir, 20 * DAY);
+    writeFileSync(join(dir, "1790787709834-neu.png"), "png");
+    expect(goneCwdDrops({ root, now: NOW, dry: false, log, live: live0 }).removed).toEqual([]);
+    const run = goneCwdDrops({ root, now: NOW, keepDays: 14, dry: false, log, live: live0 });
+    expect(run.removed.map((r) => r.path)).toEqual([join(dir, "1790000000000-alt.png")]);
+    expect(readdirSync(dir).sort()).toEqual([".cwd", "1790787709834-neu.png"]);
+    expect(logRows(log).map((r) => r.kind)).toEqual(["drops"]);
+  });
+
+  test("a dry run removes nothing, and without the list of live seats it refuses", () => {
+    const root = scratch("ph-drops"), base = scratch("ph-cwd");
+    const old = dropsFolder(root, join(base, "weg"));
+    age(old, 60 * DAY);
+    expect(goneCwdDrops({ root, now: NOW, dry: true, log: null, live: live0 }).removed.map((r) => r.path)).toEqual([old]);
+    const refused = goneCwdDrops({ root, now: NOW, dry: false, log: null, live: null });
+    expect([refused.refused?.includes("live seats"), existsSync(join(old, "1790787709834-bild.png"))]).toEqual([true, true]);
+    expect(dropsDirOf(root, join(base, "weg"))).toBe(old);
+  });
+});
+
 describe("rule 3: Chrome's leftover clones older than two days that nothing holds", () => {
   function clone(root: string, name: string, ageMs: number): string {
     const c = join(root, name);
@@ -233,9 +300,12 @@ describe("where the server's tick is armed", () => {
   });
 });
 
-describe("the server's tick: rules 2 and 3 in a child, the live slots on stdin", () => {
-  test("a slot's cwd keeps its folder, a gone worktree's old folder goes, an old clone goes", () => {
+describe("the server's tick: rules 2, 3 and 5 in a child, the live slots on stdin", () => {
+  test("a slot's cwd keeps its folder, a gone worktree's old folder goes, an old clone goes, a gone directory's old uploads go", () => {
     const projects = scratch("ph-proj"), base = scratch("ph-wt"), root = scratch("ph-chrome"), log = join(scratch("ph-log"), "reap.jsonl");
+    const state = scratch("ph-state");
+    const goneDrops = dropsFolder(join(state, "drops"), join(base, "r.worktrees", "weg"));
+    age(goneDrops, 60 * DAY);
     const gone = transcriptFolder(projects, join(base, "r.worktrees", "weg"));
     age(gone, 60 * DAY);
     const seatCwd = join(base, "r.worktrees", "sitz");
@@ -246,13 +316,14 @@ describe("the server's tick: rules 2 and 3 in a child, the live slots on stdin",
     age(c, 5 * DAY);
     const r = spawnSync(process.execPath, [join(import.meta.dir, "platten-hueter.ts"), "tick", "--log", log], {
       encoding: "utf8", input: JSON.stringify([{ cwd: seatCwd, sessionId: null }]),
-      env: { ...process.env, FLEET_CLAUDE_PROJECTS_DIR: projects, FLEET_CHROME_CLONE_ROOT: root },
+      env: { ...process.env, FLEET_CLAUDE_PROJECTS_DIR: projects, FLEET_CHROME_CLONE_ROOT: root, FLEET_STATE_DIR: state },
     });
     expect(r.status).toBe(0);
     expect(readdirSync(gone)).toEqual(["memory"]);
     expect(readdirSync(seat).length).toBe(3);
     expect(existsSync(c)).toBe(false);
-    expect(logRows(log).map((x) => x.kind).sort()).toEqual(["chrome-clone", "transcript-worktree"]);
+    expect(existsSync(goneDrops)).toBe(false);
+    expect(logRows(log).map((x) => x.kind).sort()).toEqual(["chrome-clone", "drops", "transcript-worktree"]);
     expect(r.stdout).toContain(`removed ${gone}`);
   });
 });

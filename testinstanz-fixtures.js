@@ -276,7 +276,7 @@ const SESSIONS = [
   { slot: 5, label: "Astra", cwd: other, harness: "codex" },
   { slot: 6, label: "GLM Sammelzeile", cwd: repo, harness: "pi-zai" },
   // The instance's own HOME (testinstanz.sh starts the server with HOME=$DIR/home), not the
-  // caller's: this script runs with the real HOME, and an upload through this slot made ~/drops.
+  // caller's: this script runs with the real HOME, and a seat in the real home is not this instance's.
   { slot: 7, label: "Shell", cwd: `${DIR}/home` },
   { slot: 8, label: "Sol", cwd: repo, harness: "codex" },
 ];

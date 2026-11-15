@@ -228,9 +228,12 @@ type AuditEvent =
   // rule as slot_open: what changed the machine is recorded, and the detail names the FILE, never
   // its contents (the trail is read by people who are not entitled to the file's text).
   | "file_write"
-  // the owner dropped/pasted a file INTO a session's working directory. Same rule as file_write:
-  // the detail names the file and its size, never a byte of its contents.
+  // the owner dropped/pasted a file for a session: it lands in that seat's folder under the state folder's drops/
+  // (server/drops.ts). Same rule as file_write: the detail names the file and its size, never a byte of its contents.
   | "file_drop"
+  // a branch's end moved the uploads an older server left in its worktree's drops/ into the state folder before the
+  // worktree went (server/branch-ende.ts#EndDeps.keepUploads): the worktree, the folder and how many
+  | "drops_kept"
   // the owner restarted a pane on purpose (↻ bring session back). Deliberately NOT
   // self_heal_recreate: slotstats reads that event as „[Zitat entfernt]“
   // and divides resumed/heals to measure the durability promise. An owner-triggered rebuild

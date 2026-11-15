@@ -4,9 +4,10 @@
 // mit ihm, außer jemand schaut hinein (Owner 22.10.: eine Instanz endet mit ihrem Branch, nicht mit ihrer TTL). Hier die Regel und der Durchgang mit echtem git in einem Temp-Repo, Slots und Log eingereicht;
 // server/branches-ende.test.ts fährt beides im Server.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dropsDirOf, moveLegacyDrops } from "./drops";
 import { endLandedBranches, endParkedInstances, endVerdict, heldBy, type EndDeps, type EndFacts, type EndHolds, type Instance } from "./branch-ende";
 import type { GitResult } from "./branch-land";
 import type { BranchLand, BranchRecord } from "./branches";
@@ -43,7 +44,7 @@ describe("endVerdict: wann ein Branch von selbst endet", () => {
     ["eine Testinstanz startet gerade daraus", record([land]), { ...quiet, instance: "starting" }],
     ["im Haupt-Checkout ausgecheckt", record([land]), { ...quiet, place: { path: "/r", primary: true } }],
     ["ein anderer Branch zweigt von ihm ab", record([land]), { ...quiet, baseOf: "branch/y" }],
-    ["eine ignorierte Datei im Worktree (ein Upload in drops/)", record([land]), { ...quiet, stray: ["drops/"] }],
+    ["eine ignorierte Datei im Worktree", record([land]), { ...quiet, stray: ["notizen.txt"] }],
     ["ein offener Punkt im Notizblock", { ...record([land]), text: "- [x] gebaut\n- [ ] dem Owner zeigen" }, quiet],
   ];
   for (const [why, r, f] of keeps)
@@ -85,7 +86,7 @@ const sh = (dir: string, ...args: string[]): string => {
 let n = 0;
 function world(o: { git?: (dir: string, args: string[]) => GitResult | null; log?: () => Promise<void>; holds?: Partial<EndHolds>;
   landing?: string[]; worktrees?: () => Promise<{ path: string; branch: string; primary: boolean }[]>;
-  instance?: Instance; stop?: () => string | null } = {}) {
+  instance?: Instance; stop?: () => string | null; keepUploads?: (path: string) => string | null } = {}) {
   const repo = join(TMP, `r${++n}`), wt = join(TMP, `r${n}-x`);
   Bun.spawnSync(["mkdir", "-p", repo]);
   sh(repo, "init", "-q", "-b", "main");
@@ -101,6 +102,7 @@ function world(o: { git?: (dir: string, args: string[]) => GitResult | null; log
   const logged: string[] = [];
   const busy = new Set<string>();
   const stopped: string[] = [];
+  const carried: string[] = [];
   const d: EndDeps = {
     gitRead: async (dir, ...args) => run(dir, args),
     git: async (dir, ...args) => o.git?.(dir, args) ?? run(dir, args),
@@ -109,11 +111,12 @@ function world(o: { git?: (dir: string, args: string[]) => GitResult | null; log
     instance: (p) => (p === wt ? o.instance ?? null : null),
     stopInstance: async (p) => { const why = o.stop?.() ?? null; if (!why) stopped.push(p); return why; },
     scaffold: ["node_modules/"],
+    keepUploads: (p) => { carried.push(p); return o.keepUploads?.(p) ?? null; },
     book: () => book, setBook: (b) => { book = [...b]; }, saveStateNow: async () => {},
     log: async (e, r) => { await o.log?.(); logged.push(`${e.branch} ${e.head} ${r.text}`); },
     ended: () => {}, landing: new Set(o.landing ?? []),
   };
-  return { repo, wt, tip, d, logged, busy, stopped, book: () => book, branchAt: () => run(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/branch/x"]) };
+  return { repo, wt, tip, d, logged, busy, stopped, carried, book: () => book, branchAt: () => run(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/branch/x"]) };
 }
 const fail = (out = ""): GitResult => ({ out, err: "verweigert", code: 1 });
 const is = (args: string[], ...want: string[]): boolean => want.every((w, i) => args[i] === w);
@@ -132,13 +135,32 @@ describe("endLandedBranches: ein Durchgang mit echtem git", () => {
   test("node_modules/ (ignoriert, Gerüst) hält ihn nicht; eine andere ignorierte Datei schon", async () => {
     const w = world();
     sh(w.repo, "config", "core.excludesFile", join(TMP, `ignore${n}`));
-    writeFileSync(join(TMP, `ignore${n}`), "node_modules/\ndrops/\n");
-    Bun.spawnSync(["mkdir", "-p", join(w.wt, "node_modules"), join(w.wt, "drops")]);
+    writeFileSync(join(TMP, `ignore${n}`), "node_modules/\nnotizen.txt\n");
+    Bun.spawnSync(["mkdir", "-p", join(w.wt, "node_modules")]);
     writeFileSync(join(w.wt, "node_modules", "m.js"), "");
-    writeFileSync(join(w.wt, "drops", "x.png"), "png");
-    expect((await endLandedBranches(w.d)).kept.map((k) => k.why)).toEqual(["ignorierte Dateien im Worktree: drops/"]);
-    rmSync(join(w.wt, "drops"), { recursive: true });
+    writeFileSync(join(w.wt, "notizen.txt"), "n");
+    expect((await endLandedBranches(w.d)).kept.map((k) => k.why)).toEqual(["ignorierte Dateien im Worktree: notizen.txt"]);
+    rmSync(join(w.wt, "notizen.txt"));
     expect((await endLandedBranches(w.d)).ended.length).toBe(1);
+  });
+  test("ein Upload in drops/ (von einem älteren Server) hält ihn nicht: er geht vor dem Entfernen in den Zustandsordner", async () => {
+    const state = join(TMP, `state${n}`);
+    const w = world({ keepUploads: (p) => { const r = moveLegacyDrops(p, state); return "error" in r ? r.error : null; } });
+    sh(w.repo, "config", "core.excludesFile", join(TMP, `ignore${n}`));
+    writeFileSync(join(TMP, `ignore${n}`), "drops/\n");
+    Bun.spawnSync(["mkdir", "-p", join(w.wt, "drops")]);
+    writeFileSync(join(w.wt, "drops", "1790787709834-x.png"), "png");
+    expect((await endLandedBranches(w.d)).ended.map((e) => e.branch)).toEqual(["branch/x"]);
+    expect([w.carried, existsSync(w.wt), readFileSync(join(dropsDirOf(state, w.wt), "1790787709834-x.png"), "utf8")]).toEqual([[w.wt], false, "png"]);
+  });
+  test("lassen sich die Uploads nicht tragen, bleibt der Worktree mit ihnen", async () => {
+    const w = world({ keepUploads: () => "der Zustandsordner liegt auf einer anderen Platte" });
+    sh(w.repo, "config", "core.excludesFile", join(TMP, `ignore${n}`));
+    writeFileSync(join(TMP, `ignore${n}`), "drops/\n");
+    Bun.spawnSync(["mkdir", "-p", join(w.wt, "drops")]);
+    writeFileSync(join(w.wt, "drops", "1790787709834-x.png"), "png");
+    expect((await endLandedBranches(w.d)).kept.map((k) => k.why)).toEqual(["Uploads in drops/ nicht getragen: der Zustandsordner liegt auf einer anderen Platte"]);
+    expect([existsSync(join(w.wt, "drops", "1790787709834-x.png")), w.branchAt().code]).toEqual([true, 0]);
   });
   const stays: [string, Parameters<typeof world>[0], string][] = [
     ["eine Charge im Flug im Repo", { landing: [] }, "eine Charge ist im Flug"],

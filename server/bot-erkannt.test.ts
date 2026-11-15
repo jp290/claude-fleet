@@ -391,7 +391,8 @@ describe("die Marke von Hand ändert nichts, was eine Nachfolge liest", () => {
     const text = (a: string[]) => a.join(" ");
     for (const z of [mit.erste, mit.letzte, ohne.erste, ohne.letzte]) { expect(text(z)).not.toContain("FLEET SERVER RIGHTS"); expect(text(z)).not.toContain("owner.bot"); }
     // dieselben Schalter und derselbe Anhang, bis auf die Pfade und Plätze, die je Sitz anders sind
-    const gerippe = (a: string[]) => a.map((x) => x.replace(/n-(mit|ohne)/g, "n-X").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>").replace(/\d+/g, "#"));
+    // the uploads folder (--add-dir) is keyed by the seat's own folder and its hash, so it differs per seat by design
+    const gerippe = (a: string[]) => a.map((x) => x.replace(/\/drops\/[^/\s]+$/, "/drops/<seat-drops>").replace(/n-(mit|ohne)/g, "n-X").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>").replace(/\d+/g, "#"));
     expect(gerippe(mit.letzte)).toEqual(gerippe(ohne.letzte));
   });
 });

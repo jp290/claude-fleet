@@ -7,8 +7,15 @@
 // jetzt: Hat main seither dieselben Stellen geändert, zeigt `git merge-tree` neue Zeilen für einen ganz
 // gelandeten Branch (gemessen 22.10. an drei Branches). Ein Branch endet nur, wenn seine Spitze genau der Tip
 // des letzten Lands ist, sein Worktree nichts trägt, was nicht auf dem Branch steht (auch keine ignorierte
-// Datei wie ein Upload in drops/), sein Notizblock keinen offenen Punkt hat und keine Session darin sitzt oder
+// Datei, außer Fleets Gerüst), sein Notizblock keinen offenen Punkt hat und keine Session darin sitzt oder
 // gerade hineinkommt. Eine Session, die weiterbaut, hält ihn also; Chargen landen in Folgen.
+//
+// UPLOADS HALTEN IHN NICHT MEHR. Bis Richtungsschritt 8 legte die Upload-Route die Bilder des Owners in
+// `<cwd>/drops`, und weil `git worktree remove` ohne --force eine ignorierte Datei mitlöscht, hielt ein Upload
+// den Worktree fest. Heute liegen Uploads im Zustandsordner (server/drops.ts), und was ein älterer Server noch in
+// `drops/` des Worktrees ließ, trägt das Ende vor dem Entfernen dorthin (EndDeps.keepUploads). Ihr Verlust hat
+// damit eine Regel statt eines Zufalls: der Plattenhüter (server/platten-hueter.ts, Regel drops) nimmt sie erst,
+// wenn der Worktree weg ist und 30 Tage nichts an ihnen geändert wurde. Gelingt das Tragen nicht, bleibt der Worktree.
 //
 // SEINE TESTINSTANZ ENDET MIT IHM (Owner 22.10.: eine Instanz endet mit ihrem Branch, nicht mit ihrer TTL). Sie
 // hält ihn nicht mehr fest: Das Ende stoppt sie durch ihre Tür, `testinstanz.sh down`, und die verweigert bei
@@ -22,6 +29,8 @@ import { dropBranch, openPoints, type BranchBook, type BranchLand, type BranchRe
 import type { GitResult } from "./branch-land";
 
 export const ENDED_REF = "refs/fleet/ended/";
+// der Ordner, in den ein älterer Server Uploads im Worktree legte, wie `git status --ignored` ihn nennt
+const LEGACY_DROPS = "drops/";
 
 export interface EndPlace { path: string; primary: boolean }
 export interface EndFacts {
@@ -76,6 +85,9 @@ export interface EndDeps {
   instance(path: string): Instance;
   // die Instanz durch ihre Tür beenden; null = beendet, sonst warum sie steht (jemand schaut)
   stopInstance(path: string): Promise<string | null>;
+  // vor dem Entfernen: was ein älterer Server in `<Worktree>/drops` legte, in den Zustandsordner tragen
+  // (server/drops.ts#moveLegacyDrops); null = getragen oder nichts da, sonst warum es blieb — dann bleibt der Worktree
+  keepUploads(path: string): string | null;
   // ignorierte Pfade, die Fleet selbst in einen Worktree legt (`git status --ignored` nennt sie so)
   scaffold: readonly string[];
   book(): BranchBook;
@@ -92,13 +104,14 @@ export interface EndDeps {
 async function factsOf(d: EndDeps, r: BranchRecord, places: { path: string; branch: string; primary: boolean }[]): Promise<EndFacts> {
   const ref = await d.gitRead(r.repo, "rev-parse", "--verify", "--quiet", `refs/heads/${r.branch}`);
   const at = places.find((w) => w.branch === r.branch);
-  // ohne --ignored sähe status keinen Upload in drops/, und `git worktree remove` ohne --force löscht ihn
+  // ohne --ignored sähe status keine ignorierte Datei, und `git worktree remove` ohne --force löscht sie mit;
+  // drops/ ausgenommen: das trägt endOne vor dem Entfernen in den Zustandsordner (keepUploads)
   const st = at && !at.primary ? await d.gitRead(at.path, "status", "--porcelain", "--ignored") : null;
   const lines = st?.code === 0 ? st.out.split("\n").filter(Boolean) : [];
   const baseOf = d.book().find((o) => o.repo === r.repo && o.branch !== r.branch && o.base === r.branch)?.branch ?? null;
   return { head: ref.code === 0 && ref.out ? ref.out : null, place: at ? { path: at.path, primary: at.primary } : null,
     dirty: st ? (st.code === 0 ? lines.some((l) => !l.startsWith("!! ")) : null) : null,
-    stray: lines.filter((l) => l.startsWith("!! ")).map((l) => l.slice(3)).filter((x) => !d.scaffold.includes(x)),
+    stray: lines.filter((l) => l.startsWith("!! ")).map((l) => l.slice(3)).filter((x) => !d.scaffold.includes(x) && x !== LEGACY_DROPS),
     held: !!at && heldBy(d.holds, at.path), instance: at ? d.instance(at.path) : null, baseOf };
 }
 
@@ -144,6 +157,8 @@ async function endOne(d: EndDeps, r: BranchRecord, land: BranchLand, path: strin
     if (path) {
       // eine Nachfolge oder ein Öffnen mit eigenem cwd fragt `busy` nicht: direkt vor dem Entfernen noch einmal
       if (heldBy(d.holds, path, true)) return "eine Session kam dazu";
+      const uploads = d.keepUploads(path);
+      if (uploads) return `Uploads in drops/ nicht getragen: ${uploads.slice(0, 200)}`;
       // ohne --force: was git noch für ungesichert hält, lässt den Worktree stehen
       const rmv = await d.git(r.repo, "worktree", "remove", path);
       if (rmv.code !== 0) return `Worktree blieb: ${(rmv.err || rmv.out).slice(0, 200)}`;

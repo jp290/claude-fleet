@@ -7,6 +7,7 @@
 // Ersatz-`claude`, das nur seinen Ordner und seine Argumente in eine Datei schreibt und dann wartet: so ist der Start,
 // den der Test liest, die Zeile, die tmux wirklich ausgeführt hat. Fleets Register kommt vom HEAD dieses Checkouts.
 import { afterAll, describe, expect, test } from "bun:test";
+import { dropsKeyOf } from "./drops";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,7 +55,8 @@ const skillsOfSeat = (fleet: boolean): string[] => fleet ? skills(true) : [...sk
 const atHead = (path: string): string => Bun.spawnSync(["git", "-C", ROOT, "show", `HEAD:${path}`]).stdout.toString();
 const textOf = (id: string): string => pack(id).sources.map((s) => sectionAt(atHead(s.path), s.path, s.anchor) ?? "").join("\n");
 
-const startOf = async (slot: number): Promise<{ cwd: string; appended: string; addDirs: string[] }> => {
+// addDirs: the skills folders a line adds; dropsDirs beside them: the seat's own uploads folder (server/drops.ts), on every Claude line
+const startOf = async (slot: number): Promise<{ cwd: string; appended: string; addDirs: string[]; dropsDirs: string[] }> => {
   const file = join(ARGV, `slot-${slot}`);
   for (let i = 0; i < 200 && !existsSync(file); i++) await Bun.sleep(50);
   const [cwd, ...rest] = readFileSync(file, "utf8").split("\n");
@@ -64,8 +66,9 @@ const startOf = async (slot: number): Promise<{ cwd: string; appended: string; a
   // ...and the seat's start file behind it (server.ts#seatStartDatei): the library stands there, read after the line
   const datei = args.indexOf("--append-system-prompt-file");
   const appended = [at >= 0 ? args[at + 1]! : "", datei >= 0 ? readFileSync(args[datei + 1]!, "utf8") : ""].filter(Boolean).join("\n\n");
-  return { cwd: cwd!, appended,
-    addDirs: args.flatMap((arg, i) => arg === "--add-dir" ? [args[i + 1]!] : []) };
+  const dirs = args.flatMap((arg, i) => arg === "--add-dir" ? [args[i + 1]!] : []);
+  const isDrops = (d: string): boolean => d.includes("/state/drops/");
+  return { cwd: cwd!, appended, addDirs: dirs.filter((d) => !isDrops(d)), dropsDirs: dirs.filter(isDrops) };
 };
 // die Skills, die Claude aus den --add-dir-Ordnern lädt: <dir>/.claude/skills/<name>/SKILL.md
 const skillsIn = (dirs: string[]): Map<string, string> => new Map(dirs.flatMap((dir) => {
@@ -181,6 +184,8 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     // öffnet, trägt sie immer (die Selbst-Tür unten)
     const ohneWahl = await startOf(14);
     expect([ohneWahl.appended.includes(SEAT_START_HEAD), ohneWahl.addDirs, existsSync(ordnerOf(f, 14))]).toEqual([false, [], false]);
+    // ...but its own uploads folder, named by its working directory under the state folder, so a pasted picture reads without a question
+    expect(ohneWahl.dropsDirs.length === 1 && ohneWahl.dropsDirs[0]!.endsWith(dropsKeyOf(realpathSync(ohneWahl.cwd)))).toBe(true);
     // ...und das Fenster zeigt den Schalter an, ausgeschaltet beide aus
     type PlanZeile = { id: string; zustand: string; schaltbar: { ja: boolean } };
     const zeileIn = (a: Answer | undefined, id: string) => (a?.body.plan as { bausteine: PlanZeile[] } | undefined)?.bausteine.find((z) => z.id === id);

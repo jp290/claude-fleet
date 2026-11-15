@@ -2,14 +2,15 @@
 // 
 // . Ein gelandeter Branch, auf dem seither nichts dazukam, in dessen Worktree keine
 // Session sitzt oder gerade hineinkommt (eine Nachfolge zwischen Kill und Öffnen), in dessen Worktree keine
-// ignorierte Datei liegt (ein Upload in drops/), dessen Notizblock keinen offenen Punkt hat und aus dem keine
+// ignorierte Datei liegt (ein Upload in drops/ trägt das Ende vorher in den Zustandsordner), dessen Notizblock keinen offenen Punkt hat und aus dem keine
 // Testinstanz gerade startet, endet ganz (eine laufende endet mit ihm, außer jemand schaut hinein): Worktree,
 // git-Branch, Board-Eintrag. Das Ledger branch-ends.jsonl
 // (der ganze Datensatz mit Notizblock), die Zeile im Audit-Log und refs/fleet/ended/<branch> tragen seine
 // Spitze, damit er zurückkommt. Alles in Fixture-Repos; der Durchgang läuft hier als Schritt "end", nicht per Timer.
 import { afterAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { dropsDirOf, dropsRootOf } from "./drops";
 import { type Answer, branchTestkit, commitIn, get, LIFE_DEADLINE_MS, persisted, post, rowsOf, sh } from "./branches-testkit";
 
 const { TMP, fixture, life, cleanup } = branchTestkit();
@@ -116,18 +117,20 @@ describe("ein gelandeter Branch endet von selbst", () => {
     expect(existsSync(path)).toBe(false);
   }, LIFE_DEADLINE_MS * 4);
 
-  test("ein Upload in drops/ (ignoriert): er bleibt, mit der Datei", async () => {
+  test("ein Upload, das ein älterer Server in drops/ ließ: der Branch endet, das Upload liegt danach im Zustandsordner", async () => {
     const { f, path, branch } = await landed("Upload", "upload");
     appendFileSync(join(sh(f.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude"), "drops/\n");
     mkdirSync(join(path, "drops"));
     writeFileSync(join(path, "drops", "x.png"), "png");
-    expect(sh(path, "status", "--porcelain")).toBe(""); // ohne --ignored sähe git nichts
+    const kept = join(dropsDirOf(dropsRootOf(f.state), realpathSync(path)), "x.png");
     const [end] = await life(f, ["end"]);
-    expect(sweep(end).kept.map((k) => k.why)).toEqual(["ignorierte Dateien im Worktree: drops/"]);
-    expect([existsSync(join(path, "drops", "x.png")), hasRef(f.repo, `refs/heads/${branch}`)]).toEqual([true, true]);
+    expect(sweep(end).ended.map((e) => e.branch)).toEqual([branch]);
+    expect([existsSync(path), readFileSync(kept, "utf8")]).toEqual([false, "png"]);
+    const audit = readFileSync(join(f.state, "audit.jsonl"), "utf8").trim().split("\n").map((x) => JSON.parse(x) as Record<string, unknown>);
+    expect(audit.filter((r) => r.event === "drops_kept").map((r) => [r.path, r.moved])).toEqual([[path, 1]]);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("ein Bundle aus `bun run build` (public/app.js, ignoriert) hält ihn nicht, ein Upload in drops/ daneben schon", async () => {
+  test("ein Bundle aus `bun run build` (public/app.js, ignoriert) hält ihn nicht, eine andere ignorierte Datei daneben schon", async () => {
     const f = fixture();
     const [made] = await life(f, [post("/api/branches", { repo: f.repo, name: "Bundle" })]);
     const path = String(made?.body.path);
@@ -135,13 +138,12 @@ describe("ein gelandeter Branch endet von selbst", () => {
     commitIn(path, "public/index.html", "Seite"); // public/ ist getrackt, wie im echten Repo: git nennt die Datei, nicht den Ordner
     const [l] = await life(f, [post("/api/branches/land", { repo: f.repo, branch: "branch/bundle", subject: "Bundle", unchecked: true })]);
     expect(l?.status).toBe(200);
-    appendFileSync(join(sh(f.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude"), "public/app.js\ndrops/\n");
+    appendFileSync(join(sh(f.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude"), "public/app.js\nnotizen.txt\n");
     writeFileSync(join(path, "public", "app.js"), "bundle");
-    mkdirSync(join(path, "drops"));
-    writeFileSync(join(path, "drops", "x.png"), "png");
+    writeFileSync(join(path, "notizen.txt"), "n");
     const [held] = await life(f, ["end"]);
-    expect(sweep(held).kept.map((k) => k.why)).toEqual(["ignorierte Dateien im Worktree: drops/"]);
-    Bun.spawnSync(["rm", "-r", join(path, "drops")]);
+    expect(sweep(held).kept.map((k) => k.why)).toEqual(["ignorierte Dateien im Worktree: notizen.txt"]);
+    Bun.spawnSync(["rm", join(path, "notizen.txt")]);
     const [end] = await life(f, ["end"]);
     expect(sweep(end).ended.map((e) => e.branch)).toEqual(["branch/bundle"]);
     expect(existsSync(path)).toBe(false);

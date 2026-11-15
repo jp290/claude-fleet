@@ -318,7 +318,7 @@ import { piSkillsWirksam, piSkillsWrite, seatSkillsRemove, seatSkillsWrite } fro
 import { gelieferteBytes, type GelieferteBytes } from "./server/geliefert-bytes";
 import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unteragentAusStein, unteragentDateien, unteragentenBlock, unteragentenWahl, unteragentZeile, type Unteragent } from "./server/unteragenten";
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
-import { ensureDropsIgnored } from "./server/drops";
+import { DROPS_DIR, dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./server/drops";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
 import { AGENTEN_ROUTE, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
@@ -612,8 +612,8 @@ function slotCmd(sessionId: string | null, resume: boolean, model: string | null
   remoteName: string | null = null, rechte: Rechte | null = null, agentMd: AgentMd | null = null, notizbuch: Notizbuch | null = null,
   seat: SeatStart | null = null, bau = false, startDatei: string | null = null, fleetRepo = false, permissionMode: PermissionModeWahl | null = null,
   weglassen: Weglassen | null = null, autoModeEnvironment: boolean | null = null, tools: readonly string[] | null = null, snapshotOff = false,
-  klassifizierer: readonly string[] | null = null): string {
-  return `${PATH_EXPORT}${agentCmd(sessionId, resume, model, effort, browserMcp, fleetCheckout, packMcp, listRole, remoteName, handoverOn, rechte, agentMd, notizbuch, seat, bau, startDatei, fleetRepo, permissionMode, weglassen, autoModeEnvironment, tools, snapshotOff, klassifizierer)}; exec ${SHELL}`;
+  klassifizierer: readonly string[] | null = null, dropsDir: string | null = null): string {
+  return `${PATH_EXPORT}${agentCmd(sessionId, resume, model, effort, browserMcp, fleetCheckout, packMcp, listRole, remoteName, handoverOn, rechte, agentMd, notizbuch, seat, bau, startDatei, fleetRepo, permissionMode, weglassen, autoModeEnvironment, tools, snapshotOff, klassifizierer, dropsDir)}; exec ${SHELL}`;
 }
 // the AGENT invocation alone — no PATH export, no `; exec $SHELL` fallback. Split out of slotCmd
 // for exactly one caller: the container adapter wraps THIS line in a `docker exec`.
@@ -698,7 +698,8 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
   handoverOn = false, rechte: Rechte | null = null, agentMd: AgentMd | null = null, notizbuch: Notizbuch | null = null,
   seat: SeatStart | null = null, bau = false, startDatei: string | null = null, fleetRepo = false,
   permissionMode: PermissionModeWahl | null = null, weglassen: Weglassen | null = null, autoModeEnvironment: boolean | null = null,
-  toolsWahl: readonly string[] | null = null, snapshotOff = false, klassifizierer: readonly string[] | null = null): string {
+  toolsWahl: readonly string[] | null = null, snapshotOff = false, klassifizierer: readonly string[] | null = null,
+  dropsDir: string | null = null): string {
   const claude = /^claude(\s|$)/.test(BASE_CMD);
   // A SEAT IN ITS OWN SETUP (server/eigenes-setup.ts): the line of a hand-started `claude` plus Fleet's minimum — no list cut, no
   // permission mode, no role tools, nothing of Fleet's on the system prompt; model, effort and every door choice only when chosen
@@ -802,6 +803,10 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // THE LIBRARY'S SKILLS (server/sitz-wissen.ts): claude loads <dir>/.claude/skills of every --add-dir, the description
     // in context, the text on invocation (probe claude 2.1.308; code.claude.com/docs/en/skills)
     if (seat?.skillsDir) cmd += ` --add-dir ${shellSingleQuote(seat.skillsDir)}`;
+    // ...and the seat's own uploads folder (server/drops.ts), outside its working directory: in auto mode Claude Code asks
+    // before the first read outside the working directories, and a "no, block them" there would refuse every upload to
+    // every seat. The spawn makes the folder first (claudeDropsMade): claude drops an --add-dir that does not exist, silently.
+    if (dropsDir) cmd += ` --add-dir ${shellSingleQuote(dropsDir)}`;
   }
   // A declared foreign harness: same quoting rule (HARNESS_MODEL_RE admits `*`, so the quotes carry
   // more weight here). No DEFAULT_MODEL fallback on purpose — that constant is a claude model id.
@@ -1225,7 +1230,7 @@ const CLAUDE_READY_FRAME = /^❯|^ {2}⏵⏵ |^ {2}[^\n|]+ {2}\| {2}ctx \[[#-]+\
 // and ensureSlot must not record one it never passed.
 const CLAUDE_HARNESS: Harness = {
   id: "claude",
-  spawnCmd: (o) => slotCmd(o.sessionId, o.resume, o.model, o.effort, o.browserMcp, o.fleetCheckout, o.packMcp ?? [], o.listRole ?? null, o.handoverOn ?? false, o.remoteName, o.rechte ?? null, o.agentMd ?? null, o.notizbuch ?? null, o.seat ?? null, o.bau ?? false, o.startDatei ?? null, o.fleetRepo ?? false, o.permissionMode ?? null, o.weglassen ?? null, o.autoModeEnvironment ?? null, o.tools ?? null, o.snapshotOff ?? false, o.klassifizierer ?? null),
+  spawnCmd: (o) => slotCmd(o.sessionId, o.resume, o.model, o.effort, o.browserMcp, o.fleetCheckout, o.packMcp ?? [], o.listRole ?? null, o.handoverOn ?? false, o.remoteName, o.rechte ?? null, o.agentMd ?? null, o.notizbuch ?? null, o.seat ?? null, o.bau ?? false, o.startDatei ?? null, o.fleetRepo ?? false, o.permissionMode ?? null, o.weglassen ?? null, o.autoModeEnvironment ?? null, o.tools ?? null, o.snapshotOff ?? false, o.klassifizierer ?? null, claudeDropsDir(o.cwd)),
   // The worker line, verbatim what summaryViaSession built for itself before this member existed —
   // this is the whole of the byte-equality claim, and it is checkable by reading two strings rather
   // than by trusting a refactor. `claude` LITERAL, not BASE_CMD and not agentCmd: the worker tier
@@ -1483,9 +1488,29 @@ function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBra
     denyRoots: PI_ZAI_DENY_ROOTS,
     tmpRoots: piZaiTmpRoots(), ownTmp: piZaiTmpFor(realpathLoose("/tmp"), realCwd),
     suiteLock: realpathLoose(SUITE_LOCK), toolRoots: piZaiToolRoots(home), git: piZaiGitOf(realCwd, laneBranch),
-    paneInbox: paneInbox ? realpathLoose(paneInbox) : null,
+    paneInbox: paneInbox ? realpathLoose(paneInbox) : null, drops: piSeatDrops(realCwd),
     userTemp: piZaiUserTemp(), darwin: process.platform === "darwin",
   };
+}
+// THE SEAT'S OWN UPLOADS FOLDER on a Claude Code line (agentCmd's --add-dir): its path only, nothing made, so building a line
+// for a hash or a look leaves the disk as it was. SPAWN_PATH_RE: the path lands in a shell line.
+function claudeDropsDir(cwd: string | undefined): string | null {
+  if (!cwd) return null;
+  const dir = dropsDirOf(DROPS_ROOT, realpathLoose(cwd));
+  return SPAWN_PATH_RE.test(dir) ? dir : null;
+}
+// ...and made, with its `.cwd`, right before a Claude pane starts: Claude Code checks every --add-dir at its start and drops
+// one that does not exist without a word (claude 2.1.325), and then the first upload is a read outside the working
+// directories again. A folder that cannot be made is logged; the seat starts, and an upload makes the folder later.
+function claudeDropsMade(cwd: string | undefined): void {
+  if (!claudeDropsDir(cwd)) return;
+  try { ensureDropsDir(DROPS_ROOT, realpathLoose(cwd!)); } catch (e) { logError("ensureSlot:drops", e); }
+}
+// THE SEAT'S OWN UPLOADS FOLDER for its fence (server/drops.ts): made, with its `.cwd`, before the fence names it — bwrap
+// binds only a folder that exists, and a folder without `.cwd` is one the disk keeper could never place. null when it
+// cannot be made: the seat then reads no upload, and its fence is otherwise the same.
+function piSeatDrops(realCwd: string): string | null {
+  try { return ensureDropsDir(DROPS_ROOT, realCwd); } catch { return null; }
 }
 function piZaiFenceInput(cwd: string, laneBranch: string | null, paneInbox: string | null = null): PiZaiFenceInput {
   return piFenceInputFor(PI_ZAI_AGENT_DIR, PI_ZAI_KEY_FILE, cwd, laneBranch, paneInbox);
@@ -10733,6 +10758,14 @@ async function stopTestinstanz(path: string): Promise<string | null> {
     return r.code === 3 ? "jemand schaut in die Testinstanz (offene Verbindung)" : `testinstanz.sh down exit ${r.code}`;
   } finally { testinstanzBusy.delete(key); }
 }
+// THE OLD PLACE EMPTIED BEFORE A WORKTREE GOES (a branch end, a land, an orphan's removal): `<worktree>/drops` into the state
+// folder, one audit row; null = carried or nothing there, otherwise why it stayed, and the worktree stays with it
+function keepLegacyDrops(path: string): string | null {
+  const r = moveLegacyDrops(realOf(path), DROPS_ROOT);
+  if ("error" in r) return r.error;
+  if (r.moved) audit("drops_kept", undefined, `${r.moved} from ${path}/${DROP_DIR}`, { path, moved: r.moved });
+  return null;
+}
 // what holds a worktree besides a test instance (server/branch-ende.ts#heldBy), for a branch's end and a round's alike
 // (a function: attachBusy is declared further down)
 const endHolds = (): EndHolds => ({ busy: attachBusy, transit: () => [...successionPaths.keys()], real: realOf,
@@ -10748,6 +10781,7 @@ async function endLandedBranchesNow(): Promise<{ ended: BranchEnd[]; kept: { bra
       holds: endHolds(),
       instance: (path) => instances.get(realOf(path)) ?? null, stopInstance: stopTestinstanz,
       scaffold: BRANCH_END_SCAFFOLD,
+      keepUploads: keepLegacyDrops,
       book: () => branchBook, setBook: (book) => { branchBook = book; }, saveStateNow,
       log: async (e, record) => {
         await appendEventStrict(BRANCH_ENDS_FILE, { at: Date.now(), ...e, record });
@@ -10873,6 +10907,11 @@ async function removeWorktreeSafe(repo: string, path: string, branch: string, fo
   if (risk.dirtyFiles.length) return { error: `worktree has uncommitted changes:\n${risk.dirtyFiles.join("\n").slice(0, 400)}`, code: 409 };
   if (risk.unpushedCommits.length)
     return { error: `unpushed commits:\n${risk.unpushedCommits.map((c) => `${c.hash} ${c.subject}`).join("\n").slice(0, 400)}`, code: 409 };
+  // the uploads an older server left in the tree's drops/ (ignored, so neither the status above nor git's own refusal sees
+  // them; a clone keeps it in its info/exclude): carried into the state folder first, as a branch end does
+  // (server/drops.ts#moveLegacyDrops), for a clone and a worktree alike
+  const carried = keepLegacyDrops(path);
+  if (carried) return { error: `uploads in drops/ not carried (lane kept): ${carried.slice(0, 300)}`, code: 409 };
   if (form === "clone") {
     // No `git worktree remove` to hide behind: the clone is an ordinary directory and git's own
     // refusal — the backstop the worktree path leans on — does not exist here. The two checks
@@ -12066,6 +12105,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         throw e;
       }
       setTimeout(() => removeEnvFile(selfLine.file), 60_000).unref?.();
+      if (h.id === "claude") claudeDropsMade(z.args.cwd);
       const startBesetzer = occupant; // narrowed here; the closure below would lose it
       const starte = ((occupant: typeof startBesetzer) => () => tmuxNewSession("-d", "-P", "-F", "#{pane_id}\t#{window_id}",
         "-s", name, "-x", "200", "-y", "50", "-c", occupant.cwd,
@@ -12363,11 +12403,14 @@ function startDateiDerZeile(text: string, fleetStart: boolean, pi: boolean, harn
 }
 // WHAT A LINE HANDS OVER, AS ONE HASH (Fassung.geliefert, Slot.geliefert): the harness line as spawnCmd builds it, with the values that only
 // name this occupation fixed to a mark (the conversation id and whether it resumes, the pane-inbox and skills folders, the Remote Control name,
-// all carrying slot and openedAt, and this server's own address, which names where it listens, not what the seat is told), the start file
+// all carrying slot and openedAt, the seat's uploads folder, and this server's own address, which names where it listens, not what the seat is told), the start file
 // it names and the files of its skills folder. The self token and the login environment ride in front of the line, never in it.
 function geliefertVon(h: Harness, z: SpawnZeile): Geliefert {
   let zeile = h.spawnCmd({ sessionId: "SESSION", resume: false, ...z.args, snapshotOff: false });
+  // ...and the seat's uploads folder (a Claude line's --add-dir, a pi fence's opening), named by the cwd's REAL path: a preview
+  // of a branch whose worktree is not made yet names it before that path exists, the spawn after (claudeDropsDir)
   const marken: [string | null | undefined, string][] = [[z.args.paneInboxDir, "<pane-inbox>"], [z.seat?.skillsDir, "<seat-skills>"], [z.args.remoteName, "<remote-name>"],
+    [claudeDropsDir(z.args.cwd), "<seat-drops>"],
     [`http://${HOST}:${PORT}`, "<fleet-url>"]];
   for (const [wert, marke] of marken) if (wert) zeile = zeile.replaceAll(wert, marke);
   // a line without a start file names the habits file by its path: the hash counts its content, which Claude Code reads (Prüfer 3, D5)
@@ -27557,23 +27600,17 @@ interface DirInfo {
 }
 
 // --- drops: a file the owner hands to a session --------------------------------------------
-// WHERE the bytes land was the decision here, and it is the owner's (2026-08-06): „[Zitat entfernt]“
-// 
-//  — i.e. INSIDE the session's working directory, not in a fleet-owned store
-// outside every repo. That buys the entire retention story for nothing: `git worktree remove`
-// deletes the drops along with the lane (measured), so there is no age sweep, no delete-on-kill,
-// and above all no deletion keyed by SLOT NUMBER — the live server and a test instance share
-// those numbers, and a sweeper that trusted them could reach into the wrong fleet's store.
-//
-// It costs exactly one thing, and it is paid at the route rather than left as a footgun: a file
-// dropped into a worktree is UNTRACKED, and an untracked file blocks the land (CLAUDE.md, lane
-// discipline). So the drop directory must be ignored by the repo it lands in. Where the repo does
-// not ignore it, the route adds `drops/` to the repo's untracked `info/exclude` and asks git again,
-// refusing only when that does not take (server/drops.ts — owner 2026-10-19: every session must be
-// able to receive a screenshot, and almost no foreign repo carries the line). Keeping a drop then
-// costs a deliberate `git add -f`, which is the intended friction: losing an upload is the default,
-// keeping one is a decision.
-const DROP_DIR = "drops";
+// WHERE the bytes land: the Fleet's state folder, `<state>/drops/<key of the seat's cwd>/` (server/drops.ts says why and
+// what still holds from the old place). Until direction step 8 they landed in `<cwd>/drops`, inside the repo every seat
+// working there reads, kept landable by an ignore rule the route wrote into the repo's info/exclude; that is gone with the
+// place. `DROPS_ROOT` is real (dropsRootOf), so the read route's equality test holds behind a symlinked state folder.
+// Their lifetime is the disk keeper's rule (server/platten-hueter.ts, rule drops): a folder whose working directory is gone
+// goes after 30 untouched days; a living folder's drops stay unless FLEET_DROPS_KEEP_DAYS names a lifetime. A worktree that
+// goes through Fleet (a branch end, a land, an orphan's removal) first hands an older server's `<cwd>/drops` here
+// (keepLegacyDrops).
+const DROPS_ROOT = dropsRootOf(STATE_DIR);
+// the old place, `<cwd>/drops`: a line an older server wrote still names it, and the read route still answers it
+const DROP_DIR = DROPS_DIR;
 const UPLOAD_CAP = 20 * 1024 * 1024;
 // multipart wraps the bytes in boundaries and part headers; the content-length pre-check has to
 // allow for that or it would reject a file that is legally at the cap. The authoritative check is
@@ -52204,8 +52241,9 @@ for (const [role, selection] of Object.entries(WORKER_MODELS)) {
     console.warn(`[fleet] WORKER MODEL ${role} model=${selection.model}: ${warning}`);
 }
 console.log(`[fleet] card extractor ${CARD_ON ? `armed: FLEET_CARD_MS=${CARD_TICK_MS} model=${CARD_MODEL}` : "off (FLEET_CARD_MS unset or 0) — no tick registered"}`);
-// THE DISK KEEPERS' TICK (step 11, second cut, server/platten-hueter.ts): transcripts of a gone worktree
-// untouched for 30 days and Chrome's leftover app clones go, each one line in platten-hueter.reap.jsonl.
+// THE DISK KEEPERS' TICK (step 11, second cut, server/platten-hueter.ts): transcripts of a gone worktree and the uploads
+// of a gone working directory, each untouched for 30 days, and Chrome's leftover app clones go, each one line in
+// platten-hueter.reap.jsonl.
 // The live slots and the ended (resumable) lines are the seats it must not touch. The run is a child
 // process with a time limit, so a long or hung one never holds this loop or the next tick. Where it is
 // armed: plattenHueterTick.
@@ -59913,11 +59951,9 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         afterwards: to ? `${rel} moved to ${to}; rename staged in git`
           : `${rel} removed from the worktree; deletion staged in git`, sessionActive });
     }
-    // --- the OTHER write: a file the OWNER hands to a session (drag&drop, paste, 📎). Same containment
-    // shape as /api/file/write; the owner never names a path (DROP_DIR) and the filename is rebuilt
-    // (dropName). The landability gate below is the load-bearing line: an untracked file in a lane
-    // blocks its land SILENTLY hours later, so the route makes git ignore the file (server/drops.ts)
-    // and refuses if git still says no, fail-closed. Verified facts: server-narrativ-archiv.md#fetch-post-apislotsidupload
+    // --- the OTHER write: a file the OWNER hands to a session (drag&drop, paste, 📎). The owner never names a path: the
+    // bytes go to this seat's own folder under the state folder (server/drops.ts, DROPS_ROOT), outside every repo, and the
+    // filename is rebuilt (dropName). Verified facts: server-narrativ-archiv.md#fetch-post-apislotsidupload
     const upMatch = /^\/api\/slots\/(\d+)\/upload$/.exec(url.pathname);
     if (upMatch && req.method === "POST") {
       const s = slotFrom(upMatch[1]);
@@ -59944,25 +59980,21 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         return json({ error: `${(file.size / 1024 / 1024).toFixed(1)} MB is over the ${capMb} MB upload cap` }, 413);
       let root: string;
       try { root = realpathSync(s.cwd); } catch { return json({ error: "this session's directory is gone" }, 400); }
-      const rel = `${DROP_DIR}/${Date.now()}-${dropName(file.name)}`;
-      // THE LANDABILITY GATE. Read-only git, so it runs lock-free like every other probe Fleet
-      // makes into a directory a live session is also using. A repo that does not ignore drops/
-      // yet gets the line in its untracked info/exclude instead of a refusal (owner 2026-10-19:
-      // sessions in foreign repos could not receive a screenshot); the 409 is left for a repo
-      // where git still says "not ignored" after that.
-      const ignored = await ensureDropsIgnored(gitRead, root, DROP_DIR, rel);
-      if (!ignored.ok) return json({ error: ignored.error }, 409);
-      const target = `${root}/${rel}`;
-      mkdirSync(`${root}/${DROP_DIR}`, { recursive: true });
-      writeFileSync(target, Buffer.from(await file.arrayBuffer()));
-      audit("file_drop", s.id, `${rel} · ${file.size}b${ignored.added ? ` · ${DROP_DIR}/ added to ${ignored.added}` : ""}`);
-      return json({ ok: true, path: target, name: rel.split("/").pop(), size: file.size, mention: dropMention(target) });
+      const name = `${Date.now()}-${dropName(file.name)}`;
+      let target: string;
+      try {
+        target = `${ensureDropsDir(DROPS_ROOT, root)}/${name}`;
+        writeFileSync(target, Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+      } catch (e) { return json({ error: `the upload could not be stored: ${e instanceof Error ? e.message : String(e)}` }, 500); }
+      audit("file_drop", s.id, `${target} · ${file.size}b`, { cwd: root });
+      return json({ ok: true, path: target, name, size: file.size, mention: dropMention(target) });
     }
     // --- the READ side of a drop: the bytes behind one `attached: <path> — read it` line, so the chat
     // bubble shows the picture instead of the path (card 7d9c5394). NOT a general file reader: the
-    // path must be EXACTLY `<realpath(slot cwd)>/drops/<a name the upload route builds>` — the same
-    // string dropMention printed — so a pasted foreign path, a traversal or another slot's drop is
-    // refused before any filesystem read. Owner cookie only (a share guest never reaches this block);
+    // path must be EXACTLY `<this seat's drops folder>/<a name the upload route builds>` — the same
+    // string dropMention printed — or the old place's `<realpath(slot cwd)>/drops/<name>` that an older
+    // server printed (read from the new folder, where the move put it, else from the old one), so a
+    // pasted foreign path, a traversal or another slot's drop is refused before any filesystem read. Owner cookie only (a share guest never reaches this block);
     // the bytes are served only when they ARE a raster (dropRasterType), with nosniff, so a renamed
     // HTML or SVG file can never execute under the board's origin.
     const dropRead = /^\/api\/slots\/(\d+)\/drop$/.exec(url.pathname);
@@ -59976,13 +60008,14 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         return json({ error: "not a drop path" }, 400);
       let root: string;
       try { root = realpathSync(cwd); } catch { return json({ error: "this session's directory is gone" }, 404); }
-      const target = `${root}/${DROP_DIR}/${name}`;
+      const own = `${dropsDirOf(DROPS_ROOT, root)}/${name}`, legacy = `${root}/${DROP_DIR}/${name}`;
       // equality, not a prefix test: `/x/drops/../../etc/drops/<name>` and every other spelling of
-      // a path outside this slot's own drops/ is simply not this string
-      if (raw !== target) return json({ error: "not one of this session's drops" }, 404);
+      // a path outside this slot's own drops is simply not one of these two strings
+      if (raw !== own && raw !== legacy) return json({ error: "not one of this session's drops" }, 404);
+      const target = raw === own || existsSync(own) ? own : legacy;
       let resolved = "";
       try { resolved = realpathSync(target); } catch { return json({ error: "no such drop" }, 404); }
-      // a symlinked drops/ or a symlink planted inside it resolves elsewhere: refused, not followed
+      // a symlinked drops folder or a symlink planted inside it resolves elsewhere: refused, not followed
       if (resolved !== target) return json({ error: "not one of this session's drops" }, 404);
       let st;
       try { st = lstatSync(target); } catch { return json({ error: "no such drop" }, 404); }

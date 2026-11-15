@@ -91,10 +91,9 @@ graphify-out/
 .agents/
 inspektion-register.jsonl
 
-# uploads the owner drops into a session (POST /api/slots/:id/upload). Ignored on purpose: an
-# untracked file blocks a lane land. A repo without this line gets `drops/` in its untracked
-# .git/info/exclude from the route instead (server/drops.ts). Keeping a drop is then a deliberate
-# `git add -f` — losing it is the default.
+# uploads (POST /api/slots/:id/upload) live in the state folder's drops/ (server/drops.ts). A state folder that is this
+# tree (a copy, a test server from a worktree, a Fleet before ./zustand-umzug.sh) and an older server's `<cwd>/drops`
+# put them here, and an untracked file blocks a land.
 drops/
 
 # backups of the deploy identity. `.env` above is ignored, its copies were not: a `.env.bak-<ts>`

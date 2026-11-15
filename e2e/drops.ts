@@ -1,25 +1,20 @@
-// Drops: POST /api/slots/:id/upload — the route that puts a file the OWNER handed over (drag&drop,
-// paste, 📎) into a session's own working directory.
+// Drops: POST /api/slots/:id/upload — the route that stores a file the OWNER handed over (drag&drop, paste, 📎) for a
+// session — and GET /api/slots/:id/drop, which shows it back in the chat.
 //
-// Three properties, and the third is the one this feature could most easily have shipped without.
-// Auth and the size cap are the obvious perimeter. The third is LANDABILITY, and it is the whole
-// reason the route has a gate at all: the bytes land INSIDE the lane's worktree (owner decision
-// 2026-08-06, „[Zitat entfernt]“), and an untracked file in a worktree blocks the
-// land. That failure is silent and late — the upload succeeds, the agent works, and the land
-// refuses an hour later over a screenshot. So the route makes git ignore the file before it writes:
-// a repo that ignores nothing gets `drops/` in its untracked info/exclude (owner 2026-10-19: every
-// session must be able to receive a screenshot, whatever repo it works in), and only a repo where
-// git STILL says "not ignored" afterwards is refused. Both sides are asserted here against a real
-// lane: accepted while the repo's .gitignore ignores nothing — tracked .gitignore unchanged, the
-// rule written once, `git status --porcelain` empty — and refused while the lane's own .gitignore
-// re-includes drops/. The teardown check closes the loop — `git worktree remove` takes the drops
-// with it, WITHOUT --force, which needs the ignore rule the route supplied.
+// The property the place turns on: the bytes land in the Fleet's STATE folder, `<state>/drops/<key of the seat's cwd>/`
+// (server/drops.ts, direction step 8), never inside the repo or worktree the seat works in. So the lane stays landable
+// without any ignore rule — its .gitignore and its info/exclude stay as they were, `git status --ignored` names no drops/
+// — and no other seat reading that repo finds the owner's file there. Every repo receives a picture, even one whose own
+// .gitignore re-includes drops/. A worktree's removal takes no upload with it: the folder stays until the disk keeper's
+// rule (server/platten-hueter.ts, drops) takes it. The read side still answers an older server's line, which named
+// `<cwd>/drops/<name>`: from the old place before the move, from the new folder after it.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
-import { BASE, REPO, TOKEN, check, post } from "./harness";
+import { dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "../server/drops";
+import { BASE, REPO, ROOT, TOKEN, check, post } from "./harness";
 
 const SLOT = 10; // free: the rest of the suite drives 1,2,3,5,6,7,9
 const BRANCH = "e2e-drop";
@@ -39,8 +34,8 @@ function upload(slot: number, name: string, bytes: BlobPart,
 // object fails the check that reads it), not blow up the module and take every later check with it
 const asJson = async (r: Response): Promise<UploadRes> =>
   ((await r.json().catch(() => null)) as UploadRes | null) ?? {};
-const statusOf = (dir: string): string =>
-  spawnSync("git", ["-C", dir, "status", "--porcelain"], { encoding: "utf8" }).stdout;
+const statusOf = (dir: string, ...extra: string[]): string =>
+  spawnSync("git", ["-C", dir, "status", "--porcelain", ...extra], { encoding: "utf8" }).stdout;
 
 // the READ side (GET /api/slots/:id/drop): what the chat bubble asks for, with whose credential
 const readDrop = (slot: number, path: string, headers: Record<string, string> = { authorization: `Bearer ${TOKEN}` }): Promise<Response> =>
@@ -60,64 +55,52 @@ export async function run(): Promise<void> {
   const opened = await post(`/api/slots/${SLOT}/open-worktree`, { repo: REPO, branch: BRANCH });
   check("drops: lane opened for the upload checks", opened.ok && existsSync(wt), String(opened.status));
   if (!existsSync(wt)) return; // every check below asserts something about this tree
-  // the route resolves the slot's cwd through realpath before it builds a target (that IS the
-  // containment), so on this machine every path it returns carries the /private prefix that REPO
-  // does not. Comparing against the unresolved path measures the symlink, not the route.
+  // the route resolves the slot's cwd through realpath before it names the seat's folder, so on this machine the key
+  // is the /private one REPO does not carry. The server's state folder is this run's ROOT (e2e-isolated.sh, harness).
   const wtReal = realpathSync(wt);
+  const dropsRoot = dropsRootOf(ROOT);
+  const dropsDir = dropsDirOf(dropsRoot, wtReal);
+  // a Claude seat's line names this folder as --add-dir, and Claude Code drops one that does not exist at its start: the
+  // spawn makes it, before any upload (server.ts#claudeDropsMade)
+  check("the seat's own uploads folder exists from its start, before any upload, with its .cwd",
+    existsSync(`${dropsDir}/.cwd`) && readdirSync(dropsDir).length === 1, existsSync(dropsDir) ? readdirSync(dropsDir).join(",") : "(no folder)");
 
-  // --- the landability gate. The throwaway repo ignores .env and nothing else — the state nearly
-  // every foreign repo is in. The rule the route supplies lives in the repo's info/exclude, which
-  // git names from the LANE as the root's own (the common dir), so the root and every lane share it.
+  // --- the repo is never touched. Its .gitignore re-includes drops/ here on purpose: until step 8 that repo was refused
+  // (the bytes would have blocked its land); now nothing of the upload is in the repo, so nothing can refuse it ---------
   const ignore = `${wt}/.gitignore`;
   const readOrNull = (p: string): string | null => (existsSync(p) ? readFileSync(p, "utf8") : null);
   const ignoreBefore = readOrNull(ignore);
   const exclude = spawnSync("git", ["-C", wt, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
     { encoding: "utf8" }).stdout.trim();
   const excludeBefore = readOrNull(exclude);
-  const dropsRules = (): number => (readOrNull(exclude) ?? "").split("\n").filter((l) => l.trim() === "drops/").length;
-  check("drops fixture precondition: the lane's repo does not ignore drops/, and its info/exclude names no drops/",
-    spawnSync("git", ["-C", wt, "check-ignore", "-q", "drops/x.png"]).status === 1 && dropsRules() === 0 && exclude !== "",
-    exclude);
-
+  await Bun.write(ignore, `${ignoreBefore ?? ""}!drops/\n`);
+  const statusBefore = statusOf(wt, "--ignored");
   const first = await upload(SLOT, "shot.png", "PNG");
   const firstJson = await asJson(first);
-  check("upload is ACCEPTED in a repo whose .gitignore does not ignore drops/ — the route adds the rule instead of refusing",
+  check("upload is ACCEPTED in a repo whose own .gitignore re-includes drops/ — the bytes never touch the repo",
     first.status === 200 && !!firstJson.path && existsSync(firstJson.path), `${first.status} ${firstJson.error ?? ""}`);
-  check("…the rule is in the repo's info/exclude (common dir, shared with every lane), exactly once",
-    dropsRules() === 1, `${dropsRules()} in ${exclude}`);
-  check("…the tracked .gitignore is unchanged and git status --porcelain is still empty",
-    readOrNull(ignore) === ignoreBefore && statusOf(wt) === "", JSON.stringify(statusOf(wt)));
-  const second = await upload(SLOT, "shot2.png", "PNG");
-  check("a second upload is accepted and does not write the rule a second time",
-    second.status === 200 && dropsRules() === 1, `${second.status} ${dropsRules()}`);
-
-  // --- the refusing half: where the repo ITSELF re-includes drops/ (a .gitignore rule outranks
-  // info/exclude), the supplied rule cannot take and the route still refuses, saying what it tried.
-  // Uncommitted in the lane and put back right after. -----------------------------------------
-  await Bun.write(ignore, `${ignoreBefore ?? ""}!drops/\n`);
-  const refused = await upload(SLOT, "nope.png", "PNG");
-  const refusedJson = await asJson(refused);
-  check("upload is still REFUSED (409) where the repo re-includes drops/ — the error names the exclude rule and what overrides it",
-    refused.status === 409 && (refusedJson.error ?? "").includes("info/exclude lists drops/") && (refusedJson.error ?? "").includes('"!drops/"'),
-    `${refused.status} ${refusedJson.error ?? ""}`);
-  check("…and the refusal wrote no file",
-    !(existsSync(`${wt}/drops`) && readdirSync(`${wt}/drops`).some((n) => n.endsWith("-nope.png"))), `${wt}/drops`);
+  check("…they land in the seat's own folder under the state folder, outside the worktree",
+    dirname(firstJson.path ?? "") === dropsDir && !(firstJson.path ?? "").startsWith(`${wtReal}/`), firstJson.path ?? "");
+  check("…the folder names the seat's working directory (.cwd), for the disk keeper",
+    readOrNull(`${dropsDir}/.cwd`) === `${wtReal}\n`, readOrNull(`${dropsDir}/.cwd`) ?? "(none)");
+  check("…git status --ignored of the lane is what it was, no drops/ in the worktree, the repo's info/exclude unchanged",
+    statusOf(wt, "--ignored") === statusBefore && !existsSync(`${wt}/drops`) && readOrNull(exclude) === excludeBefore,
+    JSON.stringify(statusOf(wt, "--ignored")));
   if (ignoreBefore === null) rmSync(ignore, { force: true }); else await Bun.write(ignore, ignoreBefore);
-  check("drops: fixture — the lane's .gitignore is back and the lane clean",
-    statusOf(wt) === "", JSON.stringify(statusOf(wt)));
+  check("drops: fixture — the lane's .gitignore is back and the lane clean", statusOf(wt) === "", JSON.stringify(statusOf(wt)));
 
-  // --- what an accepted upload hands back, and the property the whole design turns on ----------
+  // --- what an accepted upload hands back -----------------------------------------------------
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
   const okRes = await upload(SLOT, "screen shot.png", png);
   const ok = await asJson(okRes);
-  check("upload accepted once the repo ignores drops/", okRes.status === 200 && !!ok.path, `${okRes.status} ${ok.error ?? ""}`);
+  check("upload accepted", okRes.status === 200 && !!ok.path, `${okRes.status} ${ok.error ?? ""}`);
   check("the bytes on disk are exactly the bytes sent",
     !!ok.path && existsSync(ok.path) && Buffer.compare(readFileSync(ok.path), Buffer.from(png)) === 0,
     ok.path ?? "(no path)");
   check("THE POINT: an upload leaves the lane landable — git status --porcelain is still empty",
     statusOf(wt) === "", JSON.stringify(statusOf(wt)));
-  check("the drop lands under the lane's own drops/, with a timestamped, rebuilt name",
-    /^drops\/\d{13}-screen_shot\.png$/.test((ok.path ?? "").slice(wtReal.length + 1)), ok.path ?? "");
+  check("the drop lands in the seat's folder, with a timestamped, rebuilt name",
+    /^\d{13}-screen_shot\.png$/.test((ok.path ?? "").slice(dropsDir.length + 1)) && (ok.path ?? "").startsWith(`${dropsDir}/`), ok.path ?? "");
   check("the answer carries the mention the composer inserts, naming the absolute path",
     ok.mention === `attached: ${ok.path} — read it`, ok.mention ?? "(none)");
 
@@ -141,26 +124,48 @@ export async function run(): Promise<void> {
     fakeRead.status === 415 && svgRead.status === 415 && !(fakeRead.headers.get("content-type") ?? "").startsWith("image/")
     && !(svgRead.headers.get("content-type") ?? "").startsWith("image/"), `${fakeRead.status} ${svgRead.status}`);
   const name = (ok.path ?? "").slice((ok.path ?? "").lastIndexOf("/") + 1);
+  // ANOTHER SEAT'S FOLDER holding the very same bytes under the very same name: a path into it is not this slot's drop
+  const otherDir = ensureDropsDir(dropsRoot, `${wtReal}-nachbar`);
+  if (ok.path) copyFileSync(ok.path, `${otherDir}/${name}`);
   const refusals: [string, string, number][] = [
-    ["a missing drop", `${wtReal}/drops/1790787700000-weg.png`, 404],
-    ["a traversal that ends in the drop's own name", `${wtReal}/drops/../drops/${name}`, 404],
-    ["a traversal to /etc/passwd", `${wtReal}/drops/../../../../etc/passwd`, 400],
+    ["a missing drop", `${dropsDir}/1790787700000-weg.png`, 404],
+    ["a traversal that ends in the drop's own name", `${dropsDir}/../${dropsDir.split("/").pop()}/${name}`, 404],
+    ["a traversal to /etc/passwd", `${dropsDir}/../../../../etc/passwd`, 400],
     ["the same name under another directory", `/tmp/drops/${name}`, 404],
+    ["the same file in another seat's folder", `${otherDir}/${name}`, 404],
     ["a relative path", `drops/${name}`, 400],
-    ["a name the upload route never builds", `${wtReal}/drops/passwd`, 400],
+    ["a name the upload route never builds", `${dropsDir}/passwd`, 400],
+    ["the folder's own .cwd", `${dropsDir}/.cwd`, 400],
   ];
   for (const [what, path, want] of refusals) {
     const r = await readDrop(SLOT, path);
     check(`the drop route refuses ${what} (${want})`, r.status === want, `${r.status} ${path}`);
   }
-  // a symlink planted in drops/ resolves elsewhere: not followed, even though its name is drop-shaped
-  const link = `${wtReal}/drops/1790787700001-link.png`;
+  rmSync(otherDir, { recursive: true, force: true });
+  // a symlink planted in the folder resolves elsewhere: not followed, even though its name is drop-shaped
+  const link = `${dropsDir}/1790787700001-link.png`;
   let planted = false;
   try { symlinkSync(ok.path ?? "/etc/hosts", link); planted = true; } catch { planted = false; }
-  check("the drop route refuses a symlink planted in drops/ (404)", planted && (await readDrop(SLOT, link)).status === 404, link);
+  check("the drop route refuses a symlink planted in the seat's folder (404)", planted && (await readDrop(SLOT, link)).status === 404, link);
   if (planted) rmSync(link, { force: true });
   check("the drop route refuses without a token (401)", (await readDrop(SLOT, ok.path ?? "", {})).status === 401);
   check("the drop route refuses an inactive slot (400)", (await readDrop(16, ok.path ?? "")).status === 400);
+
+  // --- AN OLDER SERVER'S LINE: `attached: <cwd>/drops/<name> — read it`. Before the move the picture comes from the old
+  // place; after the move (zustand-umzug.sh, a branch end: server/drops.ts#moveLegacyDrops) from the seat's folder, and
+  // the old place is empty ------------------------------------------------------------------------------------------
+  const oldName = "1790787700009-alt.png", oldLine = `${wtReal}/drops/${oldName}`;
+  mkdirSync(`${wtReal}/drops`, { recursive: true });
+  writeFileSync(oldLine, png);
+  const before = await readDrop(SLOT, oldLine);
+  check("an older server's drop line still shows its picture before the move (old place)", before.status === 200
+    && before.headers.get("content-type") === "image/png", String(before.status));
+  const moved = moveLegacyDrops(wtReal, dropsRoot);
+  const after = await readDrop(SLOT, oldLine);
+  check("…and after the move, from the seat's folder, with the old place gone",
+    "moved" in moved && moved.moved === 1 && after.status === 200 && existsSync(`${dropsDir}/${oldName}`) && !existsSync(`${wtReal}/drops`),
+    `${JSON.stringify(moved)} ${after.status}`);
+
   // a SHARE GUEST of this very slot: the share cookie is no owner credential, and the drop route has
   // no share twin — the owner reads the bytes, the guest gets a refusal and never an image
   const share = await post(`/api/slots/${SLOT}/share`, { mode: "view", password: "droppass123" });
@@ -175,10 +180,10 @@ export async function run(): Promise<void> {
     && guestTwin.status !== 200 && !(guestTwin.headers.get("content-type") ?? "").startsWith("image/"),
     `${guest.status} ${guestTwin.status}`);
 
-  // --- the filename is REBUILT, not validated: a traversal in it cannot leave drops/ ----------
+  // --- the filename is REBUILT, not validated: a traversal in it cannot leave the seat's folder ---------------------
   const evil = await asJson(await upload(SLOT, "../../../../etc/passwd", "x"));
-  check("a path-traversal filename is rebuilt into a plain name inside drops/",
-    /^drops\/\d{13}-passwd$/.test((evil.path ?? "").slice(wtReal.length + 1)), evil.path ?? "(refused)");
+  check("a path-traversal filename is rebuilt into a plain name inside the seat's folder",
+    /^\d{13}-passwd$/.test((evil.path ?? "").slice(dropsDir.length + 1)) && (evil.path ?? "").startsWith(`${dropsDir}/`), evil.path ?? "(refused)");
 
   // --- the cap, both checks. Same 413, deliberately told apart by their MESSAGES: one rejects on
   // the declared content-length before buffering, the other on the decoded part's real size. A
@@ -191,8 +196,8 @@ export async function run(): Promise<void> {
   check("a file that slips past the length pre-check is still refused on its actual size",
     edge.status === 413 && (edgeJson.error ?? "").includes("over the 20 MB upload cap"),
     `${edge.status} ${edgeJson.error ?? ""}`);
-  check("nothing over the cap reached the disk (the lane is still clean and drops/ holds only the two accepted files)",
-    statusOf(wt) === "" && !existsSync(`${wt}/drops/huge.bin`) && !existsSync(`${wt}/drops/edge.bin`));
+  check("nothing over the cap reached the disk (no huge.bin or edge.bin in the seat's folder, the lane still clean)",
+    statusOf(wt) === "" && !readdirSync(dropsDir).some((n) => /-(huge|edge)\.bin$/.test(n)));
   check("an empty file is refused", (await upload(SLOT, "empty.txt", "")).status === 400);
   // REGRESSION PIN, and it caught a real defect the first time this module ran. The size pre-check
   // answers 413 while the client is still sending, and an unconsumed request body leaves the next
@@ -203,19 +208,26 @@ export async function run(): Promise<void> {
   check("a valid upload still works right after an over-cap one (the refusal drains the body it rejected)",
     afterOver.status === 200, String(afterOver.status));
 
-  // --- retention, which is the whole reason the bytes live in the worktree: they die with it,
-  // and the removal needs no --force — only because the route supplied the ignore rule, so this
-  // pair IS the argument for the gate. ---------------------------------------------------------
+  // --- retention: Fleet's own removal (POST /api/worktrees/remove, the land's removeWorktreeSafe) takes no upload with it.
+  // An older server's upload still in the worktree's IGNORED drops/ — the case git status and `git worktree remove` do
+  // not see — is carried into the seat's folder first; the folder is then the disk keeper's ----------------------------
   const drop = ok.path ?? "";
   await post(`/api/slots/${SLOT}/kill`, {});
-  const rm = spawnSync("git", ["worktree", "remove", wt], { cwd: REPO, encoding: "utf8" });
-  check("the lane's worktree removes cleanly with drops in it — no --force needed",
-    rm.status === 0, (rm.stderr || "").trim().slice(0, 120));
-  check("…and the drops died with the worktree (no sweep, no delete-by-slot-number, no store to leak)",
-    !existsSync(drop) && !existsSync(`${wt}/drops`), drop);
+  writeFileSync(exclude, `${excludeBefore ?? ""}drops/\n`);
+  const late = "1790787700010-spaet.png";
+  mkdirSync(`${wtReal}/drops`, { recursive: true });
+  writeFileSync(`${wtReal}/drops/${late}`, png);
+  const listed = spawnSync("git", ["-C", REPO, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout.split("\n")
+    .filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)).find((p) => realpathSync(p) === wtReal) ?? wt;
+  const rm = await post("/api/worktrees/remove", { repo: REPO, path: listed });
+  check("Fleet removes the lane's worktree with an older server's upload in its ignored drops/",
+    rm.ok && !existsSync(wt), `${rm.status} ${JSON.stringify(await rm.json().catch(() => null)).slice(0, 200)}`);
+  check("…that upload was carried into the seat's folder first, and the uploads outlive the worktree there, until the disk keeper's rule takes them",
+    existsSync(`${dropsDir}/${late}`) && existsSync(drop) && readOrNull(`${dropsDir}/.cwd`) === `${wtReal}\n`, drop);
   spawnSync("git", ["-C", REPO, "branch", "-D", BRANCH]);
-  // the fixture repo's exclude as this unit found it: the rule the route added is this unit's
   if (excludeBefore === null) rmSync(exclude, { force: true }); else writeFileSync(exclude, excludeBefore);
+  // this unit's own folder: its working directory is gone, so it is the keeper's, and a later unit must not meet it
+  rmSync(dropsDir, { recursive: true, force: true });
 }
 
 // A SENT DROP IN THE CHAT VIEW, measured in a real browser on the real client bundle (card 7d9c5394,
@@ -256,11 +268,12 @@ export async function runDropChatDom(sourceRoot: string, artifacts?: string): Pr
   if (!built.success) { rmSync(scratch, { recursive: true, force: true }); throw new Error(built.logs.join("\n")); }
   const appJs = await built.outputs[0].text();
   const indexHtml = readFileSync(resolve(sourceRoot, "public/index.html"), "utf8");
-  const CWD = "/fixture/orch", DROPS = `${CWD}/drops`;
+  // the seat's folder under the state folder (server/drops.ts), and the old place an older server's line still names
+  const CWD = "/fixture/orch", DROPS = "/fixture/state/drops/fixture-orch-0123456789ab", OLD = `${CWD}/drops`;
   const png = fixturePng(), jpeg = new Uint8Array(Buffer.from(FIXTURE_JPEG, "base64"));
   const P = {
     png: `${DROPS}/1790787709834-Screenshot_2026-09-30_at_19.01.47.png`,
-    jpg: `${DROPS}/1790787710001-foto.jpg`,
+    jpg: `${OLD}/1790787710001-foto.jpg`, // an older server's line: a picture all the same
     fresh: `${DROPS}/1790787720000-neu.png`,
     missing: `${DROPS}/1790787700000-weg.png`, // gone with its worktree: the route answers 404
     fake: `${DROPS}/1790787700001-kein-bild.png`, // named .png, bytes are not a raster: 415

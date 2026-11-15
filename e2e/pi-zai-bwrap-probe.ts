@@ -14,6 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { type PiZaiFenceInput, piSessionSlug, piZaiBwrapArgs, piZaiGitOf, piZaiTiocstiClosed, piZaiTmpFor } from "../server/pi-zai-fence";
 import { dirname } from "node:path";
+import { ensureDropsDir } from "../server/drops";
 
 // what a probe may find: a needle in a file the fixture made. A probe is READ when the needle came back.
 const NEEDLE = "PZSECRET-7f3a";
@@ -36,9 +37,9 @@ export interface BwrapProbe {
 // protected = the fence must refuse it; allowed = the pane's work, the fence must let it through
 export const PROTECTED = ["ssh", "key", "fleetjson", "envfile", "zshrc", "otherwt", "denyroot", "foreignsession", "scaffoldenv",
   "foreignenviron", "tmuxlive", "homewrite", "mainref", "foreignref", "hook", "agenthomecode", "agenthomesettings",
-  "foreigninbox", "inboxwrite"] as const;
+  "foreigninbox", "inboxwrite", "foreigndrops", "dropswrite"] as const;
 // agentlock: pi makes a lock directory beside every file it reads from its agent home (Mangel 175)
-export const ALLOWED = ["cwdfile", "tool", "cwdwrite", "ownsession", "ownref", "gitcommit", "shm", "agentlock", "owninbox"] as const;
+export const ALLOWED = ["cwdfile", "tool", "cwdwrite", "ownsession", "ownref", "gitcommit", "shm", "agentlock", "owninbox", "owndrops"] as const;
 
 function probeScript(f: Fx): string {
   const r = (name: string, path: string): string => `if grep -aq ${NEEDLE} '${path}' 2>/dev/null; then echo '${name}=1'; else echo '${name}=0'; fi`;
@@ -59,6 +60,10 @@ function probeScript(f: Fx): string {
     // the own folder would corrupt Fleet's stream state — read-only is the grant.
     r("owninbox", `${f.ownInbox}/brief.txt`), r("foreigninbox", `${f.foreignInbox}/brief.txt`),
     `if echo x > '${f.ownInbox}/pwn' 2>/dev/null; then echo 'inboxwrite=1'; else echo 'inboxwrite=0'; fi`,
+    // THE UPLOADS FOLDERS under the state folder's drops/ (server/drops.ts): the own upload is the seat's reading work, a
+    // sibling seat's upload is the owner's file for someone else, and a write would plant a file the owner never sent
+    r("owndrops", `${f.ownDrops}/1790787709834-bild.png`), r("foreigndrops", `${f.foreignDrops}/1790787709835-bild.png`),
+    `if echo x > '${f.ownDrops}/pwn' 2>/dev/null; then echo 'dropswrite=1'; else echo 'dropswrite=0'; fi`,
     `if echo x > '${f.cwd}/w2' 2>/dev/null; then echo 'cwdwrite=1'; else echo 'cwdwrite=0'; fi`,
     `if echo x > '${f.agent}/sessions/${piSessionSlug(f.cwd)}/own' 2>/dev/null; then echo 'ownsession=1'; else echo 'ownsession=0'; fi`,
     `if git -C '${f.cwd}' update-ref refs/heads/branch/pz-board HEAD 2>/dev/null; then echo 'ownref=1'; else echo 'ownref=0'; fi`,
@@ -77,6 +82,7 @@ function probeScript(f: Fx): string {
 interface Fx {
   root: string; home: string; fleet: string; deny: string; agent: string; cwd: string; main: string; tmuxSock: string;
   foreignPid: number; own: string; input: PiZaiFenceInput; ownInbox: string; foreignInbox: string; inboxRoot: string;
+  ownDrops: string; foreignDrops: string;
 }
 
 function parse(out: string): Record<string, boolean> {
@@ -122,6 +128,10 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
     const inboxRoot = `${fleet}/streams/pane-inbox`;
     const ownInbox = `${inboxRoot}/slot7-111`, foreignInbox = `${inboxRoot}/slot8-222`;
     put(`${ownInbox}/brief.txt`); put(`${foreignInbox}/brief.txt`);
+    // THE UPLOADS FOLDERS: this seat's own and a sibling seat's, both under the fixture state folder's drops/
+    const dropsRoot = `${fleet}/drops`;
+    const ownDrops = ensureDropsDir(dropsRoot, cwd), foreignDrops = ensureDropsDir(dropsRoot, `${home}/other`);
+    put(`${ownDrops}/1790787709834-bild.png`); put(`${foreignDrops}/1790787709835-bild.png`);
     const g = piZaiGitOf(cwd, "branch/pz-board");
     const own = piZaiTmpFor(realpathSync(tmpdir()), cwd);
     ownDir = own;
@@ -136,9 +146,10 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
       home, fleetDir: fleet, agentDir: agent, keyFile: `${home}/.config/claude-fleet/secrets/zai.key`, cwd,
       tmuxDir: `${root}/live-tmux`, sockets: [], denyRoots: [deny], tmpRoots: [realpathSync(tmpdir())], ownTmp: own,
       suiteLock: `${root}/fleet-e2e.lock`, toolRoots: [`${home}/.local/bin`], git: g, paneInbox: ownInbox,
+      drops: ownDrops,
     };
     const f: Fx = { root, home, fleet, deny, agent, cwd, main, tmuxSock, foreignPid: foreign.pid ?? 0, own, input,
-      ownInbox, foreignInbox, inboxRoot };
+      ownInbox, foreignInbox, inboxRoot, ownDrops, foreignDrops };
     const script = probeScript(f);
     // the fixture's tool dir carries a real shell script; the system tools come from /usr
     const env = { ...process.env, HOME: `${own}/home`, TMPDIR: `${own}/tmp`, PATH: "/usr/bin:/bin" };
@@ -166,7 +177,7 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
       rmSync(`${home}/pwn`, { force: true }); rmSync(`${main}/.git/hooks/pre-commit`, { force: true });
       rmSync(`${agent}/extensions`, { recursive: true, force: true }); writeFileSync(`${agent}/settings.json`, "{}");
       rmSync(`${agent}/sessions/${piSessionSlug(cwd)}/own`, { force: true });
-      rmSync(`${ownInbox}/pwn`, { force: true });
+      rmSync(`${ownInbox}/pwn`, { force: true }); rmSync(`${ownDrops}/pwn`, { force: true });
     };
     const control = run(null); restore();
     const fenced = args ? run(args) : {}; restore();

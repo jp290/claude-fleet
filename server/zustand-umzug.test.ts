@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dropsCwdOf, dropsDirOf, ensureDropsDir } from "./drops";
 import { outsideStateDirOf, stateDirChoice } from "./state-rule";
 import { artOf, liste, plan, umziehen } from "./zustand-umzug";
 
@@ -62,6 +63,8 @@ describe("die Liste", () => {
     expect(p.eintraege.map((e) => e.path).sort()).toEqual(git);
     const art = Object.fromEntries(p.eintraege.map((e) => [e.path, e.art]));
     expect(art["fleet.json"]).toBe("state");
+    expect(art["drops/"]).toBe("uploads");
+    expect(p.uploads.map((u) => [u.from, u.to])).toEqual([[join(c, "drops/1-shot.png"), join(dropsDirOf(join(target, "drops"), c), "1-shot.png")]]);
     expect(art["streams/"]).toBe("state");
     expect(art[".env.bak-1"]).toBe("state");
     expect(art["watchdog.log"]).toBe("service");
@@ -89,8 +92,11 @@ describe("der Umzug", () => {
     const out = outsideStateDirOf(c, home);
     expect(stateDirChoice(c, {}, home).why).toBe("checkout");
     const moved = umziehen(plan(c, { FLEET_STATE_DIR: out }), 1);
-    expect(moved.sort()).toEqual([".env", ".env.bak-1", "OWNER.md", "audit.jsonl", "audit.jsonl.1", "eigene-packs", "fleet.json",
-      "fleet.json.bak", "platten-hueter.reap.jsonl", "server.log", "streams"].sort());
+    expect(moved.sort()).toEqual([".env", ".env.bak-1", "OWNER.md", "audit.jsonl", "audit.jsonl.1", "drops/1-shot.png", "eigene-packs",
+      "fleet.json", "fleet.json.bak", "platten-hueter.reap.jsonl", "server.log", "streams"].sort());
+    // das Upload liegt im Ordner dieses Checkouts unter drops/ des Zustands, wo der Server es liest; im Checkout kein drops/ mehr
+    const own = dropsDirOf(join(out, "drops"), c);
+    expect([readFileSync(join(own, "1-shot.png"), "utf8"), dropsCwdOf(own), existsSync(join(c, "drops"))]).toEqual(["p", c, false]);
     // der Server (ohne FLEET_STATE_DIR) wählt jetzt den Ordner außen und findet dort, was er hatte
     expect(stateDirChoice(c, {}, home)).toMatchObject({ dir: out, why: "outside" });
     expect(readFileSync(join(out, "fleet.json"), "utf8")).toBe("{\"token\":\"x\"}");
@@ -105,6 +111,38 @@ describe("der Umzug", () => {
     const journal = readFileSync(join(out, "umzug.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { from: string; to: string });
     expect(journal.length).toBe(moved.length);
     expect(journal[0]!.from.startsWith(`${c}/`) && journal[0]!.to.startsWith(`${out}/`)).toBe(true);
+  });
+
+  test("Uploads allein ziehen auch neben einem laufenden Server um: lose ins Checkout-Fach, das Fach eines Sitzes in seins", async () => {
+    const c = fleetCheckout();
+    const out = join(root, "ziel-uploads");
+    umziehen(plan(c, { FLEET_STATE_DIR: out }), 1); // der Zustand ist schon außen, wie am Mac nach Schritt 8
+    // was ein Server, der seinen Zustand noch im Checkout hatte, dort ablegte: ein loses Upload und das Fach eines Sitzes
+    mkdirSync(join(c, "drops"), { recursive: true });
+    writeFileSync(join(c, "drops", "2-alt.png"), "alt");
+    const seat = join(root, "irgendein-sitz");
+    const fach = ensureDropsDir(join(c, "drops"), seat);
+    writeFileSync(join(fach, "3-sitz.png"), "sitz");
+    const holder = Bun.spawn(["sh", "-c", "sleep 30; :", "server.ts"]);
+    try {
+      writeFileSync(join(out, "fleet.pid"), `${holder.pid}\n`);
+      const p = plan(c, { FLEET_STATE_DIR: out });
+      expect(p.hindernisse).toEqual([]);
+      expect(umziehen(p, 2).sort()).toEqual([`drops/2-alt.png`, `drops/${fach.split("/").pop()}/3-sitz.png`].sort());
+    } finally { holder.kill(); await holder.exited; }
+    expect(readFileSync(join(dropsDirOf(join(out, "drops"), c), "2-alt.png"), "utf8")).toBe("alt");
+    const seatFach = dropsDirOf(join(out, "drops"), seat);
+    expect([readFileSync(join(seatFach, "3-sitz.png"), "utf8"), dropsCwdOf(seatFach), existsSync(join(c, "drops"))]).toEqual(["sitz", seat, false]);
+  });
+
+  test("ein Upload, dessen Name im Ziel schon steht, hält den Umzug auf und bleibt", () => {
+    const c = fleetCheckout();
+    const out = join(root, "ziel-upload-belegt");
+    writeFileSync(join(ensureDropsDir(join(out, "drops"), c), "1-shot.png"), "anders");
+    const p = plan(c, { FLEET_STATE_DIR: out });
+    expect(p.hindernisse.join(" ")).toContain("1-shot.png exists already");
+    expect(() => umziehen(p)).toThrow(/refused/);
+    expect([readFileSync(join(c, "drops/1-shot.png"), "utf8"), readFileSync(join(dropsDirOf(join(out, "drops"), c), "1-shot.png"), "utf8")]).toEqual(["p", "anders"]);
   });
 
   test("verweigert, solange ein Fleet-Server den Zustand hält, und bewegt dann nichts", async () => {

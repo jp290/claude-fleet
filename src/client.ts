@@ -1358,12 +1358,13 @@ const bodySource = new WeakMap<HTMLElement, string>();
 //  — the bubble showed only the attached path). The prompt that
 // left the board is unchanged: the composer still appends server.ts#dropMention's line, the agent
 // still reads the path, the copy button still copies that text. Only the BUBBLE reads the line back:
-// a line of exactly that form, naming a raster in a drops/ folder, becomes a thumbnail; every other
+// a line of exactly that form, naming a raster in a seat's drops folder (`<state>/drops/<key>/<name>`, or an
+// older server's `<cwd>/drops/<name>`), becomes a thumbnail; every other
 // line — a foreign path, a HEIC, a pasted look-alike — stays text. The bytes come from the slot's
 // own drop route (server.ts, GET /api/slots/:id/drop), which serves nothing but this slot's own
 // drops, so a look-alike line that names someone else's file fails there and falls back to its
 // text. Plain same-origin URLs on the owner cookie: no token in a URL, no object URL to revoke.
-const DROP_LINE_RE = /^attached: (\/.*\/drops\/(\d{13}-[A-Za-z0-9._-]{1,80}\.(?:png|jpe?g|gif|webp))) — read it$/i;
+const DROP_LINE_RE = /^attached: (\/.*\/drops\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)?(\d{13}-[A-Za-z0-9._-]{1,80}\.(?:png|jpe?g|gif|webp))) — read it$/i;
 const DROP_PREVIEW_MAX = 12; // per message; a longer list keeps the rest as text lines
 type DropImage = { path: string; name: string; line: string };
 function splitDropImages(text: string): { rest: string; images: DropImage[] } {

@@ -301,8 +301,9 @@ describe("die Startbytes der übrigen Rollen bleiben", () => {
         expect(got.successionClaude).not.toContain(text);
       }
       expect(Buffer.byteLength(got.successionClaude)).toBeLessThan(4096);
-      // Kein Rollen-Render: die Startzeile schließt den Projekt-Monolithen aus, lädt aber kein --add-dir.
-      expect(got.orchCmd).not.toContain("--add-dir");
+      // Kein Rollen-Render: die Startzeile schließt den Projekt-Monolithen aus, lädt aber keinen Skill-Ordner per --add-dir;
+      // der einzige ist ihr Upload-Ordner im Zustandsordner (server/drops.ts), aus dem sie die Bilder des Owners liest.
+      expect((got.orchCmd.match(/--add-dir '[^']*'/g) ?? []).filter((a) => !a.includes("/drops/"))).toEqual([]);
       expect(got.orchCmd).toContain("claudeMdExcludes");
       // DER GRÜNDUNGSPLAN ZEIGT DENSELBEN START: keine alte Rollenkarte, dieselben acht Dateien,
       // derselbe Fassungs-Hash wie die laufende Slot-Fassung.

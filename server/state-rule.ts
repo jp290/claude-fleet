@@ -3,8 +3,7 @@ import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 
 // WHERE A FLEET KEEPS ITS STATE (direction step 8): fleet.json with its tokens, the own packs, the session streams, every
-// ledger and the binding in `.env` live in a folder of their own outside the checkout (uploads stay: each seat receives
-// them in `<its cwd>/drops`, server/zustand-umzug.ts names them), so the
+// ledger, the binding in `.env` and the uploads (server/drops.ts) live in a folder of their own outside the checkout, so the
 // checkout holds only code and `.gitignore` is no longer what keeps personal text out of a commit. One rule, in this
 // order, for the server and for every script (they ask `bun server/state-dir.ts <checkout>`, so nobody spells it twice):
 //   1. FLEET_STATE_DIR, when set and not empty: exactly that folder (relative: against the working directory).

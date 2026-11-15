@@ -1,5 +1,7 @@
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync,
+  writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { DROPS_CWD_FILE, DROPS_DIR, dropsCwdOf, dropsKeyOf, ensureDropsDir } from "./drops";
 import { accountHome, outsideStateDirOf, stateDirChoice } from "./state-rule";
 
 // THE MOVE OF A FLEET'S STATE OUT OF ITS CHECKOUT (direction step 8; server/state-dir.ts holds the rule the server follows).
@@ -7,7 +9,10 @@ import { accountHome, outsideStateDirOf, stateDirChoice } from "./state-rule";
 // untracked in the checkout, so nothing personal can hide from the list; each entry gets one kind:
 //   state      Fleet's own, moved: the server's files and ledgers, the folders of seats and packs, the binding in .env with
 //              its backups, the owner's own texts (OWNER.md, rulebook/), server.log
-//   uploads    drops/: a seat in this checkout receives its uploads there, and the server serves them only from there
+//   uploads    drops/: the uploads an older server put into the checkout, moved FILE BY FILE into the state folder's
+//              drops/ (server/drops.ts): a loose file (the old place, `<cwd>/drops/<name>` of a seat working in this
+//              checkout) into this checkout's own folder `drops/<key>/`, a seat's folder `drops/<key>/` (a server that still
+//              kept its state here) into the folder of the same name. The server reads an old line from there too
 //   service    a log a service manager opens by the path in its unit (watchdog.log, fleet-sync.log): it stays until the
 //              unit names a path outside the checkout, because the running unit would write into the moved file and the
 //              next start would make a new one here
@@ -17,7 +22,8 @@ import { accountHome, outsideStateDirOf, stateDirChoice } from "./state-rule";
 //   litter     neither state nor code (loose screenshots, .playwright-mcp/): stays, listed so it can be cleared by hand
 //   unknown    none of these: stays, and the list says so, so a new kind is seen instead of carried along unasked
 // The move stops nothing by itself and refuses while a Fleet server holds this state (its fleet.pid names a live
-// server.ts), when a target name exists already, and across file systems (a rename keeps every inode, so a pane that
+// server.ts) — unless only uploads are left to move: a running server only adds new names to a drops folder, so moving
+// the old ones beside it is safe —, when a target name exists already, and across file systems (a rename keeps every inode, so a pane that
 // still writes into its stream keeps writing into the moved file; a copy would not). Each moved name is one line in
 // <target>/umzug.jsonl, so the way back is the same renames read backwards.
 export type UmzugArt = "state" | "service" | "uploads" | "harness" | "build" | "litter" | "unknown";
@@ -29,8 +35,7 @@ const STATE_FILES = new Set(["fleet.json", "fleet.pid", "tmux-server", "agenten.
 const STATE_DIRS = new Set(["streams", "eigene-packs", "orchestrator-start", "sitz-kosten", "sitz-skills", "sitz-start",
   "start-fassungen", "e2e-trail", "rulebook"]);
 const SERVICE_LOGS = new Set(["watchdog.log", "fleet-sync.log"]);
-// the uploads of a seat whose working directory is this checkout: the server serves them only from <cwd>/drops
-// (server.ts, the upload route), so they stay where the seat and its transcript links find them
+// the uploads an older server put into this checkout (see the head of this file)
 const UPLOADS = /^drops\/?$/;
 const HARNESS = [/^\.claude\/settings\.local\.json$/, /^\.claude\/?$/, /^\.codex\//, /^\.codex\/?$/, /^\.agents\/?$/, /^CLAUDE\.md$/];
 const BUILD = [/^node_modules\/?$/, /^public\/[^/]+\.js(\.map)?$/, /^graphify-out\/?$/];
@@ -83,8 +88,32 @@ export function serverHaelt(dir: string): number | null {
 const device = (p: string): number | null => { try { return lstatSync(p).dev; } catch { return null; } };
 const nearestExisting = (p: string): string => { let d = p; while (!existsSync(d) && dirname(d) !== d) d = dirname(d); return d; };
 
+// ONE UPLOAD'S MOVE: from its place in the checkout's drops/ to its place under the target's drops/, and the working
+// directory whose folder it goes into (that folder is made with its `.cwd` before the first rename)
+export type UploadMove = { from: string; to: string; cwd: string };
 export type UmzugPlan = { checkout: string; target: string; now: string; why: string; eintraege: UmzugEintrag[];
-  hindernisse: string[] };
+  uploads: UploadMove[]; hindernisse: string[] };
+
+const isDir = (p: string): boolean => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
+const list = (p: string): string[] => { try { return readdirSync(p).sort(); } catch { return []; } };
+
+// every upload in `<checkout>/drops`: a loose entry goes into the checkout's own folder; a folder that names its working
+// directory (`.cwd`) under the very key that directory has goes, file by file, into the folder of the same name. A folder
+// without that is a loose entry like any other: nothing is guessed from a name.
+export function uploadMoves(checkout: string, target: string): UploadMove[] {
+  const from = join(checkout, DROPS_DIR), to = join(target, DROPS_DIR);
+  let own: string;
+  try { own = realpathSync(checkout); } catch { own = resolve(checkout); }
+  const moves: UploadMove[] = [];
+  for (const n of list(from)) {
+    const at = join(from, n);
+    const cwd = isDir(at) ? dropsCwdOf(at) : null;
+    if (cwd && dropsKeyOf(cwd) === n) {
+      for (const f of list(at)) if (f !== DROPS_CWD_FILE) moves.push({ from: join(at, f), to: join(to, n, f), cwd });
+    } else moves.push({ from: at, to: join(to, dropsKeyOf(own), n), cwd: own });
+  }
+  return moves;
+}
 
 export function plan(checkout: string, env: Record<string, string | undefined> = process.env): UmzugPlan {
   const target = targetOf(checkout, env);
@@ -95,21 +124,24 @@ export function plan(checkout: string, env: Record<string, string | undefined> =
     hindernisse.push(`${checkout} is no main checkout (a copy or a linked worktree): its server keeps its state beside it and would not follow a move`);
   if (resolve(target) === resolve(checkout) || resolve(target).startsWith(`${resolve(checkout)}/`))
     hindernisse.push(`the target ${target} lies in the checkout`);
-  for (const dir of new Set([checkout, target])) {
+  const moving = eintraege.filter((e) => e.art === "state");
+  const uploads = eintraege.some((e) => e.art === "uploads") ? uploadMoves(checkout, target) : [];
+  // only the state needs the server stopped (see the head of this file)
+  if (moving.length) for (const dir of new Set([checkout, target])) {
     const pid = serverHaelt(dir);
     if (pid) hindernisse.push(`a Fleet server (pid ${pid}) holds ${join(dir, "fleet.pid")}: stop it first, and whatever restarts it (the watchdog)`);
   }
-  const moving = eintraege.filter((e) => e.art === "state");
   for (const e of moving) if (existsSync(join(target, e.path.replace(/\/$/, "")))) hindernisse.push(`${join(target, e.path)} exists already`);
+  for (const u of uploads) if (existsSync(u.to)) hindernisse.push(`${u.to} exists already`);
   const from = device(checkout), to = device(nearestExisting(target));
-  if (moving.length && from !== null && to !== null && from !== to)
+  if ((moving.length || uploads.length) && from !== null && to !== null && from !== to)
     hindernisse.push(`${target} is on another file system than the checkout: choose a FLEET_STATE_DIR on the same one`);
-  return { checkout, target, now: choice.dir, why: choice.why, eintraege, hindernisse };
+  return { checkout, target, now: choice.dir, why: choice.why, eintraege, uploads, hindernisse };
 }
 
 const ART_TEXT: Record<UmzugArt, string> = {
   state: "moves — Fleet's state",
-  uploads: "stays — the uploads of a seat working in this checkout; the server serves them only from here",
+  uploads: "moves — uploads, file by file into the state folder's drops/, where the server serves them from",
   service: "stays — a service manager writes it by the path in its unit; point the unit's log path outside the checkout, then move it by hand",
   harness: "stays — a harness reads it from the project folder",
   build: "stays — build output, made again from code",
@@ -119,13 +151,14 @@ const ART_TEXT: Record<UmzugArt, string> = {
 
 export function liste(p: UmzugPlan): string {
   const lines = [`checkout       ${p.checkout}`, `state now      ${p.now} (${p.why})`, `state after    ${p.target}`];
-  for (const art of ["state", "service", "uploads", "harness", "build", "litter", "unknown"] as UmzugArt[]) {
+  for (const art of ["state", "uploads", "service", "harness", "build", "litter", "unknown"] as UmzugArt[]) {
     const es = p.eintraege.filter((e) => e.art === art);
     if (!es.length) continue;
     lines.push("", `${es.length} ${ART_TEXT[art]}`, ...es.map((e) => `  ${e.path}`));
   }
   if (p.hindernisse.length) lines.push("", "the move would refuse:", ...p.hindernisse.map((h) => `  ${h}`));
-  else lines.push("", `nothing stands in the way: \`./zustand-umzug.sh --move\` renames the ${p.eintraege.filter((e) => e.art === "state").length} state entries into ${p.target}`);
+  else lines.push("", `nothing stands in the way: \`./zustand-umzug.sh --move\` renames the ${p.eintraege.filter((e) => e.art === "state").length} state entries`
+    + ` and the ${p.uploads.length} uploads into ${p.target}`);
   lines.push("", "a seat started before the move keeps the old paths it was started with (its skills folder, its start text) until its next start");
   return lines.join("\n");
 }
@@ -134,30 +167,43 @@ export function umziehen(p: UmzugPlan, now = Date.now()): string[] {
   if (p.hindernisse.length) throw new Error(`refused:\n${p.hindernisse.map((h) => `  ${h}`).join("\n")}`);
   mkdirSync(p.target, { recursive: true, mode: 0o700 });
   const journal = openSync(join(p.target, "umzug.jsonl"), "a", 0o600);
-  const moved: string[] = [];
-  // fleet.json last: the server follows the folder that holds it (server/state-dir.ts, rule 3), so until the last rename
-  // the old layout stays in force, and a failure on the way rolls every rename back
+  // the uploads first; then the state, fleet.json last: the server follows the folder that holds it (server/state-dir.ts,
+  // rule 3), so until the last rename the old layout stays in force, and a failure on the way rolls every rename back
   const order = p.eintraege.filter((x) => x.art === "state").map((e) => e.path.replace(/\/$/, ""))
     .sort((a, b) => Number(a === "fleet.json") - Number(b === "fleet.json"));
+  const steps: { from: string; to: string; rel: string; cwd?: string }[] = [
+    ...p.uploads.map((u) => ({ ...u, rel: u.from.slice(p.checkout.length + 1) })),
+    ...order.map((rel) => ({ from: join(p.checkout, rel), to: join(p.target, rel), rel })),
+  ];
+  const done: { from: string; to: string; rel: string }[] = [];
   try {
-    for (const rel of order) {
-      const from = join(p.checkout, rel), to = join(p.target, rel);
-      renameSync(from, to);
-      // in `moved` the moment the rename went through, so a journal write that fails after it still rolls it back
-      moved.push(rel);
-      writeSync(journal, `${JSON.stringify({ ts: now, from, to })}\n`);
+    for (const st of steps) {
+      if (st.cwd) ensureDropsDir(join(p.target, DROPS_DIR), st.cwd);
+      renameSync(st.from, st.to);
+      // in `done` the moment the rename went through, so a journal write that fails after it still rolls it back
+      done.push(st);
+      writeSync(journal, `${JSON.stringify({ ts: now, from: st.from, to: st.to })}\n`);
     }
   } catch (e) {
     const back: string[] = [], stuck: string[] = [];
-    for (const rel of [...moved].reverse()) {
-      try { renameSync(join(p.target, rel), join(p.checkout, rel)); } catch { stuck.push(rel); continue; }
-      back.push(rel);
-      try { writeSync(journal, `${JSON.stringify({ ts: now, from: join(p.target, rel), to: join(p.checkout, rel), back: true })}\n`); } catch { /* the rename back stands */ }
+    for (const st of [...done].reverse()) {
+      try { renameSync(st.to, st.from); } catch { stuck.push(st.rel); continue; }
+      back.push(st.rel);
+      try { writeSync(journal, `${JSON.stringify({ ts: now, from: st.to, to: st.from, back: true })}\n`); } catch { /* the rename back stands */ }
     }
     throw new Error(`the move stopped at a rename (${(e as Error).message}); ${back.length} entries went back to ${p.checkout}`
       + (stuck.length ? `, and these stayed in ${p.target}: ${stuck.join(", ")}` : ", the checkout is as it was"));
   } finally { closeSync(journal); }
-  return moved;
+  // the emptied upload folders of the checkout: a seat's folder keeps only its `.cwd`, which the target has its own of
+  const drops = join(p.checkout, DROPS_DIR);
+  if (p.uploads.length) {
+    for (const n of list(drops)) {
+      const at = join(drops, n);
+      if (isDir(at) && list(at).every((f) => f === DROPS_CWD_FILE)) rmSync(at, { recursive: true, force: true });
+    }
+    try { rmdirSync(drops); } catch { /* not empty: what stayed is named by the next list */ }
+  }
+  return done.map((d) => d.rel);
 }
 
 if (import.meta.main) {

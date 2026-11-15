@@ -117,6 +117,10 @@ export interface PiZaiFenceInput {
   // streams/ opens: a sibling occupant's folder stays closed. Absent or null: no opening, and the built
   // profile and argument list stay byte for byte what they were before the field existed.
   paneInbox?: string | null;
+  // THE SEAT'S OWN UPLOADS FOLDER (`<state>/drops/<key of the cwd>`, server/drops.ts#dropsDirOf): an upload reaches a
+  // seat only as the line naming a file there (server.ts#dropMention), so the fence lets it READ that one folder, and no
+  // other seat's. Absent or null: no opening, and the profile and argument list stay what they were without the field.
+  drops?: string | null;
   // darwin's per-user temp dir (`getconf DARWIN_USER_TEMP_DIR`, realpath), inside the closed tmpRoots;
   // names where SwiftPM's atomic writes go (PIZAI_NSIRD_TOOLS). Absent or null: no such opening.
   userTemp?: string | null;
@@ -175,7 +179,7 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
   if (i.darwin && !(userTemp && i.tmpRoots.includes(dirname(userTemp)))) return null;
   const paths = [...(userTemp ? [userTemp] : []), i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, own, ...socks, ...denyRoots,
     ...i.tmpRoots, i.ownTmp, i.suiteLock, i.tmuxDir, ...i.toolRoots, ...(g ? [g.common, g.admin] : []),
-    ...(i.paneInbox ? [i.paneInbox] : [])];
+    ...(i.paneInbox ? [i.paneInbox] : []), ...(i.drops ? [i.drops] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   // the tool roots open READING inside home; one of them equal to or above home would re-open all of it
@@ -239,6 +243,8 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
     // over it, so a folder under an owner deny root stays closed. No write operation is named: the seat
     // reads its briefs; what it may write is its worktree, not Fleet's stream state.
     + (i.paneInbox ? `(allow ${allRead} ${sub(i.paneInbox)})` : "")
+    // THE SEAT'S OWN UPLOADS FOLDER, read-only, the same way: no other seat's folder under drops/ opens
+    + (i.drops ? `(allow ${allRead} ${sub(i.drops)})` : "")
     // (B2) THE PI AGENT HOME IS NOT WRITABLE (Mangel 175, owner 31.10.): pi loads code and instructions from it without a trust
     // question and every seat of one adapter shares it, so a write there reaches the next seat that starts. Denied wherever the
     // directory lies (it is under home in production, but nothing here may depend on it); the own session is let back in below,
@@ -358,7 +364,7 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   if (!i.denyRoots || i.denyRoots.length === 0) return null;
   const g = i.git;
   const paths = [i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
-    ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : [])];
+    ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : []), ...(i.drops ? [i.drops] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   if (i.toolRoots.some((p) => p === "/" || i.home === p || i.home.startsWith(`${p}/`))) return null;
@@ -434,6 +440,9 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   // and the whole fence would die with it. Only this one folder: the pane-inbox parent never mounts, so
   // a sibling occupant's folder does not exist in this sandbox at all.
   if (i.paneInbox) { mkdirs.push(i.paneInbox); a.push("--ro-bind", i.paneInbox, i.paneInbox); open(i.paneInbox); }
+  // THE SEAT'S OWN UPLOADS FOLDER (read-only), the same way and for the same reason: an upload that arrives while the pane
+  // runs appears inside, and the drops/ parent never mounts, so another seat's folder does not exist in this sandbox
+  if (i.drops) { mkdirs.push(i.drops); a.push("--ro-bind", i.drops, i.drops); open(i.drops); }
   // THE PI AGENT HOME IS A THROWAWAY COPY-ON-WRITE VIEW (Mangel 175, owner 31.10.): pi loads code and instructions from
   // it WITHOUT a project trust question (settings.json with package paths, extensions/, skills/, prompts/, mcp.json,
   // models.json, SYSTEM.md, AGENTS.md …) and every seat of one adapter shares the directory, so a plain `--bind` let one

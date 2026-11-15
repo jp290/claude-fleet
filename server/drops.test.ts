@@ -1,148 +1,141 @@
-// server/drops.ts#ensureDropsIgnored against REAL git repos in a temp dir — no server, no mocks.
-// Owner, 2026-10-19: every session must be able to receive a screenshot, whatever repo it works in.
-// The cases are the owner's words turned around into git facts: a repo that ignores nothing accepts
-// the drop and stays clean, its tracked .gitignore untouched; a second drop writes nothing twice;
-// a worktree lane is covered by the root's exclude and still removes without --force; and the two
-// ways the rule cannot be supplied still refuse, saying what was tried.
+// server/drops.ts: where an owner upload lives (the state folder's drops/, one folder per working directory) and how the old
+// place `<cwd>/drops` is emptied into it — against real folders in a temp dir, no server, no mocks.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DROPS_EXCLUDE_MARK, ensureDropsIgnored, type GitRun } from "./drops";
+import { DROPS_CWD_FILE, dropsCwdOf, dropsDirOf, dropsKeyOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./drops";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleet-drops-")));
-afterAll(() => {
-  // a read-only info/ from the refusal case would make rmSync fail on its children
-  try { chmodSync(join(base, "ro", ".git", "info"), 0o755); } catch { /* not created */ }
-  rmSync(base, { recursive: true, force: true });
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+let n = 0;
+const fresh = (name: string): string => { const d = join(base, `${name}-${n++}`); mkdirSync(d, { recursive: true }); return d; };
+
+describe("the folder of a working directory", () => {
+  test("its name reads as the path and is unique: two paths that read alike get two folders", () => {
+    const a = dropsKeyOf("/Users/x/claude-fleet.worktrees/branch-foo");
+    expect(a).toMatch(/^Users-x-claude-fleet\.worktrees-branch-foo-[0-9a-f]{12}$/);
+    expect(dropsKeyOf("/a-b/c")).not.toBe(dropsKeyOf("/a/b-c"));
+    expect(dropsKeyOf("/a-b/c").replace(/-[0-9a-f]{12}$/, "")).toBe(dropsKeyOf("/a/b-c").replace(/-[0-9a-f]{12}$/, ""));
+    // a name the fence's path rule admits, never a traversal, never longer than one path segment allows
+    for (const p of ["/", "/.hidden/x", `/${"lang/".repeat(80)}ende`, "/mit leer zeichen/ü", "/x/../y"]) {
+      const k = dropsKeyOf(p);
+      expect(`${k} ${/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(k) && k.length <= 93 && k !== ".." && !k.includes("/")}`).toBe(`${k} true`);
+    }
+  });
+
+  test("the root is the REAL state folder's drops/, so the read route's equality holds behind a symlink", () => {
+    const state = fresh("state");
+    const link = join(base, `link-${n++}`);
+    Bun.spawnSync(["ln", "-s", state, link]);
+    expect(dropsRootOf(link)).toBe(join(state, "drops"));
+  });
+
+  test("made with its .cwd, readable by the owner's account only; made twice, the .cwd stays the first", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("seat");
+    const dir = ensureDropsDir(root, cwd);
+    expect(dir).toBe(dropsDirOf(root, cwd));
+    expect([dropsCwdOf(dir), statSync(dir).mode & 0o777, statSync(join(dir, DROPS_CWD_FILE)).mode & 0o777]).toEqual([cwd, 0o700, 0o600]);
+    expect(ensureDropsDir(root, cwd)).toBe(dir);
+    expect(readFileSync(join(dir, DROPS_CWD_FILE), "utf8")).toBe(`${cwd}\n`);
+  });
+
+  test("a folder names no working directory without a .cwd, or with one that is no absolute path", () => {
+    const dir = fresh("x");
+    expect(dropsCwdOf(dir)).toBeNull();
+    writeFileSync(join(dir, DROPS_CWD_FILE), "relativ/pfad\n");
+    expect(dropsCwdOf(dir)).toBeNull();
+  });
 });
 
-const sh = (dir: string, ...args: string[]): { out: string; code: number } => {
-  const p = Bun.spawnSync(["git", "-C", dir, ...args], { stdout: "pipe", stderr: "pipe" });
-  return { out: p.stdout.toString().trim(), code: p.exitCode };
-};
-const git: GitRun = async (dir, ...args) => sh(dir, ...args);
-const ID = ["-c", "user.email=e2e@fleet", "-c", "user.name=e2e"];
-
-// a repo with one commit whose .gitignore ignores .env and nothing else — the state of nearly every
-// repo a session works in. --template= leaves out .git/info/, so the writer has to create it.
-function repo(name: string): string {
-  const dir = join(base, name);
-  mkdirSync(dir, { recursive: true });
-  sh(dir, "init", "-q", "--template=", "-b", "main");
-  writeFileSync(join(dir, ".gitignore"), ".env\n");
-  sh(dir, "add", ".gitignore");
-  sh(dir, ...ID, "commit", "-qm", "init");
-  return dir;
-}
-const rel = (n: string): string => `drops/1790787700000-${n}`;
-// what the route does after a yes: the bytes land under drops/
-function drop(dir: string, r: string): void {
-  mkdirSync(join(dir, "drops"), { recursive: true });
-  writeFileSync(join(dir, r), "PNG");
-}
-const excludeOf = (dir: string): string => sh(dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").out;
-const count = (text: string, line: string): number => text.split("\n").filter((l) => l.trim() === line).length;
-
-describe("ensureDropsIgnored", () => {
-  test("a repo that ignores nothing: drops/ goes into info/exclude, the drop is ignored, the tree stays clean, .gitignore untouched", async () => {
-    const dir = repo("plain");
-    expect(existsSync(join(dir, ".git", "info"))).toBe(false);
-    expect(sh(dir, "check-ignore", "-q", rel("a.png")).code).toBe(1);
-    const r = await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    const ex = join(dir, ".git", "info", "exclude");
-    expect(r).toEqual({ ok: true, added: ex });
-    expect(readFileSync(ex, "utf8")).toBe(`${DROPS_EXCLUDE_MARK}\ndrops/\n`);
-    drop(dir, rel("a.png"));
-    expect(sh(dir, "status", "--porcelain").out).toBe("");
-    expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe(".env\n");
+describe("the old place emptied into the new one (a branch end before it removes a worktree)", () => {
+  test("every upload moves, bytes and times kept, and the empty drops/ goes", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("wt");
+    mkdirSync(join(cwd, "drops"));
+    writeFileSync(join(cwd, "drops", "1790787709834-a.png"), "a");
+    writeFileSync(join(cwd, "drops", "1790787709835-b.txt"), "b");
+    const before = statSync(join(cwd, "drops", "1790787709834-a.png")).mtimeMs;
+    expect(moveLegacyDrops(cwd, root)).toEqual({ moved: 2 });
+    const dir = dropsDirOf(root, cwd);
+    expect(readdirSync(dir).sort()).toEqual([".cwd", "1790787709834-a.png", "1790787709835-b.txt"]);
+    expect([readFileSync(join(dir, "1790787709834-a.png"), "utf8"), statSync(join(dir, "1790787709834-a.png")).mtimeMs]).toEqual(["a", before]);
+    expect(existsSync(join(cwd, "drops"))).toBe(false);
   });
 
-  test("the rule is already there: nothing is written a second time", async () => {
-    const dir = repo("twice");
-    await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    const ex = excludeOf(dir);
-    const once = readFileSync(ex, "utf8");
-    const r = await ensureDropsIgnored(git, dir, "drops", rel("b.png"));
-    expect(r).toEqual({ ok: true, added: null });
-    expect(readFileSync(ex, "utf8")).toBe(once);
-    expect(count(once, "drops/")).toBe(1);
+  test("nothing there, or an empty drops/: nothing moves and no folder is made", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("wt");
+    expect(moveLegacyDrops(cwd, root)).toEqual({ moved: 0 });
+    mkdirSync(join(cwd, "drops"));
+    expect(moveLegacyDrops(cwd, root)).toEqual({ moved: 0 });
+    expect([existsSync(join(cwd, "drops")), existsSync(root)]).toEqual([false, false]);
   });
 
-  test("an existing exclude without a final newline keeps its last line intact", async () => {
-    const dir = repo("nonl");
-    mkdirSync(join(dir, ".git", "info"));
-    writeFileSync(join(dir, ".git", "info", "exclude"), "*.log");
-    await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    expect(readFileSync(join(dir, ".git", "info", "exclude"), "utf8")).toBe(`*.log\n${DROPS_EXCLUDE_MARK}\ndrops/\n`);
-    expect(sh(dir, "check-ignore", "-q", "x.log").code).toBe(0);
+  test("a name that exists at the target already: nothing moves, and the error names it", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("wt");
+    mkdirSync(join(cwd, "drops"));
+    writeFileSync(join(cwd, "drops", "1790787709834-a.png"), "neu");
+    writeFileSync(join(cwd, "drops", "1790787709835-b.png"), "b");
+    writeFileSync(join(ensureDropsDir(root, cwd), "1790787709834-a.png"), "alt");
+    const r = moveLegacyDrops(cwd, root);
+    expect("error" in r && r.error.includes("1790787709834-a.png exists already")).toBe(true);
+    expect(readdirSync(join(cwd, "drops")).sort()).toEqual(["1790787709834-a.png", "1790787709835-b.png"]);
+    expect(readFileSync(join(dropsDirOf(root, cwd), "1790787709834-a.png"), "utf8")).toBe("alt");
   });
 
-  test("a repo whose .gitignore already ignores drops/: info/exclude is not touched", async () => {
-    const dir = repo("ignores");
-    writeFileSync(join(dir, ".gitignore"), ".env\ndrops/\n");
-    sh(dir, ...ID, "commit", "-qam", "ignore drops");
-    const r = await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    expect(r).toEqual({ ok: true, added: null });
-    expect(existsSync(join(dir, ".git", "info", "exclude"))).toBe(false);
+  test("an unreadable drops/ or a state folder that cannot be written answers an error, never a throw", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("wt");
+    mkdirSync(join(cwd, "drops"));
+    writeFileSync(join(cwd, "drops", "1790787709834-a.png"), "a");
+    Bun.spawnSync(["chmod", "000", join(cwd, "drops")]);
+    const unreadable = moveLegacyDrops(cwd, root);
+    Bun.spawnSync(["chmod", "755", join(cwd, "drops")]);
+    const locked = fresh("locked");
+    Bun.spawnSync(["chmod", "500", locked]);
+    const unwritable = moveLegacyDrops(cwd, join(locked, "drops"));
+    Bun.spawnSync(["chmod", "755", locked]);
+    expect(["error" in unreadable, "error" in unwritable, readFileSync(join(cwd, "drops", "1790787709834-a.png"), "utf8")]).toEqual([true, true, "a"]);
   });
 
-  test("a directory outside every git tree: nothing asked, nothing written", async () => {
-    const dir = join(base, "plain-dir");
-    mkdirSync(dir);
-    expect(await ensureDropsIgnored(git, dir, "drops", rel("a.png"))).toEqual({ ok: true, added: null });
-    expect(existsSync(join(dir, ".git"))).toBe(false);
+  test("a state folder that is the tree itself: its drops/ is the root, and no other seat's folder moves", () => {
+    const tree = fresh("tree");
+    const root = join(tree, "drops");
+    const other = ensureDropsDir(root, "/irgendein/sitz");
+    writeFileSync(join(other, "1790787709834-a.png"), "a");
+    expect(moveLegacyDrops(tree, root)).toEqual({ moved: 0 });
+    expect(readFileSync(join(other, "1790787709834-a.png"), "utf8")).toBe("a");
   });
 
-  test("a lane (linked worktree): the root's exclude carries the rule, the lane stays clean and removes without --force", async () => {
-    const dir = repo("root");
-    const lane = join(base, "root.worktrees", "lane");
-    sh(dir, "worktree", "add", "-q", "-b", "lane", lane);
-    const r = await ensureDropsIgnored(git, lane, "drops", rel("a.png"));
-    expect(r).toEqual({ ok: true, added: join(dir, ".git", "info", "exclude") });
-    drop(lane, rel("a.png"));
-    expect(sh(lane, "status", "--porcelain").out).toBe("");
-    expect(sh(dir, "status", "--porcelain").out).toBe("");
-    expect(sh(dir, "worktree", "remove", lane).code).toBe(0);
-    expect(existsSync(lane)).toBe(false);
+  // another server's state folder in this tree (a test server from a linked worktree): its seats' folders stay with it and go
+  // with the tree; only this tree's own old uploads are carried, and nothing lands in the live root under another key
+  test("a tree whose drops/ holds another server's seat folders: they stay, only this tree's old uploads move", () => {
+    const root = join(fresh("state"), "drops"), tree = fresh("wt");
+    const fremd = ensureDropsDir(join(tree, "drops"), "/test/home/sitz");
+    writeFileSync(join(fremd, "1790787709834-t.png"), "t");
+    writeFileSync(join(tree, "drops", "1790787709835-alt.png"), "alt");
+    expect(moveLegacyDrops(tree, root)).toEqual({ moved: 1 });
+    expect([readFileSync(join(fremd, "1790787709834-t.png"), "utf8"), existsSync(dropsDirOf(root, "/test/home/sitz")),
+      readdirSync(dropsDirOf(root, tree)).sort(), readdirSync(root)])
+      .toEqual(["t", false, [DROPS_CWD_FILE, "1790787709835-alt.png"].sort(), [dropsKeyOf(tree)]]);
   });
 
-  test("a session whose cwd is a subfolder of the repo: its own drops/ is covered too", async () => {
-    const dir = repo("sub");
-    const cwd = join(dir, "pkg");
-    mkdirSync(cwd);
-    expect((await ensureDropsIgnored(git, cwd, "drops", rel("a.png"))).ok).toBe(true);
-    drop(cwd, rel("a.png"));
-    expect(sh(dir, "status", "--porcelain").out).toBe("");
+  // a seat in the tree plants drops/<another seat's key> as a symlink to a folder with a .cwd: it is no seat folder, it is carried
+  // as an entry of this tree's own folder, and a later upload to that other seat is written inside the state folder, not through it
+  test("a planted symlink that looks like a seat folder steers no upload out of the state folder", () => {
+    const root = join(fresh("state"), "drops"), tree = fresh("wt"), x = fresh("x"), opfer = "/irgendein/opfer";
+    writeFileSync(join(x, DROPS_CWD_FILE), `${opfer}\n`);
+    mkdirSync(join(tree, "drops"));
+    Bun.spawnSync(["ln", "-s", x, join(tree, "drops", dropsKeyOf(opfer))]);
+    expect(moveLegacyDrops(tree, root)).toEqual({ moved: 1 });
+    const opferDir = ensureDropsDir(root, opfer);
+    writeFileSync(join(opferDir, "1-shot.png"), "s");
+    expect([lstatSync(opferDir).isSymbolicLink(), readdirSync(x), readdirSync(root).sort()])
+      .toEqual([false, [DROPS_CWD_FILE], [dropsKeyOf(opfer), dropsKeyOf(tree)].sort()]);
   });
 
-  test("should refuse: the repo's own .gitignore re-includes drops/ — the error says the rule was added and what still overrides it", async () => {
-    const dir = repo("negated");
-    writeFileSync(join(dir, ".gitignore"), ".env\n!drops/\n");
-    sh(dir, ...ID, "commit", "-qam", "re-include drops");
-    const r = await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toContain(`${join(dir, ".git", "info", "exclude")} lists drops/`);
-      expect(r.error).toContain("still does not ignore drops/1790787700000-a.png");
-      expect(r.error).toContain('"!drops/"');
-    }
-    // every further upload into this repo asks again: the rule that is already there is not appended again
-    expect((await ensureDropsIgnored(git, dir, "drops", rel("b.png"))).ok).toBe(false);
-    expect(count(readFileSync(excludeOf(dir), "utf8"), "drops/")).toBe(1);
-  });
-
-  test.skipIf(process.getuid?.() === 0)("should refuse: info/exclude cannot be written — the error names the file and the reason", async () => {
-    const dir = repo("ro");
-    const info = join(dir, ".git", "info");
-    mkdirSync(info);
-    chmodSync(info, 0o555);
-    const r = await ensureDropsIgnored(git, dir, "drops", rel("a.png"));
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toContain(`adding it to ${join(info, "exclude")} failed (`);
-      expect(r.error).toContain("EACCES");
-    }
-    expect(existsSync(join(info, "exclude"))).toBe(false);
+  test("a drops that is no folder is refused, not removed", () => {
+    const root = join(fresh("state"), "drops"), cwd = fresh("wt");
+    writeFileSync(join(cwd, "drops"), "datei");
+    expect("error" in moveLegacyDrops(cwd, root)).toBe(true);
+    expect(readFileSync(join(cwd, "drops"), "utf8")).toBe("datei");
   });
 });

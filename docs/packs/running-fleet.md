@@ -175,7 +175,7 @@ The same refusal twice means your act does not fix it: report the `error` and yo
   established, for example after a restart outside the deploy door.
 - **A change to `watchdog.sh` takes effect only when the watchdog service restarts.** The running loop doesn't
   reread its file, and a deploy restarts srv, not the watchdog. Restarting the service leaves a running srv
-  alone; its label is in `~/local-notes/this-machine.md`.
+  alone; its label is in the personal pack `this-machine`. A free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it.
 - **A deploy resets every pane's idle clock.** The boot stamps each slot's last output with the boot time, because
   unknown is never permission (`server.ts`, `boot-slot-rehydration`). Evidence that hangs on an idle window is
   gone after a deploy; ask the seats that measure one before you deploy.
@@ -220,8 +220,8 @@ reads as his.
 - **Read the audit state, don't wait for it.** On a helper-only audit deployment a waiting audit never runs on the
   Mac, and an audit that only the new daemon may claim can't go idle before the update. "First idle, then update"
   deadlocks there.
-- Facts about this machine's helper, its address, waking and power, are local knowledge:
-  `~/local-notes/this-machine.md`.
+- Facts about this machine's helper, its address, waking and power, are local knowledge,
+  in the personal pack `this-machine`.
 
 ## Acting on live sessions and instances
 

@@ -220,7 +220,7 @@ describe("a test instance takes back the trust it set under its folder", () => {
   });
 });
 
-// THE FIVE DEFECTS THE INDEPENDENT CHECK FOUND (~/local-notes/w2-start-setzen/pruefung.md), each with the input that showed it
+// THE FIVE DEFECTS THE INDEPENDENT CHECK FOUND, each with the input that showed it
 describe("what the check found", () => {
   // 1 — a session that exits writes ~/.claude.json WITHOUT the lock (claude 2.1.316, process.on("exit")): read, change, write. Its read can come
   // before Fleet's write and its write after it, and Fleet's entry is gone again.

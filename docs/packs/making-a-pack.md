@@ -17,7 +17,7 @@ you land" is not.
   is a note, not a rule. A single correction that a pack already covers changes that pack (When a change is due).
 - **Ask of every sentence: would it be true on another Fleet?** Yes: it goes into the pack, which travels with a
   shared setup. No, but it holds for weeks (a host, an account, a demo that must stay up): it goes into the local
-  binding, `~/local-notes/this-machine.md`, never into the repo, because tracked files carry no hostnames,
+  binding, the personal pack `this-machine` (`POST /api/self/packs` with `"personal": true`; a free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it), never into the repo, because tracked files carry no hostnames,
   addresses or names. No, and it changes by the hour (usage, what runs where): a script measures it, no text holds
   it.
 - **A number that belongs to a setting stays out.** A threshold in a text goes stale silently and overrides the
@@ -159,7 +159,7 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   orchestrator lands. A red in a job your change can't have touched: run that test on your branch and on main
   before you blame the change.
 - No real hostname, address, name or token in the file. The `leak-pin` lines of `bun e2e/pins.ts` catch addresses
-  and the configured hosts. Names they can't know: the local grep for them is in `~/local-notes/this-machine.md`
+  and the configured hosts. Names they can't know: the local grep for them is in the personal pack `this-machine`
   (Publishing claude-fleet), and it must come back empty.
 
 ## Whom it reaches

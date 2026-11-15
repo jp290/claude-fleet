@@ -1,4 +1,4 @@
-// FESTE FASSUNGEN EINER KONSTELLATION (Harness 2.0, Schritt 1; ~/local-notes/grok-auswertung/harness-2-0-antwort.md Lücke 1). Der Speicher
+// FESTE FASSUNGEN EINER KONSTELLATION (Harness 2.0, Schritt 1: eine Fassung ließ sich überschreiben und hatte keine Historie, also konnte kein Lauf sagen, womit er lief). Der Speicher
 // des Fensters (server/k15-speicher.ts) hält je Konstellation nur den letzten Stand, ein PUT ersetzt ihn. Daneben legt dieses Modul bei jedem
 // Speichern eine Fassung an, die sich nicht mehr ändert: die gespeicherte Form (k15-zustand.ts#konstForm) mit einem sha256 über ihre
 // kanonische Form, ohne Kennung und Zähler. Gleicher Inhalt gibt denselben Hash und keine neue Fassung. Je Konstellation zeigt „aktiv“ auf eine

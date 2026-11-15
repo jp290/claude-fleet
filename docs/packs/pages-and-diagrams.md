@@ -36,8 +36,8 @@ what is new, where to click and what they should see.
 ## Check it before you send the link
 
 1. **Open it through the address the person will use, not as a file:** a link on `localhost` doesn't open on their
-   phone. Where pages are served is a fact of the machine, in its local binding (`~/local-notes/this-machine.md`, where
-   one exists). Without one, ask where.
+   phone. Where pages are served is a fact of the machine, in its local binding (the personal pack `this-machine`, where
+   one exists; a free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it). Without one, ask where.
 2. **In a real browser at desktop width and at 390 px:** `document.documentElement.scrollWidth` equals `innerWidth`,
    every `img` has a `naturalWidth` above 0, the console has no error.
 3. **Look at both screenshots yourself.** Say from the picture alone what this is and what to do with it. A measure can't

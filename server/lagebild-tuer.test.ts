@@ -1,4 +1,4 @@
-// DIE ÜBERSICHT FÜR AGENTEN, AN DER TÜR (C1, ~/local-notes/lagebild/auftrag.md): GET /api/self/overview mit dem Self-Token eines Sitzes, nie mit
+// DIE ÜBERSICHT FÜR AGENTEN, AN DER TÜR (C1): GET /api/self/overview mit dem Self-Token eines Sitzes, nie mit
 // dem Schlüssel des Owners. Die Leiterin sieht ihre Kinder mit allem, was Fleet von ihnen weiß, ein Kind seine Öffnerin und sein Geschwister, ein
 // Sitz ohne Linie niemanden, die Orchestratorin jeden — die eigenen Sitze des Owners nur mit Platz und Zustand. Eine persönliche Nachricht zählt
 // als Post und geht nie mit. Jede Probe geht durch einen Server in eigenem Prozess (server/branches-testkit.ts).
@@ -147,7 +147,7 @@ describe("GET /api/self/overview", () => {
   }, LIFE_DEADLINE_MS * 4);
 });
 
-// RUNDE 2 (~/local-notes/lagebild/pruefung.md C1-2, C1-3): ein langlebiger Server, dessen Ticks laufen. Ein git-Ersatz vor dem echten zählt
+// RUNDE 2 (Prüfung C1-2, C1-3): ein langlebiger Server, dessen Ticks laufen. Ein git-Ersatz vor dem echten zählt
 // jeden git-Aufruf des Servers (die Panes und der Server finden ihn zuerst im PATH, branches-testkit#PANE_PATH).
 describe("GET /api/self/overview am laufenden Server", () => {
   test("C1-2 und C1-3: ein Kind im eigenen Worktree außerhalb des Branch-Buchs zeigt Branch und Kopf aus dem Git-Tick; zehn Aufrufe der Orchestratorin machen weniger als einen git-Aufruf je Aufruf", async () => {

@@ -1,4 +1,4 @@
-// Slot 7's findings on branch/stabilitaet 5e641359a (~/local-notes/w2-start-setzen/stabilitaet-pruefung.md), each with its input:
+// Slot 7's findings on branch/stabilitaet 5e641359a, each with its input:
 // - S1: Fleet's tmux server stalls AND `ps` takes over 3 s (one swap load): the gate must not open without -N.
 // - S2: a server that only answers slowly keeps its socket: no SIGUSR1, and the line does not say "lost".
 // - W1: Fleet runs in a foreign server B that took the path, its seats sit in A: A gets the path back, and no line advises

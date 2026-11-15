@@ -1,4 +1,4 @@
-// DIE AUFGABE EINES STARTS (Harness 2.0 Schritt 3; ~/local-notes/grok-auswertung/harness-2-0-antwort.md Lücke 2, die Felder aus SYSTEM.md
+// DIE AUFGABE EINES STARTS (Harness 2.0 Schritt 3: eine Konstellation kannte weder Aufgabe noch Protokoll; die Felder aus SYSTEM.md
 // §Act): was entstehen soll, was er nicht anfasst, wann es fertig ist, womit er das belegt, an wen er zurückmeldet. Nur das Ziel muss sein.
 // Die Branch-Tür macht daraus die erste Nachricht an die Session (aufgabeAlsText), die Historie trägt sie als Objekt. Server und Fenster
 // lesen beide hier; kein DOM, keine Importe.

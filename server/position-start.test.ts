@@ -1,4 +1,4 @@
-// WAS REIST, STARTET, WO ES LANDET (F1 Runde 2, ~/local-notes/fable-blick/f1-runde2-start.md): eine Position einer gespeicherten Konstellation startet mit dem Ziel,
+// WAS REIST, STARTET, WO ES LANDET (F1 Runde 2): eine Position einer gespeicherten Konstellation startet mit dem Ziel,
 // das die Datei ihr gibt, und in dem Ordner, den die Person für ihren leeren Platz wählt. Hier die reine Hälfte: welches Ziel gilt, welcher Satz fragt nach dem Ordner,
 // welcher Ordner als Vorschlag gilt, welchen Text der Sitz zuerst liest und was Fassung und GET /api/self davon zeigen. Die Türen dazu stehen in position-start-tuer.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";

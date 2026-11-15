@@ -1,4 +1,4 @@
-// DIE ÜBERSICHT FÜR AGENTEN (C1, ~/local-notes/lagebild/auftrag.md; Owner 1.11.: „[Zitat entfernt]“).
+// DIE ÜBERSICHT FÜR AGENTEN (C1; der Owner: „[Zitat entfernt]“).
 // Die reinen Teile: jedes Feld aus den Tatsachen, die Fleet hält, mit seiner Quelle, und unbekannt mit Grund statt geraten; die Reichweite
 // (die Linie, die Orchestratorin alles, die eigenen Sitze des Owners streng); keine Rückfrage mit Wortlaut. Die Tür selbst: lagebild-tuer.test.ts.
 import { describe, expect, test } from "bun:test";
@@ -132,7 +132,7 @@ describe("die Reichweite", () => {
   });
 });
 
-// RUNDE 2 (~/local-notes/lagebild/pruefung.md, Entscheide der Orchestratorin)
+// RUNDE 2 (Prüfung, Entscheide der Orchestratorin)
 describe("Runde 2", () => {
   const K = { konst: "k1", pos: "p1" };
   test("C1-1: ein vom Owner geöffneter Sitz auf einer Position der eigenen gespeicherten Konstellation steht ganz da; ein anderer Sitz des Owners bleibt streng; scopeRule und sources sagen es", () => {
@@ -177,7 +177,7 @@ describe("Runde 2", () => {
   });
 });
 
-// RUNDE 3 (~/local-notes/lagebild/pruefung.md, RUNDE 2: C1-8, C1-10)
+// RUNDE 3 (Prüfung, ihre Runde 2: C1-8, C1-10)
 describe("Runde 3: der Branch aus dem Tick", () => {
   const ZEILE = (base: string, tip = "h1") => ({ at: NOW - 5000, branch: "branch/x", tip, base, mergeable: true, verdict: "green" });
   const ein = (mehr: Partial<Parameters<typeof lageZweigAus>[0]> = {}) => lageZweigAus({ branch: "branch/x", head: "h1", gitAt: NOW - 4000, tickMs: 10_000, now: NOW,

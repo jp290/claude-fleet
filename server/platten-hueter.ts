@@ -9,7 +9,7 @@
 //   3. chrome       Chrome's leftover app clones older than two days that no running process holds.
 //                   Run by the server's tick and by hand.
 //   4. veroeffentlichung  a one-time cleanup: the run folders and aborted attempts older than the
-//                   last complete publishing run go. Run by hand once; see PUBLISHING_OLD_RUNS.
+//                   last complete publishing run go. Run by hand once with --root <the runs' folder>; see PUBLISHING_OLD_RUNS.
 //
 // WHAT IS NEVER TOUCHED. A transcript folder's notebooks (`memory/`, and `notizbuecher/` of
 // server/notizbuch.ts) stay: the folder loses everything else and is removed only when nothing is
@@ -359,7 +359,7 @@ if (import.meta.main) {
   const projectsDir = projectsDirOf();
   let run: KeeperRun;
   const measureAt = rule === "chrome" ? (opt("--root") ?? chromeCloneRoot() ?? projectsDir)
-    : rule === "veroeffentlichung" ? (opt("--root") ?? join(homedir(), "local-notes", "veroeffentlichung")) : projectsDir;
+    : rule === "veroeffentlichung" ? (opt("--root") ?? projectsDir) : projectsDir;
   const freeBefore = freeBytes(measureAt);
   if (rule === "tick") {
     // The server's tick (server.ts#tickPlattenHueter): its live slots arrive as JSON on stdin, and the
@@ -381,10 +381,12 @@ if (import.meta.main) {
     if (!root) { console.log("[platten-hueter chrome-clone] no clone folder on this host"); process.exit(0); }
     run = chromeClones({ root, now, open: openPathsUnder(root), dry, log });
   } else if (rule === "veroeffentlichung") {
-    const dir = opt("--root") ?? join(homedir(), "local-notes", "veroeffentlichung");
+    // the publishing runs lie in a folder of this machine that no tracked file names: the caller names it
+    const dir = opt("--root");
+    if (!dir) { console.error("[platten-hueter veroeffentlichung] name the folder of the publishing runs with --root <dir>: it is a folder of this machine, and no default stands in the repo"); process.exit(2); }
     run = publishingOldRuns({ dir, dry, log });
   } else {
-    console.error("usage: bun server/platten-hueter.ts testinstanz|worktree|chrome|veroeffentlichung|tick [--dry-run] [--log <file>] [--root <dir>] [--state <dir>]");
+    console.error("usage: bun server/platten-hueter.ts testinstanz|worktree|chrome|veroeffentlichung|tick [--dry-run] [--log <file>] [--root <dir>, required for veroeffentlichung] [--state <dir>]");
     process.exit(2);
   }
   for (const l of describeRun(run)) console.log(l);

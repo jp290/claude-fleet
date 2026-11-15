@@ -1,4 +1,4 @@
-// Slot 7's round 4 on branch/stabilitaet 0f08fbcfe (~/local-notes/w2-start-setzen/stabilitaet-pruefung.md, RUNDE 4), with its inputs
+// Slot 7's round 4 on branch/stabilitaet 0f08fbcfe (round 4 of that check), with its inputs
 // (its probes p11runde4.ts, p12runde4.ts and slowAbin/ps). Fleet hands the guard its slots with their current self credential, as
 // server.ts does; here slot 1 holds the credential "cur-1" (a test value).
 // - R4a: a foreign B at the path holds two panes whose line merely contains `FLEET_SELF_SLOT=`; A, recorded, holds one real seat.

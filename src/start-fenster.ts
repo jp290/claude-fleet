@@ -1,4 +1,4 @@
-// THE START WINDOW (owner 24.10., round 8 of the mock ~/claude-fleet.local-notes/owner-links/ui-neu/start.html): a free slot opens it.
+// THE START WINDOW (the owner's word, round 8 of his mock of this window): a free slot opens it.
 // Step 1: where it works (the repos, big) and its agents (the repo's own first; copy, import, new). Step 2: the repos shrink to a sliver,
 // the session takes the middle — who it is and Start on top, a banner that says whether it starts as your normal Claude Code, then
 // „Your Claude Code“ as it is and „Fleet on top“ as switches — and on the right the start brief: what Claude reads when it starts, file

@@ -1,4 +1,4 @@
-// Slot 7's round 3 on branch/stabilitaet 95f020073 (~/local-notes/w2-start-setzen/stabilitaet-pruefung.md, RUNDE 3), with its inputs
+// Slot 7's round 3 on branch/stabilitaet 95f020073 (round 3 of that check), with its inputs
 // (its probe p8runde3.ts): the path goes to the server that holds Fleet's own seats, known by identity, never by age or count alone.
 // - N5b: Fleet in A (keep and the seats s2, s3; the path; newer); the record names an older live X with one pane. A keeps the path.
 // - N5c: the same, X holds only srv. A keeps the path.

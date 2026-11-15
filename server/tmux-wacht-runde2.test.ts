@@ -1,4 +1,4 @@
-// Slot 7's round 2 on branch/stabilitaet 39e227417 (~/local-notes/w2-start-setzen/stabilitaet-pruefung.md, RUNDE 2), with its inputs
+// Slot 7's round 2 on branch/stabilitaet 39e227417 (round 2 of that check), with its inputs
 // (its probes p7eperm.ts and p6runde2.ts):
 // - U1: the record `tmux-server` names a pid of another user (pid 1, launchd; after a restart of the Mac the old pid may be a root
 //   process). That is never Fleet's tmux server: the gate opens, with -N when a server answers, and start-server may run at boot.

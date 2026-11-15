@@ -4311,7 +4311,7 @@ async function programExecutionView(s: Slot): Promise<Response> {
 // nothing and it writes nothing: every value below is read from the carrier that already owns it
 // (the task row, the Program, the outcome and audit ledgers, the audit queue, the receipt ledger,
 // git at HEAD), and every value names that carrier as its `basis`. The measured gap it closes
-// (~/local-notes/memory/2026-09-23-memory-system.md §0 U1, §1): the same task/hold/audit facts were
+// (docs/messungen/2026-09-23-memory-system.md §0 U1, §1): the same task/hold/audit facts were
 // joined by hand from raw files 1 480 times against 131 route reads, and copied into handover prose.
 //
 // SCOPE IS DERIVED, NEVER ASKED FOR. A lane reads its own task (a wave: its n rows); the bound MAIN

@@ -1,5 +1,5 @@
-// ctl.sh reply und ctl.sh status: die Antwort im Postfach in EINEM Aufruf, und wo alles steht in EINEM Aufruf
-// (~/local-notes/ctl-handgriffe/start.md). ctl.sh läuft als echter Prozess gegen einen nachgebauten Server: der hält
+// ctl.sh reply und ctl.sh status: die Antwort im Postfach in EINEM Aufruf, und wo alles steht in EINEM Aufruf.
+// ctl.sh läuft als echter Prozess gegen einen nachgebauten Server: der hält
 // nur die Türen, die die zwei Verben lesen und schreiben, und schreibt jede Anfrage mit, damit der Test prüft, was
 // wirklich gesendet wurde — Adresse, Antwortkante, Reihenfolge, und dass bei einer Ablehnung nichts hinausging.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

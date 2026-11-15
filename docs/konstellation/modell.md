@@ -2,8 +2,7 @@
 
 Stand 19.10.2026, Branch `bau/konstellation`. Auftrag der Orchestratorin nach dem Owner-Wort von 20:5x:
 „[Zitat entfernt]“
- Vorarbeit: `~/local-notes/grok-auswertung/antwort-konstellation.md` und
-`grok-auswertung.md`. Alle Code-Orte sind am Stand `053e19928` gelesen.
+ Vorarbeit: zwei lokale Notizen. Alle Code-Orte sind am Stand `053e19928` gelesen.
 
 **In einem Satz:** Fleet hat fast alle Teile schon. Ein Agent ist heute das K15-Profil, aber eine Tür
 nimmt beim Start nur einen Teil davon mit. Die Kanten sind fest im Server verdrahtet statt in der

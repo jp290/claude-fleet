@@ -29,7 +29,7 @@ reads code and live state, runs helpers, and hands the orchestrator a plan she c
   decisions, what exists, the plan so far, the rules for ideas) and make every agent read it first. It is what makes a
   round coherent: agents that start from the same digest give findings that fit together, agents that start from your
   prompt alone give findings that contradict each other. *Trap:* the scratchpad dies with your session. Copy reports to
-  `~/local-notes/<strand>/<date>/` and name the folder in your standing handover.
+  a folder that outlives your session and name it in your standing handover.
 - **Verify the load-bearing claims yourself before they reach the owner.** One `sed -n` per claim, in one call. A report's
   summary is a claim until you have seen the line.
 - **Hold every finding against the target picture both ways.** Does the dynamic pull toward it or away? Where the picture

@@ -1,4 +1,4 @@
-// EIN SITZ SIEHT DIE KONSTELLATION, IN DER ER STEHT, NICHT SICH SELBST (F6, ~/local-notes/fable-blick/f6-auftrag.md; Owner 29.10.: Agenten sollen „[Zitat entfernt]“): GET /api/self/constellation zeigt die Sitze, denen er schreiben darf — die Öffnerin, die Kinder, ihre Geschwister — und die Positionen seiner gespeicherten
+// EIN SITZ SIEHT DIE KONSTELLATION, IN DER ER STEHT, NICHT SICH SELBST (F6; der Owner: Agenten sollen „[Zitat entfernt]“): GET /api/self/constellation zeigt die Sitze, denen er schreiben darf — die Öffnerin, die Kinder, ihre Geschwister — und die Positionen seiner gespeicherten
 // Konstellation, je mit Platz, Name, Ordner, Rolle, Zweck-Titel, Harness, Modell, Effort, Zustand und der Adresse, an die er schreibt. Nichts von seinen eigenen Steinen: kein Darf,
 // keine Packs, kein Hash. Jede Probe geht mit der Self-Token einer Session durch einen Server in eigenem Prozess (server/branches-testkit.ts).
 import { afterAll, describe, expect, test } from "bun:test";

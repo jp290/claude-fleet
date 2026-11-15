@@ -1,4 +1,4 @@
-// DIE BEFUNDE DER PRÜFUNG VON W3a, RUNDE 1 (~/local-notes/w3-konstellation/pruefung/pruefung.md), je Nummer ein Fall an den Türen: das Register eines fremden
+// DIE BEFUNDE DER PRÜFUNG VON W3a, RUNDE 1, je Nummer ein Fall an den Türen: das Register eines fremden
 // Repos hält die Datengrenze (1), Fleets Kennungen (8) und die Länge, die ein Dateisystem trägt (2); ein Sitz aus einer Position bekommt deren Rechte, nicht die
 // Zusagen der Leitung (3), und deren Modus (5); eine zweite Datei tauscht die Rolle eines laufenden Sitzes nicht (4); der Pack einer gebildeten Rolle steht einmal
 // im Start (6); ein `datei`-Text bleibt die 400 von vorher (7). Die Panes starten keinen Agenten (server/branches-testkit.ts).

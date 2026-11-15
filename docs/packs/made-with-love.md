@@ -71,7 +71,7 @@ explains, so a word stays only if someone would act wrongly without it.
 - **Motion answers an action and settles into place.** Nothing jumps, scrolls or flickers on its own. Check it: two
   screenshots two seconds apart, untouched, are identical.
 - **The layout keeps its meaning at every size he uses**: his desktop at his zoom (the measure is in
-  `~/local-notes/this-machine.md`), an iPad in landscape, a phone. A column without room moves under its row.
+  the personal pack `this-machine`, where this Fleet has one), an iPad in landscape, a phone. A column without room moves under its row. A free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it.
 - **One false row costs every row** (it shows something the session never read, or hides something it did). Check it:
   name the field or route each row reads; a row with none goes.
 

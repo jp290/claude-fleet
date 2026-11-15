@@ -73,7 +73,7 @@ describe("der Modus eines Sitzes im eigenen Setup ohne gewählten Modus", () => 
   }, LIFE_DEADLINE_MS * 6);
 });
 
-// AUFTRAG 22 (Prüfung von Slot 7, ~/local-notes/w2-start-setzen/w3-21-pruefung.md): drei Eingaben, bei denen Fleet einen anderen Modus
+// AUFTRAG 22 (Prüfung von Slot 7): drei Eingaben, bei denen Fleet einen anderen Modus
 // nannte, als Claude Code wirklich startet, und eine Tür, die die Dateien bei jedem Aufruf neu las.
 describe("Auftrag 22: was Claude Code wirklich wählt", () => {
   const sitz = () => {

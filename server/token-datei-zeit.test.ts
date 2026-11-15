@@ -1,4 +1,4 @@
-// The token file's timing (check of step 13 piece 1, ~/local-notes/grundlage/pruef-13: D1 and D2), at a real test instance with a
+// The token file's timing (check of step 13 piece 1: D1 and D2), at a real test instance with a
 // tmux wrapper in front of the real one. No token is printed: failures name slots and counts.
 // - D2: a new-session that times out in Fleet while tmux still starts the pane later: the late pane holds its own token.
 // - D2b: the same, but the file is gone when the late pane starts: no agent starts without its token, the pane goes away, and the

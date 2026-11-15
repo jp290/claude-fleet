@@ -1,4 +1,4 @@
-// DER LAUF EINER KONSTELLATION (Harness 2.0 Schritt 4a; ~/local-notes/grok-auswertung/harness-2-0-antwort.md Lücke 3): Konstellation@Hash
+// DER LAUF EINER KONSTELLATION (Harness 2.0 Schritt 4a: es gab keinen Lauf als Nachweis, nur die Historie je Session, und die Nachrichten verfielen): Konstellation@Hash
 // der Fassung, mit der gestartet wird, × Aufgabe, mit dem Protokoll aus dieser Fassung und je Position dem Slot, der darauf sitzt. Das Fenster startet eine
 // Position über ihre gewohnte Tür und bindet den Slot danach hier an den Lauf (wie die Übergabe-Schwelle, k15-start.ts#setzeSchwelle): ein
 // neuer Lauf, oder eine weitere Position in einem laufenden. Der Slot trägt die Bindung (Slot.lauf, docs/konstellation/modell.md Änderung 2)

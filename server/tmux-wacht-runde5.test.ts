@@ -1,4 +1,4 @@
-// Slot 7's round 5 on branch/stabilitaet ea69707de (~/local-notes/w2-start-setzen/stabilitaet-pruefung.md, RUNDE 5), with its inputs
+// Slot 7's round 5 on branch/stabilitaet ea69707de (round 5 of that check), with its inputs
 // (its probes p14loop.sh and p13runde5.ts): O is the older server with three seat lines whose credentials are stale, A the newer one
 // with two current seats. Fleet hands the guard its slots as server.ts does; "cur-1" … are test values.
 // - L2: the path is at O and the record names O. L4: the path is at O and there is no record (the first boot after this lands).

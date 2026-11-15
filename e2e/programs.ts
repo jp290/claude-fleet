@@ -5975,7 +5975,7 @@ export async function run(ctx: Ctx): Promise<void> {
     const logAt = existsSync(`${ROOT}/server.log`)
       ? readFileSync(`${ROOT}/server.log`, "utf8").length : 0;
     const spawn = await tmuxOut("new-session", "-d", "-s", "srv",
-      `cd '${ROOT}' && FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK='${fleetSock}' exec bun server.ts >> server.log 2>&1`);
+      `cd '${ROOT}' && FLEET_STATE_DIR='${ROOT}' FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK='${fleetSock}' exec bun server.ts >> server.log 2>&1`);
     let stopped = false;
     for (let i = 0; i < 80; i++) {
       if ((await tmuxOut("has-session", "-t", "srv")).code !== 0) { stopped = true; break; }

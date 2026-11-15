@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- claude-fleet watchdog: adjust the two /Users/YOU paths, copy to
+<!-- claude-fleet watchdog: adjust the /Users/YOU paths, copy to
      ~/Library/LaunchAgents/com.claude-fleet.watchdog.plist, then `launchctl load` it.
-     watchdog.sh holds the server env (host, share domain, …) — edit it there. -->
+     watchdog.sh holds the server env (host, share domain, …) — edit it there. The log lies in
+     ~/Library/Logs, not in the checkout: the checkout holds only code (server/state-dir.ts). -->
 <dict>
     <key>Label</key>
     <string>com.claude-fleet.watchdog</string>
@@ -17,8 +18,8 @@
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Users/YOU/claude-fleet/watchdog.log</string>
+    <string>/Users/YOU/Library/Logs/claude-fleet-watchdog.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/YOU/claude-fleet/watchdog.log</string>
+    <string>/Users/YOU/Library/Logs/claude-fleet-watchdog.log</string>
 </dict>
 </plist>

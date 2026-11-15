@@ -33,6 +33,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { readLedger } from "../server/persist";
+import { stateDirFor } from "../server/state-rule";
 
 const DAY = 86_400_000;
 const CONCURRENCY = 8;
@@ -279,7 +280,9 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const root = realpathSync(flag("--root") ?? mainCheckout());
-  const outFile = flag("--out") ?? `${root}/land-quality.jsonl`;
+  // the ledgers lie in the checkout's state folder (server/state-dir.ts), the history in its git
+  const st = flag("--state") ?? stateDirFor(root);
+  const outFile = flag("--out") ?? `${st}/land-quality.jsonl`;
 
   if (argv.includes("--summary")) {
     if (!existsSync(outFile)) {
@@ -303,16 +306,16 @@ async function main(argv: string[]): Promise<number> {
   const horizonMs = Number(tipCt) * 1000;
   const cutoff = sinceMs === null ? null : horizonMs - sinceMs;
 
-  const outcomesFile = `${root}/lane-outcomes.jsonl`;
+  const outcomesFile = `${st}/lane-outcomes.jsonl`;
   if (!existsSync(outcomesFile) && !existsSync(`${outcomesFile}.1`)) {
     console.error(`land-quality: ${outcomesFile} does not exist — that is UNKNOWN, not an empty ledger`);
     return 2;
   }
   const outcomes = await readJsonl(outcomesFile);
-  const audits = (await readJsonl(`${root}/post-land-audits.jsonl`)).rows;
-  const adjudications = (await readJsonl(`${root}/audit-adjudications.jsonl`)).rows;
-  const state = existsSync(`${root}/fleet.json`) ? await Bun.file(`${root}/fleet.json`).json() : {};
-  const archFile = `${root}/tasks-archive.jsonl`;
+  const audits = (await readJsonl(`${st}/post-land-audits.jsonl`)).rows;
+  const adjudications = (await readJsonl(`${st}/audit-adjudications.jsonl`)).rows;
+  const state = existsSync(`${st}/fleet.json`) ? await Bun.file(`${st}/fleet.json`).json() : {};
+  const archFile = `${st}/tasks-archive.jsonl`;
   const sizeOf = sizeIndexOf(state, existsSync(archFile) ? (await readJsonl(archFile)).rows : []);
 
   // main's history as of the horizon, with commit times: the ancestry test and the land clock at once

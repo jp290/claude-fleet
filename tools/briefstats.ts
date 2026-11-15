@@ -51,6 +51,7 @@
 
 import { existsSync } from "node:fs";
 import { readLedger } from "../server/persist";
+import { stateDirFor } from "../server/state-rule";
 
 /** where the delivered text came from — server.ts's BriefSource, the seven values a receipt carries */
 export const BRIEF_SOURCES = ["compiled", "owner", "main", "raw", "clarify", "founding", "card"] as const;
@@ -456,8 +457,10 @@ export function renderBriefStats(s: BriefStatsSummary): string {
 
 async function main(argv: string[]): Promise<number> {
   const files = argv.filter((a) => !a.startsWith("--"));
-  const outcomesFile = files[0] ?? `${process.cwd()}/lane-outcomes.jsonl`;
-  const receiptsFile = files[1] ?? `${process.cwd()}/context-receipts.jsonl`;
+  // default: the ledgers of the checkout this runs in, in its state folder (server/state-dir.ts)
+  const st = stateDirFor(process.cwd());
+  const outcomesFile = files[0] ?? `${st}/lane-outcomes.jsonl`;
+  const receiptsFile = files[1] ?? `${st}/context-receipts.jsonl`;
   // An absent ledger is UNKNOWN, not empty — state.sh's rule ("absent, not the same as none"). A
   // zero-lane table read off a path that does not exist is the exact shape of a wrong all-clear.
   for (const f of [outcomesFile, receiptsFile]) {

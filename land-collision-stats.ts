@@ -202,7 +202,10 @@ const argAfter = (name: string): string | null => {
 };
 
 if (import.meta.main) {
-  const path = argAfter("--ledger") ?? "lane-outcomes.jsonl";
+  // default: the ledger in the state folder of the checkout this runs in (server/state-dir.ts), imported only then, so a
+  // copy that is handed --ledger needs no more than this file's own closure
+  const path = argAfter("--ledger")
+    ?? `${(await import("./server/state-rule")).stateDirFor(process.cwd())}/lane-outcomes.jsonl`;
   const file = Bun.file(path);
   if (!(await file.exists())) {
     // absence is not an empty ledger — the caller must not read "0 measured" off a file it never saw

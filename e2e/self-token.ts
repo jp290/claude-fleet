@@ -2233,7 +2233,7 @@ interface MemInstance { dir: string; base: string; sock: string; proc: ReturnTyp
 async function memBoot(i: MemInstance): Promise<boolean> {
   i.proc = Bun.spawn(["bun", "server.ts"], {
     cwd: i.dir, stdout: "pipe", stderr: "pipe",
-    env: { ...process.env, FLEET_HOST: IP, FLEET_PORT: i.base.split(":").pop()!, FLEET_SOCK: i.sock,
+    env: { ...process.env, FLEET_STATE_DIR: i.dir, FLEET_HOST: IP, FLEET_PORT: i.base.split(":").pop()!, FLEET_SOCK: i.sock,
       FLEET_TOKEN: MEM_TOKEN, FLEET_CMD: "true", FLEET_AUTO_REVIEW_MS: "0", FLEET_STATE_SNAPSHOT_MS: "0",
       FLEET_POSTLAND_AUDIT_CMD: "true", FLEET_AUDIT_ROTATE_BYTES: "50000000" },
   });

@@ -462,7 +462,7 @@ export async function run(): Promise<void> {
   let out = "";
   const proc = Bun.spawn(["bun", "server.ts"], {
     cwd: dir, stdout: "pipe", stderr: "pipe",
-    env: { ...process.env, FLEET_HOST: IP, FLEET_PORT: String(port), FLEET_SOCK: sock, FLEET_TOKEN: TOKEN,
+    env: { ...process.env, FLEET_STATE_DIR: dir, FLEET_HOST: IP, FLEET_PORT: String(port), FLEET_SOCK: sock, FLEET_TOKEN: TOKEN,
       HOME: `${dir}/home`, FLEET_CLAUDE_PROJECTS_DIR: `${dir}/native-claude`, FLEET_CODEX_SESSIONS_DIR: `${dir}/native-codex`,
       FLEET_PI_ZAI_AGENT_DIR: `${dir}/native-pi-zai`,
       FLEET_CMD: "true", FLEET_AUTO_REVIEW_MS: "0", FLEET_STATE_SNAPSHOT_MS: "0" },

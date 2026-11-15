@@ -1095,7 +1095,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // e2e-isolated.sh runs, the repo itself when run against the live instance),
   // carrying the port/socket so the restarted server is the same instance we tested
   const srvStart = Bun.spawn(["tmux", "-L", SOCK, "new-session", "-d", "-s", "srv",
-    `cd '${ROOT}' && FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${cmdEnv}${gapEnv}exec bun server.ts >> server.log 2>&1`]);
+    `cd '${ROOT}' && FLEET_STATE_DIR='${ROOT}' FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${cmdEnv}${gapEnv}exec bun server.ts >> server.log 2>&1`]);
   await srvStart.exited;
   await Bun.sleep(3000);
   const api = (await (await get("/api/sessions")).json()) as
@@ -1475,7 +1475,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const pidPath = `${ROOT}/fleet.pid`;
   writeFileSync(pidPath, `${deadPid}\n`);
   const rotStart = Bun.spawn(["tmux", "-L", SOCK, "new-session", "-d", "-s", "srv",
-    `cd '${ROOT}' && FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${cmdEnv}${gapEnv}FLEET_AUDIT_ROTATE_BYTES=${auditSizeBeforeRotate} exec bun server.ts >> server.log 2>&1`]);
+    `cd '${ROOT}' && FLEET_STATE_DIR='${ROOT}' FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${cmdEnv}${gapEnv}FLEET_AUDIT_ROTATE_BYTES=${auditSizeBeforeRotate} exec bun server.ts >> server.log 2>&1`]);
   await rotStart.exited;
   await Bun.sleep(3000);
   // one cheap, deterministic audit event: a failed owner-token request (no state mutated)

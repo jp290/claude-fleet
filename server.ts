@@ -1,3 +1,5 @@
+// FIRST: the binding in the state folder (.env) is in the environment before any module below reads it (server/state-env.ts)
+import "./server/state-env";
 import { nearestRank, validPerfRecord, validFieldRow, PERF_BATCH_MAX, PERF_BODY_MAX, PERF_ROTATE_BYTES, type FieldRow, type PerfRecord } from "./src/protocol";
 import type { Workplaces, WorkplaceRepo, WorkplaceRow, WorkplaceChecks, WorktreeDistance, WorkplaceStand, WorkplaceGitComparison, WorkplaceRemote, DeployGap, DeployLand, FactReason, BranchCheckView, BranchesRepoView, BranchesView, BranchView, CheckRunRow } from "./src/protocol";
 import { renderSessionAgents, contextPartId, contextPackGroup, laneExitLiveBauAct, type SessionAgents, type SessionAgentsInput, type SessionAgentsPart, SESSION_AGENTS_LIMIT } from "./session-agents";
@@ -1473,7 +1475,7 @@ function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBra
   const home = realpathLoose(HOME);
   const realCwd = realpathLoose(cwd);
   return {
-    home, fleetDir: realpathLoose(import.meta.dir),
+    home, fleetDir: realpathLoose(import.meta.dir), stateDir: realpathLoose(STATE_DIR),
     agentDir: realpathLoose(agentDir), keyFile: realpathLoose(keyFile), cwd: realCwd,
     tmuxDir: `${realpathLoose(process.env.TMUX_TMPDIR || "/tmp")}/tmux-${process.getuid?.() ?? 0}`, sockets: [SOCK],
     denyRoots: PI_ZAI_DENY_ROOTS,
@@ -8327,8 +8329,13 @@ async function laneScaffoldFor(root: string, path: string, harness: Harness): Pr
   // OWNER.md rides along: it is the owner model the steward ritual names as a load duty, it is
   // gitignored (so the copy cannot dirty the lane), and until then neither a lane nor the steward
   // worktree ever saw it. A long-lived lane's copy ages against the source (docs/ungoverned-artifacts.md).
+  // Fleet's own checkout keeps .env and OWNER.md in its state folder once they moved there (server/state-dir.ts): a lane
+  // of it reads them from there, as it read them from the checkout before
+  const ownCheckout = realpathLoose(root) === realpathLoose(import.meta.dir);
   for (const f of PRIVATE_SCAFFOLD) {
-    if (!existsSync(`${root}/${f}`) || existsSync(`${path}/${f}`) || f === "CLAUDE.md") continue;
+    const from = existsSync(`${root}/${f}`) ? root
+      : ownCheckout && (f === ".env" || f === "OWNER.md") && existsSync(`${STATE_DIR}/${f}`) ? STATE_DIR : null;
+    if (!from || existsSync(`${path}/${f}`) || f === "CLAUDE.md") continue;
     if ((await git(root, "check-ignore", "-q", f)).code !== 0) continue; // not ignored → don't dirty the lane
     if (f.includes("/")) mkdirSync(dirname(`${path}/${f}`), { recursive: true });
     // 0600 at creation, NOT "preserve the source's mode": .env is *the* documented place for a
@@ -8337,7 +8344,7 @@ async function laneScaffoldFor(root: string, path: string, harness: Harness): Pr
     // scaffolding, read by the lane's own session under the same uid, so 0600 costs nothing.
     // `mode` on create (never a chmod on a world-readable file) means the copy has no 0644
     // window; the chmod after only pins the exact bits, since `mode` is masked by the umask.
-    writeFileSync(`${path}/${f}`, readFileSync(`${root}/${f}`), { mode: 0o600 });
+    writeFileSync(`${path}/${f}`, readFileSync(`${from}/${f}`), { mode: 0o600 });
     chmodSync(`${path}/${f}`, 0o600);
   }
 }

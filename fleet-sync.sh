@@ -72,6 +72,14 @@ set -e
 FLEET_DIR="$(cd "$(dirname "$0")" && pwd)"
 REMOTE="${1:-${FLEET_SYNC_REMOTE:-canonical}}"
 cd "$FLEET_DIR"
+# THE STATE FOLDER (server/state-dir.ts): this checkout's fleet.json, its binding in .env and the status line below live
+# there; asked once, by the rule the server follows. A tree without that module, or without bun, is the layout from
+# before: the checkout itself.
+SYNC_STATE="$(bun server/state-dir.ts 2>/dev/null)" || SYNC_STATE=""
+[ -n "$SYNC_STATE" ] || SYNC_STATE="$FLEET_DIR"
+SYNC_ENV="$SYNC_STATE/.env"
+[ -f "$SYNC_ENV" ] || SYNC_ENV="$FLEET_DIR/.env"
+( umask 077; mkdir -p "$SYNC_STATE" ) 2>/dev/null || true
 
 # THE STATUS LINE (docs/messungen/2026-09-23-zwei-geraete-board-und-queue.md §K2). The journal and
 # the unit's `failed` state are readable only by a human on THIS host; the other host's board sees
@@ -96,9 +104,9 @@ fleet_sync_status() {
   _sc=$?
   set +e
   _sh="$(git rev-parse HEAD 2>/dev/null)"
-  _sp="$FLEET_DIR/.fleet-sync-status.json.tmp.$$"
+  _sp="$SYNC_STATE/.fleet-sync-status.json.tmp.$$"
   printf '{"at":%s,"exit":%s,"head":"%s"}\n' "$(now_ms)" "$_sc" "$_sh" > "$_sp" \
-    && mv -f "$_sp" "$FLEET_DIR/.fleet-sync-status.json" \
+    && mv -f "$_sp" "$SYNC_STATE/.fleet-sync-status.json" \
     || rm -f "$_sp"
 }
 trap fleet_sync_status EXIT
@@ -180,25 +188,25 @@ deploy_self() {
     _url=${FLEET_SYNC_DEPLOY_URL%/}
   else
     _host=""; _port=""
-    if [ -f "$FLEET_DIR/.env" ]; then
-      _host=$(sed -n "s/^FLEET_HOST=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$FLEET_DIR/.env" | tail -1)
-      _port=$(sed -n "s/^FLEET_PORT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$FLEET_DIR/.env" | tail -1)
+    if [ -f "$SYNC_ENV" ]; then
+      _host=$(sed -n "s/^FLEET_HOST=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$SYNC_ENV" | tail -1)
+      _port=$(sed -n "s/^FLEET_PORT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$SYNC_ENV" | tail -1)
     fi
     [ -n "$_host" ] || _host=127.0.0.1
     [ -n "$_port" ] || _port=8790
     _url="http://$_host:$_port"
   fi
-  if [ ! -f "$FLEET_DIR/fleet.json" ]; then
-    echo "fleet-sync: deploy skipped: no fleet.json in $FLEET_DIR — no Fleet instance runs out of this checkout, so no srv is behind the tree"
+  if [ ! -f "$SYNC_STATE/fleet.json" ]; then
+    echo "fleet-sync: deploy skipped: no fleet.json in $SYNC_STATE — no Fleet instance runs out of this checkout, so no srv is behind the tree"
     return 0
   fi
   _tok=${FLEET_TOKEN:-}
-  if [ -z "$_tok" ] && [ -f "$FLEET_DIR/.env" ]; then
-    _tok=$(sed -n "s/^FLEET_TOKEN=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$FLEET_DIR/.env" | tail -1)
+  if [ -z "$_tok" ] && [ -f "$SYNC_ENV" ]; then
+    _tok=$(sed -n "s/^FLEET_TOKEN=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$SYNC_ENV" | tail -1)
   fi
-  [ -n "$_tok" ] || _tok=$(sed -n 's/^  "token": "\([^"]*\)".*/\1/p' "$FLEET_DIR/fleet.json" | head -1)
+  [ -n "$_tok" ] || _tok=$(sed -n 's/^  "token": "\([^"]*\)".*/\1/p' "$SYNC_STATE/fleet.json" | head -1)
   if [ -z "$_tok" ]; then
-    echo "fleet-sync: DEPLOY FAILED: no owner token — not FLEET_TOKEN in the environment, not FLEET_TOKEN in $FLEET_DIR/.env, not \`token\` in $FLEET_DIR/fleet.json — srv still runs the code from before this sync"
+    echo "fleet-sync: DEPLOY FAILED: no owner token — not FLEET_TOKEN in the environment, not FLEET_TOKEN in $SYNC_ENV, not \`token\` in $SYNC_STATE/fleet.json — srv still runs the code from before this sync"
     return 1
   fi
   _body="${TMPDIR:-/tmp}/fleet-sync-deploy.$$"

@@ -162,9 +162,13 @@ cpSync(src, dst, { recursive: true, filter: (path) => {
     check("snapshot mirror: an overridden state source also owns the mirror repo, independently of the code checkout",
       sameSource(sourceProbe(`${repo}/testinstanz-snapshot.js`)));
     const snapshotCode = readFileSync(`${repo}/testinstanz-snapshot.js`, "utf8");
-    const sourceRepo = "const repo = dirname(resolve(source, sourceCommon.stdout.trim()));";
-    if (!snapshotCode.includes(sourceRepo)) throw new Error("snapshot source mutation target not found");
-    writeFileSync(`${scratch}/mutant-snapshot.js`, snapshotCode.replace(sourceRepo, "const repo = dirname(resolve(checkout, common.stdout.trim()));"));
+    // the mutant lies outside the copy, so its import of the state rule points back into it
+    const sourceRepo = "const repo = dirname(resolve(sourceRepo, sourceCommon.stdout.trim()));";
+    // (a regex, not the import's text: e2e-stage.sh reads every import-shaped string in this file as a module to copy)
+    const stateRule = /(from ")\.\/(server\/state-rule\.ts")/;
+    if (!snapshotCode.includes(sourceRepo) || !stateRule.test(snapshotCode)) throw new Error("snapshot source mutation target not found");
+    writeFileSync(`${scratch}/mutant-snapshot.js`, snapshotCode.replace(stateRule, `$1${repo}/$2`)
+      .replace(sourceRepo, "const repo = dirname(resolve(checkout, common.stdout.trim()));"));
     check("snapshot mirror SOURCE MUTATION: taking the code checkout repo makes the same source agreement check red",
       !sameSource(sourceProbe(`${scratch}/mutant-snapshot.js`)));
     await command("up", "snapshot", "--ttl", "10"); running = true;

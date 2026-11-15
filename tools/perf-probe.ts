@@ -76,7 +76,7 @@ export async function scratchInstance(): Promise<{
         sessionId: CONVERSATION_ID.slice(0, -1) + i };
     }
     writeFileSync(join(dir, "fleet.json"), JSON.stringify({ sock, token, slots, tasks: [], events: [] }));
-    server = Bun.spawn(["bun", "server.ts"], { cwd: dir, env, stdout: Bun.file(join(dir, "server.log")), stderr: Bun.file(join(dir, "server.err")) });
+    server = Bun.spawn(["bun", "server.ts"], { cwd: dir, env: { ...env, FLEET_STATE_DIR: dir }, stdout: Bun.file(join(dir, "server.log")), stderr: Bun.file(join(dir, "server.err")) });
     const base = `http://127.0.0.1:${port}`;
     const get = (path: string): Promise<Response> => fetch(base + path, { headers: { authorization: `Bearer ${token}` } });
     const deadline = Date.now() + 30_000;

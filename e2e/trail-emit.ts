@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, openSync, readdirSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { stateDirFor } from "../server/state-rule";
 
 // same directory expression as harness.ts's ROOT — deliberately re-derived rather than imported,
 // because harness.ts imports THIS module and a cycle would run into its top-level await
@@ -188,11 +189,15 @@ export const TRAIL_TREE_WHY: string | null = TRAIL_TREE !== null ? null
 // were red for the environment — the same "red at the fence, not at the check" that the base fixture
 // had. The rows are not lost, only local: the same scratch fallback a tree-less run already uses.
 const canWrite = (p: string): boolean => { try { accessSync(p, constants.W_OK); return true; } catch { return false; } };
-export function trailHome(common: string | null, scratch = join(tmpdir(), "fleet-e2e-trail")): string {
+// The trail is state: it lies in the main checkout's STATE FOLDER (server/state-dir.ts), outside the checkout once
+// ./zustand-umzug.sh moved it, the checkout itself before.
+export function trailHome(common: string | null, scratch = join(tmpdir(), "fleet-e2e-trail"),
+  stateOf: (checkout: string) => string = stateDirFor): string {
   if (!common) return scratch;
-  const dir = join(dirname(common), "e2e-trail");
+  const home = stateOf(dirname(common));
+  const dir = join(home, "e2e-trail");
   // an existing trail dir must itself be writable; a missing one needs only its parent to be
-  return canWrite(dir) || (!existsSync(dir) && canWrite(dirname(common))) ? dir : scratch;
+  return canWrite(dir) || (!existsSync(dir) && canWrite(home)) ? dir : scratch;
 }
 const defaultDir = (): string =>
   trailHome(SRC ? git(SRC, "rev-parse", "--path-format=absolute", "--git-common-dir") : null);

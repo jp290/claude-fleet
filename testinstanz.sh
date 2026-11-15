@@ -8,9 +8,9 @@
 # with rsync and never touches e2e-stage.sh. `./testinstanz.sh status` prints `./ctl.sh lock` for
 # exactly that reason: the proof belongs next to the claim.
 #
-# WHAT IT IS NOT ALLOWED TO BE: the live fleet. Own port, own tmux socket, own directory (the state
-# file is derived from the server's own directory — `STATE_FILE = import.meta.dir/fleet.json` — so a
-# copy is what gives it its own state), and FLEET_CMD=true so no agent is ever spawned. The three
+# WHAT IT IS NOT ALLOWED TO BE: the live fleet. Own port, own tmux socket, own directory (a copy
+# without .git keeps its state beside its server.ts — server/state-dir.ts, rule 2 — so the copy is
+# what gives it its own state), and FLEET_CMD=true so no agent is ever spawned. The three
 # live values are refused by name below rather than merely avoided.
 #
 #   ./testinstanz.sh up [mixed|snapshot] [--ttl <min>] [--real-seats]
@@ -225,12 +225,19 @@ ti_addr() {
 
 # The workhorse's address is private deployment configuration and this repo is public, so it is
 # never written here: it comes from FLEET_TI_WORKHORSE_URL, else from the `workhorse` entry of
-# FLEET_INSTANCES in this checkout's gitignored .env (the same line the live instances boot with),
+# FLEET_INSTANCES in this checkout's binding .env (the same line the live instances boot with),
 # else a CGNAT placeholder — the link only navigates when clicked, so a placeholder costs nothing.
 ti_workhorse_url() {
   if [ -n "${FLEET_TI_WORKHORSE_URL:-}" ]; then echo "$FLEET_TI_WORKHORSE_URL"; return; fi
   u=""
-  [ -f "$SRC/.env" ] && u=$(sed -n 's/^FLEET_INSTANCES=.*"name" *: *"workhorse" *, *"url" *: *"\([^"]*\)".*/\1/p' "$SRC/.env" | tail -1)
+  # the binding: this checkout's .env, else the one in its state folder (server/state-dir.ts), else the main checkout's
+  TI_ENV="$SRC/.env"
+  [ -f "$TI_ENV" ] || TI_ENV="$(cd "$SRC" && bun "$SRC/server/state-dir.ts" "$SRC" 2>/dev/null)/.env"
+  if [ ! -f "$TI_ENV" ]; then
+    TI_MAIN=$(dirname "$(git -C "$SRC" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")
+    TI_ENV="$(cd "$TI_MAIN" 2>/dev/null && bun "$SRC/server/state-dir.ts" "$TI_MAIN" 2>/dev/null)/.env"
+  fi
+  [ -f "$TI_ENV" ] && u=$(sed -n 's/^FLEET_INSTANCES=.*"name" *: *"workhorse" *, *"url" *: *"\([^"]*\)".*/\1/p' "$TI_ENV" | tail -1)
   echo "${u:-http://100.64.0.1:8790}"
 }
 

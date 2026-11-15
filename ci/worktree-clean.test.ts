@@ -67,6 +67,8 @@ describe("e2e/harness.ts in einem Baum ohne fleet.json", () => {
   test("lädt, nimmt den Token aus FLEET_TOKEN und legt keine fleet.json an", () => {
     const dir = scratch("harness-ohne-zustand");
     cpSync(join(REPO, "e2e"), join(dir, "e2e"), { recursive: true });
+    // e2e/trail-emit.ts asks the state rule where a run's trail lies: the one server file the harness imports
+    cpSync(join(REPO, "server", "state-rule.ts"), join(dir, "server", "state-rule.ts"));
     const r = Bun.spawnSync([process.execPath, "-e",
       `const h = await import(${JSON.stringify(join(dir, "e2e", "harness.ts"))}); console.log("TOKEN=" + (h.TOKEN === "probe" ? "env" : "other"));`],
       { cwd: dir, env: { ...process.env, FLEET_SOCK: "wc-nobody", FLEET_PORT: "1", FLEET_TOKEN: "probe", FLEET_E2E_TRAIL_DIR: "" } });

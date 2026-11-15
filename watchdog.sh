@@ -23,11 +23,34 @@ fi
 # below sets its own `umask 077`. Measured proof that this line never reached the server:
 # server.log, created by that pane's own redirect, was -rw-r--r-- (data-audit-2026-07-27 item 9).
 umask 077
+# THE STATE FOLDER (server/state-dir.ts): fleet.pid, tmux-server, server.log and the binding in .env live there, outside
+# the checkout once ./zustand-umzug.sh moved them, in the checkout before. The server finds the same folder by the same
+# rule; this loop asks it once at its start (a move stops this loop, so its next start asks again).
+# A tree without that module is the layout from before: the checkout itself, as fleet-sync.sh does. A tree WITH it whose
+# answer fails (a fork that failed, a broken bun) must not guess the checkout: on a moved Fleet that loop would watch
+# a fleet.pid that is not there for its whole life, so it exits and launchd starts a fresh loop that asks again.
+if [ -n "${FLEET_WATCHDOG_STATE_DIR:-}" ]; then WD_STATE="$FLEET_WATCHDOG_STATE_DIR"
+elif [ ! -f "$FLEET_DIR/server/state-dir.ts" ]; then WD_STATE="$FLEET_DIR"
+else
+  WD_STATE="$(cd "$FLEET_DIR" && bun server/state-dir.ts 2>/dev/null)"
+  if [ -z "$WD_STATE" ]; then
+    echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] the state folder could not be asked (bun server/state-dir.ts) — exit, launchd starts a fresh loop" >&2
+    sleep 10
+    exit 1
+  fi
+fi
+mkdir -p "$WD_STATE"
+# the binding: the state folder's .env, else (a Fleet whose state is still its checkout) the checkout's own
+WD_ENV="$WD_STATE/.env"
+[ -f "$WD_ENV" ] || WD_ENV="$FLEET_DIR/.env"
+WD_LOG="$WD_STATE/server.log"
 
 # single-quoted PATH interpolation below needs embedded ' escaped (server.ts does the same
 # for its own pane-command PATH bake-in) — otherwise a PATH entry containing a quote breaks
 # out of the tmux command string and the remainder runs as shell syntax as this user
 PATH_Q=$(printf '%s' "$PATH" | sed "s/'/'\\\\''/g")
+WD_ENV_Q=$(printf '%s' "$WD_ENV" | sed "s/'/'\\\\''/g")
+WD_LOG_Q=$(printf '%s' "$WD_LOG" | sed "s/'/'\\\\''/g")
 
 # deterministic merge-verify (V1, server.ts runVerify): the server runs this against the
 # REBASED lane tree at merge time. Repo-guarded — verifies the fleet repo, and in a
@@ -151,7 +174,7 @@ HEALTH_LATENCY_S="${FLEET_WATCHDOG_LATENCY_S:-10}"
 HEALTH_EVERY_S="${FLEET_WATCHDOG_PROBE_S:-30}"
 HEALTH_STRIKES="${FLEET_WATCHDOG_STRIKES:-3}"
 health_url() {
-  ( cd "$FLEET_DIR" && if [ -f .env ]; then set -a; . ./.env >/dev/null 2>&1; set +a; fi
+  ( if [ -f "$WD_ENV" ]; then set -a; . "$WD_ENV" >/dev/null 2>&1; set +a; fi
     printf 'http://%s:%s/' "${FLEET_HOST:-127.0.0.1}" "${FLEET_PORT:-8790}" )
 }
 srv_pid() { tmux -L "$WD_SOCK" list-panes -t '=srv' -F '#{pane_pid}' 2>/dev/null | head -n 1; }
@@ -173,7 +196,6 @@ srv_mem_mb() {
 # connect, tmux client.c#client_connect). If that respawn fails because the old server lost its path and no fleet server is
 # left to say so, this loop sends that recorded pid SIGUSR1, tmux's documented way to recreate a removed socket. Only that pid,
 # only when it is a tmux process of this socket name; never a name pattern, never a kill.
-WD_STATE="${FLEET_WATCHDOG_STATE_DIR:-$FLEET_DIR}"
 fleet_holder() {
   hp=$(head -n 1 "$WD_STATE/fleet.pid" 2>/dev/null | tr -cd '0-9')
   [ -n "$hp" ] && kill -0 "$hp" 2>/dev/null && ps -p "$hp" -o args= 2>/dev/null | grep -q 'server\.ts' && printf '%s' "$hp"
@@ -224,7 +246,7 @@ while true; do
   [ -n "$holder" ] || held_by=""
   if [ "$srv_up" = 0 ] && [ -n "$holder" ]; then
     if [ "$held_by" != "$holder" ]; then
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv is not on tmux socket $WD_SOCK, but fleet server pid $holder still runs and holds $WD_STATE/fleet.pid — no second srv; the server takes its tmux socket back itself" >> "$FLEET_DIR/server.log"
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv is not on tmux socket $WD_SOCK, but fleet server pid $holder still runs and holds $WD_STATE/fleet.pid — no second srv; the server takes its tmux socket back itself" >> "$WD_LOG"
       held_by="$holder"
     fi
   elif [ "$srv_up" = 0 ]; then
@@ -334,39 +356,39 @@ while true; do
     answering=""; [ -n "$tmux_pid" ] && answering=$(tmux -N -L "$WD_SOCK" display-message -p '#{pid}' 2>/dev/null | tr -cd '0-9')
     seats_here=""
     if [ -n "$tmux_pid" ] && [ -n "$answering" ] && [ "$answering" != "$tmux_pid" ] && ! proc_table; then
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering answers on $WD_SOCK while pid $tmux_pid in tmux-server lives too, and ps -A did not answer within 3 s — which one holds Fleet's seats cannot be told: no signal, no srv start this round" >> "$FLEET_DIR/server.log"
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering answers on $WD_SOCK while pid $tmux_pid in tmux-server lives too, and ps -A did not answer within 3 s — which one holds Fleet's seats cannot be told: no signal, no srv start this round" >> "$WD_LOG"
       sleep 5; continue
     fi
     if [ -n "$tmux_pid" ] && [ -n "$answering" ] && [ "$answering" != "$tmux_pid" ]; then
       here_s=$(seats_at_path); there_s=$(seats_of "$tmux_pid")
       if [ -n "$here_s" ] && [ -n "$there_s" ] && [ "$here_s" -gt "$there_s" ]; then
         seats_here=1
-        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering answers on $WD_SOCK and holds $here_s of Fleet's seats; pid $tmux_pid in tmux-server holds $there_s and has no path — no signal, srv starts beside the seats in $answering" >> "$FLEET_DIR/server.log"
+        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering answers on $WD_SOCK and holds $here_s of Fleet's seats; pid $tmux_pid in tmux-server holds $there_s and has no path — no signal, srv starts beside the seats in $answering" >> "$WD_LOG"
       elif [ "${there_s:-1}" = 0 ]; then
         here=$(tmux -N -L "$WD_SOCK" list-panes -a -F '#{session_name}' 2>/dev/null | grep -cvx srv | tr -cd '0-9'); there=$(panes_of "$tmux_pid")
         here_age=$(age_of "$answering"); there_age=$(age_of "$tmux_pid")
         if [ -n "$here" ] && [ -n "$there" ] && [ -n "$here_age" ] && [ -n "$there_age" ] && [ "$here" -ge 1 ] && [ "$here" -ge "$there" ] \
           && { [ "$here_age" -gt "$there_age" ] || { [ "$here_age" -eq "$there_age" ] && [ "$answering" -lt "$tmux_pid" ]; }; }; then
           seats_here=1
-          echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] neither tmux server holds one of Fleet's seats; pid $answering answers on $WD_SOCK, is the older and holds $here pane(s) besides srv, pid $tmux_pid in tmux-server holds $there and has no path — no signal, srv starts in $answering" >> "$FLEET_DIR/server.log"
+          echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] neither tmux server holds one of Fleet's seats; pid $answering answers on $WD_SOCK, is the older and holds $here pane(s) besides srv, pid $tmux_pid in tmux-server holds $there and has no path — no signal, srv starts in $answering" >> "$WD_LOG"
         fi
       fi
       rm -f "$PROC_T"
     fi
     if [ -z "$seats_here" ] && [ -n "$tmux_pid" ] && [ -n "$answering" ] && [ "$answering" != "$tmux_pid" ]; then
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering holds the path $WD_SOCK while pid $tmux_pid holds Fleet's seats — SIGUSR1 to $tmux_pid so it takes the path back; srv then starts beside the seats" >> "$FLEET_DIR/server.log"
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $answering holds the path $WD_SOCK while pid $tmux_pid holds Fleet's seats — SIGUSR1 to $tmux_pid so it takes the path back; srv then starts beside the seats" >> "$WD_LOG"
       kill -USR1 "$tmux_pid" 2>/dev/null
       n=0; while [ $n -lt 10 ] && [ "$(tmux -N -L "$WD_SOCK" display-message -p '#{pid}' 2>/dev/null)" != "$tmux_pid" ]; do sleep 0.5; n=$((n + 1)); done
     fi
     if tmux $nostart -L "$WD_SOCK" new-session -d -s srv \
-      "umask 077; export PATH='$PATH_Q'; cd '$FLEET_DIR' && { if [ -f .env ]; then set -a; . ./.env; set +a; else echo '[watchdog] no .env — FLEET_HOST/ALLOWED_HOSTS/SHARE_* unset, server falls back to its own defaults (likely unreachable at the deployment address)' >> server.log; fi; } && { [ \"\${FLEET_POSTLAND_AUDIT:-on}\" = off ] || export FLEET_POSTLAND_AUDIT_CMD='$AUDIT_Q'; } && FLEET_VERIFY_CMD='$VERIFY_Q' FLEET_VERIFY_TIMEOUT_MS=\${FLEET_VERIFY_TIMEOUT_MS:-480000} FLEET_VERIFY_WAIT_MS=\${FLEET_VERIFY_WAIT_MS:-2700000} FLEET_POSTLAND_AUDIT_TIMEOUT_MS=4500000 FLEET_CLEAN_REVIEW=off FLEET_HARNESS_AUTOMATION=1 FLEET_AUTO_REVIEW_MS=0 FLEET_AUDIT_PING_MS=60000 FLEET_DISPATCH_REPO='$FLEET_DIR' FLEET_DISPATCH_MAX_LANES=1 FLEET_LANE_AUTOCLOSE=1 FLEET_BOOT_CAUSE=watchdog FLEET_BOOT_WHY='$boot_why' exec bun server.ts >> server.log 2>&1"; then
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv was down, restarted" >> "$FLEET_DIR/server.log"
+      "umask 077; export PATH='$PATH_Q'; cd '$FLEET_DIR' && { if [ -f '$WD_ENV_Q' ]; then set -a; . '$WD_ENV_Q'; set +a; else echo '[watchdog] no .env — FLEET_HOST/ALLOWED_HOSTS/SHARE_* unset, server falls back to its own defaults (likely unreachable at the deployment address)' >> '$WD_LOG_Q'; fi; } && { [ \"\${FLEET_POSTLAND_AUDIT:-on}\" = off ] || export FLEET_POSTLAND_AUDIT_CMD='$AUDIT_Q'; } && FLEET_VERIFY_CMD='$VERIFY_Q' FLEET_VERIFY_TIMEOUT_MS=\${FLEET_VERIFY_TIMEOUT_MS:-480000} FLEET_VERIFY_WAIT_MS=\${FLEET_VERIFY_WAIT_MS:-2700000} FLEET_POSTLAND_AUDIT_TIMEOUT_MS=4500000 FLEET_CLEAN_REVIEW=off FLEET_HARNESS_AUTOMATION=1 FLEET_AUTO_REVIEW_MS=0 FLEET_AUDIT_PING_MS=60000 FLEET_DISPATCH_REPO='$FLEET_DIR' FLEET_DISPATCH_MAX_LANES=1 FLEET_LANE_AUTOCLOSE=1 FLEET_BOOT_CAUSE=watchdog FLEET_BOOT_WHY='$boot_why' exec bun server.ts >> '$WD_LOG_Q' 2>&1"; then
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv was down, restarted" >> "$WD_LOG"
     else
       # log the truth: an unconditional "restarted" here used to fill the log with
       # success lines during the exact outage it should have documented
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv down and RESTART FAILED (tmux error)" >> "$FLEET_DIR/server.log"
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv down and RESTART FAILED (tmux error)" >> "$WD_LOG"
       if [ -n "$tmux_pid" ] && ! tmux -N -L "$WD_SOCK" has-session 2>/dev/null; then
-        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $tmux_pid holds Fleet's panes but its socket $WD_SOCK does not answer — SIGUSR1 so it recreates the socket; no second tmux server" >> "$FLEET_DIR/server.log"
+        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] tmux server pid $tmux_pid holds Fleet's panes but its socket $WD_SOCK does not answer — SIGUSR1 so it recreates the socket; no second tmux server" >> "$WD_LOG"
         kill -USR1 "$tmux_pid" 2>/dev/null
       fi
       sleep 25 # back off — a broken tmux/deploy isn't fixed by hammering every 5s
@@ -383,10 +405,10 @@ while true; do
     if [ -z "$why" ]; then strikes=0
     else
       strikes=$((strikes + 1))
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv health strike $strikes/$HEALTH_STRIKES: $why" >> "$FLEET_DIR/server.log"
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv health strike $strikes/$HEALTH_STRIKES: $why" >> "$WD_LOG"
       if [ "$strikes" -ge "$HEALTH_STRIKES" ]; then
         pid=$(srv_pid)
-        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv unhealthy $strikes probes in a row — killing srv (pid $pid), respawn follows" >> "$FLEET_DIR/server.log"
+        echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv unhealthy $strikes probes in a row — killing srv (pid $pid), respawn follows" >> "$WD_LOG"
         respawn_why="health: $why"
         tmux -L "$WD_SOCK" kill-session -t '=srv' 2>/dev/null
         # a thrashing or stopped bun can outlive its pane: only the pid read above, never a name

@@ -85,7 +85,7 @@ interface Answer { status: number; body: { error?: string; ok?: boolean; version
 async function boot(i: Instance, bin?: string): Promise<boolean> {
   i.proc = Bun.spawn(["bun", "server.ts"], {
     cwd: i.dir, stdout: "pipe", stderr: "pipe",
-    env: { ...process.env, ...(bin ? { PATH: `${bin}:${process.env.PATH ?? ""}` } : {}), FLEET_HOST: IP, FLEET_PORT: i.base.split(":").pop()!, FLEET_SOCK: i.sock,
+    env: { ...process.env, ...(bin ? { PATH: `${bin}:${process.env.PATH ?? ""}` } : {}), FLEET_STATE_DIR: i.dir, FLEET_HOST: IP, FLEET_PORT: i.base.split(":").pop()!, FLEET_SOCK: i.sock,
       FLEET_TOKEN: TOKEN, FLEET_CMD: "true", FLEET_AUTO_REVIEW_MS: "0", FLEET_STATE_SNAPSHOT_MS: "0",
       FLEET_POSTLAND_AUDIT_CMD: "true", FLEET_KONZEPT_ROOT: i.root },
   });
@@ -1117,7 +1117,7 @@ async function privatePackHandover(): Promise<void> {
       i.proc = Bun.spawn(["bun", "server.ts"], {
         cwd: i.dir, stdout: "pipe", stderr: "pipe",
         env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, CODEX_HOME: `${FIXH}/codex-home`,
-          FLEET_HOST: IP, FLEET_PORT: String(PORT + HOFF), FLEET_SOCK: i.sock, FLEET_TOKEN: TOKEN,
+          FLEET_STATE_DIR: i.dir, FLEET_HOST: IP, FLEET_PORT: String(PORT + HOFF), FLEET_SOCK: i.sock, FLEET_TOKEN: TOKEN,
           FLEET_CMD: `${bin}/fleet-reader`, FLEET_HARNESS_COMMS: "", FLEET_AUTO_REVIEW_MS: "0", FLEET_STATE_SNAPSHOT_MS: "0",
           FLEET_POSTLAND_AUDIT_CMD: "true", FLEET_KONZEPT_ROOT: root, FLEET_FOUNDING_BOOT_GRACE_MS: "2000",
           FLEET_TEST_SEND_BEFORE_PASTE_LATCH: `${FIXH}/heft-before-paste-latch`,

@@ -82,7 +82,7 @@ Credentials (each verb names the one it is missing and exits 2):
   FLEET_CTL_URL    else FLEET_HOST from <home>/.env, port FLEET_PORT or 8790
   FLEET_CTL_TOKEN  else FLEET_TOKEN, else `token` in <home>/fleet.json   (owner verbs)
   FLEET_SELF_TOKEN as exported into every pane                           (self verbs)
-  FLEET_CTL_HOME   the checkout holding fleet.json/.env/the ledgers (default: the main checkout)
+  FLEET_CTL_HOME   the checkout whose state folder holds fleet.json/.env/the ledgers (default: the main checkout)
 USAGE
 }
 
@@ -100,15 +100,25 @@ else
   [ -f "$HOME_DIR/server.ts" ] || HOME_DIR=$CTL_DIR
 fi
 export CTL_HOME="$HOME_DIR"
+# fleet.json, .env and the ledgers live in that checkout's STATE FOLDER (server/state-dir.ts), asked by the rule the
+# server follows: outside the checkout once ./zustand-umzug.sh moved them, the checkout itself before. Without bun or the
+# module it is the checkout, as it was. The binding falls back to the checkout's own .env, which Bun also reads.
+# Asked from inside that checkout: Bun loads the .env of its working directory, and the caller's (a foreign repo's)
+# must never choose where this script reads the URL and the owner token from.
+STATE_DIR_OF=$(cd "$HOME_DIR" 2>/dev/null && bun "$CTL_DIR/server/state-dir.ts" "$HOME_DIR" 2>/dev/null) || STATE_DIR_OF=""
+CTL_STATE_DIR=${STATE_DIR_OF:-$HOME_DIR}
+CTL_ENV="$CTL_STATE_DIR/.env"
+[ -f "$CTL_ENV" ] || CTL_ENV="$HOME_DIR/.env"
+export CTL_STATE_DIR
 
 # --- base url ----------------------------------------------------------------------------------
 if [ -n "${FLEET_CTL_URL:-}" ]; then
   CTL_URL=${FLEET_CTL_URL%/}
 else
   _host=""; _port=""
-  if [ -f "$HOME_DIR/.env" ]; then
-    _host=$(sed -n "s/^FLEET_HOST=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$HOME_DIR/.env" | tail -1)
-    _port=$(sed -n "s/^FLEET_PORT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$HOME_DIR/.env" | tail -1)
+  if [ -f "$CTL_ENV" ]; then
+    _host=$(sed -n "s/^FLEET_HOST=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$CTL_ENV" | tail -1)
+    _port=$(sed -n "s/^FLEET_PORT=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$CTL_ENV" | tail -1)
   fi
   [ -n "$_host" ] || _host=127.0.0.1
   [ -n "$_port" ] || _port=8790
@@ -120,9 +130,9 @@ export CTL_URL
 owner_token() {
   if [ -n "${FLEET_CTL_TOKEN:-}" ]; then printf '%s' "$FLEET_CTL_TOKEN"; return 0; fi
   if [ -n "${FLEET_TOKEN:-}" ]; then printf '%s' "$FLEET_TOKEN"; return 0; fi
-  [ -f "$HOME_DIR/fleet.json" ] || return 1
+  [ -f "$CTL_STATE_DIR/fleet.json" ] || return 1
   # the token is the FIRST key saveState writes, one per line (JSON.stringify(..., null, 2))
-  sed -n 's/^  "token": "\([^"]*\)".*/\1/p' "$HOME_DIR/fleet.json" | head -1
+  sed -n 's/^  "token": "\([^"]*\)".*/\1/p' "$CTL_STATE_DIR/fleet.json" | head -1
 }
 need_owner() {
   CTL_TOKEN=$(owner_token 2>/dev/null || true)
@@ -146,9 +156,9 @@ need_self() {
   export CTL_SELF="$FLEET_SELF_TOKEN"
 }
 need_state() {
-  if [ ! -f "$HOME_DIR/fleet.json" ]; then
-    printf 'ctl.sh %s: %s/fleet.json is not readable — set FLEET_CTL_HOME to the checkout the server runs in\n' \
-      "$1" "$HOME_DIR" >&2
+  if [ ! -f "$CTL_STATE_DIR/fleet.json" ]; then
+    printf 'ctl.sh %s: %s/fleet.json is not readable — set FLEET_CTL_HOME to the checkout the server runs in, or FLEET_STATE_DIR to its state folder\n' \
+      "$1" "$CTL_STATE_DIR" >&2
     exit 2
   fi
 }
@@ -173,10 +183,10 @@ slot_arg() {
 CTL_TMP="${TMPDIR:-/tmp}/ctl.$$.mjs"
 trap 'rm -f "$CTL_TMP"' EXIT INT TERM
 js_head() { cat > "$CTL_TMP" <<'EOF'
-const HOME = process.env.CTL_HOME, URL_ = process.env.CTL_URL;
+const HOME = process.env.CTL_HOME, STATE = process.env.CTL_STATE_DIR || HOME, URL_ = process.env.CTL_URL;
 const JSONOUT = process.env.CTL_JSON === "1";
 const fs = require("fs");
-const readState = () => JSON.parse(fs.readFileSync(HOME + "/fleet.json", "utf8"));
+const readState = () => JSON.parse(fs.readFileSync(STATE + "/fleet.json", "utf8"));
 const ownerH = () => ({ "content-type": "application/json", authorization: "Bearer " + process.env.CTL_TOKEN,
   ...(process.env.FLEET_SELF_TOKEN ? { "x-fleet-self-token": process.env.FLEET_SELF_TOKEN } : {}) });
 const selfH = () => ({ "content-type": "application/json", "x-fleet-self-token": process.env.CTL_SELF });
@@ -460,7 +470,7 @@ get)
       CTL_CRED=owner
       if [ -n "${FLEET_CTL_TOKEN:-}" ]; then CTL_CRED_SRC="FLEET_CTL_TOKEN"
       elif [ -n "${FLEET_TOKEN:-}" ]; then CTL_CRED_SRC="FLEET_TOKEN"
-      else CTL_CRED_SRC="$HOME_DIR/fleet.json"; fi ;;
+      else CTL_CRED_SRC="$CTL_STATE_DIR/fleet.json"; fi ;;
   esac
   export CTL_PATH="$path" CTL_CRED CTL_CRED_SRC CTL_KEYS=$keys
   js_head
@@ -1210,7 +1220,7 @@ if (started.body?.running !== true) {
 let mainAfter = null, mainAfterFrom = null, ledgerSaid = null;
 if (lane && (gone || recycled || last?.landed)) {
   try {
-    const mine = fs.readFileSync(HOME + "/lane-outcomes.jsonl", "utf8").split("\n")
+    const mine = fs.readFileSync(STATE + "/lane-outcomes.jsonl", "utf8").split("\n")
       .filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
       .filter((x) => x && x.branch === lane.branch);
     // HOW THAT LANE ENDED, which is the only place left to ask once the seat belongs to someone
@@ -1435,7 +1445,7 @@ wait-change)
   cat >> "$CTL_TMP" <<'EOF'
 const pollMs = Math.max(1, Number(process.env.CTL_POLL_SEC || 15)) * 1000;
 const watched = (process.env.CTL_TASKS || "").split(",").map((s) => s.trim()).filter(Boolean);
-const auditLines = () => { try { return fs.readFileSync(HOME + "/post-land-audits.jsonl", "utf8").split("\n").filter(Boolean).length; } catch { return null; } };
+const auditLines = () => { try { return fs.readFileSync(STATE + "/post-land-audits.jsonl", "utf8").split("\n").filter(Boolean).length; } catch { return null; } };
 const snap = () => {
   const st = readState();
   const m = new Map();
@@ -1758,8 +1768,8 @@ commit-main)
   # checkout's gitignored .env — rather than from this caller's shell, which is a different process
   # with a different environment and no reason to agree. An explicit FLEET_HUB_REMOTE in the
   # environment still wins, which is how the suite points this at a throwaway hub.
-  if [ -z "${FLEET_HUB_REMOTE:-}" ] && [ -f "$HOME_DIR/.env" ]; then
-    FLEET_HUB_REMOTE=$(sed -n "s/^FLEET_HUB_REMOTE=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$HOME_DIR/.env" | tail -1)
+  if [ -z "${FLEET_HUB_REMOTE:-}" ] && [ -f "$CTL_ENV" ]; then
+    FLEET_HUB_REMOTE=$(sed -n "s/^FLEET_HUB_REMOTE=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" "$CTL_ENV" | tail -1)
   fi
   export CTL_HUB_REMOTE="${FLEET_HUB_REMOTE:-}"
   # the audit-tip door below is an owner route; resolved the way `merges` resolves it — lazily, and

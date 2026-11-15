@@ -350,6 +350,11 @@ if [ ! -f "$MAIN_CHECKOUT/server.ts" ]; then
   [ -f "$ORIGIN/server.ts" ] && MAIN_CHECKOUT=$ORIGIN
 fi
 export MAIN_CHECKOUT
+# the main checkout's STATE FOLDER (server/state-dir.ts): fleet.json, .env and every ledger read below live there,
+# outside the checkout once ./zustand-umzug.sh moved them, in it before. Without bun or the module: the checkout.
+MAIN_STATE=$(SS_MOD="$PWD/server/state-dir.ts" && cd "$MAIN_CHECKOUT" && bun "$SS_MOD" "$MAIN_CHECKOUT" 2>/dev/null) || MAIN_STATE=""
+[ -n "$MAIN_STATE" ] || MAIN_STATE=$MAIN_CHECKOUT
+export MAIN_STATE
 
 SINCE=${2:-$(git log --format=%H -1 --grep='docs(handoff)' 2>/dev/null)}
 [ -n "${SINCE:-}" ] || SINCE=$(git log --format=%H -1)
@@ -377,7 +382,7 @@ done
 # never "no lanes". Every repo's lanes, not only this one's: the worktree list above is per repo.
 python3 - <<'PY'
 import json, os
-fp = os.path.join(os.environ.get('MAIN_CHECKOUT') or '.', 'fleet.json')
+fp = os.path.join(os.environ.get('MAIN_STATE') or '.', 'fleet.json')
 try:
     slots = json.load(open(fp)).get('slots') or {}
 except (OSError, ValueError) as e:
@@ -403,8 +408,9 @@ from collections import Counter
 # "I cannot see them". So absence returns None and prints UNKNOWN; only a file that exists and
 # is empty may print 0. Same rule the rest of this codebase follows for wouldConflict/verify.ok.
 MAIN = os.environ.get('MAIN_CHECKOUT') or '.'
+STATE = os.environ.get('MAIN_STATE') or MAIN
 def rows(p):
-    fp = os.path.join(MAIN, p)
+    fp = os.path.join(STATE, p)
     if not os.path.isfile(fp):
         return None
     return [json.loads(l) for l in open(fp) if l.strip()]
@@ -470,7 +476,7 @@ else:
         if suspect:
             print("    ^ under a minute of WORK: a full isolated run is ~11 min. This may be a"
                   " suite that never ran — read the row's out, do not trust the colour")
-td = os.path.join(MAIN, 'e2e-trail')
+td = os.path.join(STATE, 'e2e-trail')
 tail = "  — audits write to $TMPDIR/fleet-e2e-trail instead; see docs/e2e-trail.md"
 if not os.path.isdir(td):
     print("  check-trail runs UNKNOWN — e2e-trail/ absent" + tail)
@@ -506,8 +512,9 @@ python3 - <<'PY'
 import json, os, subprocess
 from collections import Counter
 MAIN = os.environ.get('MAIN_CHECKOUT') or '.'
+STATE = os.environ.get('MAIN_STATE') or MAIN
 def rows(p):
-    fp = os.path.join(MAIN, p)
+    fp = os.path.join(STATE, p)
     return [json.loads(l) for l in open(fp) if l.strip()] if os.path.isfile(fp) else None
 
 o = rows('lane-outcomes.jsonl')
@@ -542,7 +549,7 @@ else:
         line += " — R4 precision/recall from 10 on (land-collision-stats.ts)"
     else:
         try:
-            p = subprocess.run(['bun', 'land-collision-stats.ts', '--ledger', os.path.join(MAIN, 'lane-outcomes.jsonl'),
+            p = subprocess.run(['bun', 'land-collision-stats.ts', '--ledger', os.path.join(STATE, 'lane-outcomes.jsonl'),
                                 '--forked-only', '--table'], capture_output=True, text=True, timeout=300)
             line += f" · {p.stdout.strip()}" if p.returncode == 0 and p.stdout.strip() \
                 else f" · R4 score UNKNOWN — land-collision-stats.ts exited {p.returncode}: {p.stderr.strip()[:120]}"
@@ -624,7 +631,7 @@ else:
 # json.loads that throws would take this whole section down with it. A hole is REPORTED.
 mv, torn = [], 0
 for gen in ('audit.jsonl.1', 'audit.jsonl'):
-    fp = os.path.join(MAIN, gen)
+    fp = os.path.join(STATE, gen)
     if not os.path.isfile(fp):
         continue
     for line in open(fp):
@@ -830,7 +837,9 @@ for p in sh("pgrep -f 'bun server.ts'").split():
             live[m.group(1)] = m.group(2)
 tmx = dict(re.findall(r'^(FLEET_[A-Z_]+)=(.*)$', sh('tmux -L claudefleet show-environment -g 2>/dev/null'), re.M))
 env = {}
-try: env = dict(re.findall(r'^(FLEET_[A-Z_]+)=(.*)$', open('.env').read(), re.M))
+env_file = os.path.join(os.environ.get('MAIN_STATE') or '.', '.env')
+if not os.path.isfile(env_file): env_file = '.env'
+try: env = dict(re.findall(r'^(FLEET_[A-Z_]+)=(.*)$', open(env_file).read(), re.M))
 except FileNotFoundError: pass
 wd = {}
 try:
@@ -850,7 +859,7 @@ except FileNotFoundError: pass
 # (server.ts#integrationBranch), macht also keine Zeile hier falsch.
 # UND: ein Sensor, der nicht messen konnte, scheitert als ER SELBST — fehlt fleet.json, sagt die
 # Zeile UNBEKANNT und nennt die Route. Nie ein stilles Zurückfallen auf den env-Wert.
-FLEET_JSON = os.path.join(main_checkout, 'fleet.json')
+FLEET_JSON = os.path.join(os.environ.get('MAIN_STATE') or main_checkout, 'fleet.json')
 state, state_err = None, None
 try:
     with open(FLEET_JSON) as f: state = json.load(f)

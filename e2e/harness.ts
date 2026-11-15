@@ -207,7 +207,7 @@ async function restartSrvUntimed(extra: Record<string, string>, readiness?: Boun
     .concat(Object.entries(extra))
     .map(([k, v]) => `${k}='${String(v).replaceAll("'", "'\\''")}' `).join("");
   await tmuxOut("new-session", "-d", "-s", "srv",
-    `cd '${ROOT}' && FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${env}exec bun server.ts >> server.log 2>&1`);
+    `cd '${ROOT}' && FLEET_STATE_DIR='${ROOT}' FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${env}exec bun server.ts >> server.log 2>&1`);
   // same 40 s bound as before, polled finer: a boot answers in ~160 ms, so a 250 ms step was most
   // of the wait
   for (let i = 0; i < 800; i++) {

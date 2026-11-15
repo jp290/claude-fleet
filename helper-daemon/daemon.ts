@@ -47,6 +47,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { homedir, loadavg } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { retryResult } from "./result-retry";
+import { stateDirFor } from "../server/state-rule";
 import { HELPER_REPOS_MAX, HELPER_REPO_REMOTES_MAX, HELPER_REPO_REFS_MAX, HELPER_REPO_COMMITS_MAX,
   HELPER_REPOS_CACHE_MS, HELPER_REPOS_BUDGET_MS, HELPER_REPO_NAME_RE, helperArtifactPathOk, helperGitLabel,
   type HelperRepoReading, type HelperReposReading } from "../src/protocol";
@@ -717,7 +718,11 @@ export async function instanceOf(dir: string): Promise<InstanceReading | undefin
   if (!Number.isSafeInteger(behindCount) || behindCount < 0) return undefined;
   let syncExit: number;
   try {
-    const status = JSON.parse(readFileSync(join(dir, ".fleet-sync-status.json"), "utf8")) as { exit?: unknown };
+    // fleet-sync.sh writes it into the instance's state folder (server/state-dir.ts); an instance whose state is still
+    // its checkout, or that runs under another account than this daemon, has it beside its code
+    const where = [join(stateDirFor(dir), ".fleet-sync-status.json"), join(dir, ".fleet-sync-status.json")].find((p) => existsSync(p));
+    if (!where) return undefined;
+    const status = JSON.parse(readFileSync(where, "utf8")) as { exit?: unknown };
     syncExit = status.exit as number;
     if (!Number.isInteger(syncExit) || syncExit < 0 || syncExit > 7) return undefined;
   } catch { return undefined; }

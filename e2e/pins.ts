@@ -962,6 +962,11 @@ exec(compile(sys.stdin.read(), '<held-cli>', 'exec'))
       chmodSync(join(dir, "python3"), 0o755);
       writeFileSync(join(dir, "ctl.sh"), read("ctl.sh"));
       chmodSync(join(dir, "ctl.sh"), 0o755);
+      // ctl.sh asks the server's one rule where its home keeps fleet.json and .env (server/state-dir.ts); the fake bun
+      // runs that question with the real bun and logs it as its own step, so the brief's count names it apart from the get
+      mkdirSync(join(dir, "server"));
+      writeFileSync(join(dir, "server", "state-dir.ts"), read("server/state-dir.ts"));
+      writeFileSync(join(dir, "server", "state-rule.ts"), read("server/state-rule.ts"));
       const home = join(dir, "owner-home");
       mkdirSync(home);
       writeFileSync(join(home, ".env"), "FLEET_HOST='held.fixture'\nFLEET_PORT=8765\n");
@@ -974,11 +979,17 @@ printf '%s/.git\\n' "$HELD_PROBE_HOME"
 `);
       chmodSync(join(dir, "git"), 0o755);
       writeFileSync(join(dir, "bun"), `#!${process.execPath}
-import {appendFileSync} from "node:fs";
+import {appendFileSync, realpathSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 const note = (s) => appendFileSync(process.env.HELD_PROBE_LOG, s + "\\n");
-note("bun");
 if (process.argv.join(" ").includes("PROBE_CREDENTIAL_MARKER")) throw new Error("credential in argv");
+if (process.argv[2]?.endsWith("/server/state-dir.ts")) {
+  const real = Bun.spawnSync([process.execPath, ...process.argv.slice(2)], {stdout: "pipe", stderr: "inherit"});
+  note(real.exitCode === 0 && real.stdout.toString().trim() === realpathSync(process.env.HELD_PROBE_HOME) ? "state-dir" : "state-dir-wrong");
+  process.stdout.write(real.stdout);
+  process.exit(real.exitCode ?? 1);
+}
+note("bun");
 globalThis.fetch = async (url, opts) => {
   note("http");
   if (url !== "http://held.fixture:8765/api/operational-view") throw new Error("wrong home/.env host");
@@ -1019,7 +1030,7 @@ await import(pathToFileURL(process.argv[2]).href);
         chmodSync(script, 0o755);
         const fresh = run(script, "--brief");
         pin(`${name} --brief without environment Owner token/URL executes ctl.sh get with home/.env and fleet.json, never the full path`,
-          fresh.status === 0 && fresh.calls.join(",") === "python,bun,http" && fresh.stdout.includes(fixture.revision)
+          fresh.status === 0 && fresh.calls.join(",") === "python,state-dir,bun,http" && fresh.stdout.includes(fixture.revision)
           && fresh.stdout.includes("startable row1 by=release") && (name === "state.sh" ? /boundary audit row2 .*reason=unknown/.test(fresh.stdout) : fresh.stdout.includes("boundary audit row2 reason=unknown"))
           && !fresh.stdout.includes("__FULL_PATH__") && !/PROBE_CREDENTIAL_MARKER/.test(fresh.stdout + fresh.stderr),
           `${Buffer.byteLength(fresh.stdout)} CLI bytes; calls=${fresh.calls.join(",")}`);
@@ -1027,17 +1038,17 @@ await import(pathToFileURL(process.argv[2]).href);
           { const result = run(script, "--brief", mode);
             pin(`${name} --brief ${mode} source is concretely unknown without a full fallback or secret output`,
               result.status === 0 && result.stdout.includes("unknown source /api/operational-view")
-              && result.calls.join(",") === "python,bun,http" && !result.stdout.includes("__FULL_PATH__")
+              && result.calls.join(",") === "python,state-dir,bun,http" && !result.stdout.includes("__FULL_PATH__")
               && result.stdout.includes(`full diagnosis: ./${name} --full`)
               && !/PROBE_CREDENTIAL_MARKER/.test(result.stdout + result.stderr)); }
         const laneHome = run(script, "--brief", "fresh", fixture, true, false);
         pin(`${name} --brief finds the same Owner home from the lane common git directory (no history read)`,
-          laneHome.status === 0 && laneHome.calls.join(",") === "python,git-home,bun,http"
+          laneHome.status === 0 && laneHome.calls.join(",") === "python,git-home,state-dir,bun,http"
           && laneHome.stdout.includes(fixture.revision) && !/PROBE_CREDENTIAL_MARKER/.test(laneHome.stdout + laneHome.stderr),
           `calls=${laneHome.calls.join(",")}; exit=${laneHome.status}`);
         const missing = run(script, "--brief", "fresh", fixture, false);
         pin(`${name} --brief missing Owner credential is unknown before any HTTP or full work`,
-          missing.status === 0 && missing.calls.join(",") === "python" && missing.stdout.includes("freshness=unknown")
+          missing.status === 0 && missing.calls.join(",") === "python,state-dir" && missing.stdout.includes("freshness=unknown")
           && missing.stdout.includes(`unknown source /api/operational-view reason=${name === "state.sh" ? "credential-or-local-validation-missing" : "ctl-read-failed"}${name === "state.sh" ? "; freshness=unknown" : ""}; full diagnosis: ./${name} --full`));
         const stale = run(script, "--brief", "fresh", {...fixture, freshness: "unknown", data: null,
           unknown: [{id: "git", reason: "stale"}]});

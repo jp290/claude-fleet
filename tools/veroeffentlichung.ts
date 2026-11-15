@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { BINDUNG_DIR } from "../server/bindung";
 import { ersetzungsDatei, funde, GEHEIM_ARTEN, geheimWerte, HALT_ARTEN, pfadArt, scanSetup, type Ersetzung, type ScanSetup } from "../server/veroeffentlichung";
+import { stateDirFor } from "../server/state-rule";
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | null => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1] ?? null; };
@@ -44,7 +45,10 @@ interface Namen { ersetzen?: (Ersetzung & { art?: string })[]; bleibt?: { name: 
   geprueft?: { hash: string; wo?: string; warum?: string }[] }
 const namen = JSON.parse(lies(join(BINDUNG_DIR, "namen.json")) ?? "null") as Namen | null;
 if (!namen?.ersetzen?.length) { console.error(`refused: keine Namen in ${join(BINDUNG_DIR, "namen.json")} ("ersetzen")`); process.exit(1); }
-const geheim = geheimWerte({ fleetJson: lies(join(quelle, "fleet.json")), env: lies(join(quelle, ".env")),
+// the secrets lie in the source checkout's state folder (server/state-dir.ts); a checkout that still holds its own counts too
+const quelleZustand = stateDirFor(quelle);
+const geheim = geheimWerte({ fleetJson: lies(join(quelleZustand, "fleet.json")) ?? lies(join(quelle, "fleet.json")),
+  env: [lies(join(quelleZustand, ".env")), quelleZustand === quelle ? null : lies(join(quelle, ".env"))].filter((t) => t !== null).join("\n") || null,
   dateien: (namen.geheimnisDateien ?? []).flatMap((p) => { const t = lies(tilde(p)); return t === null ? [] : [{ pfad: p, text: t }]; }) });
 const setup = scanSetup(namen.ersetzen.map((e) => e.name), (namen.entscheiden ?? []).map((e) => e.name), geheim);
 

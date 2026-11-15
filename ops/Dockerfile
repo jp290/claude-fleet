@@ -83,10 +83,10 @@ RUN bun run build
 #     -p 100.64.0.1:8790:8790  -e FLEET_ALLOWED_HOSTS=100.64.0.1:8790
 #
 # AND KNOW WHERE THE STATE IS. Every durable file — fleet.json (owner token, share secrets, slot
-# assignments), streams/, and all five ledgers — hangs off import.meta.dir, i.e. THIS directory,
-# with no env override (25 sites in server.ts). A container that gets removed takes the whole
-# instance identity with it. For anything but a throwaway, keep the container long-lived, or give
-# server.ts a state-dir override first.
+# assignments), streams/, the ledgers and the binding .env — lives in the state folder
+# (server/state-dir.ts). The image's copy has no .git, so without FLEET_STATE_DIR that folder is
+# THIS directory, and a container that gets removed takes the whole instance identity with it. For
+# anything but a throwaway, mount a volume and point FLEET_STATE_DIR at it (`-e FLEET_STATE_DIR=/state`).
 ENV FLEET_HOST=0.0.0.0 \
     FLEET_PORT=8790 \
     FLEET_CMD=claude

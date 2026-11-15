@@ -93,15 +93,18 @@ PYBRIEF
    exit 2 ;;
 esac
 
-# The queue lives in fleet.json, which is untracked and belongs to the DIRECTORY the server runs in
-# (server.ts: STATE_FILE = import.meta.dir/fleet.json). A lane worktree therefore has none of its
-# own; the main worktree is the first line of `git worktree list` and is derived, never spelled out.
+# The queue lives in fleet.json, in the STATE FOLDER of the checkout the server runs in (server/state-dir.ts): outside
+# the checkout once ./zustand-umzug.sh moved it, the checkout itself before. A lane worktree has no state of its own; the
+# main worktree is the first line of `git worktree list` and is derived, never spelled out.
 MAIN=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+MAIN_STATE=""
+[ -n "$MAIN" ] && MAIN_STATE=$(RS_MOD="$(cd "$(dirname "$0")" && pwd)/server/state-dir.ts" && cd "$MAIN" && bun "$RS_MOD" "$MAIN" 2>/dev/null)
+[ -n "$MAIN_STATE" ] || MAIN_STATE=$MAIN
 STATE=""
 if [ -f fleet.json ]; then
   STATE=fleet.json
 else
-  [ -n "$MAIN" ] && [ -f "$MAIN/fleet.json" ] && STATE="$MAIN/fleet.json"
+  [ -n "$MAIN_STATE" ] && [ -f "$MAIN_STATE/fleet.json" ] && STATE="$MAIN_STATE/fleet.json"
 fi
 
 # --archived <muster>: the rows fleet.json no longer holds. server.ts writes every row that went
@@ -117,7 +120,7 @@ if [ "${1:-}" = "--archived" ]; then
   if [ -f tasks-archive.jsonl ]; then
     ARCHIVE=tasks-archive.jsonl
   else
-    [ -n "$MAIN" ] && [ -f "$MAIN/tasks-archive.jsonl" ] && ARCHIVE="$MAIN/tasks-archive.jsonl"
+    [ -n "$MAIN_STATE" ] && [ -f "$MAIN_STATE/tasks-archive.jsonl" ] && ARCHIVE="$MAIN_STATE/tasks-archive.jsonl"
   fi
   if [ -z "$ARCHIVE" ]; then
     echo "UNKNOWN: no tasks-archive.jsonl here and none in the main worktree — an absence, not an empty archive." >&2

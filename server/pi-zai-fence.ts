@@ -97,7 +97,8 @@ export function piZaiTmpFor(realTmp: string, realCwd: string): string {
 
 export interface PiZaiFenceInput {
   home: string;       // the owner's home, written out: SBPL expands no `~`
-  fleetDir: string;   // the server's own checkout, where fleet.json and .env live
+  fleetDir: string;   // the server's own checkout, where fleet.json and .env lived before step 8 (server/state-dir.ts)
+  stateDir?: string;  // the server's state folder, where fleet.json and .env live now; absent or equal: the checkout
   agentDir: string;   // server.ts#PI_ZAI_AGENT_DIR
   keyFile: string;    // server.ts#PI_ZAI_KEY_FILE
   cwd: string;        // the slot's cwd
@@ -172,7 +173,7 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
   const g = i.git;
   const userTemp = i.userTemp ?? null;
   if (i.darwin && !(userTemp && i.tmpRoots.includes(dirname(userTemp)))) return null;
-  const paths = [...(userTemp ? [userTemp] : []), i.home, i.fleetDir, i.agentDir, i.keyFile, i.cwd, own, ...socks, ...denyRoots,
+  const paths = [...(userTemp ? [userTemp] : []), i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, own, ...socks, ...denyRoots,
     ...i.tmpRoots, i.ownTmp, i.suiteLock, i.tmuxDir, ...i.toolRoots, ...(g ? [g.common, g.admin] : []),
     ...(i.paneInbox ? [i.paneInbox] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
@@ -247,6 +248,7 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
     // (C) NEVER, even inside an opening. (1) the owner token's two FILE families. A regex, not two
     // literals: fleet.json.bak and .env.bak-* sit beside the originals and a literal missed them (T1).
     + `(deny ${allRead} file-write* (regex #"^${rx(i.fleetDir)}/(fleet[.]json|[.]env)")`
+    + (i.stateDir && i.stateDir !== i.fleetDir ? ` (regex #"^${rx(i.stateDir)}/(fleet[.]json|[.]env)")` : "")
     + ` ${sub(`${h}/.ssh`)} ${sub(`${h}/.config/claude-fleet/secrets`)} ${lit(i.keyFile)}`
     + ` ${lit(`${h}/.codex/auth.json`)} ${lit(`${h}/.claude/.credentials.json`)} ${lit(`${h}/.claude.json`)}`
     + ` ${sub(`${h}/.config/gh`)} ${sub(`${h}/.cloudflared`)} ${lit(`${h}/.pi/agent/auth.json`)}`
@@ -355,7 +357,7 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   const exists = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
   if (!i.denyRoots || i.denyRoots.length === 0) return null;
   const g = i.git;
-  const paths = [i.home, i.fleetDir, i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
+  const paths = [i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
     ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
@@ -501,7 +503,8 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
     if (lstatSync(real).isDirectory()) a.push("--tmpfs", real, "--remount-ro", real);
     else a.push("--ro-bind", "/dev/null", real);
   };
-  try { for (const n of readdirSync(i.fleetDir)) if (/^(fleet\.json|\.env)/.test(n)) mask(`${i.fleetDir}/${n}`); } catch { /* no such dir */ }
+  for (const d of new Set([i.fleetDir, ...(i.stateDir ? [i.stateDir] : [])]))
+    try { for (const n of readdirSync(d)) if (/^(fleet\.json|\.env)/.test(n)) mask(`${d}/${n}`); } catch { /* no such dir */ }
   const h = i.home;
   for (const p of [`${h}/.ssh`, `${h}/.config/claude-fleet/secrets`, i.keyFile, `${h}/.codex/auth.json`, `${h}/.claude/.credentials.json`,
     `${h}/.claude.json`, `${h}/.config/gh`, `${h}/.cloudflared`, `${h}/.pi/agent/auth.json`, `${h}/.claude/projects`, `${h}/.codex/sessions`,

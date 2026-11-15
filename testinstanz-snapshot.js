@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
+import { stateDirFor } from "./server/state-rule.ts";
 
 const dir = process.env.FLEET_TI_DIR;
 const checkout = process.env.FLEET_TI_SRC;
@@ -9,7 +10,11 @@ const token = process.env.FLEET_TI_TOKEN;
 if (!dir || !checkout || !sock || !token) throw new Error("snapshot needs the isolated instance environment");
 const common = spawnSync("git", ["-C", checkout, "rev-parse", "--git-common-dir"], { encoding: "utf8" });
 if (common.status !== 0) throw new Error("cannot locate the source git common directory");
-const source = resolve(process.env.FLEET_TI_SNAPSHOT_SRC ?? dirname(resolve(checkout, common.stdout.trim())));
+// the state the snapshot mirrors: FLEET_TI_SNAPSHOT_SRC (a folder that is both state and repo), else the main
+// checkout's state folder (server/state-dir.ts), which since step 8 may lie outside that checkout
+const mainCheckout = dirname(resolve(checkout, common.stdout.trim()));
+const source = resolve(process.env.FLEET_TI_SNAPSHOT_SRC ?? stateDirFor(mainCheckout));
+const sourceRepo = process.env.FLEET_TI_SNAPSHOT_SRC ? source : mainCheckout;
 if (source === dir || source.startsWith(`${dir}/`)) throw new Error("snapshot source is the instance");
 const original = JSON.parse(readFileSync(`${source}/fleet.json`, "utf8"));
 const secrets = new Set();
@@ -19,11 +24,12 @@ function collect(value, key = "") {
   else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) collect(v, k);
 }
 collect(original);
-const envFile = `${source}/.env`;
-if (existsSync(envFile)) for (const line of readFileSync(envFile, "utf8").split("\n")) {
-  const value = line.match(/^[A-Za-z_][A-Za-z_0-9]*=(.*)$/)?.[1]?.replace(/^['"]|['"]$/g, "");
-  if (value && value.length >= 8) secrets.add(value);
-}
+// the binding's values are secrets to cut wherever it lies: the state folder's .env and a checkout's own
+for (const envFile of new Set([`${source}/.env`, `${sourceRepo}/.env`]))
+  if (existsSync(envFile)) for (const line of readFileSync(envFile, "utf8").split("\n")) {
+    const value = line.match(/^[A-Za-z_][A-Za-z_0-9]*=(.*)$/)?.[1]?.replace(/^['"]|['"]$/g, "");
+    if (value && value.length >= 8) secrets.add(value);
+  }
 const hiddenKeys = /^(token|selfToken|stewardToken|helperToken|helperDevices|shares|secret|password|apiKey|authorization)$/i;
 function clean(value, key = "") {
   if (hiddenKeys.test(key)) return undefined;
@@ -76,9 +82,9 @@ const state = {
   dispatch: false, autosOn: false,
 };
 writeFileSync(`${dir}/fleet.json`, JSON.stringify(state, null, 2), { mode: 0o600 });
-const sourceCommon = spawnSync("git", ["-C", source, "rev-parse", "--git-common-dir"], { encoding: "utf8" });
+const sourceCommon = spawnSync("git", ["-C", sourceRepo, "rev-parse", "--git-common-dir"], { encoding: "utf8" });
 if (sourceCommon.status !== 0) throw new Error("snapshot state source is not a git repository");
-const repo = dirname(resolve(source, sourceCommon.stdout.trim()));
+const repo = dirname(resolve(sourceRepo, sourceCommon.stdout.trim()));
 const sessions = Object.entries(original.slots ?? {}).flatMap(([slot, s]) =>
   s && typeof s.cwd === "string" && s.cwd.startsWith("/") && Number.isFinite(s.openedAt)
     ? [{ slot: Number(slot), openedAt: s.openedAt, path: clean(s.cwd),

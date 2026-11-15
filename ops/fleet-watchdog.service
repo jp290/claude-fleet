@@ -84,13 +84,11 @@ KillMode=process
 # the one thing that lock exists for.
 PrivateTmp=false
 
-# watchdog.sh writes its own lines to FLEET-DIR/server.log; these two capture everything else, the
-# way StandardOutPath/StandardErrorPath do in launchd-example.plist. `append:` needs systemd 240 or
-# newer and an unknown value makes the unit fail to LOAD, so on anything older replace both with
-# `journal` — which is also the better choice if you would rather read it through
-# `journalctl --user -u fleet-watchdog`.
-StandardOutput=append:FLEET-DIR/watchdog.log
-StandardError=append:FLEET-DIR/watchdog.log
+# watchdog.sh writes its own lines to server.log in the Fleet's state folder (server/state-dir.ts);
+# everything else goes to the journal (`journalctl --user -u fleet-watchdog`), not into the checkout,
+# which holds only code. A file instead: `append:<path outside the checkout>` (systemd 240 or newer).
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=default.target

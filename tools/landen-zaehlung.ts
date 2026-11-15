@@ -8,9 +8,12 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { stateDirFor } from "../server/state-rule";
 
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const repo = arg("--repo") ?? join(process.env.HOME ?? "", "claude-fleet");
+// the ledgers lie in that checkout's state folder (server/state-dir.ts), the history in its git
+const zustand = stateDirFor(repo);
 const seit = Date.parse((arg("--seit") ?? "2026-10-12") + "T00:00:00");
 const branchesFile = arg("--branches");
 
@@ -32,8 +35,8 @@ const mainBySha = new Map(main.map((c) => [c.sha, c]));
 const mainByTree = new Map(main.map((c) => [c.tree, c]));
 
 // Wer hat welchen main-Commit gelandet?
-const lanes = rows(join(repo, "lane-outcomes.jsonl"));
-const ends = rows(join(repo, "branch-ends.jsonl"));
+const lanes = rows(join(zustand, "lane-outcomes.jsonl"));
+const ends = rows(join(zustand, "branch-ends.jsonl"));
 const live = branchesFile ? JSON.parse(readFileSync(branchesFile, "utf8")).repos.flatMap((r: any) => r.branches.map((b: any) => ({ ...b, repo: r.repo }))) : [];
 const boardLands = [...ends.map((e) => ({ branch: e.branch, repo: e.repo, lands: e.record?.lands ?? [] })), ...live]
   .flatMap((b: any) => (b.lands ?? []).map((l: any) => ({ ...l, branch: b.branch, repo: b.repo })));
@@ -106,7 +109,7 @@ out.lanes = {
 };
 
 // Post-Land-Audits
-const audits = rows(join(repo, "post-land-audits.jsonl"));
+const audits = rows(join(zustand, "post-land-audits.jsonl"));
 const auditsSeit = audits.filter((a) => a.at >= seit);
 out.audits = {
   gesamt: audits.length,
@@ -118,7 +121,7 @@ out.audits = {
 };
 
 // Deploys
-const deploys = rows(join(repo, "deploys.jsonl"));
+const deploys = rows(join(zustand, "deploys.jsonl"));
 const deploysSeit = deploys.filter((d) => d.at >= seit);
 out.deploys = {
   gesamt: deploys.length,

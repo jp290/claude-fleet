@@ -23,6 +23,7 @@
 
 import { existsSync, realpathSync } from "node:fs";
 import { readLedger } from "../server/persist";
+import { stateDirFor } from "../server/state-rule";
 
 const DAY = 86_400_000;
 const SUBJECT_WIDTH = 60;
@@ -152,7 +153,7 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
-  const auditFile = flag("--audits") ?? `${repo}/post-land-audits.jsonl`;
+  const auditFile = flag("--audits") ?? `${stateDirFor(repo)}/post-land-audits.jsonl`;
   // readLedger reads BOTH generations (.1 first) and counts a torn or non-record line instead of
   // delivering it — a hand-rolled loop here missed the rotated half and would print "laeuft" there.
   const audits: AuditRow[] | null = existsSync(auditFile) || existsSync(`${auditFile}.1`)

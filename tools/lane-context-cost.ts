@@ -47,6 +47,7 @@ import { landWaveUnits } from "../task-land-waves";
 import type { TaskCardSize } from "../task-waves";
 import { CARD_HEAD_MARK } from "../wave-brief";
 import { MODEL_REGISTER } from "../model-register";
+import { stateDirFor } from "../server/state-rule";
 
 export const DEFAULT_A_FROM = "2026-09-13T01:17:00+02:00";
 /** the first lane brief that carried a rendered source package */
@@ -304,7 +305,7 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const worktreeOf = (root: string, branch: string): string => `${root}.worktrees/${branch.replace("/", "-")}`;
 
 async function baselineRows(root: string, projects: string, until: number): Promise<LaneRow[]> {
-  const outcomes = latestBy((await readJsonl(`${root}/lane-outcomes.jsonl`)).filter((r) => (int(r.ts) ?? 0) <= until), "branch", "ts");
+  const outcomes = latestBy((await readJsonl(`${stateDirFor(root)}/lane-outcomes.jsonl`)).filter((r) => (int(r.ts) ?? 0) <= until), "branch", "ts");
   const rows: LaneRow[] = [];
   for (const [branch, o] of [...outcomes].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const model = str(o.model);
@@ -325,14 +326,14 @@ async function baselineRows(root: string, projects: string, until: number): Prom
 async function cohortRows(root: string, projects: string, aFrom: number, bFrom: number, until: number): Promise<LaneRow[]> {
   const prefix = `${root}.worktrees/fleet-`;
   const briefs = new Map<string, { at: number; text: string }>();
-  for (const p of await readJsonl(`${root}/streams/prompts.jsonl`)) {
+  for (const p of await readJsonl(`${stateDirFor(root)}/streams/prompts.jsonl`)) {
     const cwd = str(p.cwd), text = str(p.text), at = int(p.ts);
     if (!cwd?.startsWith(prefix) || text === null || at === null) continue;
     if ((p.source === "owner" || p.source === "auto") && !briefs.has(cwd)) briefs.set(cwd, { at, text });
   }
-  const receipts = latestBy(await readJsonl(`${root}/context-receipts.jsonl`), "branch", "at");
-  const outcomes = latestBy(await readJsonl(`${root}/lane-outcomes.jsonl`), "branch", "ts");
-  const quality = latestBy(await readJsonl(`${root}/land-quality.jsonl`), "branch", "landedAt");
+  const receipts = latestBy(await readJsonl(`${stateDirFor(root)}/context-receipts.jsonl`), "branch", "at");
+  const outcomes = latestBy(await readJsonl(`${stateDirFor(root)}/lane-outcomes.jsonl`), "branch", "ts");
+  const quality = latestBy(await readJsonl(`${stateDirFor(root)}/land-quality.jsonl`), "branch", "landedAt");
 
   const rows: LaneRow[] = [];
   for (const [cwd, brief] of [...briefs].sort(([, a], [, b]) => a.at - b.at)) {
@@ -520,10 +521,10 @@ export interface BudgetRow {
 }
 
 export async function budgetRows(root: string, projects: string, quality: string, from: number, until: number, thresholdTokens: number): Promise<BudgetRow[]> {
-  const outcomes = latestBy((await readJsonl(`${root}/lane-outcomes.jsonl`)).filter((o) => o.repo === root), "branch", "ts");
+  const outcomes = latestBy((await readJsonl(`${stateDirFor(root)}/lane-outcomes.jsonl`)).filter((o) => o.repo === root), "branch", "ts");
   const land = latestBy(await readJsonl(quality), "branch", "landedAt");
   const byCwd = new Map<string, Row[]>();
-  for (const p of await readJsonl(`${root}/streams/prompts.jsonl`)) {
+  for (const p of await readJsonl(`${stateDirFor(root)}/streams/prompts.jsonl`)) {
     const cwd = str(p.cwd);
     if (cwd) byCwd.set(cwd, [...(byCwd.get(cwd) ?? []), p]);
   }
@@ -665,10 +666,10 @@ async function main(argv: string[]): Promise<number> {
   if (argv.includes("--budget")) {
     const until = time("--until", null), days = Number(flag("--days") ?? 14);
     if (until === null || !(days > 0)) { console.error("lane-context-cost: --budget wants --days > 0 and an ISO --until"); return 2; }
-    const quality = flag("--quality") ?? `${root}/land-quality.jsonl`;
+    const quality = flag("--quality") ?? `${stateDirFor(root)}/land-quality.jsonl`;
     if (!existsSync(quality)) { console.error(`lane-context-cost: ${quality} does not exist — quality is UNKNOWN, not clean`); return 2; }
     const rows = await budgetRows(root, projects, quality, until - days * 86_400_000, until, LANE_THRESHOLD_PCT * (OPUS_WINDOW / 100));
-    const nudgeTimes = (await readJsonl(`${root}/streams/prompts.jsonl`))
+    const nudgeTimes = (await readJsonl(`${stateDirFor(root)}/streams/prompts.jsonl`))
       .filter((p) => isMigrateHead(str(p.text)) && (int(p.ts) ?? Infinity) <= until).map((p) => int(p.ts) ?? 0);
     console.log(argv.includes("--json") ? JSON.stringify(rows, null, 2) : renderBudget(rows, nudgeTimes, LANE_THRESHOLD_PCT));
     return 0;

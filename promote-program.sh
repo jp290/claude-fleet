@@ -5,13 +5,17 @@
 #   ./promote-program.sh <id>            -> zeigt den vollen Inhalt EINES Programms
 #   ./promote-program.sh <id> --go       -> confirm + activate
 cd "$(dirname "$0")" || exit 1
+# fleet.json and .env live in this checkout's state folder (server/state-dir.ts); without bun or the module: here
+FLEET_PP_STATE=$(bun server/state-dir.ts 2>/dev/null) || FLEET_PP_STATE=""
+export FLEET_PP_STATE="${FLEET_PP_STATE:-.}"
 exec python3 - "$@" <<'PY'
-import json, sys, urllib.request
-S=json.load(open('fleet.json')); TOK=S['token']
+import json, os, sys, urllib.request
+ST=os.environ.get('FLEET_PP_STATE') or '.'
+S=json.load(open(os.path.join(ST, 'fleet.json'))); TOK=S['token']
 # Host/Port kommen aus der gitignorierten .env — dieses Repo ist public, hier steht keine echte IP.
 env={}
 try:
-    for line in open('.env'):
+    for line in open(os.path.join(ST, '.env') if os.path.isfile(os.path.join(ST, '.env')) else '.env'):
         line=line.strip()
         if line and not line.startswith('#') and '=' in line:
             k,v=line.split('=',1); env[k]=v.strip().strip('"').strip("'")

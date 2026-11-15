@@ -203,7 +203,7 @@ const startSrv = async (opts: { audit: boolean; auditPing?: boolean; extra?: Rec
     ? "FLEET_AUDIT_PING_MS=250 FLEET_BACKLOG_NUDGE_IDLE_MS=100 "
     : "FLEET_AUDIT_PING_MS=0 ";
   await Bun.spawn(["tmux", "-L", SOCK, "new-session", "-d", "-s", "srv",
-    `cd '${import.meta.dir}' && FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${env}${pingEnv}exec bun server.ts >> server.log 2>&1`]).exited;
+    `cd '${import.meta.dir}' && FLEET_STATE_DIR='${import.meta.dir}' FLEET_HOST=${IP} FLEET_PORT=${PORT} FLEET_SOCK=${SOCK} ${env}${pingEnv}exec bun server.ts >> server.log 2>&1`]).exited;
   for (let i = 0; i < 120; i++) {
     try { if ((await get("/api/sessions")).ok) return true; } catch { /* not bound yet */ }
     await Bun.sleep(250);

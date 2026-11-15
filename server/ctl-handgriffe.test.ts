@@ -336,3 +336,13 @@ test("ctl.sh status überliest eine kaputte Ledger-Zeile", async () => {
   const r = await ctl(["status"], { owner: true });
   expect(r.out).toContain("  branch/neu 66666666 conflict 5m ago");
 });
+
+// Mangel 380: ein verlorener Check (server/check-verlust.ts) steht in „checks last“ als LOST mit seinem Grund, damit niemand auf ihn wartet
+test("ctl.sh status nennt einen verlorenen Merge-Check mit seinem Grund", async () => {
+  appendFileSync(join(home, ".git", "merge-checks.jsonl"), `${JSON.stringify({ at: Date.now() - 60_000, branch: "branch/weg", tip: "8888888899999999",
+    base: "main", verdict: "lost", mergeable: false, exit: 3, why: "verloren: der Check (pid 4242, seit 21:02) endete ohne Urteil — der Server, der ihn startete, endete unter ihm (Watchdog-Neustart); neu prüfen" })}\n`);
+  const r = await ctl(["status"], { owner: true });
+  const lines = r.out.trimEnd().split("\n");
+  expect(lines[lines.indexOf("checks last:") + 1]).toBe("  branch/weg 88888888 LOST 1m ago — verloren: der Check (pid 4242, seit 21:02) endete ohne Urteil"
+    + " — der Server, der ihn startete, endete unter ihm (Watchdog-Neustart); neu prüfen");
+});

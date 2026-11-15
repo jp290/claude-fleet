@@ -290,6 +290,8 @@ type AuditEvent =
   // the NEXT BOOT judges it. The trio is what makes "was the deploy verified?" answerable at all —
   // the verb kills the process that would otherwise report its own result.
   | "deploy"
+  // a merge check that ended without its own verdict: the lost row the server wrote for it (server/check-verlust.ts)
+  | "merge_check_lost"
   | "autos_switch"
   // the doneLooking outbound channel (Watch): Watch rows record signal capture/skip; the typed
   // FleetEvent rows below record transport, acknowledgement and terminal receiver loss separately.

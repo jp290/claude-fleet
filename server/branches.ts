@@ -254,7 +254,7 @@ export type CheckVerdict = "green" | "red" | "uncheckable";
 export function checkVerdictOf(row: Record<string, unknown>): CheckVerdict {
   const exit = typeof row.exit === "number" ? row.exit : null;
   const verdict = typeof row.verdict === "string" ? row.verdict : null;
-  if (exit === 3 || verdict === "error" || verdict === "conflict") return "uncheckable";
+  if (exit === 3 || verdict === "error" || verdict === "conflict" || verdict === "lost") return "uncheckable";
   return row.mergeable === true ? "green" : "red";
 }
 

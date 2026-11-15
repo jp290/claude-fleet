@@ -51,11 +51,13 @@ interface Touch { touch: string }
 // "@<path>": the steps stand in a file (server/branches-testkit.ts#life), because Linux caps one argv string at 128 KiB (E2BIG)
 const steps = JSON.parse(arg.startsWith("@") ? readFileSync(arg.slice(1), "utf8") : arg) as (Step | Until | Rohr | Background | Touch | Datei | Warte | Postfach | Geparkt | Ausgabe | Abrechnen | "end" | "save" | "abwarten")[];
 
-const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, endLandedBranchesNow, saveStateNow, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, settleQueuedFromSeals, slotFrom }
+const { serveOptions, adoptTokens, loadStateAndReap, settleBranchBook, settleLostChecks, endLandedBranchesNow, saveStateNow, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, settleQueuedFromSeals, slotFrom }
   = await import("../server");
 const t0 = Date.now();
 await loadStateAndReap(join(stateDir, "fleet.json"));
 await settleBranchBook();
+// wie der echte Start: ein Merge-Check, dessen Server unter ihm endete, bekommt seine Verlustzeile (server/check-verlust.ts)
+await settleLostChecks();
 adoptTokens();
 const fetch = serveOptions.fetch;
 if (!fetch) throw new Error("serveOptions hat keinen fetch-Handler");

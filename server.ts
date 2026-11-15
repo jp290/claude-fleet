@@ -230,6 +230,8 @@ import { buildVariantCompareRow, countCheckedMet, decideVariantCompare, doneEntr
   UNMEASURED_DIFF, type VariantCompareVariant, type VariantDecidedAt, type VariantDiffStat,
   type VariantDoneEntry, type VariantDoneResult, type VariantGate, type VariantStageCandidate } from "./variant-compare";
 import { audit, AUDIT_FILE, auditActorScope, withAuditActor } from "./server/audit-log";
+import { endeAufSignal, serverEndet } from "./server/server-ende";
+import { abschliessen as checkAbschliessen, checkLebt, type LaufMarke, markenLesen, markeSetzen } from "./server/check-verlust";
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
@@ -9147,15 +9149,75 @@ async function checkRunsView(now: number): Promise<CheckRunRow[]> {
   return rows;
 }
 const branchLanding = new Set<string>(); // repos with a charge in flight: one at a time per repo
-async function mergeCheckRows(repo: string): Promise<unknown[]> {
+async function gitCommonOf(repo: string): Promise<string | null> {
   const common = await gitRead(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  if (common.code !== 0 || !common.out) return [];
+  return common.code === 0 && common.out ? common.out : null;
+}
+// the lost row of a run, written once, with a line in the log and the audit — the place a watcher reads
+function checkVerlustSchreiben(common: string, m: LaufMarke, grund: string): void {
   try {
-    return readFileSync(`${common.out}/merge-checks.jsonl`, "utf8").split("\n").flatMap((line) => {
+    const row = checkAbschliessen(common, m, grund);
+    if (!row) return;
+    console.log(`merge check LOST: ${m.branch}@${m.tip.slice(0, 8)} — ${String(row.why)}`);
+    audit("merge_check_lost", undefined, `${m.branch}@${m.tip.slice(0, 8)}: ${String(row.why).slice(0, 200)}`);
+  } catch (e) { logError("mergeCheckLost", e); }
+}
+// WHY THIS SERVER STARTED, as the lost row names it: the watchdog says so in its env, a deploy leaves its marker (read before
+// resolveDeployMarker clears it), anything else is a restart nobody announced
+// …the marker first, as resolveDeployMarker reads it: the watchdog starts every srv, a deploy's too, with FLEET_BOOT_CAUSE=watchdog
+function bootGrundFuerChecks(): string {
+  const deploy = readDeployMarker();
+  if (deploy) return `der Server, der ihn startete, endete unter ihm (Deploy ${deploy.id})`;
+  if (process.env.FLEET_BOOT_CAUSE === "watchdog") {
+    const why = (process.env.FLEET_BOOT_WHY ?? "").trim().slice(0, 120);
+    return `der Server, der ihn startete, endete unter ihm (Watchdog-Neustart${why ? `: ${why}` : ""})`;
+  }
+  return "der Server, der ihn startete, endete unter ihm (Neustart außerhalb von POST /api/deploy)";
+}
+// BOOT: every mark of a run this process did not start. A dead one gets its lost row; a live one (a check that outlived its server)
+// is running again on the board and gets its row, if it writes none, once it ends.
+async function settleLostChecks(): Promise<void> {
+  const grund = bootGrundFuerChecks();
+  for (const repo of await branchRepos()) {
+    const common = await gitCommonOf(repo);
+    if (!common) continue;
+    for (const m of markenLesen(common)) {
+      // a run of this very process (a pid recycled after a reboot is another process: its mark is older than this boot)
+      if (m.server === process.pid && m.startedAt >= SERVER_BOOT_AT) continue;
+      if (!checkLebt(m.pid)) { checkVerlustSchreiben(common, m, grund); continue; }
+      const key = `${repo}\n${m.branch}`;
+      if (branchCheckRuns.has(key)) continue;
+      branchCheckRuns.set(key, { tip: m.tip, startedAt: m.startedAt });
+      const watch = setInterval(() => {
+        if (checkLebt(m.pid)) return;
+        clearInterval(watch);
+        branchCheckRuns.delete(key); workplacesCache = null;
+        checkVerlustSchreiben(common, m, "der Check-Prozess überlebte seinen Server und endete danach ohne eigene Zeile");
+      }, 5_000);
+      watch.unref();
+    }
+  }
+}
+// THE LEDGER IS PARSED ONCE PER CHANGE (Mangel 380): every GET /api/branches read it twice per branch (chargeCheckView, checkedCommits),
+// and at 797 rows / 1.9 MB that was 1.66 s of blocked event loop per GET with 30 branches and 155 MB of transient heap (measured
+// 15.11. in a test server). It only ever grows by appends, so size and mtime say whether the parsed rows still hold. Readers only
+// filter the rows; nobody mutates them.
+const mergeCheckLedgerCache = new Map<string, { size: number; mtimeMs: number; rows: unknown[] }>();
+async function mergeCheckRows(repo: string): Promise<unknown[]> {
+  const common = await gitCommonOf(repo);
+  if (!common) return [];
+  const file = `${common}/merge-checks.jsonl`;
+  try {
+    const st = statSync(file);
+    const hit = mergeCheckLedgerCache.get(file);
+    if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.rows;
+    const rows = readFileSync(file, "utf8").split("\n").flatMap((line) => {
       if (!line.trim()) return [];
       try { return [JSON.parse(line) as unknown]; } catch { return []; }
     });
-  } catch { return []; } // no ledger yet: no check ran in this repo
+    mergeCheckLedgerCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, rows });
+    return rows;
+  } catch { mergeCheckLedgerCache.delete(file); return []; } // no ledger yet: no check ran in this repo
 }
 // THE MERGE CHECK OF A CHARGE, in the background: <repo>/ci/merge-check.ts where the repo brings one (Fleet's), else the
 // owner's check command (server/pruefbefehl-lauf.ts). Both write their row to merge-checks.jsonl; GET /api/branches says
@@ -9180,11 +9242,20 @@ async function startBranchCheck(repo: string, branch: string, repair = false): P
   const main = await integrationBranch(repo);
   const base = chargeBase(record, main);
   if (!base || !main) return { status: 400, body: { error: "cannot resolve the repo's integration branch" } };
-  branchCheckRuns.set(key, { tip, startedAt: Date.now() });
+  const startedAt = Date.now();
+  branchCheckRuns.set(key, { tip, startedAt });
+  const common = await gitCommonOf(repo);
   const argv = cmd === null ? [process.execPath, `${repo}/ci/merge-check.ts`, branch, "--base", base, ...(repair ? ["--repair"] : [])]
     : [process.execPath, PRUEFBEFEHL_LAUF_PATH, JSON.stringify({ repo, branch, base, main, cmd })];
   const run = Bun.spawn(argv, { cwd: repo, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-  void run.exited.then(() => { branchCheckRuns.delete(key); workplacesCache = null; });
+  // THE RUN'S MARK beside the ledger (server/check-verlust.ts, Mangel 380): a check whose server ends under it is named lost by the next start
+  const marke: LaufMarke = { branch, tip, base, pid: run.pid, startedAt, server: process.pid, ...(repair ? { repair: true } : {}) };
+  if (common) try { markeSetzen(common, marke); } catch (e) { logError("mergeCheckMark", e); }
+  void run.exited.then((code) => {
+    branchCheckRuns.delete(key); workplacesCache = null;
+    // endet der Server gerade selbst, starb das Kind mit ihm: die Marke bleibt, und der nächste Start nennt den Grund des Neustarts
+    if (common && !serverEndet()) checkVerlustSchreiben(common, marke, `der Check-Prozess endete ${run.signalCode ? `durch ${run.signalCode}` : `mit exit ${code}`} ohne eigene Zeile`);
+  });
   return { status: 202, body: { ok: true, tip, base, ...(repair ? { repair: true } : {}), ...(cmd !== null ? { cmd } : {}) } };
 }
 async function chargeCheckView(repo: string, r: BranchRecord, tip: string, base: string | null): Promise<BranchCheckView | null> {
@@ -43695,13 +43766,11 @@ async function holdSuiteLock(budgetMs: number, owner: symbol | null = null): Pro
 // so a kill landing inside a gate would deny every subsequent land until some wrapper contended.
 // Covers the signals a kill-session and a Ctrl-C actually send; a SIGKILL or a crash still leaves
 // the reapable shape, which is the accepted residue that section names.
-// `process.exit` after releasing: these handlers replace the default terminate, so not exiting
-// would turn a kill into a server that ignores it.
+// Exit after releasing: these handlers replace the default terminate, so not exiting would turn a kill into a server that ignores
+// it. Between the two the handler waits, at most ENDE_WARTEN_MS, for the event write chain (server/server-ende.ts, Mangel 379): the
+// audit rows of the last moment before a restart reach the disk instead of going down with the process.
 // START (only as entry point, `bun server.ts`; an import loads the logic and starts nothing)
-if (import.meta.main) {
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-  process.on(sig, () => { releaseSuiteLock(); process.exit(0); });
-}
+if (import.meta.main) endeAufSignal(() => releaseSuiteLock());
 // Never removes a lock that is no longer ours: if a contender reaped us (a recycled pid, a torn
 // write) and took it, the dir belongs to them and this must not touch it.
 function releaseSuiteLock(owner: symbol | null = null): void {
@@ -54781,6 +54850,8 @@ async function deploysRoute(url: URL): Promise<Response> {
 // resolved deploy still sitting in the marker.
 // START (only as entry point)
 if (import.meta.main) {
+// before the marker is resolved: a check lost to a deploy names that deploy
+await settleLostChecks().catch((e: unknown) => logError("settleLostChecks", e));
 await resolveDeployMarker().catch((e: unknown) => {
   console.log(`deploy marker: not resolved (${e instanceof Error ? e.message : e}) — the deploy stays unaccounted for`);
 });
@@ -61609,7 +61680,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { settleLostChecks, armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

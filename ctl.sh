@@ -2092,9 +2092,11 @@ try { ledger = fs.readFileSync(String(common.stdout).trim() + "/merge-checks.jso
 if (ledger === null) lines.push(`checks last: no merge-checks.jsonl under ${HOME}'s git dir`);
 else {
   const rows = ledger.split("\n").flatMap((l) => { try { return l.trim() ? [JSON.parse(l)] : []; } catch { return []; } }).slice(-3).reverse();
-  result.checksLast = rows.map((x) => ({ at: x.at, branch: x.branch, tip: x.tip, verdict: x.verdict, mergeable: x.mergeable }));
+  result.checksLast = rows.map((x) => ({ at: x.at, branch: x.branch, tip: x.tip, verdict: x.verdict, mergeable: x.mergeable, ...(x.verdict === "lost" ? { why: x.why } : {}) }));
   lines.push("checks last:");
-  for (const x of rows) lines.push(`  ${x.branch} ${sha8(x.tip)} ${x.verdict}${x.mergeable ? " mergeable" : ""} ${ago(x.at)} ago`);
+  // a lost check (server/check-verlust.ts) says why, so nobody waits on a run that no longer runs
+  for (const x of rows) lines.push(`  ${x.branch} ${sha8(x.tip)} ${x.verdict === "lost" ? "LOST" : x.verdict}${x.mergeable ? " mergeable" : ""} ${ago(x.at)} ago`
+    + (x.verdict === "lost" && typeof x.why === "string" ? ` — ${x.why.slice(0, 200)}` : ""));
 }
 
 // --- lands in flight (the self door's own busy rule)

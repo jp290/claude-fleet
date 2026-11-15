@@ -12,7 +12,7 @@ import { realpathSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { rechteGedeckelt } from "../src/sitz";
 import type { Rechte } from "../session-rechte";
-import { alsPack, mitSetupHash, persoenlicherTextInDatei, privateTexteAusWissen, pruefeSetupDatei, roleStein, schreibeMehrSitz, type SetupDatei, type SetupEdge,
+import { alsPack, bausteinSammler, mitSetupHash, persoenlicherTextInDatei, privateTexteAusWissen, pruefeSetupDatei, roleStein, schreibeMehrSitz, type SetupDatei, type SetupEdge,
   type SetupKnowledgeRef, type SetupPack, type SetupRole, type SetupSeat } from "./setup-datei";
 import { gleicheOeffnerin, type Opener } from "./opener";
 import { rolleAusName } from "./selbst-sitze";
@@ -72,15 +72,10 @@ function gelesenePacks(k: SeatKnowledge | null, wahl: boolean | readonly string[
 export function setupAusSitzen(e: SitzEingang): { datei: SetupDatei; hinweise: string[] } | string {
   if (!e.kinder.length) return "you opened no seat that lives — open a seat (POST /api/self/seats/open) before you save the constellation you lead";
   const hinweise: string[] = [];
-  const packs: SetupPack[] = [], roles: SetupRole[] = [];
-  const addPack = (p: SetupPack): SetupKnowledgeRef => {
-    let id = p.id;
-    if (packs.some((x) => x.id === id && x.hash !== p.hash)) id = `${p.id}@${(p.hash ?? "personal").slice(0, 8)}`;
-    const da = packs.find((x) => x.id === id);
-    if (da) return { kind: "pack", id, hash: da.hash };
-    packs.push({ ...p, id });
-    return { kind: "pack", id, hash: p.hash };
-  };
+  const roles: SetupRole[] = [];
+  // dieselben Bausteine wie jeder Export (server/setup-datei.ts#bausteinSammler): zwei Texte unter einer Kennung tragen die Kollisionsform `id-hash8`
+  const sammler = bausteinSammler();
+  const { packs } = sammler, addPack = sammler.pack;
   const vergeben = new Set<string>();
   const idVon = (s: SitzBild, name: string): string => {
     const basis = rolleAusName(name) ?? `seat-${s.slot}`;
@@ -123,6 +118,7 @@ export function setupAusSitzen(e: SitzEingang): { datei: SetupDatei; hinweise: s
       may: { rechte: s.rechte ? rechteGedeckelt(s.rechte, e.behalten).rechte : null, permissionMode: s.permissionMode === "bypassPermissions" ? null : s.permissionMode },
       worksWith: i === 0 ? {} : { reportsTo: ids[0]! }, notebook: null };
   });
+  sammler.fertig(roles);
   const edges: SetupEdge[] = seats.slice(1).map((s) => ({ from: s.id, to: ids[0]!, kind: "reports-to" }));
   const datei = mitSetupHash({ format: "fleet-setup/1", name: e.name, setupHash: "", derivedFrom: null, derivedFromLine: [], seats, edges, packs, concepts: [], roles });
   const fund = e.wissen ? persoenlicherTextInDatei(datei, privateTexteAusWissen(e.wissen)) : null;

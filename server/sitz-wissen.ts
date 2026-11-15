@@ -112,6 +112,9 @@ export interface SeatPack {
   readonly autor?: string;
   /** die Marke am Wissen: sein Text bleibt in einer geteilten Datei daheim */
   readonly personal?: true;
+  /** sein Text ist der eigene der Person: ihr Platz (eigene-packs.ts#PLATZ_DER_PERSON_ID) mit dem Text ihres eigenen Packs statt dem des Registers.
+   *  Nur so ein Text (oder ein eigener Pack, `privat`) füllt einen leeren Platz eines mitgereisten Sitzes (eigenerText, unten) */
+  readonly eigenerText?: true;
   /** ein eigener Pack, den ein anderer Sitz als der Schreibende ersetzt hat (server/pack-herkunft.ts): „Slot 5 · 2026-11-05 14:02“; der Start-Brief der Leser nennt es („changed by …“) */
   readonly geaendertVon?: string;
   /** ein Pack aus dem Register des Repos, in dem der Sitz arbeitet (server.ts#projektPacksFor): das Wissen des Projekts, wie eine Lane es liest; seine Quelle ist ein ganzer Pfad */
@@ -120,6 +123,11 @@ export interface SeatPack {
   readonly kopf?: string;
 }
 
+// DER EIGENE TEXT DER PERSON, DIE IMPORTIERT (Mängel 170): ihr eigener Pack (`privat`) oder ihr Platz mit dem Text ihres eigenen Packs (`eigenerText`,
+// server.ts#seatKnowledgeFor). Ein Pack aus Fleets Register füllt keinen Platz: er ist eine Voreinstellung, die für jemand anderen geschrieben ist,
+// und die Person sähe nicht, dass ihr Sitz mit ihm startet
+export const eigenerText = (eigene: SeatKnowledge | null, id: string): SeatPack | null =>
+  eigene?.packs.find((x) => x.id === id && x.text !== null && (x.privat === true || x.eigenerText === true)) ?? null;
 /** Der Zusatz in der Zeile eines Packs, den ein anderer Sitz ersetzt hat: kein Sitz überschreibt still, was ein anderer liest. */
 export const geaendertZeile = (pack: Pick<SeatPack, "geaendertVon">): string => pack.geaendertVon ? ` — changed by ${pack.geaendertVon} (the earlier text is kept)` : "";
 

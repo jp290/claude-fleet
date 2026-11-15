@@ -135,12 +135,15 @@ describe("die empfangende Fleet nimmt, was ankam", () => {
     const gefuellt = { ...s, persoenlich: s.persoenlich.map((p) => ({ ...p, text: PERSOENLICH_TEXT })) };
     expect(fassungMit(sitzWissen(gefuellt, null))).toBe(a);
   });
-  test("ein leerer Platz nimmt den Pack gleichen Namens aus der eigenen Bibliothek, nie einen anderen", async () => {
+  test("ein leerer Platz nimmt den eigenen Pack gleichen Namens, nie einen anderen und nie den Text aus Fleets Register (Mängel 170)", async () => {
     const s = ankunft((await datei()).text, "bauer");
-    const eigene: SeatKnowledge = { ...BIBLIOTHEK, packs: [{ ...BIBLIOTHEK.packs[1]!, text: "# Working with the owner\n\nMeiner." },
+    const eigene: SeatKnowledge = { ...BIBLIOTHEK, packs: [{ ...BIBLIOTHEK.packs[1]!, text: "# Working with the owner\n\nMeiner.", eigenerText: true },
       { id: "fremd", useWhen: "x", sources: [], text: "nicht mitgereist" }] };
     expect(sitzWissen(s, eigene).packs.map((p) => [p.id, p.text?.slice(-7)])).toEqual([["who-it-is-for", "nobody meets it.".slice(-7)],
       ["how-fleet-remembers", "l look.".slice(-7)], ["working-with-the-owner", "Meiner."]]);
+    // derselbe Name im Register, ohne den eigenen Text der Person: der Platz bleibt leer
+    const register: SeatKnowledge = { ...BIBLIOTHEK, packs: [{ ...BIBLIOTHEK.packs[1]!, text: "# Working with the owner\n\nFür einen anderen Owner." }] };
+    expect(sitzWissen(s, register).packs.map((p) => p.id)).toEqual(["who-it-is-for", "how-fleet-remembers"]);
   });
   test("die leeren persönlichen Plätze stehen als Zeilen im Start; mit einer Rolle kommt die Richtung dazu", async () => {
     const s = ankunft((await datei()).text, "bauer");
@@ -152,10 +155,12 @@ describe("die empfangende Fleet nimmt, was ankam", () => {
     expect([zeilen[0]!.includes("working-with-the-owner"), zeilen[0]!.includes("the person's own"), zeilen[0]!.includes("empty here"),
       zeilen[0]!.includes("fills it"), zeilen[1]!.includes("k-personal"), zeilen[1]!.includes("concept")]).toEqual([true, true, true, true, true, true]);
     expect(zeilen[2]).toBe(RICHTUNG_PLATZ);
-    // was der Importierende füllt, ist kein leerer Platz mehr; die eigene Bibliothek füllt den Pack gleichen Namens
+    // was der Importierende füllt, ist kein leerer Platz mehr; sein eigener Pack gleichen Namens füllt ihn, der Text des Registers nicht (Mängel 170)
     expect(leerePlaetze({ ...mit, persoenlich: mit.persoenlich.map((p) => ({ ...p, text: "mein Text" })) }, null))
       .toEqual([{ kind: "concept", id: "k-personal" }]);
-    expect(leerePlaetze(mit, BIBLIOTHEK)).toEqual([{ kind: "concept", id: "k-personal" }]);
+    expect(leerePlaetze(mit, BIBLIOTHEK)).toEqual([{ kind: "pack", id: "working-with-the-owner" }, { kind: "concept", id: "k-personal" }]);
+    expect(leerePlaetze(mit, { ...BIBLIOTHEK, packs: BIBLIOTHEK.packs.map((p) => p.id === "working-with-the-owner" ? { ...p, privat: true as const } : p) }))
+      .toEqual([{ kind: "concept", id: "k-personal" }]);
   });
   test("ein persönlicher Pack unter liest wird abgelehnt", async () => {
     const o = JSON.parse((await datei()).text);

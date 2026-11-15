@@ -146,8 +146,9 @@ export function setzePacks(w: Wahl, neu: readonly string[], ort: readonly string
 // WHAT DIFFERS FROM NORMAL, one entry per choice, in the order the window shows them: + added, − left out, ~ changed
 export interface Abweichung { id: string; zeichen: "+" | "−" | "~"; wort: string }
 // `ort`: the packs this place gives without a choice, and a pack's name as a person reads it
+// `platz`: a name the start carries as an empty personal place of an imported file (server/sitz-reise.ts#leererPackPlatzZeile) — it is a place to fill, not a pack
 export function abweichungen(w: Wahl, modellWort: (id: string) => string = (x) => x,
-  ort: { standard: readonly string[]; wort: (id: string) => string } = { standard: [], wort: (x) => x }): Abweichung[] {
+  ort: { standard: readonly string[]; wort: (id: string) => string; platz?: (id: string) => boolean } = { standard: [], wort: (x) => x }): Abweichung[] {
   const D: Abweichung[] = [];
   // another harness is another program, not a setting of Claude Code: it stands first among the changes (src/k15-agent.ts#agentWort)
   const h = harnessWahl(w);
@@ -164,7 +165,8 @@ export function abweichungen(w: Wahl, modellWort: (id: string) => string = (x) =
   if (w.aufgabe !== null) D.push({ id: "task", zeichen: "+", wort: "First task" });
   if (w.bibliothek && w.packs === null) D.push({ id: "knowledge", zeichen: "+", wort: "Fleet's library" });
   if (w.packs) {
-    for (const id of w.packs) if (!ort.standard.includes(id)) D.push({ id: `pack:${id}`, zeichen: "+", wort: `Context pack: ${ort.wort(id)}` });
+    for (const id of w.packs) if (!ort.standard.includes(id))
+      D.push({ id: `pack:${id}`, zeichen: "+", wort: ort.platz?.(id) ? `Empty place: ${id} — yours to fill` : `Context pack: ${ort.wort(id)}` });
     for (const id of ort.standard) if (!w.packs.includes(id)) D.push({ id: `pack:${id}`, zeichen: "−", wort: `Context pack: ${ort.wort(id)}` });
   }
   if (w.rechte) D.push({ id: "rights", zeichen: "+", wort: ["Rights: " + (STUFEN.find((s) => s.id === w.rechte)?.wort ?? w.rechte), ...erbetenWorte({ recht: w.recht })].join(" · ") });

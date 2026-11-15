@@ -1108,10 +1108,13 @@ ohne Recht antwortet die Tür 409 mit `missingRight`:
 Packs nur im eigenen Repo (`seat-start`), und der Sitz aus der Datei liest sie sonst im fremden Ordner nirgends (vorher 400 „Fleet's library has
 no pack … for a seat in this folder“). `server.ts#seatKnowledgeFor` hängt die Regal-Packs hinter Register und eigene Packs an, nur wo die Kennung
 frei ist: ein Text aus einer Datei tritt nie an die Stelle eines Packs aus Fleets Register, und trägt eine Datei unter derselben Kennung einen
-anderen Hash, steht er unter `id@hash8` (`vorschau.collisions`). An der Tür heißt diese Kennung `id-hash8` (`tuerPackId`). Ein Regal-Pack kommt nur,
+anderen Hash, steht er unter `id-hash8` (`vorschau.collisions`), gekürzt auf 80 Zeichen und frei vergeben (`-2` …); derselbe Text ein zweites Mal
+trifft seine Regal-Kopie am Hash. Export und Import schreiben nur diese Form; eine ältere Datei mit `id@hash8` wird beim Import normiert (`tuerPackId`). Ein Regal-Pack kommt nur,
 wenn er gewählt ist (`SeatPack.mitgereist`), steht nicht im Katalog des Startfensters, und die Self-Tür wählt ihn für ein Kind nicht
 („came with an imported file“). Ein Pack, für den die Datei keinen Text hat, reist nicht mit: ein persönlicher Platz des Absenders ohne eigenen Text
-beim Empfänger (das Regal merkt sich den leeren Platz, die Tür lässt den Namen durch, der Start nennt `− pack <id>: the file brought no text …`), und
+beim Empfänger (das Regal merkt sich den leeren Platz, die Tür lässt den Namen durch, der Start nennt ihn `EMPTY PLACE <id> — …` wie bei einem
+mitgereisten Sitz, und ein zweites Teilen trägt ihn wieder als leeren Platz; gefüllt wird er nur mit einem eigenen Pack der Person, nie mit einem
+Pack aus Fleets Register), und
 eine alte Agent-Datei (`fleet-agent/1`, nur Kennungen) mit einer Kennung, die die Bibliothek des Empfängers nicht kennt. Das Schreiben antwortet
 mit `weggelassen: [<pack-id>]`. Der Agent, den ein Ein-Sitz-Import anlegt, behält je Pack Kennung **und Hash** (`Agent.packHashes`, `GET /api/agenten` zeigt sie): sein Start liest je
 Pack den Text mit diesem Hash (`server.ts#packsNachHash`) — den des Registers (oder des Ordners), wenn der Hash passt, sonst den vom Regal, das je

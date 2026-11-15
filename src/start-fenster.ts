@@ -138,7 +138,12 @@ const packVon = (s: St, id: string): (KatalogPack | (EigenerPack & { weg: "start
 };
 // the place's packs and a pack's title, for what differs from normal (src/start-wahl.ts#abweichungen)
 // (a variant by its stone's name and its own word, as the left shows it)
-const ortVon = (s: St): { standard: string[]; wort: (id: string) => string } => ({ standard: ortPacks(s), wort: (id) => {
+// ...and the empty places its start carries (the lines of server/sitz-reise.ts#leererPlatzZeilen in the Fassung), so a place reads as one (Mängel 304 b)
+const plaetzeVon = (f: Fassung | null): Set<string> => new Set((f?.teile ?? []).flatMap((t) => t.abschnitte)
+  .filter((a) => a.quelle === "server/sitz-reise.ts#leererPlatzZeilen" && typeof a.text === "string")
+  .flatMap((a) => [...(a.text as string).matchAll(/^EMPTY PLACE ([a-z0-9][a-z0-9._-]{0,85}) — /gm)].map((m) => m[1]!)));
+const ortVon = (s: St): { standard: string[]; wort: (id: string) => string; platz: (id: string) => boolean } => ({ standard: ortPacks(s),
+  platz: (id) => plaetzeVon(fassungVon(s.sitz.letzte?.n)).has(id), wort: (id) => {
   const k = bibliothekVon(s.sitz.letzte?.n).katalog, variante = k.some((x) => x.id === id && x.statt) || k.some((x) => x.statt === id);
   return variante ? `${steinTitel(s, id)} (${variantWort(s, id)})` : packVon(s, id)?.titel ?? id;
 } });

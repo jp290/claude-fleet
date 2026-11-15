@@ -20,12 +20,12 @@ import { CONTEXT_PACKS } from "../context-packs";
 import { PROFILE0, exportObjekt, type Konst, type Profil, type Quelle } from "../src/k15-entwurf-modell";
 import { importKonst } from "../src/k15-import";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
-import { frontMatterFlag, istPersoenlich, notizIstPersoenlich, persoenlichIn, rechteGedeckelt } from "../src/sitz";
+import { frontMatterFlag, istPersoenlich, notizbuchUrteil, persoenlichIn, rechteGedeckelt } from "../src/sitz";
 import { istRechtId, istStufe, RECHTE_STANDARD, rechteAus, type Rechte, type RechteStufe, type RechtId } from "../session-rechte";
 import { PERMISSION_MODES, type PermissionModeWahl } from "./eigenes-setup";
 import { KLASSIFIZIERER_MAX, klassifiziererDerTuer } from "./klassifizierer";
 import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
-  liesAgenten, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
+  liesAgenten, packHashesVon, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
 import { agentMdText } from "./agentmd";
 import { PRIVATER_OWNER_PACK_ID, setzePackMarke, type EigenerPack } from "./eigene-packs";
 import { merkeFassungen } from "./konst-fassungen";
@@ -33,7 +33,7 @@ import { ORCHESTRATOR_PACK_QUELLEN, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_P
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD } from "./rollenkarten";
 import { RECHT_WAS, ROLLEN_BUENDEL } from "./tuer-rechte";
 import { templateErbittet, VORLAGEN, vorlageDatei } from "./vorlagen";
-import type { SeatKnowledge, SeatPack } from "./sitz-wissen";
+import { eigenerText, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
 
 export const SETUP_FORMAT = "fleet-setup/1";
 export const SETUP_ROUTE = "/api/setups";
@@ -42,6 +42,54 @@ export const MAX_SETUP_SEATS = 24;
 const HEX64 = /^[0-9a-f]{64}$/;
 const PACK_ID = /^[a-z0-9][a-z0-9._-]{0,79}(?:@[0-9a-f]{8})?$/;
 const CONCEPT_ID = /^k-[a-z0-9-]{1,64}$/;
+/** ein Konzept in einer älteren Datei kann die alte Kollisionsform `k-x@hash8` tragen (Mängel 299): sie wird gelesen und beim Import normiert */
+const CONCEPT_ID_DATEI = /^k-[a-z0-9-]{1,64}(?:@[0-9a-f]{8})?$/;
+/** die längste Kennung, die eine Datei trägt: 80 Zeichen und die alte Form `@hash8` */
+const MAX_ID_DATEI = 89;
+/** die längste Kennung an einem Sitz: ein Pack (src/sitz.ts#PACK_ID), ein Konzept (src/sitz.ts#KONZEPT_ID) */
+const MAX_PACK_ID = 80, MAX_KONZEPT_ID = 66;
+/** DIE KOLLISIONSFORM (Mängel 297–299): `<id>-<hash8>`, so gekürzt, dass sie unter `max` bleibt, dann `-2`, `-3` … ebenfalls gekürzt. Export und Import
+ *  rechnen dieselbe Reihe; die erste freie gilt. */
+export const kollisionsKandidaten = (id: string, hash: string | null, max: number): string[] => {
+  const h = `-${(hash ?? "personal").slice(0, 8)}`, basis = `${id.slice(0, max - h.length)}${h}`;
+  return [basis, ...Array.from({ length: 98 }, (_, i) => `${basis.slice(0, max - String(i + 2).length - 1)}-${i + 2}`)];
+};
+export const kollisionsId = (id: string, hash: string | null, max: number, vergeben: ReadonlySet<string>): string =>
+  kollisionsKandidaten(id, hash, max).find((x) => !vergeben.has(x)) ?? `${id.slice(0, max - 14)}-${Date.now()}`;
+/** DIE BAUSTEINE EINES EXPORTS: je (Kennung, Hash) ein Block; die Verweise darauf sind Objekte, die `fertig` umbenennt. Teilen sich zwei Texte eine
+ *  Kennung, behält ein persönlicher Platz sie (die Person füllt ihn bei dieser Kennung), sonst der erste, und jeder andere bekommt die Kollisionsform.
+ *  Ein Rollenstein, der einen umbenannten Pack liest, bekommt danach seinen Hash neu (roleHash zählt die Kennung). */
+export function bausteinSammler() {
+  const packs: SetupPack[] = [], concepts: SetupConcept[] = [], refs: SetupKnowledgeRef[] = [];
+  const ursprung = new Map<string, string>();
+  const add = <B extends SetupPack | SetupConcept>(liste: B[], b: B): SetupKnowledgeRef => {
+    if (!liste.some((x) => x.id === b.id && x.hash === b.hash)) liste.push({ ...b });
+    const ref: SetupKnowledgeRef = { kind: b.kind, id: b.id, hash: b.hash };
+    refs.push(ref);
+    return ref;
+  };
+  return { packs, concepts, ursprung,
+    pack: (p: SetupPack): SetupKnowledgeRef => add(packs, p),
+    konzept: (c: SetupConcept): SetupKnowledgeRef => add(concepts, c),
+    fertig: (roles: SetupRole[]): void => {
+      for (const [liste, max] of [[packs, MAX_PACK_ID], [concepts, MAX_KONZEPT_ID]] as const) {
+        const vergeben = new Set<string>(liste.map((x) => x.id));
+        for (const id of [...vergeben]) {
+          const gruppe = (liste as (SetupPack | SetupConcept)[]).filter((x) => x.id === id);
+          if (gruppe.length < 2) continue;
+          const bleibt = gruppe.find((x) => x.personal === true) ?? gruppe[0]!;
+          for (const b of gruppe) if (b !== bleibt) {
+            const neu = kollisionsId(id, b.hash, max, vergeben);
+            vergeben.add(neu);
+            for (const r of refs) if (r.kind === b.kind && r.id === id && r.hash === b.hash) r.id = neu;
+            ursprung.set(neu, id);
+            b.id = neu;
+          }
+        }
+      }
+      for (const r of roles) { const { hash: _h, ...ohne } = r; r.hash = roleHash(ohne); }
+    } };
+}
 
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v)) : null;
@@ -174,8 +222,8 @@ export function roleHash(r: Omit<SetupRole, "hash">): string {
 // ---- validate a setup read from someone else ----------------------------------------------------
 function pruefeBlock(raw: unknown, kind: "pack" | "concept"): SetupPack | SetupConcept | string {
   const r = rec(raw);
-  const id = str(r?.id, 86);
-  if (!r || !id || (kind === "pack" ? !PACK_ID.test(id) : !CONCEPT_ID.test(id)))
+  const id = str(r?.id, MAX_ID_DATEI);
+  if (!r || !id || (kind === "pack" ? !PACK_ID.test(id) : !CONCEPT_ID_DATEI.test(id)))
     return `${kind} needs an id of lowercase letters, digits, . _ -${kind === "concept" ? " (k-…)" : ""}`;
   const personal = r.personal === true;
   const hash = hashOrNull(r.hash);
@@ -221,7 +269,7 @@ function pruefeRolle(raw: unknown, packs: Map<string, SetupPack>): SetupRole | s
   if (!Array.isArray(r?.packs) || r.packs.length > 80) return `role ${id}: packs is a list of pack refs`;
   const rolePacks: SetupKnowledgeRef[] = [];
   for (const x of r.packs) {
-    const k = rec(x), rid = str(k?.id, 86), hash = hashOrNull(k?.hash);
+    const k = rec(x), rid = str(k?.id, MAX_ID_DATEI), hash = hashOrNull(k?.hash);
     if (!k || k.kind !== "pack" || !rid || hash === undefined) return `role ${id}: a pack ref is { kind: "pack", id, hash }`;
     const block = packs.get(rid);
     if (!block) return `role ${id}: reads pack „${rid}“, which the file does not carry`;
@@ -257,7 +305,7 @@ function pruefeSeat(raw: unknown, packs: Map<string, SetupPack>, concepts: Map<s
   if (!readsRaw) return `seat ${id}: reads must be a list of { kind, id, hash }`;
   const reads: SetupKnowledgeRef[] = [];
   for (const x of readsRaw) {
-    const k = rec(x), kind = k?.kind, rid = str(k?.id, 86), hash = hashOrNull(k?.hash);
+    const k = rec(x), kind = k?.kind, rid = str(k?.id, MAX_ID_DATEI), hash = hashOrNull(k?.hash);
     if (!k || (kind !== "pack" && kind !== "concept") || !rid || hash === undefined) return `seat ${id}: reads needs { kind, id, hash }`;
     const block = kind === "pack" ? packs.get(rid) : concepts.get(rid);
     if (!block) return `seat ${id}: reads names ${kind} „${rid}“, which the file does not carry`;
@@ -656,28 +704,24 @@ const alsKonzept = (c: KonzeptQuelle): SetupConcept => ({
   ...(c.personal ? { personal: true as const } : {}), ...(c.author ? { author: c.author } : {}), ...(c.purpose ? { purpose: c.purpose } : {}),
   ...(c.validity ? { validity: c.validity } : {}) });
 
-function notebookAus(index: string, dateien: readonly { datei: string; text: string }[]): SetupNotebook {
+// ein Notizbuch nach dem einen Urteil (src/sitz.ts#notizbuchUrteil, Mängel 111): Marke, Art und Inhalt; `privat` die persönlichen Texte, die der Export kennt
+function notebookAus(index: string, dateien: readonly { datei: string; text: string }[], privat: readonly string[] = []): SetupNotebook {
+  const u = notizbuchUrteil(index, dateien.filter((d) => noteId(d.datei)), privat, 1);
   const notes = dateien.filter((d) => noteId(d.datei)).map((d) => {
-    const personal = notizIstPersoenlich(d.text);
+    const personal = u.daheim.includes(d.datei);
     return { id: d.datei, hash: personal ? null : hashText(d.text), text: personal ? null : d.text,
       ...(personal ? { personal: true as const } : {}) };
   });
-  const daheim = notes.filter((n) => n.personal).map((n) => n.id);
-  const zeigtAuf = (z: string, id: string) => z.includes(`](${id})`) || z.includes(`](./${id})`);
-  return { index: index.split("\n").filter((z) => !daheim.some((id) => zeigtAuf(z, id))).join("\n"), notes, home: daheim.length };
+  return { index: u.index, notes, home: u.daheim.length };
 }
 
 export function privateTexteAusWissen(k: SeatKnowledge): string[] {
   return k.packs.filter((p) => istPersoenlich(p.id, p.personal === true) && p.text !== null).map((p) => p.text as string);
 }
-function privateTexteAusNotizen(n: SetupNotebook | null): string[] {
-  return n ? n.notes.filter((x) => x.personal && x.text !== null).map((x) => x.text as string) : [];
-}
-/** Die Probe nach der Konstruktion: kein persönlicher Text steht irgendwo in der Datei. */
+/** Die Probe nach der Konstruktion: kein persönlicher Text steht irgendwo in der Datei — auch ein kurzer nicht (ein eigener Satz für den Klassifizierer,
+ *  ein Kommando): die Texte hier sind ganze persönliche Texte der Person, nicht die Absätze eines Notizbuchs, also wird jeder ganz gesucht. */
 export function persoenlicherTextInDatei(datei: SetupDatei, texte: readonly string[]): string | null {
-  const text = JSON.stringify(datei);
-  return persoenlichIn(text, texte) ?? texte.find((t) => t.trim().length > 0
-    && (text.includes(t) || text.includes(JSON.stringify(t).slice(1, -1))))?.slice(0, 80) ?? null;
+  return persoenlichIn(datei, texte, 1);
 }
 
 function wissenAusEigenen(packs: readonly EigenerPack[]): SeatKnowledge {
@@ -693,33 +737,25 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
   catch (e) { k = { tree: "fleet", repoRoot: "", head: "", packs: [] }; hinweise.push(`Fleets Bibliothek ist hier nicht lesbar (${e instanceof Error ? e.message : String(e)}); der Agent reist ohne Packs`); }
   const wahl = a.wahlen.bibliothek;
   const gewaehlt = Array.isArray(wahl) ? new Set(wahl.filter((x): x is string => typeof x === "string")) : null;
-  const packs: SetupPack[] = [], concepts: SetupConcept[] = [];
+  const sammler = bausteinSammler();
+  const { packs, concepts } = sammler, addPack = sammler.pack, addConcept = sammler.konzept;
   const refs: SetupKnowledgeRef[] = [];
-  const addPack = (p: SetupPack): SetupKnowledgeRef => {
-    let id = p.id;
-    if (packs.some((x) => x.id === id && x.hash !== p.hash)) id = `${p.id}@${(p.hash ?? "personal").slice(0, 8)}`;
-    const da = packs.find((x) => x.id === id);
-    if (da) return { kind: "pack", id, hash: da.hash };
-    const block = { ...p, id };
-    packs.push(block);
-    return { kind: "pack", id, hash: block.hash };
-  };
-  const addConcept = (c: SetupConcept): SetupKnowledgeRef => {
-    let id = c.id;
-    if (concepts.some((x) => x.id === id && x.hash !== c.hash)) id = `${c.id}@${(c.hash ?? "personal").slice(0, 8)}`;
-    const da = concepts.find((x) => x.id === id);
-    if (da) return { kind: "concept", id, hash: da.hash };
-    const block = { ...c, id };
-    concepts.push(block);
-    return { kind: "concept", id, hash: block.hash };
-  };
+  // EIN LEERER PLATZ REIST WEITER (Mängel 304 a): ein Name, den ein Import als leeren persönlichen Platz aufs Regal legte (loeseBausteine) und für den der
+  // Agent keinen Hash hält, ist kein fehlender Pack — er reist beim zweiten Teilen wieder als leerer Platz, nicht als „steht nicht in Fleets Bibliothek“ und nicht
+  // mit dem Text eines Packs aus Fleets Register gleichen Namens (Mängel 170); nur der eigene Text der Person (sitz-wissen.ts#eigenerText) steht an seiner Stelle
+  const hashes = packHashesVon(a);
+  const plaetze = q.dir && hashes ? liesShelf(q.dir).packs.filter((p) => p.personal === true && p.text === null && !(p.id in hashes)) : [];
+  const platzFremd = (id: string): boolean => plaetze.some((p) => p.id === id) && !eigenerText(k, id);
   for (const p of k.packs) {
     if (p.text === null) continue;
     if (gewaehlt ? !gewaehlt.has(p.id) : (wahl === false || p.privat || p.zurWahl || p.mitgereist)) continue;
+    if (platzFremd(p.id)) continue;
     refs.push(addPack(alsPack(p)));
   }
   const weggelassen: string[] = [];
-  if (Array.isArray(wahl)) for (const id of gewaehlt ?? []) if (!k.packs.some((p) => p.id === id)) {
+  if (Array.isArray(wahl)) for (const id of gewaehlt ?? []) if (platzFremd(id) || !k.packs.some((p) => p.id === id && p.text !== null)) {
+    const platz = plaetze.find((p) => p.id === id);
+    if (platz) { refs.push(addPack({ ...platz })); continue; }
     hinweise.push(`der Pack ${id} steht nicht in Fleets Bibliothek und reist nicht mit`);
     weggelassen.push(id);
   }
@@ -732,7 +768,7 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
   }
   let notebook: SetupNotebook | null = null;
   const nb = a.agentMd?.profil ? await (q.notizbuch?.(a.agentMd.profil) ?? null) : null;
-  if (nb) notebook = notebookAus(nb.index, nb.dateien);
+  if (nb) notebook = notebookAus(nb.index, nb.dateien, [...privateTexteAusWissen(k), ...privateKonzepte, ...(q.privateTexte ?? [])]);
   // EINE ROLLE IST EIN STEIN: ihr Starttext, ihr Rechtebundel und die Packs, die sie liest, reisen mit. Die Richtung ist
   // nicht Teil davon; sie steht am Sitz als leerer persönlicher Platz.
   const roles: SetupRole[] = [];
@@ -764,6 +800,7 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
     reads: refs, may: { rechte: a.erbeten ?? a.wahlen.rechte ?? null, permissionMode: typeof a.wahlen.permissionMode === "string" ? a.wahlen.permissionMode : null,
       ...(klassifizierer.length ? { klassifizierer } : {}) },
     worksWith: {}, notebook };
+  sammler.fertig(roles);
   const roh: SetupDatei = { format: SETUP_FORMAT, name: a.name, setupHash: "",
     derivedFrom: null, derivedFromLine: [], seats: [seat], edges: [] as SetupEdge[], packs, concepts, roles };
   const datei = mitSetupHash(roh);
@@ -771,15 +808,17 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
   const kette = ketteFuerExport(a, datei.setupHash);
   datei.derivedFrom = kette.derivedFrom;
   datei.derivedFromLine = kette.derivedFromLine;
-  const texte = [...privateTexteAusWissen(k), ...privateTexteAusNotizen(notebook), ...privateKonzepte, ...(q.privateTexte ?? [])];
+  // ...und die Notizen, die daheim bleiben, mit ihrem Text: er darf auch nicht in einem Purpose, einem Ziel oder einer anderen Notiz hinausgehen
+  const notizTexte = nb && notebook ? nb.dateien.filter((d) => notebook!.notes.some((n) => n.id === d.datei && n.personal)).map((d) => d.text) : [];
+  const texte = [...privateTexteAusWissen(k), ...notizTexte, ...privateKonzepte, ...(q.privateTexte ?? [])];
   const fund = persoenlicherTextInDatei(datei, texte);
   if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
   // die Vorschau: je Pack der Datei, wohin er geht und ob die Person das ändern kann
   const eigen = new Map((await (q.eigenePacks?.() ?? [])).map((p) => [p.id, p]));
   const zeilen: PackVorschau[] = datei.packs.map((p) => {
-    const e = eigen.get(p.id.split("@")[0]!);
+    const e = eigen.get(sammler.ursprung.get(p.id) ?? p.id);
     const reist = p.text !== null;
-    const herQuelle = e ? "own" as const : k.packs.find((x) => x.id === p.id)?.mitgereist ? "carried" as const : "library" as const;
+    const herQuelle = e ? "own" as const : k.packs.find((x) => x.id === (sammler.ursprung.get(p.id) ?? p.id))?.mitgereist ? "carried" as const : "library" as const;
     return { id: p.id, titel: p.text ? /^# (.+)$/m.exec(p.text)?.[1]?.trim() ?? null : e?.titel ?? null, quelle: herQuelle, reist,
       marke: reist ? "shared" : e?.vorStand ? "unmarked" : "personal", umschaltbar: !!e && e.id !== PRIVATER_OWNER_PACK_ID, bytes: e ? e.bytes : p.text ? Buffer.byteLength(p.text) : null };
   });
@@ -804,25 +843,9 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
   q: Pick<SetupQuellen, "dir" | "repoRoot"> = {}): SetupExport | string {
   const positionen = Array.isArray(datei.positionen) ? datei.positionen.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
   if (!positionen.length) return "die gespeicherte Konstellation hat keine lesbaren Positionen";
-  const packs: SetupPack[] = [], concepts: SetupConcept[] = [], roles: SetupRole[] = [];
-  const addPack = (p: SetupPack): SetupKnowledgeRef => {
-    let id = p.id;
-    if (packs.some((x) => x.id === id && x.hash !== p.hash)) id = `${p.id}@${(p.hash ?? "personal").slice(0, 8)}`;
-    const da = packs.find((x) => x.id === id);
-    if (da) return { kind: "pack", id, hash: da.hash };
-    const block = { ...p, id };
-    packs.push(block);
-    return { kind: "pack", id, hash: block.hash };
-  };
-  const addConcept = (c: SetupConcept): SetupKnowledgeRef => {
-    let id = c.id;
-    if (concepts.some((x) => x.id === id && x.hash !== c.hash)) id = `${c.id}@${(c.hash ?? "personal").slice(0, 8)}`;
-    const da = concepts.find((x) => x.id === id);
-    if (da) return { kind: "concept", id, hash: da.hash };
-    const block = { ...c, id };
-    concepts.push(block);
-    return { kind: "concept", id, hash: block.hash };
-  };
+  const roles: SetupRole[] = [];
+  const sammler = bausteinSammler();
+  const { packs, concepts } = sammler, addPack = sammler.pack, addConcept = sammler.konzept;
   const seats: SetupSeat[] = [], edges: SetupEdge[] = [];
   for (const p of positionen) {
     const id = typeof p.id === "string" ? p.id : null;
@@ -897,12 +920,15 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
     let notebook: SetupNotebook | null = null;
     if (nb) {
       const notizen = Array.isArray(nb.notizen) ? nb.notizen.map(rec).filter((x): x is Record<string, unknown> => !!x) : [];
-      const notes: SetupNote[] = notizen.flatMap((x): SetupNote[] => typeof x.datei === "string" && typeof x.text === "string"
-        ? [{ id: x.datei, hash: hashText(x.text), text: x.text }] : []);
+      const dateien = notizen.flatMap((x) => typeof x.datei === "string" && typeof x.text === "string" && noteId(x.datei) ? [{ datei: x.datei, text: x.text }] : []);
+      // dasselbe Urteil wie jeder Export (Mängel 111): auch was im Sitz-Block mitreiste, wird nach Marke, Art und Inhalt gelesen, nicht nur weitergereicht
+      const u = notizbuchUrteil(typeof nb.index === "string" ? nb.index : "", dateien);
+      const notes: SetupNote[] = dateien.map((x): SetupNote => u.daheim.includes(x.datei) ? { id: x.datei, hash: null, text: null, personal: true }
+        : { id: x.datei, hash: hashText(x.text), text: x.text });
       const daheim = Array.isArray(sitz.persoenlicheNotizen) ? sitz.persoenlicheNotizen.filter((x): x is string => typeof x === "string") : [];
       for (const id of daheim) if (!notes.some((n) => n.id === id)) notes.push({ id, hash: null, text: null, personal: true });
-      notebook = { index: typeof nb.index === "string" ? nb.index : "", notes,
-        home: Number.isSafeInteger(nb.daheim) && Number(nb.daheim) >= 0 ? Number(nb.daheim) : daheim.length };
+      notebook = { index: u.index, notes,
+        home: (Number.isSafeInteger(nb.daheim) && Number(nb.daheim) >= 0 ? Number(nb.daheim) : daheim.length) + dateien.filter((x) => u.daheim.includes(x.datei)).length };
     }
     const wert = (k: "agent" | "modell" | "effort"): string | null => {
       const v = abw[k] ?? profil[k];
@@ -911,7 +937,10 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
     // Was der Import selbst auffüllt, reist nicht als Wahl der Datei zurück (F4, der Rundlauf einer unveränderten Datei behält seinen Hash): der Modus „auto“ IST der Standard
     // einer Position, der Plan der Schiene „session“ ohne Werte ist der Standard eines Profils, und der Starttext der Rolle steht im Profil, weil der Import ihn dorthin
     // schrieb (schreibeMehrSitz) — er ist kein Purpose der Datei. Die Normalisierung steht beim Schreiben der Datei, nicht im Hash: die Hashes schon geschriebener Dateien gelten weiter.
-    const purposeDerDatei = md && !(role && md.text === role.start.text) ? md : null;
+    // EIN ROLLENSITZ MIT PURPOSE (Mängel 166): der Import legt den Purpose in die eigene Datei, weil das Profil den Starttext der Rolle trägt, und
+    // markiert ihn dort (PURPOSE_PFAD); so reist er als Purpose zurück und nicht als eigene Datei
+    const ownAlsPurpose = !!role && !!own && rec(p.eigeneDatei)?.pfad === PURPOSE_PFAD;
+    const purposeDerDatei = md && !(role && md.text === role.start.text) ? md : ownAlsPurpose ? own : null;
     const modus = typeof darf.modus === "string" ? darf.modus : null;
     const planDerDatei = profil.schiene !== undefined || profil.werte !== undefined ? { schiene: profil.schiene, werte: profil.werte ?? {},
       schalter: profil.schalter ?? {}, autonomie: profil.autonomie ?? null, einV: profil.einV ?? 1, rechteV: profil.rechteV ?? 1 } : null;
@@ -919,7 +948,7 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
       who: { harness: wert("agent"), model: wert("modell"), effort: wert("effort") },
       start: { ...(purposeDerDatei ? { purpose: { titel: purposeDerDatei.titel, text: purposeDerDatei.text } } : {}),
         ...(role ? { role: role.id, direction: { text: null, personal: true as const } } : {}),
-        ...(own ? { ownFile: { titel: own.titel, text: own.text } } : {}),
+        ...(own && !ownAlsPurpose ? { ownFile: { titel: own.titel, text: own.text } } : {}),
         ...(typeof p.ziel === "string" && p.ziel.trim() ? { goal: p.ziel } : {}),
         ...(schwelleOk(profil.uebergabeAb ?? profil.schwelle) ? { threshold: (profil.uebergabeAb ?? profil.schwelle) as number } : {}),
         ...(rec(p.ordner) ? { folder: { text: null, personal: true as const, hint: typeof rec(p.ordner)!.hint === "string" ? String(rec(p.ordner)!.hint) : null } } : {}) },
@@ -930,6 +959,7 @@ export function setupAusKonstellation(datei: Record<string, unknown>, form: Reco
     seats.push(seat);
     if (typeof p.meldetAn === "string") edges.push({ from: id, to: p.meldetAn, kind: "reports-to" });
   }
+  sammler.fertig(roles);
   const roh: SetupDatei = { format: SETUP_FORMAT,
     name: typeof form.name === "string" ? form.name : typeof datei.name === "string" ? datei.name : "Imported",
     setupHash: "", derivedFrom: null, derivedFromLine: [],
@@ -998,13 +1028,13 @@ export interface SetupImportAntwort { status: number; body: Record<string, unkno
 
 const alsShelfPack = (p: SeatPack): SetupPack => alsPack(p);
 
-async function lokalePacks(dir: string, q: SetupQuellen): Promise<SetupPack[]> {
+async function lokalePacks(dir: string, q: SetupQuellen): Promise<{ packs: SetupPack[]; wissen: SeatKnowledge | null }> {
   const shelf = liesShelf(dir).packs;
   let k: SeatKnowledge | null = null;
   try { k = await (q.bibliothek?.() ?? null); } catch { /* shelf remains */ }
   // a pack the shelf brought shows up in the knowledge too (server.ts#seatKnowledgeFor): it is already in `shelf`, once
   const ausWissen = k ? k.packs.filter((p) => p.text !== null && p.mitgereist !== true).map(alsShelfPack) : [];
-  return [...shelf, ...ausWissen];
+  return { packs: [...shelf, ...ausWissen], wissen: k };
 }
 
 /** Der Importtisch: gleicher Hash = lokale Kopie; neuer Id = mitgereister Text; gleicher Id, anderer Hash = id-hash8 (Kollisionsform, die src/sitz.ts#PACK_ID an einem Sitz besteht).
@@ -1014,17 +1044,22 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
   // die Vorschau nannte `fleet-doors@ea89735f`, der Schreib-Lauf antwortete 500, das Regal blieb halb geschrieben
   // (Prüfung Schritt 6, D1). Der Import normiert die Kennung vor jedem Vergleich auf die Türform `id-hash8` —
   // dieselbe Umbenennung, die tuerPackId an einer Tür vollzieht — und nennt sie in der Vorschau.
+  // ...und die neue Kennung ist frei vergeben (Mängel 297): trägt die Datei schon `x-aaaaaaaa` mit anderem Text, wird `x@aaaaaaaa` zu `x-aaaaaaaa-2`,
+  // nie still zu demselben Namen. Eine Kennung bezeichnet in der Datei genau einen Block (pruefeSetupDatei), also reicht die Kennung als Schlüssel.
+  const ALT = /^([a-z0-9][a-z0-9._-]{0,79})@([0-9a-f]{8})$/;
   const umbenannt = new Map<string, string>();
-  const sauber = (id: string): string => {
-    const m = /^([a-z0-9][a-z0-9._-]{0,79})@([0-9a-f]{8})$/.exec(id);
-    if (!m) return id;
-    const neu = `${m[1]!.slice(0, 71)}-${m[2]}`;
-    umbenannt.set(id, neu);
-    return neu;
-  };
+  const fest = new Set([...d.packs, ...d.concepts].map((b) => b.id).filter((id) => !ALT.test(id)));
+  for (const b of [...d.packs, ...d.concepts]) {
+    const m = ALT.exec(b.id);
+    if (!m) continue;
+    const neu = kollisionsId(m[1]!, m[2]!, b.kind === "pack" ? MAX_PACK_ID : MAX_KONZEPT_ID, fest);
+    fest.add(neu);
+    umbenannt.set(b.id, neu);
+  }
+  const sauber = (id: string): string => umbenannt.get(id) ?? id;
   d = {
     ...d,
-    packs: d.packs.map((p) => p.personal === true ? p : { ...p, id: sauber(p.id) }),
+    packs: d.packs.map((p) => ({ ...p, id: sauber(p.id) })),
     concepts: d.concepts.map((c) => ({ ...c, id: sauber(c.id) })),
     seats: d.seats.map((s) => ({ ...s, reads: s.reads.map((r) => ({ ...r, id: sauber(r.id) })) })),
     // der Hash einer Rolle zählt ihre Pack-Verweise MIT der Kennung (roleHash): wo die Umbenennung einen Verweis ändert, wird er neu gerechnet — sonst
@@ -1036,7 +1071,7 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       return { ...ohne, packs, hash: roleHash({ ...ohne, packs }) };
     }),
   };
-  const lokal = await lokalePacks(dir, q);
+  const { packs: lokal, wissen } = await lokalePacks(dir, q);
   const shelf = liesShelf(dir);
   const neuPacks: SetupPack[] = [], neuConcepts: SetupConcept[] = [], leereAufRegal: SetupPack[] = [];
   const map = new Map<string, string>();
@@ -1050,17 +1085,15 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
     requestedRoles: d.roles.map((r) => ({ id: r.id, name: r.name, rights: [...r.rights], text: r.start.text })),
     hinweise: [...umbenannt.entries()].map(([alt, neu]) => `${alt} arrives as ${neu} (old collision form)`), };
   const packKey = (id: string, hash: string | null): string => `pack|${id}|${hash ?? "personal"}`;
-  const frei = (basis: string, vorhanden: ReadonlySet<string>): string => {
-    if (!vorhanden.has(basis)) return basis;
-    for (let n = 2; n < 100; n++) if (!vorhanden.has(`${basis}-${n}`)) return `${basis}-${n}`;
-    return `${basis}-${Date.now()}`;
-  };
-  const idsPack = new Set([...lokal.map((p) => p.id), ...neuPacks.map((p) => p.id)]);
+  // ...auch die Kennungen der Datei selbst: eine Kollisionsform darf keinen Namen nehmen, den ein anderer Block der Datei trägt
+  const idsPack = new Set([...lokal.map((p) => p.id), ...neuPacks.map((p) => p.id), ...d.packs.map((p) => p.id)]);
   for (const p of d.packs) {
     const k = packKey(p.id, p.hash);
     if (p.personal) {
       vorschau.personalPlaces.push(`pack:${p.id}`);
-      const eigen = lokal.find((x) => x.id === p.id && x.personal === true && x.text !== null);
+      // GEFÜLLT WIRD ER NUR MIT DEM EIGENEN TEXT DER PERSON (Mängel 170, server/sitz-wissen.ts#eigenerText) — dieselbe Regel wie beim Start, und die Vorschau sagt es
+      const eigen = eigenerText(wissen, p.id);
+      if (eigen) vorschau.hinweise.push(`pack:${p.id} — your own pack ${p.id} fills this personal place`);
       if (!eigen) {
         vorschau.emptyPlaces.push(`pack:${p.id}`);
         // ...und das Regal merkt sich den leeren Platz: die Tür weiß, dass der Name gewollt leer ist, und der Sitz liest ihn nicht (weggelassen)
@@ -1081,9 +1114,17 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       continue;
     }
     const anders = lokal.find((x) => x.id === p.id && x.hash !== p.hash);
+    // DERSELBE TEXT KAM SCHON EINMAL UNTER DER KOLLISIONSFORM (Mängel 298): ein zweiter Import erkennt die Regal-Kopie am Hash, statt eine weitere anzulegen
+    const kopie = anders ? shelf.packs.find((x) => x.hash === p.hash && x.text !== null && kollisionsKandidaten(p.id, p.hash, MAX_PACK_ID).includes(x.id)) : undefined;
+    if (kopie) {
+      map.set(k, kopie.id);
+      vorschau.collisions.push({ kind: "pack", id: p.id, neu: kopie.id });
+      vorschau.packs.push({ id: kopie.id, hash: kopie.hash, source: "local" });
+      continue;
+    }
     if (anders) {
-      // die Kollisionsform bleibt in der Kennzeichen-Schreibweise von src/sitz.ts#PACK_ID, sonst fällt der Sitz-Bau (D1)
-      const id = frei(`${p.id.slice(0, 71)}-${(p.hash ?? "personal").slice(0, 8)}`, idsPack);
+      // die Kollisionsform bleibt in der Kennzeichen-Schreibweise von src/sitz.ts#PACK_ID und unter ihrer Länge, sonst fällt der Sitz-Bau (D1, Mängel 298)
+      const id = kollisionsId(p.id, p.hash, MAX_PACK_ID, idsPack);
       idsPack.add(id);
       const block = { ...p, id };
       neuPacks.push(block);
@@ -1128,9 +1169,16 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       vorschau.concepts.push({ id: da.id, hash: da.hash, source: "local" });
       continue;
     }
+    const kopie = da && da.hash !== c.hash ? lokalKonzepte.find((x) => x.hash === c.hash && kollisionsKandidaten(c.id, c.hash, MAX_KONZEPT_ID).includes(x.id)) : undefined;
+    if (kopie) {
+      map.set(k, kopie.id);
+      vorschau.collisions.push({ kind: "concept", id: c.id, neu: kopie.id });
+      vorschau.concepts.push({ id: kopie.id, hash: kopie.hash, source: "local" });
+      continue;
+    }
     if (da && da.id === c.id && da.hash !== c.hash) {
       // wie beim Pack: die Form muss src/sitz.ts#KONZEPT_ID bestehen (höchstens `k-` + 64 Zeichen)
-      const id = frei(`${c.id.slice(0, 57)}-${(c.hash ?? "personal").slice(0, 8)}`, new Set([...lokalKonzepte.map((x) => x.id), ...neuConcepts.map((x) => x.id)]));
+      const id = kollisionsId(c.id, c.hash, MAX_KONZEPT_ID, new Set([...lokalKonzepte.map((x) => x.id), ...neuConcepts.map((x) => x.id), ...d.concepts.map((x) => x.id)]));
       const block = { ...c, id };
       neuConcepts.push(block);
       map.set(k, id);
@@ -1146,7 +1194,9 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
   const um = (refs: readonly SetupKnowledgeRef[]): SetupKnowledgeRef[] => refs.map((ref) => {
     const id = map.get(`${ref.kind}|${ref.id}|${ref.hash ?? "personal"}`);
     if (!id) return ref;
-    const block = ref.kind === "pack" ? [...d.packs, ...neuPacks].find((x) => x.id === id) : [...d.concepts, ...neuConcepts].find((x) => x.id === id);
+    // ...auch eine Regal-Kopie unter der Kollisionsform (Mängel 298) trägt ihren Hash weiter
+    const block = ref.kind === "pack" ? [...d.packs, ...neuPacks, ...lokal.filter((x) => x.hash === ref.hash)].find((x) => x.id === id)
+      : [...d.concepts, ...neuConcepts, ...lokalKonzepte.filter((x) => x.hash === ref.hash)].find((x) => x.id === id);
     return { kind: ref.kind, id, hash: block?.hash ?? null };
   });
   // EINE ROLLE MIT EINER KENNUNG, DIE DAS REGAL SCHON MIT ANDEREM TEXT TRÄGT (Prüfung W3a Runde 1, Befund 4): das Regal ersetzt Rollen nach der Kennung,
@@ -1166,7 +1216,7 @@ export async function loeseBausteine(d: SetupDatei, q: SetupQuellen, dir: string
       vorschau.collisions.push({ kind: "role", id: r.id, neu: kopie.id });
       return kopie;
     }
-    const id = frei(`${r.id.slice(0, 62)}-${r.hash.slice(0, 8)}`, rollenIds);
+    const id = kollisionsId(r.id, r.hash, 71, rollenIds);
     rollenIds.add(id);
     rollenNeu.set(r.id, id);
     vorschau.collisions.push({ kind: "role", id: r.id, neu: id });
@@ -1243,9 +1293,11 @@ async function schreibeEinSitz(d: SetupDatei, original: SetupDatei, dir: string,
   return { agent: eigeneAnsicht(a), ...erbeten, ...(seat.may.klassifizierer?.length ? { erbetenKlassifizierer: { agent: a.id, eintraege: [...seat.may.klassifizierer], door: `PUT /api/agenten/${a.id}` } } : {}) };
 }
 
-function quelleAusText(titel: string, text: string): Quelle {
+/** die Marke einer eigenen Datei, die der Purpose eines Rollensitzes ist (Mängel 166): der Export liest sie als Purpose, nicht als eigene Datei */
+const PURPOSE_PFAD = "setup-purpose";
+function quelleAusText(titel: string, text: string, pfad = "setup"): Quelle {
   const t = titel.trim() || "Purpose";
-  return { titel: t, v: 1, pfad: "setup", abschnitte: [{ titel: "", text }] };
+  return { titel: t, v: 1, pfad, abschnitte: [{ titel: "", text }] };
 }
 function sitzAusSetup(seat: SetupSeat, d: SetupDatei): Record<string, unknown> {
   const pack = (id: string) => d.packs.find((p) => p.id === id);
@@ -1307,10 +1359,11 @@ export async function schreibeMehrSitz(d: SetupDatei, original: Parameters<typeo
   });
   const positionen = d.seats.map((s) => {
     const role = roleOf(s);
-    const own = s.start.ownFile ?? (role && s.start.purpose ? s.start.purpose : null);
+    const own = s.start.ownFile ? quelleAusText(s.start.ownFile.titel, s.start.ownFile.text)
+      : role && s.start.purpose ? quelleAusText(s.start.purpose.titel, s.start.purpose.text, PURPOSE_PFAD) : null;
     return { id: s.id, name: s.name, profil: profile.find((p) => p.id === `setup-${s.id}`)!,
       ...(s.worksWith.reportsTo ? { meldetAn: s.worksWith.reportsTo } : {}), sitz: sitzAusSetup(s, d),
-      ...(own ? { eigeneDatei: quelleAusText(own.titel, own.text) } : {}),
+      ...(own ? { eigeneDatei: own } : {}),
       ...(s.start.goal ? { ziel: s.start.goal } : {}), ...(s.start.folder ? { ordner: { hint: s.start.folder.hint } } : {}) };
   });
   const herkunft = herkunftAusDatei(original);

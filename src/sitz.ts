@@ -221,23 +221,66 @@ export function frontMatterFlag(text: string, key: string): boolean | null {
   const hit = new RegExp(`^\\s*${key}:\\s*["']?(true|false)\\s*$`, "m").exec(m[1]!);
   return hit ? hit[1] === "true" : null;
 }
-// Eine Notiz ist persönlich, wenn sie es selbst sagt; alte Notizen ohne Marke bleiben über die Art-Liste daheim (Leseschim).
+// Eine Notiz ist persönlich, wenn sie es selbst sagt oder ihre Art nicht teilbar ist (Leseschim). Eine Marke `personal: false` gibt keine Notiz über
+// die Person frei: Notizen schreiben Sitze selbst, und freigeben tut nur die Person (wie ein eigener Pack im Teilen-Fenster, server/eigene-packs.ts).
 export const notizIstPersoenlich = (text: string): boolean =>
   frontMatterFlag(text, "personal") === true || !NOTIZ_TEILBAR.includes(notizArt(text) ?? "");
-// EIN NOTIZBUCH ZUM TEILEN: die teilbaren Notizen; aus dem Index fallen die Zeilen, die auf eine daheim gebliebene zeigen
-export function notizbuchZumTeilen(index: string, dateien: readonly SitzNotiz[]): SitzNotizbuch {
-  const teilbar = dateien.filter((d) => NOTIZ_DATEI.test(d.datei) && d.datei !== "MEMORY.md" && !notizIstPersoenlich(d.text));
-  const daheim = dateien.filter((d) => d.datei !== "MEMORY.md" && !teilbar.includes(d));
-  const zeigtAuf = (z: string, d: SitzNotiz) => z.includes(`](${d.datei})`) || z.includes(`](./${d.datei})`);
-  const zeilen = index.split("\n").filter((z) => !daheim.some((d) => zeigtAuf(z, d)));
-  return { index: zeilen.join("\n"), notizen: teilbar.slice(0, MAX_NOTIZEN).map((d) => ({ datei: d.datei, text: d.text.slice(0, MAX_NOTIZ_TEXT) })), daheim: daheim.length };
+// WAS EIN NOTIZBUCH TEILT (Mängel 111): eine Notiz reist nach ihrer Marke und Art UND nach ihrem Inhalt — steht in ihr ein persönlicher Text
+// (eine Notiz, die daheim bleibt, oder `privat`: die persönlichen Texte, die der Export sonst kennt), bleibt auch sie daheim. Aus dem Index bleibt
+// nur eine Zeile, die auf eine reisende Notiz zeigt und auf keine, die daheim bleibt: eine Zeile ohne Notiz dahinter ist Text des Notizbuchs selbst,
+// und niemand hat gesagt, dass er teilbar ist.
+// `ganzAb` wie bei persoenlichIn: eine Setup-Datei (server/setup-datei.ts#notebookAus) urteilt mit derselben Schwelle wie ihre letzte Probe, sonst reist eine Notiz,
+// an der die Probe danach die ganze Datei anhält
+export function notizbuchUrteil(index: string, dateien: readonly SitzNotiz[], privat: readonly string[] = [], ganzAb = 24):
+  { index: string; teilbar: SitzNotiz[]; daheim: string[] } {
+  const kandidaten = dateien.filter((d) => NOTIZ_DATEI.test(d.datei) && d.datei !== "MEMORY.md");
+  const erst = kandidaten.filter((d) => notizIstPersoenlich(d.text));
+  const texte = [...erst.map((d) => d.text), ...privat];
+  const teilbar = kandidaten.filter((d) => !erst.includes(d) && persoenlichIn(d.text, texte, ganzAb) === null);
+  const daheim = kandidaten.filter((d) => !teilbar.includes(d)).map((d) => d.datei);
+  const ziele = (z: string): string[] => [...z.matchAll(/\]\((?:\.\/)?([^)\s]+)\)/g)].map((m) => m[1]!);
+  const zeilen = index.replace(/\r\n?/g, "\n").split("\n").filter((z) => {
+    const auf = ziele(z);
+    return auf.some((d) => teilbar.some((t) => t.datei === d)) && !auf.some((d) => daheim.includes(d));
+  });
+  return { index: zeilen.join("\n"), teilbar, daheim };
+}
+// EIN NOTIZBUCH ZUM TEILEN: die teilbaren Notizen und ihr Index (notizbuchUrteil)
+export function notizbuchZumTeilen(index: string, dateien: readonly SitzNotiz[], privat: readonly string[] = []): SitzNotizbuch {
+  const u = notizbuchUrteil(index, dateien, privat);
+  return { index: u.index, notizen: u.teilbar.slice(0, MAX_NOTIZEN).map((d) => ({ datei: d.datei, text: d.text.slice(0, MAX_NOTIZ_TEXT) })), daheim: u.daheim.length };
 }
 
-// DIE PROBE vor dem Hinausgehen: steht ein persönlicher Text (ab 40 Zeichen, jeder Absatz einzeln) irgendwo in der Datei, ist sie nicht
-// teilbar. Zurück kommt der erste Fund, gekürzt, oder null
-export function persoenlichIn(datei: string, texte: readonly string[]): string | null {
-  for (const t of texte) for (const absatz of t.split(/\n\s*\n/).map((x) => x.trim()).filter((x) => x.length >= 40)) {
-    if (datei.includes(absatz) || datei.includes(JSON.stringify(absatz).slice(1, -1))) return absatz.slice(0, 80);
+// DIE PROBE vor dem Hinausgehen (Mängel 109): steht ein persönlicher Text irgendwo in der Datei, ist sie nicht teilbar — jeder Absatz ab 40 Zeichen
+// einzeln und der ganze Text ab 24 Zeichen, gleich wie er umgebrochen, mit „> “ zitiert, mit CRLF geschrieben oder in einen längeren Absatz gestellt ist. Beide Seiten
+// werden gleich geformt (`probeForm`): Zeilenenden, Zitatzeichen am Zeilenanfang und jeder Lauf von Leerraum werden ein Leerzeichen. Die Datei wird als
+// Objekt gelesen (`datei`: das Objekt, oder ein Text als er selbst), jeder Text in ihr einzeln, so dass auch ein Escape von JSON nichts verdeckt. Zurück kommt der erste Fund, gekürzt, oder null
+// ...dazu Listenzeichen am Zeilenanfang, Betonung (* _ `), unsichtbare Zeichen und ein Trennstrich am Zeilenende
+export const probeForm = (t: string): string => t.replace(/\r\n?/g, "\n").replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "")
+  .replace(/^[ \t]*(?:>[ \t]?)+/gm, "").replace(/^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]+/gm, "").replace(/(\w)-\n[ \t>]*(\w)/g, "$1$2")
+  .replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim();
+const texteIn = (v: unknown, out: string[] = []): string[] => {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) texteIn(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) texteIn(x, out);
+  return out;
+};
+// `ganzAb`: ab wie vielen Zeichen der ganze Text gesucht wird; eine Setup-Datei sucht jeden (server/setup-datei.ts#persoenlicherTextInDatei)
+export function persoenlichIn(datei: unknown, texte: readonly string[], ganzAb = 24): string | null {
+  // ...und ein Text, der selbst als JSON in einem Text steht, noch einmal ohne seine Escapes
+  const heu = texteIn(datei).flatMap((x) => /\\[nrt"]/.test(x) ? [x, x.replace(/\\r\\n|\\[nr]/g, "\n").replace(/\\t/g, " ").replace(/\\"/g, '"')] : [x]).map(probeForm).join("\u0000");
+  for (const roh of texte) {
+    // der Kopf einer Notiz (Frontmatter: name, description, type) ist Verwaltung, die jede Notiz gleich trägt — gesucht wird ihr Inhalt
+    // (nur ein Kopf aus `schlüssel: wert`-Zeilen; ein Text, der mit einer Trennlinie beginnt, bleibt ganz)
+    const kopf = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(roh);
+    const ohneKopf = kopf && kopf[1]!.split(/\r?\n/).every((z) => !z.trim() || /^\s*[A-Za-z_][\w-]*:/.test(z) || /^\s+\S/.test(z)) && /^\s*[A-Za-z_][\w-]*:/m.test(kopf[1]!)
+      ? roh.slice(kopf[0].length) : roh;
+    // ...es sei denn, der Kopf ist alles: dann ist er der Inhalt (eine Notiz, deren `description:` die Tatsache selbst trägt)
+    const t = ohneKopf.trim() ? ohneKopf : roh;
+    const absaetze = t.replace(/\r\n?/g, "\n").split(/\n[ \t>]*\n/).map(probeForm).filter((x) => x.length >= 40);
+    // der ganze Text auch unter 40 Zeichen; unter 24 Zeichen („Be brief.“) wäre fast jede Datei ein Fund
+    const ganz = probeForm(t);
+    for (const nadel of ganz.length >= Math.max(1, ganzAb) && !absaetze.includes(ganz) ? [...absaetze, ganz] : absaetze) if (heu.includes(nadel)) return nadel.slice(0, 80);
   }
   return null;
 }

@@ -81,7 +81,7 @@ describe("ein importierter Sitz öffnet im fremden Ordner", () => {
     expect(String(imFremden?.body.error)).toContain("has no pack testinstanz-abnahme");
   }, LIFE_DEADLINE_MS * 3);
 
-  test("ein persönlicher Platz ohne Text bei der Person: der Sitz öffnet, Antwort und Start nennen den Pack beim Namen als weggelassen", async () => {
+  test("ein persönlicher Platz ohne Text bei der Person: der Sitz öffnet, die Antwort nennt den Pack beim Namen als weggelassen, der Start als leeren Platz", async () => {
     const f = fixture();
     const [vorlage, datei] = await life(f, [
       post("/api/agenten", { id: "vorlage", name: "Vorlage", wahlen: { bibliothek: ["who-it-is-for"] } }),
@@ -103,7 +103,10 @@ describe("ein importierter Sitz öffnet im fremden Ordner", () => {
     expect(b.weggelassen).toEqual(["mein-notizpack"]);
     expect(b.agent.wahlen.bibliothek).toEqual(["who-it-is-for", "mein-notizpack"]);
     expect({ status: offen?.status, error: offen?.body.error }).toEqual({ status: 200, error: undefined });
-    expect(JSON.stringify(ok(fassung))).toContain("pack mein-notizpack: the file brought no text for it");
+    // der Start nennt ihn als leeren Platz der Person, wie bei einem mitgereisten Sitz (Mängel 304 b), nicht als Pack, der fehlt
+    const start = JSON.stringify(ok(fassung));
+    expect(start).toContain("EMPTY PLACE mein-notizpack — the person's own pack, empty here");
+    expect(start).not.toContain("pack mein-notizpack: the file brought no text for it");
     expect(vertippt?.status).toBe(400);
   }, LIFE_DEADLINE_MS * 3);
 

@@ -32,7 +32,7 @@ import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herku
 import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
 import { fassungAufgabeAusSitz, ordnerFehlt, ordnerSatz, ordnerVorschlag, sitzAnsicht, zielAusPosition, zielNachricht } from "./server/position-start";
-import { dateiFuer, geschwister, leererPlatzZeilen, liesNotizbuch, mitSitzWerten, MODUS_RANG, modusAnDerTuer, modusNichtWeiter, modusUnterOeffnerin, modusGrenzeGeladen, modusGrenzeVon, type ModusGrenze, ordnerDerPosition, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzRolleDerDatei, sitzStartGeladen, sitzWissen, type SitzRolleRef, type SitzStart } from "./server/sitz-reise";
+import { dateiFuer, geschwister, leererPackPlatzZeile, leererPlatzZeilen, liesNotizbuch, mitSitzWerten, MODUS_RANG, modusAnDerTuer, modusNichtWeiter, modusUnterOeffnerin, modusGrenzeGeladen, modusGrenzeVon, type ModusGrenze, ordnerDerPosition, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzRolleDerDatei, sitzStartGeladen, sitzWissen, type SitzRolleRef, type SitzStart } from "./server/sitz-reise";
 import { notizbuchDerTuer, notizbuchFuer, notizbuchSettings, type Notizbuch, type NotizbuchWahl } from "./server/notizbuch";
 import { postfachZustellart, zustellungAbschnitt, zustellungDerTuer, zustellungFuerSlot, zustellungGeladen,
   type Zustellung } from "./server/zustellung";
@@ -312,7 +312,7 @@ import { ORCHESTRATOR_DIRECTION_PATH, ORCHESTRATOR_PACK_PATHS, ORCHESTRATOR_ROLE
   orchestratorRoleSentence, orchestratorStartDateien, orchestratorWorkEnds, readOrchestratorStartParts,
   renderOrchestratorStartParts, type OrchestratorStartDatei, type OrchestratorStartTeile } from "./server/orchestrator-start";
 import { bibliothekBeimSpawn, bibliothekDerTuer, bibliothekNichtWirksam, packBlock, renderSeatStart, seatContextFacts, seatFassungAbschnitte, seatKatalog, seatPacks, seatSkillFiles, seatSkillsDir,
-  seatSkillsVerwaist, startZeilen, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, bibliothekGewaehlt, getragenImStart, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
+  seatSkillsVerwaist, startZeilen, BELEGUNGSORDNER_PLATZ, bibliothekQuelle, eigenerText, bibliothekGewaehlt, getragenImStart, mitTuerenSkill, nurAufWahl, bibliothekWahlGeladen, packAuswahlFehlt, type BibliothekWahl, type SeatKnowledge, type SeatPack, type SeatTree, type SkillOrt, TUEREN_PACKS } from "./server/sitz-wissen";
 // die Skill-Ordner selbst: Claude Codes einer je Belegung, pi's `skills/` im Agent-Verzeichnis seines Adapters
 import { piSkillsWirksam, piSkillsWrite, seatSkillsRemove, seatSkillsWrite } from "./server/sitz-skills";
 import { gelieferteBytes, type GelieferteBytes } from "./server/geliefert-bytes";
@@ -320,7 +320,7 @@ import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unt
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { DROPS_DIR, dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./server/drops";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
-import { AGENTEN_ROUTE, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
+import { AGENTEN_ROUTE, packHashesVon, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
 import { alsZugestellt, wieZugestellt, zustellungBuchen, zustellungenFrom } from "./server/erste-zustellung";
 import { RICHTUNG_PLATZ, SETUP_ROUTE, hashText, liesKonzept, liesShelf, roleStein, setupAusRolle, setupRoute, startBlockAusSteinen, steineFuerAgentWahl, tuerPackId, type SetupServer } from "./server/setup-datei";
@@ -24144,9 +24144,11 @@ const tuerenZeile = (s: Pick<Slot, "openedBy" | "sitz" | "agent" | "harness">): 
 // A RIGHT SWITCHED ON AT THE DOOR ARRIVES WITH ITS LINE ("plus what you switch on"): a plain seat with nothing switched on has no line, one the owner gave a right to does
 // ...the mark „[Zitat entfernt]“ is no right the seat uses (the line does not name it, server/tuer-rechte.ts#rechteZeilen), so it alone brings no line either
 const rechtAnDerTuer = (r: Rechte | null | undefined): boolean => (r?.recht ?? []).some((id) => id !== "owner.bot");
-// the hashes an own agent from a file keeps for its packs (server/agenten.ts#Agent.packHashes); null = the ids alone decide
+// the hashes an own agent from a file keeps for its packs (server/agenten.ts#Agent.packHashes); null = the ids alone decide. An imported agent always has
+// them, {} when its file named no shared pack (agenten.ts drops an empty map): then its empty places still keep a library pack out (seatStartFor, Mängel 170)
 function packHashesDesAgenten(agent: AgentBezug | null | undefined): Readonly<Record<string, string>> | null {
-  return agent ? liesAgenten(STATE_DIR).find((a) => a.id === agent.id)?.packHashes ?? null : null;
+  const a = agent ? liesAgenten(STATE_DIR).find((x) => x.id === agent.id) : undefined;
+  return a ? packHashesVon(a) : null;
 }
 
 // EIN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts): was sein Start wörtlich trägt und welche Skills er bekommt, je
@@ -46499,7 +46501,7 @@ async function seatKnowledgeFor(cwd: string, harness: string | null, borrow = fa
   for (const eigen of liesEigenePacks(STATE_DIR)) if (eigen.id === PLATZ_DER_PERSON_ID) {
     const i = packs.findIndex((pack) => pack.id === eigen.id);
     if (i >= 0) packs[i] = { ...packs[i]!, personal: true as const,
-      ...(platz ? { text: eigen.text, sources: [{ path: tildePfad(eigen.pfad), anchor: `# ${eigen.titel}` }],
+      ...(platz ? { text: eigen.text, eigenerText: true as const, sources: [{ path: tildePfad(eigen.pfad), anchor: `# ${eigen.titel}` }],
         ...(eigen.geaendertVon ? { geaendertVon: `Slot ${eigen.geaendertVon.slot} · ${new Date(eigen.geaendertVon.am).toISOString().slice(0, 16).replace("T", " ")}` } : {}) } : {}) };
   }
   for (const eigen of liesEigenePacks(STATE_DIR)) if (!packs.some((pack) => pack.id === eigen.id))
@@ -46704,10 +46706,19 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   // DER PLATZ DER PERSON (fix-3, D8a; fix-4, R4-1): nur, wo die eigene Wahl des Sitzes den Platz trägt — die Liste an seiner Tür nennt ihn, oder die
   // Bibliothek ist ohne Liste an, und `ohne` nahm ihn nicht heraus —, steht darin der Text der Person; sonst, auch für den Stein einer Vorgängerin
   // (`dazu`), der neutrale des Registers. Hier allein wird es entschieden: Ausleih-Tür und Fassung lesen `platz` aus diesem Start (startDesSitzes)
-  const mitPlatz = sitz?.block ? sitzWissen(sitz, eigene) : (await seatKnowledgeFor(cwd, harness, false, true)).knowledge;
+  // EIN LEERER PLATZ EINES IMPORTIERTEN AGENTEN (Mängel 170, 304 b): ein Name seiner Liste, den die Datei als leeren Platz trug (das Regal merkt ihn, sein Agent
+  // hält für ihn keinen Hash), füllt nur der eigene Text der Person (server/sitz-wissen.ts#eigenerText) — nie ein Pack aus Fleets Register gleichen Namens.
+  // Der Platz der Person selbst (PLATZ_DER_PERSON_ID) ist davon ausgenommen: dort ist der Text des Registers die neutrale Fassung, die für genau diesen Fall
+  // geschrieben ist, und an ihr erkennt ein Sitz, dass die Person noch nicht eingerichtet ist (docs/packs/entering-fleet.md)
+  const leerePlatzIds = Array.isArray(wahl) && hashes ? new Set(liesShelf(STATE_DIR).packs
+    .filter((pack) => pack.personal === true && pack.text === null && pack.id !== PLATZ_DER_PERSON_ID && wahl.includes(pack.id) && !(pack.id in hashes))
+    .map((pack) => pack.id)) : new Set<string>();
+  const ohnePlatzfremde = (k: SeatKnowledge): SeatKnowledge => leerePlatzIds.size
+    ? { ...k, packs: k.packs.filter((pack) => !leerePlatzIds.has(pack.id) || eigenerText(k, pack.id) === pack) } : k;
+  const mitPlatz = sitz?.block ? sitzWissen(sitz, eigene) : ohnePlatzfremde((await seatKnowledgeFor(cwd, harness, false, true)).knowledge);
   const platz = traegtPlatzDerPerson({ harness, model, orchestrator: false,
     eigeneWahl: bibliothekGewaehlt(mitPlatz, wahl, [], an, {}, ohne).packs.some((pack) => pack.id === PLATZ_DER_PERSON_ID) });
-  const ausBibliothek: SeatKnowledge = sitz?.block || platz ? mitPlatz : (await seatKnowledgeFor(cwd, harness, false, false)).knowledge;
+  const ausBibliothek: SeatKnowledge = sitz?.block || platz ? mitPlatz : ohnePlatzfremde((await seatKnowledgeFor(cwd, harness, false, false)).knowledge);
   // THE AGENT'S PACKS ARE READ BY HASH (Agent.packHashes): the text its file named, not what the id means in this folder today
   const nachHash = packsNachHash(ausBibliothek, wahl, hashes);
   const roh = nachHash.knowledge;
@@ -46737,11 +46748,16 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
     ...ohneDa.map((id) => `− pack ${id}: your predecessor took it out of your start (POST /api/self/einrichten ohne)`),
     ...projekt.packs.filter((pack) => fleetIds.has(pack.id)).map((pack) => `− pack ${pack.id}: the project's register names one of Fleet's packs — Fleet's keeps the name, the project's is left out`),
     ...projektFrei.filter((pack) => !projektDa.includes(pack)).map((pack) => weggelassenZeile(`pack ${pack.id}`, harness, model))];
-  // ...and a pack the seat's list names that nothing here has text for (an empty place of the file's sender): left out by name, not silently
-  if (Array.isArray(wahl)) for (const id of wahl) if (!roh.packs.some((pack) => pack.id === id))
-    weggelassen.push(`− pack ${id}: the file brought no text for it and this machine has none`);
+  // ...and a pack the seat's list names that nothing here has text for: an empty place of the file's sender (the shelf keeps it,
+  // server/setup-datei.ts#loeseBausteine) stands as that place, as for a carried seat (Mängel 304 b); any other is left out by name, not silently
+  const plaetze = Array.isArray(wahl) ? new Set(liesShelf(STATE_DIR).packs.filter((pack) => pack.personal === true && pack.text === null).map((pack) => pack.id)) : new Set<string>();
+  const agentPlaetze: string[] = [];
+  if (Array.isArray(wahl)) for (const id of wahl) if (!roh.packs.some((pack) => pack.id === id)) {
+    if (plaetze.has(id)) agentPlaetze.push(leererPackPlatzZeile(id));
+    else weggelassen.push(`− pack ${id}: the file brought no text for it and this machine has none`);
+  }
   // die leeren persönlichen Plätze und, bei einer Rolle, die Richtung: sie stehen im Start UND unter „Wissen“ der Fassung
-  const leer = sitz?.block ? leererPlatzZeilen(sitz, eigene) : [];
+  const leer = sitz?.block ? leererPlatzZeilen(sitz, eigene) : agentPlaetze;
   // WO DIE SKILLS DIESES SITZES HIN GEHEN (server/sitz-wissen.ts#SkillOrt): Claude Code in den Ordner seiner Belegung
   // (--add-dir), ein pi-Sitz in `skills/` des Agent-Verzeichnisses, das sein Adapter ihm gibt (PI_ZAI_AGENT_DIR,
   // PI_DEEPSEEK_AGENT_DIR — pi docs/configuration.md). Ein Harness ohne beides (codex) liest keine Skill-Dateien.

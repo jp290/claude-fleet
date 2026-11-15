@@ -18,7 +18,7 @@ import { aspekt } from "../src/k15-entwurf-modell";
 import { laufBerichteAus, MAX_LAEUFE, type LaufBericht } from "../src/lauf-bericht";
 import type { ModellAbschnitt } from "../src/modell-verlauf";
 import {
-  istPersoenlich, notizbuchZumTeilen, notizIstPersoenlich, persoenlichIn, sitzAus, sitzRechte, sitzZumTeilen, type PersoenlichPlatz, type Sitz, type SitzKonzept, type SitzNotizbuch, type SitzPack, type SitzRichtung,
+  istPersoenlich, notizbuchUrteil, notizbuchZumTeilen, persoenlichIn, sitzAus, sitzRechte, sitzZumTeilen, type PersoenlichPlatz, type Sitz, type SitzKonzept, type SitzNotizbuch, type SitzPack, type SitzRichtung,
 } from "../src/sitz";
 import { rechteAus, istRechtId, type RechtId, type Rechte } from "../session-rechte";
 import { harnessFamilie } from "../session-blocks";
@@ -27,7 +27,7 @@ import { MODUS_RANG, permissionModeDerTuer, weiterAlsManual, type PermissionMode
 import { fassungsHash } from "./konst-fassungen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 import type { Lauf } from "./laeufe";
-import { seatPacks, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
+import { eigenerText, seatPacks, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
 import { liesShelf, RICHTUNG_PLATZ } from "./setup-datei";
 
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : null;
@@ -71,30 +71,34 @@ export function sitzStartGeladen(raw: unknown, harness: string): SitzStart | nul
 const alsSeatPack = (p: SitzPack): SeatPack => ({ id: p.id, useWhen: p.wofuer, sources: p.quellen.map((q) => ({ path: q.pfad, anchor: q.anker })),
   text: p.text, weg: p.weg, ...(p.author ? { autor: p.author } : {}), ...(p.personal ? { personal: true as const } : {}) });
 // DAS WISSEN EINES MITGEREISTEN SITZES: seine Packs aus der Datei; ein persönlicher Platz mit dem, was der Importierende hineinschrieb, sonst mit
-// dem Pack gleichen Namens aus seiner eigenen Bibliothek (`eigene`, null wenn sie nicht lesbar ist), sonst bleibt er leer
+// seinem EIGENEN Text gleichen Namens (`eigenerText`), sonst bleibt er leer
 export function sitzWissen(s: SitzStart, eigene: SeatKnowledge | null): SeatKnowledge {
   const gefuellt = s.persoenlich.flatMap((p): SeatPack[] => {
     // ein persönlicher Platz ist persönlich, ob die Marke an ihm steht oder nur die Liste (server/datengrenze.ts nimmt ihn einem Sitz, der nicht Anthropic ist)
     if (p.text) return [{ ...alsSeatPack({ ...p, text: p.text }), personal: true as const }];
-    const da = eigene?.packs.find((x) => x.id === p.id && x.text !== null);
+    const da = eigenerText(eigene, p.id);
     return da ? [{ ...da, weg: p.weg, personal: true as const }] : [];
   });
   return { tree: eigene?.tree ?? "foreign", repoRoot: "mitgereist", head: s.herkunft ?? "", packs: [...s.liest.map(alsSeatPack), ...gefuellt] };
 }
-// welche persönlichen Plätze leer starten: kein eigener Text und kein Pack dieses Namens in der eigenen Bibliothek;
+export { eigenerText };
+// welche persönlichen Plätze leer starten: kein eigener Text, weder hineingeschrieben noch ein eigener Pack dieses Namens;
 // ein persönliches Konzept ist leer, solange es keinen Text trägt
 export interface LeererPlatz { kind: "pack" | "concept"; id: string }
 export const leerePlaetze = (s: SitzStart, eigene: SeatKnowledge | null): LeererPlatz[] => [
-  ...s.persoenlich.filter((p) => !p.text && !eigene?.packs.some((x) => x.id === p.id && x.text !== null))
+  ...s.persoenlich.filter((p) => !p.text && !eigenerText(eigene, p.id))
     .map((p): LeererPlatz => ({ kind: "pack", id: p.id })),
   ...(s.konzepte ?? []).filter((c) => c.personal === true && c.text === null && c.hash === null)
     .map((c): LeererPlatz => ({ kind: "concept", id: c.id })),
 ];
 // EINE ZEILE JE LEEREM PLATZ: die Kennung, dass der Platz der Person gehört und hier leer ist, und was ihn füllt. Eine
 // mitgereiste Rolle bekommt dazu den Richtungsplatz, denn die Richtung ist immer der Person eigen.
+/** die Zeile eines leeren Pack-Platzes; dieselbe für einen mitgereisten Sitz und einen importierten Agenten (server.ts#seatStartFor, Mängel 304 b) */
+export const leererPackPlatzZeile = (id: string): string =>
+  `EMPTY PLACE ${id} — the person's own pack, empty here; the importer fills it with their own text or their own pack of that name.`;
 export const leererPlatzZeilen = (s: SitzStart, eigene: SeatKnowledge | null): string[] => [
   ...leerePlaetze(s, eigene).map((p) => p.kind === "pack"
-    ? `EMPTY PLACE ${p.id} — the person's own pack, empty here; the importer fills it with their own text or the pack of that name in their library.`
+    ? leererPackPlatzZeile(p.id)
     : `EMPTY PLACE ${p.id} — the person's own concept, empty here; the importer fills it with their own concept of that name.`),
   ...(s.rolle || s.richtung ? [RICHTUNG_PLATZ] : []),
 ];
@@ -372,7 +376,12 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
     if (bibliothek === null) bibliothek = await q.bibliothek().catch((e: unknown) => e instanceof Error ? e.message : String(e));
     return bibliothek;
   };
+  // die persönlichen Texte der eigenen Bibliothek: eine Notiz, in der einer steht, bleibt daheim, statt die ganze Datei aufzuhalten
+  const kb = await liesBibliothek();
+  const privatBibliothek = typeof kb === "string" ? [] : kb.packs.filter((pk) => istPersoenlich(pk.id, pk.personal === true) && pk.text !== null).map((pk) => pk.text as string);
   const mitSitz: Record<string, unknown>[] = [];
+  // die Texte der Notizen, die daheim bleiben: die Probe sucht sie in der ganzen Datei (in einem Ziel, einer eigenen Datei, einem Pack)
+  const privatNotizen: string[] = [];
   for (const p of positionen as Record<string, unknown>[]) {
     const profil = rec(p.profil);
     const name = typeof p.name === "string" ? p.name : String(p.id);
@@ -405,16 +414,21 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
         }
       }
     }
-    // das Notizbuch: ein Sitz mit Agent-MD hat sein eigenes (server/notizbuch.ts, profil-<id>); was es hier weiß, geht vor dem, was mitreiste
-    let notizbuch: SitzNotizbuch | null = da?.notizbuch ?? null;
+    // das Notizbuch: ein Sitz mit Profil hat sein eigenes (server/notizbuch.ts, profil-<id>), mit Agent-MD oder ohne; was es hier weiß, geht vor dem,
+    // was mitreiste. Beides geht durch dasselbe Urteil (src/sitz.ts#notizbuchUrteil, Mängel 111): nach Marke, Art und Inhalt
+    let notizbuch: SitzNotizbuch | null = null;
     let persoenlicheNotizen: string[] | undefined = da?.persoenlicheNotizen;
-    if (profil.datei && typeof profil.id === "string") {
-      const nb = await q.notizbuch(profil.id).catch(() => null);
-      if (nb && (nb.index.trim() || nb.dateien.length)) {
-        notizbuch = notizbuchZumTeilen(nb.index, nb.dateien);
-        const daheim = nb.dateien.filter((d) => notizIstPersoenlich(d.text)).map((d) => d.datei);
-        if (daheim.length) persoenlicheNotizen = daheim;
-      }
+    const nb = typeof profil.id === "string" ? await q.notizbuch(profil.id).catch(() => null) : null;
+    if (nb && (nb.index.trim() || nb.dateien.length)) {
+      const u = notizbuchUrteil(nb.index, nb.dateien, privatBibliothek);
+      notizbuch = notizbuchZumTeilen(nb.index, nb.dateien, privatBibliothek);
+      persoenlicheNotizen = u.daheim.length ? u.daheim : undefined;
+      privatNotizen.push(...nb.dateien.filter((x) => u.daheim.includes(x.datei)).map((x) => x.text));
+    } else if (da?.notizbuch) {
+      const u = notizbuchUrteil(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek);
+      notizbuch = { ...notizbuchZumTeilen(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek), daheim: da.notizbuch.daheim + u.daheim.length };
+      if (u.daheim.length) persoenlicheNotizen = [...new Set([...(persoenlicheNotizen ?? []), ...u.daheim])];
+      privatNotizen.push(...da.notizbuch.notizen.filter((x) => u.daheim.includes(x.datei)).map((x) => x.text));
     }
     if (notizbuch?.daheim) hinweise.push(`${name}: ${notizbuch.daheim} Notiz${notizbuch.daheim === 1 ? "" : "en"} über den Owner ${notizbuch.daheim === 1 ? "bleibt" : "bleiben"} daheim`);
     // was er darf: was hier an ihm gesetzt ist (Position.rechte, so startet ihn das Fenster), sonst was mit ihm hierher reiste
@@ -422,7 +436,8 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
     // DER PLATZ FÜR DAS EIGENE DES OWNERS IN CLAUDE CODE: was die Fassung mit `eigentum: „[Zitat entfernt]“` zeigt (seine Hooks, Plugins, Einstellungen,
     // ~/.claude/CLAUDE.md; server/fassung-umfeld.ts), reist heute nicht mit; wer importiert, startet mit seinem eigenen. Ob es mitreist,
     // entscheidet der Owner, und dann gehört es hierher, als Platz unter `persoenlich` ohne Text.
-    const sitz: Sitz = sitzZumTeilen({ liest, persoenlich, darf: { rechte, modus: q.modus }, notizbuch,
+    // DER MODUS DES SITZES (Mängel 167): der, den er selbst trägt (sein Sitz-Block, so startet ihn die Tür, sitzDerTuer); nur ohne ihn der dieses Rechners
+    const sitz: Sitz = sitzZumTeilen({ liest, persoenlich, darf: { rechte, modus: da?.darf.modus ?? q.modus }, notizbuch,
       ...(da?.rolle ? { rolle: da.rolle } : {}),
       ...(da?.konzepte?.length ? { konzepte: da.konzepte } : {}), ...(persoenlicheNotizen?.length ? { persoenlicheNotizen } : {}) });
     const { rechte: _r, ...ohneRechte } = p;
@@ -438,11 +453,11 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
   // DIE PROBE: kein persönlicher Text, weder der eigenen Bibliothek noch einer, den ein Importierender hier in einen Platz schrieb
   const text = JSON.stringify(datei);
   const k = await liesBibliothek();
-  const persoenlicheTexte = [
+  const persoenlicheTexte = [...privatNotizen,
     ...(typeof k === "string" ? [] : k.packs.filter((pk) => istPersoenlich(pk.id, pk.personal === true) && pk.text !== null).map((pk) => pk.text as string)),
     ...positionen.flatMap((p) => { const s = p?.sitz === undefined ? null : sitzAus(p.sitz); return s && typeof s !== "string" ? s.persoenlich.flatMap((x) => x.text ? [x.text] : []) : []; }),
   ];
-  const fund = persoenlichIn(text, persoenlicheTexte);
+  const fund = persoenlichIn(datei, persoenlicheTexte);
   if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
   // was sonst nicht in eine geteilte Datei gehört, sagt die Antwort, entscheiden tut der Owner (das Repo ist öffentlich)
   const name = hostname().split(".")[0]?.toLowerCase();

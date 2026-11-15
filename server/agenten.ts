@@ -99,6 +99,11 @@ export interface AgentBezug { readonly id: string; readonly name: string; readon
   readonly setupHash?: string }
 
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : null;
+/** DIE HASHES EINES AGENTEN AUS EINER DATEI (Mängel 170): seine packHashes, und {} für einen, der aus einer Datei kam und keinen geteilten Pack trägt (eine leere
+ *  Karte fällt beim Speichern weg). Woher er kam, sagen die Marken, die auch die Änderung des Owners behält (setupHash, abgeleitetVon, fremd); null = ein Agent von hier. */
+export const packHashesVon = (a: { readonly packHashes?: Readonly<Record<string, string>>; readonly importiert?: true; readonly fremd?: true;
+  readonly setupHash?: string; readonly abgeleitetVon?: string }): Readonly<Record<string, string>> | null =>
+  a.packHashes ?? (a.importiert || a.fremd || a.setupHash || a.abgeleitetVon ? {} : null);
 /** `packHashes` aus dem Speicher oder der Tür: Kennung → sha256, sonst nichts. Rein. */
 export function packHashesAus(v: unknown): Record<string, string> | null {
   const r = rec(v);

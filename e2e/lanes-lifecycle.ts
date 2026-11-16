@@ -605,6 +605,16 @@ export async function snapshotBoardDom(sourceRoot: string, opts: { mutants?: boo
           if (document.body.classList.contains('board') || open()) break;
           await new Promise(r => setTimeout(r, 120));
         }
+        // on the phone the machine lines and the Arbeitsorte lie in the folded "Machine room" under the
+        // session (af612aa1): tap its head as a person does, only a closed one (the fold is a device
+        // preference that survives the next load); the desk has no such head and is read as it stands
+        const until1 = Date.now() + 12000;
+        while (Date.now() < until1) {
+          const room = document.querySelector('#board .bmroomhead');
+          if (!room || room.getAttribute('aria-expanded') === 'true') break;
+          room.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 120));
+        }
         // the rights block sits in the closed "Rights" tab under "More about this session" since
         // dd6e77af (Variante 3A, a closed tab builds nothing) — open it as the owner does; the tab
         // state is a device preference that survives the next load, so press only a closed one

@@ -378,6 +378,10 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   '= /api/self/einrichten', // added 2026-10-24 (branch/selbst-einrichten): what the caller's OWN successor gets on top — a
   // purpose and context packs, text only (server/selbst-einrichten.ts; rights, model, hooks, MCP have no field and 400). Its own
   // slot row, bound to its occupation; a seat without a standing role, claude only; in force at its succession, acts on no pane.
+  // Richtung Schritt 14 (server/aenderungen.ts): GET /api/self/verlauf lists the changes of what the caller's own setup reads (or of one thing, ?art=&ding=),
+  // GET …/<id> one row with its texts, POST …/<id>/zurueck brings the text before it back through the door that wrote it, with that door's right and checks.
+  // Self token; rows and texts only where the caller may read the thing now (server.ts#verlaufVerwehrt, data boundary door 18).
+  String.raw`~ /^\/api\/self\/verlauf(?:\/([0-9]{13}-[0-9a-f]{8})(\/zurueck)?)?$/`,
   '= /api/self/retire',   // non-lane only: immediately retire the token's own slot after reporting
   '= /api/self/drift',    // same credential, read-only: the lane's own drift view (slot-bound)
   '= /api/self/gate',     // same credential, read-only: the live land-gate facts (env-derived)

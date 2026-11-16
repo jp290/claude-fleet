@@ -1,9 +1,10 @@
 // WER EINEN EIGENEN PACK ÜBERSCHREIBEN DARF (Stück 5, Punkt 8): die Regel rein, und der Verlauf, der quer überschriebenen Text erhält
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eigenePacksDir, liesEigenePacks, PACK_VERLAUF_ORDNER, schreibEigenenPack, type PackHerkunft } from "./eigene-packs";
+import { liesAenderungen, textVon } from "./aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden, type SchreibendeLage } from "./pack-herkunft";
 import { renderSeatStart, renderSkillFile, type SeatKnowledge } from "./sitz-wissen";
 
@@ -68,16 +69,20 @@ describe("quer überschrieben: der alte Text bleibt, und der Pack nennt, wer ihn
     expect(p.text).toBe("# Mein Pack\n\nNeuer Satz.");
     expect(p.geaendertVon).toMatchObject({ slot: 5, am: 200 });
     expect(p.herkunft).toEqual({ linie: "a".repeat(24) });
-    const verlauf = join(eigenePacksDir(d), PACK_VERLAUF_ORDNER);
-    expect(readdirSync(verlauf)).toEqual(["mein-pack.200.md"]);
-    expect(readFileSync(join(verlauf, "mein-pack.200.md"), "utf8")).toContain("Alter Satz.");
+    // der Text davor steht im einen Verlauf (server/aenderungen.ts), mit dem Schreiber
+    const [neu] = liesAenderungen(d, [{ art: "pack", ding: "mein-pack" }]);
+    expect(neu).toMatchObject({ at: 200, wer: { text: "Slot 5" } });
+    expect(textVon(d, neu!.vorher)).toContain("Alter Satz.");
+    expect(existsSync(join(eigenePacksDir(d), PACK_VERLAUF_ORDNER))).toBe(false);
   });
-  test("schreibt die eigene Linie wieder, ohne quer, verschwindet die Zeile; der Verlauf bleibt nur, wo quer überschrieben wurde", () => {
+  test("schreibt die eigene Linie wieder, ohne quer, verschwindet die Zeile „changed by“; ihr alter Text bleibt im Verlauf wie jeder (Richtung Schritt 14)", () => {
     const d = frisch();
     schreibEigenenPack(d, { id: "p", useWhen: "x", text: "# P\n\nEins." }, "Slot 3", 100, { herkunft: { linie: "b".repeat(24) } });
     schreibEigenenPack(d, { id: "p", useWhen: "x", text: "# P\n\nZwei." }, "Slot 3", 150, { herkunft: { linie: "b".repeat(24) } });
-    expect(existsSync(join(eigenePacksDir(d), PACK_VERLAUF_ORDNER))).toBe(false);
     expect(liesEigenePacks(d)[0]?.geaendertVon).toBeUndefined();
+    const [zwei, eins] = liesAenderungen(d, [{ art: "pack", ding: "p" }]);
+    expect([eins?.vorher, zwei?.wer.text]).toEqual([null, "Slot 3"]);
+    expect(textVon(d, zwei!.vorher)).toContain("Eins.");
   });
   test("ein Verlaufsordner im Ordner der Packs ist kein Pack", () => {
     const d = frisch();

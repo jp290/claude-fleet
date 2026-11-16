@@ -12,6 +12,7 @@
 // („[Zitat entfernt]“); der Zaun selbst hält weiter über kindNieWeiter — eine gezäunte Öffnerin öffnet nie ein
 // ungezäuntes Kind. Der Deckel FLEET_SELF_SEAT_CAP (Standard 5) zählt, wie viele lebende Sitze eine Öffnerin geöffnet hat.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { merkeAenderung, pruefeRestores, rolleText, type Wer } from "./aenderungen";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
@@ -181,8 +182,9 @@ export const regalRollen = (): RolleAntwort[] => REGAL_ROLLEN_IDS.flatMap((id) =
  *  eigene Rolle gelesen würde. Abgelegt wird der Rollenstein aufs Regal — dasselbe Format, das ein Setup reist
  *  (server/setup-datei.ts). `von`: wer sie bildete („the session in slot 6“) und ihre Linie; nur sie bildet dieselbe Kennung neu. */
 export function rolleFormen(body: Record<string, unknown> | null, wirksame: ReadonlySet<RechtId>, dir: string,
-  istRollenLabel: (name: string) => boolean, von: Bildnerin, bibliothek: SeatKnowledge | null = null, jetzt = Date.now()):
-  { ok: true; rolle: RolleAntwort } | { ok: false; status: number; error: string; missingRight?: RechtId } {
+  istRollenLabel: (name: string) => boolean, von: Bildnerin, bibliothek: SeatKnowledge | null = null, jetzt = Date.now(),
+  verlauf: { wer: Wer; why: string | null; restores?: unknown } | null = null):
+  { ok: true; rolle: RolleAntwort; change?: string } | { ok: false; status: number; error: string; missingRight?: RechtId } {
   if (!body) return { ok: false, status: 400, error: "expected { name, text, rights?, packs? }" };
   const fremd = unbekannteSchluessel(body, ROLLE_SCHLUESSEL);
   if (fremd) return { ok: false, status: 400, error: fremd };
@@ -236,11 +238,16 @@ export function rolleFormen(body: Record<string, unknown> | null, wirksame: Read
   }
   const start = { titel: name, text: body.text };
   const rolle: SetupRole = { id, name, hash: roleHash({ id, name, start, rights, packs: refs }), start, rights, packs: refs };
+  // DER VERLAUF (server/aenderungen.ts, Richtung Schritt 14): jede Fassung einer gebildeten Rolle behält die davor; ein Zurückbringen muss genau sie schreiben
+  const zurueck = pruefeRestores(dir, verlauf?.restores, "rolle", id, rolleText(rolle));
+  if (!zurueck.ok) return { ok: false, status: 409, error: zurueck.error };
   schreibShelf(dir, { version: 1, packs: [...shelf.packs.filter((p) => !neuePacks.some((n) => n.id === p.id)), ...neuePacks],
     concepts: shelf.concepts, roles: [...(shelf.roles ?? []).filter((r) => r.id !== id), rolle] });
   merkeGebildete(dir, [...liesGebildete(dir).filter((g) => g.id !== id), { id, hash: rolle.hash, von: von.text, at: jetzt, slot: von.slot, cwd: von.cwd,
     ...(von.linie ? { linie: von.linie } : {}) }]);
-  return { ok: true, rolle: rolleAntwort(rolle, von.text) };
+  const aenderung = merkeAenderung(dir, { art: "rolle", ding: id, name, wer: verlauf?.wer ?? { text: von.text, slot: von.slot, openedAt: null }, why: verlauf?.why ?? null,
+    vorher: schon ? rolleText(schon) : null, nachher: rolleText(rolle), personal: false, ...(zurueck.restores ? { restores: zurueck.restores } : {}) }, jetzt);
+  return { ok: true, rolle: rolleAntwort(rolle, von.text), ...(aenderung ? { change: aenderung.id } : {}) };
 }
 
 /** EINE GEBILDETE ROLLE AN DER ÖFFNEN-TÜR: nur eine, die hier gebildet wurde — Fleets eigene Rollen (orchestratorin, lane, main) bleiben

@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_AGENTMD_BYTES } from "./agentmd";
+import { merkeAenderung, packText, type Aenderung, type Wer } from "./aenderungen";
 
 export const EIGENE_PACKS_ORDNER = "eigene-packs";
 // so groß wie ein Purpose an der Owner-Tür (server/agentmd.ts): eine ganze AGENTS.md, die jemand ins Startfenster zieht, passt hinein
@@ -48,7 +49,8 @@ const aenderungAus = (v: unknown): PackAenderung | undefined => {
   return Number.isInteger(r.slot) && typeof r.am === "number" && typeof r.vorher === "string" && /^[0-9a-f]{8,64}$/.test(r.vorher)
     ? { slot: r.slot as number, am: r.am, vorher: r.vorher } : undefined;
 };
-/** Wo der Text vor einem Überschreiben erhalten bleibt: `<eigene-packs>/verlauf/<id>.<am>.md` */
+/** Wo der alte Quer-Verlauf seine Texte ablegte (`<eigene-packs>/verlauf/<id>.<am>.md`), bevor jeder Schreiber in den einen Verlauf schrieb
+ *  (server/aenderungen.ts); was dort noch liegt, liest `bun server/aenderungen.ts einlesen` als erste Zeilen ein. Nichts schreibt mehr hinein. */
 export const PACK_VERLAUF_ORDNER = "verlauf";
 /** Woher ein eigener Pack stammt (Punkt 8): `linie` ist die Linie des Sitzes, der ihn schrieb (Slot.linie), `agent` der gespeicherte Agent, aus dem er startete,
  *  `fremd` ein Sitz, der aus einer fremden Datei oder als Kind eines anderen Sitzes kam und darum nicht zu den eigenen Sitzen der Person zählt. */
@@ -145,22 +147,21 @@ export const PLATZ_DER_PERSON_ID = "working-with-the-owner";
 export const packFreigabeHash = (useWhen: string, text: string): string => new Bun.CryptoHasher("sha256").update(`${useWhen}\n${text.trim()}`).digest("hex").slice(0, 16);
 
 /** Schreibt den Pack, ganz oder gar nicht; `ersetzt`, wenn es ihn schon gab. Die Marke steht immer in der Datei: `personal: true` oder `personal: false`
- *  (ein Pack ohne `personal` reist). `herkunft`: woher der Schreibende kam (Punkt 8). */
+ *  (ein Pack ohne `personal` reist). `herkunft`: woher der Schreibende kam (Punkt 8). JEDES SCHREIBEN IST EINE ZEILE IM VERLAUF (server/aenderungen.ts,
+ *  Richtung Schritt 14), die eigene Überarbeitung eines Sitzes so gut wie das Überschreiben durch einen anderen: `wer` nennt den Schreiber (ohne ihn
+ *  steht `von` da), `why` sein Warum, `restores` die Zeile, deren Text davor er zurückbringt. */
 export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen: string; text: string; personal?: boolean }, von: string, am = Date.now(),
-  opts: { herkunft?: PackHerkunft; quer?: { slot: number } } = {}):
-  { pack: EigenerPack; ersetzt: boolean; zurueckDaheim: boolean } {
+  opts: { herkunft?: PackHerkunft; quer?: { slot: number }; wer?: Wer; why?: string | null; restores?: string } = {}):
+  { pack: EigenerPack; ersetzt: boolean; zurueckDaheim: boolean; aenderung: Aenderung | null } {
   const { herkunft, quer } = opts;
   const dir = eigenePacksDir(stateDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const pfad = join(dir, `${pack.id}.md`);
   let ersetzt = true, vorher: string | null = null;
   try { vorher = readFileSync(pfad, "utf8"); } catch { ersetzt = false; }
-  // QUER ÜBERSCHRIEBEN (ein anderer Sitz der Person als der, der ihn schrieb): der alte Text bleibt im Verlauf, und der Pack nennt, wer ihn änderte
+  // QUER ÜBERSCHRIEBEN (ein anderer Sitz der Person als der, der ihn schrieb): der alte Text bleibt im Verlauf wie bei jedem Schreiben, und der Pack nennt, wer ihn änderte
   let geaendert = "";
   if (vorher !== null && quer) {
-    const verlauf = join(dir, PACK_VERLAUF_ORDNER);
-    mkdirSync(verlauf, { recursive: true, mode: 0o700 });
-    writeFileSync(join(verlauf, `${pack.id}.${am}.md`), vorher, { mode: 0o600 });
     geaendert = `geaendertVon: ${JSON.stringify({ slot: quer.slot, am, vorher: new Bun.CryptoHasher("sha256").update(vorher).digest("hex").slice(0, 16) })}\n`;
   }
   // DIE MARKE BLEIBT BEIM ÜBERSCHREIBEN (Prüfung Stück 5, D1): ein Pack, der daheim bleibt (`personal: true` oder von vor der Marke), wird durch Neuschreiben nicht freigegeben, auch
@@ -176,7 +177,11 @@ export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen
   const tmp = `${pfad}.${process.pid}.tmp`;
   writeFileSync(tmp, roh, { mode: 0o600 });
   renameSync(tmp, pfad);
-  return { pack: eigenerPackAus(pack.id, roh, pfad)!, ersetzt, zurueckDaheim };
+  // der Text davor, wie die Tür ihn nähme; eine Datei, die keiner mehr war, als das, was in ihr stand
+  const aenderung = merkeAenderung(stateDir, { art: "pack", ding: pack.id, wer: opts.wer ?? { text: von, slot: null, openedAt: null }, why: opts.why ?? null,
+    vorher: vorher === null ? null : alt ? packText(alt.useWhen, alt.text) : vorher, nachher: packText(pack.useWhen, pack.text),
+    personal: personal || alt?.personal === true, ...(opts.restores ? { restores: opts.restores } : {}) }, am);
+  return { pack: eigenerPackAus(pack.id, roh, pfad)!, ersetzt, zurueckDaheim, aenderung };
 }
 
 /** DIE MARKE UMSCHALTEN (Stück 5, Punkt 4: die Vorschau beim Teilen): nur die Zeile `personal:` im Kopf ändert sich, Text, Herkunft und Verlauf bleiben.

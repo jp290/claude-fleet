@@ -25,7 +25,8 @@ import { istRechtId, istStufe, RECHTE_STANDARD, rechteAus, type Rechte, type Rec
 import { PERMISSION_MODES, type PermissionModeWahl } from "./eigenes-setup";
 import { KLASSIFIZIERER_MAX, klassifiziererDerTuer } from "./klassifizierer";
 import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
-  liesAgenten, packHashesVon, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
+  agentText, liesAgenten, packHashesVon, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
+import { merkeAenderung } from "./aenderungen";
 import { agentMdText } from "./agentmd";
 import { PRIVATER_OWNER_PACK_ID, setzePackMarke, type EigenerPack } from "./eigene-packs";
 import { merkeFassungen } from "./konst-fassungen";
@@ -1286,6 +1287,9 @@ async function schreibeEinSitz(d: SetupDatei, original: SetupDatei, dir: string,
       packHashes: Object.fromEntries(seat.reads.flatMap((r) => r.kind === "pack" && r.hash ? [[tuerPackId(r.id), r.hash]] : [])) });
   if (typeof a === "string") throw new Error(a);
   schreibAgenten(dir, [...eigene, a]);
+  // ein Agent aus einer Sitz-Datei ist eine Zeile im Verlauf wie jeder gespeicherte (server/aenderungen.ts)
+  merkeAenderung(dir, { art: "agent", ding: a.id, name: a.name, wer: { text: "an import of a setup file", slot: null, openedAt: null },
+    why: "imported from a setup file", vorher: null, nachher: agentText(a), personal: false });
   // was die Datei erbat und nicht ankam, mit der Tür, die es gibt (nur wenn etwas fiel)
   const erbeten = recht && deckel?.gedeckelt.length ? { erbetenRechte: { agent: a.id, stufe: recht.stufe, ...(recht.recht?.length ? { recht: [...recht.recht] } : {}),
     door: `PUT /api/agenten/${a.id}` } } : {};

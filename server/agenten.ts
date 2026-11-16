@@ -13,6 +13,7 @@
 //
 // DER HASH deckt ab, was den Start formt: die Wahlen und die Agent-MD. Name, Kennung, Herkunft und Zeit sind Anzeige.
 import { createHash } from "node:crypto";
+import { merkeAenderung, pruefeRestores, whyDerTuer } from "./aenderungen";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
@@ -667,6 +668,8 @@ export interface AgentenServer {
    *  schreibt. Alles, was diese Tür anlegt, trägt die Marke vonSitz — startet nie in bypass, nie in einer Rolle, seine
    *  Rechte gedeckelt wie bei einem Import — bis der Owner den Agenten ändert. Ohne die Marke (das Owner-Tor) bleibt alles, wie es war. */
   vonSitz?: number;
+  /** die Belegung dieser Session (Slot.openedAt): der Verlauf nennt sie, damit zwei Sitze nacheinander am selben Platz zwei Schreiber sind */
+  vonSitzOpenedAt?: number;
   /** DER NAME EINER ROLLE FÜR DIE PERSON (Zeile 151): `ROLLEN[id].label`, sonst der Name ihres Steins (server.ts hat
    *  roleStein und die Wurzeln). Null: die Kennung löst hier zu niemandem auf — das Fenster sagt dann die einfachen
    *  Worte, nie die rohe Kennung (Zeile 191-a). Eine Funktion, gelesen erst beim Aufruf, wie fleetCommonDir. */
@@ -678,10 +681,19 @@ export interface AgentenServer {
   sitzRechte?: ReadonlySet<RechtId>;
 }
 const antwort = (body: unknown, status = 200): Response => Response.json(body, { status });
+/** DER TEXT EINES GESPEICHERTEN AGENTEN IM VERLAUF (server/aenderungen.ts): was PUT …/:id nimmt — Name, Wahlen, Zweck */
+export const agentText = (a: Pick<Agent, "name" | "wahlen" | "agentMd">): string => JSON.stringify({ name: a.name, wahlen: a.wahlen, agentMd: a.agentMd }, null, 1);
 export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jetzt = Date.now): Promise<Response> {
   const rest = url.pathname.slice(AGENTEN_ROUTE.length).split("/").filter(Boolean).map(decodeURIComponent);
   const liste = katalog(q.dir, await q.k15());
   const eigene = liesAgenten(q.dir);
+  // JEDES SPEICHERN IST EINE ZEILE IM VERLAUF: wer (der Sitz an der Self-Tür, sonst der Owner), wann, warum, der Text davor
+  const merke = (vor: Agent | undefined, nach: Agent | undefined, why: string | null = null, restores: string | null = null) => {
+    const id = (nach ?? vor)!.id;
+    return merkeAenderung(q.dir, { art: "agent", ding: id, name: (nach ?? vor)!.name,
+      wer: q.vonSitz === undefined ? { text: "the owner", slot: null, openedAt: null } : { text: `Slot ${q.vonSitz}`, slot: q.vonSitz, openedAt: q.vonSitzOpenedAt ?? null },
+      why, vorher: vor ? agentText(vor) : null, nachher: nach ? agentText(nach) : null, personal: false, ...(restores ? { restores } : {}) }, jetzt());
+  };
   const vergeben = liste.map((a) => a.id);
   const lies = async (): Promise<Record<string, unknown> | null> => rec(await req.json().catch(() => null));
   const voll = (): Response | null => eigene.length >= MAX_AGENTEN ? antwort({ error: `${MAX_AGENTEN} agents are the cap` }, 409) : null;
@@ -716,6 +728,8 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
       ...(fremd || (q.vonSitz !== undefined && q.vonSitzFremd) ? { fremd: true as const } : {}) });
     if (typeof a === "string") return antwort({ error: a }, 400);
     schreibAgenten(q.dir, [...eigene, a]);
+    const wy = whyDerTuer(body.why);
+    merke(undefined, a, wy.ok ? wy.why : null);
     // DIE SELF-TÜR LEGT IHREN DECKEL DARÜBER (nichtVomOwner): die Antwort nennt, was er sperrte, wie es der Import tut
     const gedeckelt = q.vonSitz === undefined ? [] : [...deckelDerWahl((rec(eingang)?.wahlen as Wahlen | undefined)?.rechte, q.sitzRechte),
       ...((rec(eingang)?.wahlen as Wahlen | undefined)?.klassifizierer !== undefined ? ["klassifizierer"] : [])];
@@ -729,6 +743,7 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     const r = agentAusDatei(body?.datei, body, q.pruefe, vergeben, jetzt(), profileHier);
     if (typeof r === "string") return antwort({ error: r }, 400);
     schreibAgenten(q.dir, [...eigene, r.agent]);
+    merke(undefined, r.agent, "imported from a setup file");
     return antwort({ agent: eigeneAnsicht(r.agent), ...(r.gedeckelt.length ? { gedeckelt: r.gedeckelt } : {}) }, 201);
   }
   const a = liste.find((x) => x.id === rest[0]);
@@ -736,8 +751,11 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
   if (rest.length === 1 && req.method === "GET") return antwort({ agent: a });
   if (rest.length === 1 && (req.method === "PUT" || req.method === "DELETE")) {
     if (!a.aenderbar) return antwort({ error: `agent „${a.id}“ is ${a.art === "eingebaut" ? "built in" : `read from its ${a.art}`} — copy it (POST ${AGENTEN_ROUTE}/${encodeURIComponent(a.id)}/kopie)` }, 409);
-    if (req.method === "DELETE") { schreibAgenten(q.dir, eigene.filter((x) => x.id !== a.id)); return antwort({ ok: true }); }
+    const davor = eigene.find((x) => x.id === a.id);
+    if (req.method === "DELETE") { schreibAgenten(q.dir, eigene.filter((x) => x.id !== a.id)); merke(davor, undefined); return antwort({ ok: true }); }
     const body = await lies();
+    const wy = whyDerTuer(body?.why);
+    if (!wy.ok) return antwort({ error: wy.error }, 400);
     // eine Änderung durch den Owner ist sein Blick auf einen importierten Agenten: danach trägt er die Marke nicht mehr
     const neu = eigenerAgent({ name: body?.name ?? a.name, wahlen: body?.wahlen ?? a.wahlen, agentMd: body?.agentMd === undefined ? a.agentMd : body.agentMd, id: a.id },
       q.pruefe, vergeben.filter((x) => x !== a.id), a.am, { ...(a.kopieVon ? { kopieVon: a.kopieVon } : {}),
@@ -750,8 +768,11 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
         mit: { ...mitVon(a), ...(a.erbeten && !rechteGeaendert(a.wahlen.rechte, body?.wahlen) ? {} : { erbeten: undefined }),
           ...(a.klassifiziererErbeten && !klassifiziererGeaendert(a.wahlen.klassifizierer, body?.wahlen) ? {} : { klassifiziererErbeten: undefined }) } });
     if (typeof neu === "string") return antwort({ error: neu }, 400);
+    const zurueck = pruefeRestores(q.dir, body?.restores, "agent", a.id, agentText(neu));
+    if (!zurueck.ok) return antwort({ error: zurueck.error }, 409);
     // ein Speichern ändert nur den Körper; die abgelegte Herkunft bleibt, bis ein Import oder eine Kopie sie ersetzt
     schreibAgenten(q.dir, eigene.map((x) => x.id === a.id ? neu : x));
+    merke(davor, neu, wy.why, zurueck.restores);
     return antwort({ agent: eigeneAnsicht(neu) });
   }
   if (rest.length === 2 && rest[1] === "kopie" && req.method === "POST") {
@@ -761,6 +782,7 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     const k = kopie(a, aenderung, q.pruefe, vergeben, jetzt(), q.vonSitz === undefined ? {} : { vonSitz: q.vonSitz, ...(q.sitzRechte ? { sitzRechte: q.sitzRechte } : {}), ...(q.vonSitzFremd ? { fremd: true as const } : {}) });
     if (typeof k === "string") return antwort({ error: k }, 400);
     schreibAgenten(q.dir, [...eigene, k]);
+    merke(undefined, k, `a copy of ${a.name}`);
     // was Original und Änderung zusammen an Rechten fragen (null nimmt die Wahl weg): derselbe Deckel wie beim Speichern
     const patch = rec(aenderung)?.wahlen;
     const gefragt = patch && typeof patch === "object" && "rechte" in patch ? patch.rechte : a.wahlen.rechte;

@@ -1281,6 +1281,52 @@ curl -X POST "$FLEET_SELF_URL/api/self/messages" -H @<(printf x-fleet-self-token
   -d '{"to":{"kind":"role","role":"prufer"},"payload":{"kind":"text","text":"Bitte prüfen."},"idempotencyKey":"p1"}'
 ```
 
+## verlauf — `GET /api/self/verlauf`, `GET /api/self/verlauf/:id`, `POST /api/self/verlauf/:id/zurueck` (seit 2026-11-15, Richtung Schritt 14)
+
+Jede Änderung an einem eigenen Pack (`POST /api/self/packs`, jeder Schreiber, die eigene Überarbeitung eingeschlossen), einer gebildeten
+Rolle (`POST /api/self/roles`), einem Setup für die Nachfolgerin (`POST /api/self/einrichten`), einem gespeicherten Agenten
+(`/api/agenten`, `/api/self/agenten`) und einer Notiz im Notizbuch ist eine Zeile im einen Verlauf (`server/aenderungen.ts`) im
+Zustandsordner: wer (Platz und Belegung), wann, warum, die Größe und der Text davor. Gebildete Konstellationen behalten ihre Fassungen wie
+bisher in `server/konst-fassungen.ts`.
+
+- **Warum:** jede der vier schreibenden Türen nimmt `why`, einen Satz auf einer Zeile (höchstens 300 Zeichen). Ohne ihn steht `why: null`
+  in der Zeile, das Schreiben geht trotzdem durch; die Antwort nennt dann `why: "none given …"` und die Kennung der Zeile als `change`.
+- **Eine Notiz** schreibt Claude Code mit seinen eigenen Werkzeugen. Fleet gleicht die Notizbücher der lebenden Sitze im Git-Takt (10 s) und
+  vor jeder Ansicht ab: eine neue, geänderte oder verschwundene Datei ist eine Zeile, zugeschrieben dem Sitz, dessen Notizbuch es ist
+  (teilen sich mehrere lebende Sitze eins, nennt `who` sie alle). Die Zeit ist die der Datei; eine Notiz von vor der jetzigen Belegung
+  nennt eine frühere. Vor dem Ende einer Belegung (Nachfolge, Schließen) gleicht Fleet ihr Notizbuch noch einmal ab. Eine Notiz hat kein Warum
+  (`why: null`). Was beim ersten Blick schon dastand, wird eine Zeile mit `basis: true`.
+- **`GET /api/self/verlauf`** listet die Änderungen an allem, was das eigene Setup liest (die eigenen Packs seines Starts und seiner
+  Nachfolge, seine gebildete Rolle, sein Setup, sein Notizbuch, sein gespeicherter Agent), neueste zuerst: `changes` mit `id`, `art`,
+  `ding`, `who`, `slot`, `openedAt`, `when`, `why`, `size` (`before`, `after` in Bytes, `lines` plus und minus), `kind`
+  (`created`/`changed`/`removed`), `restores`, `canRestore`, und `things`. `?art=<pack|notiz|rolle|setup|agent>&ding=<id>` zeigt ein Ding.
+  Die Zeilen tragen keinen Text.
+- **`GET /api/self/verlauf/:id`** gibt eine Zeile mit `before` und `after`.
+- **Wer liest** (Zeilen wie Texte, `server.ts#verlaufVerwehrt`): genau, wer das Ding jetzt lesen dürfte. Ein Pack, der persönlich ist oder
+  es war, nach der Regel der Ausleih-Tür (`GET /api/self/context/<id>`): nie ein Sitz, der nicht Anthropic ist (409,
+  `refusal: "personal-text"`, Datengrenze Tür 18), sonst wo sein Start ihn trägt oder seine Linie ihn schrieb. Der Platz der Person
+  (`working-with-the-owner`) wie an der Ausleih-Tür nur, wo der Start ihren Text trägt (sonst 409, `refusal: "not-the-persons-place"`). Eine Rolle ihre Bildnerin, ein
+  Sitz in ihr oder einer mit `setup.export`; ein gespeicherter Agent ein Sitz aus ihm oder einer mit `setup.save`; ein Setup nur seine Linie;
+  eine Notiz nur der Sitz, dessen Notizbuch es ist. Eine Wahl mit `?art=&ding=`, die der Sitz nicht lesen darf, ist eine 409; in der Sicht
+  des eigenen Setups fällt eine solche Zeile weg.
+- **`POST /api/self/verlauf/:id/zurueck`** `{ "why": "…" }` bringt den Text vor dieser Änderung zurück, durch die Tür, die ihn schrieb, mit
+  ihrem Recht und ihren Prüfungen: ein Pack mit `text.pack` (ein Kind überschreibt so wenig wie an der Pack-Tür), eine Rolle mit `role.form`
+  und nur durch ihre Bildnerin, ein Setup mit `text.handover` und nur für die eigene Linie, eine Notiz im eigenen Notizbuch. Das
+  Zurückbringen ist selbst eine Zeile mit `restores: <id>`. Eine Zeile, die ein Ding anlegte (`kind: "created"`), hat nichts davor: 409.
+  Einen gespeicherten Agenten bringt der Owner zurück. Die schreibenden Türen nehmen dafür auch `restores` an; es gilt nur, wenn der Body
+  genau den Text vor jener Zeile schreibt.
+- **Owner:** `GET /api/verlauf` (alles, `?slot=N` alles, was dieser Sitz liest, `?art=&ding=` ein Ding), `GET /api/verlauf/:id`,
+  `POST /api/verlauf/:id/zurueck` für einen gespeicherten Agenten (über `PUT /api/agenten/:id`).
+- **Frühere Texte** eines Packs aus der Zeit, bevor Fleet einen Verlauf führte, liest `bun server/aenderungen.ts einlesen <zustand> <pack-id>
+  <ordner>` als erste Zeilen ein (`basis: true`); Dateinamen `<ISO-Zeit>-<hash>.md` oder `<id>.<ms>.md` (der alte Quer-Verlauf unter
+  `eigene-packs/verlauf/`).
+
+```sh
+curl "$FLEET_SELF_URL/api/self/verlauf" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN)
+curl -X POST "$FLEET_SELF_URL/api/self/verlauf/<id>/zurueck" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
+  -H 'content-type: application/json' -d '{"why":"die frühere Fassung trug besser"}'
+```
+
 ## Bindung — eine MAIN, n Programs (seit 2026-10-06)
 
 Owner 2026-10-06 abends: je Projekt (Repo) genau eine dauerhafte MAIN mit

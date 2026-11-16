@@ -1,11 +1,12 @@
 // PACKS REISEN, AN DEN TÜREN (Stück 5, Punkte 2 und 8): wer einen eigenen Pack überschreiben darf, wenn die Herkunft über Import und Speichern erhalten bleibt, und was
 // „Speichern“ eines laufenden Sitzes mitnimmt. Der Server läuft in einem eigenen Prozess, die Panes starten ein Ersatz-`claude` (server/branches-testkit.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post } from "./branches-testkit";
 import { eigenerAgent } from "./agenten";
 import { liesEigenePacks, setzePackMarke } from "./eigene-packs";
+import { liesAenderungen, textVon } from "./aenderungen";
 import { setupAusAgent } from "./setup-datei";
 
 const { fixture, life, cleanup } = branchTestkit();
@@ -71,8 +72,9 @@ describe("wer einen eigenen Pack überschreiben darf, und die Herkunft überlebt
     const pack = liesEigenePacks(f.state).find((p) => p.id === "mein-pack")!;
     expect(pack.text).toContain("Der neue Satz der Person.");
     expect(pack.geaendertVon?.slot).toBe(4);
-    const verlauf = join(f.state, "eigene-packs", "verlauf");
-    expect(readFileSync(join(verlauf, `mein-pack.${pack.geaendertVon!.am}.md`), "utf8")).toContain("Der Satz der Person.");
+    const quer4 = liesAenderungen(f.state, [{ art: "pack", ding: "mein-pack" }])[0]!;
+    expect([quer4.at, quer4.wer.slot]).toEqual([pack.geaendertVon!.am, 4]);
+    expect(textVon(f.state, quer4.vorher)).toContain("Der Satz der Person.");
     // D1c: die Person gibt den Pack frei; schreibt ein Sitz einen anderen Text, fällt er zurück auf „bleibt daheim“, und die Tür sagt, warum
     setzePackMarke(f.state, "privater-pack", false);
     expect(liesEigenePacks(f.state).find((p) => p.id === "privater-pack")?.personal).toBeUndefined();

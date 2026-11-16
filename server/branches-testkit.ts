@@ -14,7 +14,9 @@ export type BranchRow = { branch: string; name: string; text: string; rev: numbe
   seen: { head: string; via: string } | null; distance: { ahead: number; behind: number } | null;
   lands: { sha: string; tip: string; subject: string; points: string[]; passt: boolean; zusage?: boolean; checked: boolean; form?: string }[]; landForm: string;
   chargeBase: string | null; chargeCommits: number | null; check: { state: string; at: number | null; why: string | null } | null };
-export const LIFE_DEADLINE_MS = 30_000;
+// how long one server life may take; FLEET_TESTKIT_LIFE_MS stretches it on a machine under heavy load (a life killed at the deadline exits 137,
+// which says nothing about the code), and the bun timeouts that multiply it stretch with it
+export const LIFE_DEADLINE_MS = Math.max(30_000, Number(process.env.FLEET_TESTKIT_LIFE_MS ?? 0) | 0);
 const DRIVE = join(import.meta.dir, "branches.drive.ts");
 const SERVE = join(import.meta.dir, "nachbar.drive.ts");
 

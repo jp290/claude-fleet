@@ -53,6 +53,12 @@
 //  17. Subagenten eines Sitzes        server.ts#seatStartFor → server/unteragenten.ts#unteragentAusStein: Agent-Dateien bekommt nur Claude Code,
 //                                     ein Sitz, der nicht Anthropic ist, keinen persönlichen Pack in einer Rolle (Zeile „− pack … in subagent …“)
 //                                       server/unteragenten-tuer.test.ts „ein pi-Sitz bekommt keine Agent-Datei …“, server/unteragenten.test.ts
+//  18. Verlauf                       server.ts#verlaufVerwehrt (GET /api/self/verlauf, …/<id>): Zeilen und Texte eines Packs, der persönlich
+//                                     ist oder war, nach der Regel der Ausleih-Tür (nie an einen Sitz, der nicht Anthropic ist: 409, refusal
+//                                     personal-text); der Platz der Person nur, wo der Start ihren Text trägt (not-the-persons-place);
+//                                     eine Notiz nur dem Sitz, dessen Notizbuch es ist. Der Verlauf liegt nur im Zustandsordner
+//                                     (server/aenderungen.ts), kein Export liest ihn
+//                                       server/aenderungen-tuer.test.ts „… der Export trägt keinen Verlauf“
 // Nicht zugestellt wird an einen Sitz ohne diese Türen nichts: Notizbuch und Auto-Memory liest nur Claude Code (notizbuchFuerStart).
 //
 // Reine Antworten, sonst nichts: ob ein Sitz Anthropic ist, was die Ablehnung und die Fassungszeile sagen, und das Wissen, wie seine

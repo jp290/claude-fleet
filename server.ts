@@ -28,6 +28,7 @@ import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein
 import { JETZT_GILT, JETZT_WARTE_MS, jetztAenderung, jetztGescheitert, jetztGescheitertZeile, jetztMarke, jetztZeile, nachDerRunde, warumNichtAmPrompt, type JetztAenderung } from "./server/einrichten-jetzt";
 import { einrichtenDerTuer, einrichtenZeilen, laufenderStart, mitJetzt, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, zweckVonDir, autorenDesStarts, ohneVonDir, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
 import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
+import { AENDERUNG_ARTEN, aenderungVon, alleAenderungen, bodyAusText, rolleBodyAusText, liesAenderungen, merkeAenderung, notizbuchAbgleich, notizZurueck, packAusText, packText, pruefeRestores, setupText, textVon, whyDerTuer, zeileFuerAnsicht, type Aenderung, type AenderungArt, type DingWahl, type Wer } from "./server/aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
@@ -329,7 +330,7 @@ import { selfAgentenTuer, selfSetupTuer } from "./server/setup-tueren";
 import { konstellationDerTuer, type SitzBild } from "./server/konstellation-aus-sitzen";
 import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/konstellation-sicht";
 import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type ZweigFakt } from "./server/lagebild";
-import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
+import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, liesGebildete, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
@@ -9952,6 +9953,320 @@ async function selfLagebildTuer(s: Slot): Promise<Response> {
   return json(lagebild({ ich: s.id, sicht, alle, orchestratorin, flotte, zweige, now, bootAt: SERVER_BOOT_AT, gitAt: operationalGitObservedAt,
     takt: { warteTickMs: WARTE_TICK_MS, ruhigMs: WARTE_RUHIG_MS } }));
 }
+// DER VERLAUF EINES SETUPS (Richtung Schritt 14, server/aenderungen.ts): wer schreibt, die Linie, deren Setup es ist, und das Notizbuch eines Sitzes
+const werVomSitz = (s: Slot): Wer => ({ text: `Slot ${s.id}`, slot: s.id, openedAt: s.openedAt });
+// das Setup einer Linie (POST /api/self/einrichten) gehört der Linie, nicht der Belegung: eine Nachfolgerin schreibt dasselbe Ding weiter
+const setupDing = (s: Slot): string => s.linie ?? `slot-${s.id}`;
+// das Notizbuch eines Sitzes, wie seine Fassung es nennt (notizbuchFuerStart), einmal je Belegung gerechnet; null = keins (aus, oder kein Claude Code)
+const notizbuchPfade = new Map<number, { openedAt: number; pfad: string | null }>();
+async function notizbuchPfadVon(s: Slot): Promise<string | null> {
+  const hit = notizbuchPfade.get(s.id);
+  if (hit?.openedAt === s.openedAt) return hit.pfad;
+  // the occupancy the lookup is for, held before its awaits: a slot taken anew meanwhile must not get this path under its own openedAt
+  const openedAt = s.openedAt;
+  let pfad: string | null = null;
+  if (s.cwd && !s.worktree) {
+    try {
+      const { spawnPick, cwd, spawnRolle, eigen } = await startLageVon(s);
+      if (harnessFamilie(spawnPick.harness) === "claude") pfad = (await notizbuchFuerStart(cwd, spawnRolle, s.agentMd?.profil || null, eigen, s.notizbuchWahl)).pfad;
+    } catch (e) { logError("verlauf:notizbuch", e); }
+  }
+  if (s.openedAt !== openedAt) return null; // asked again, for the occupancy now there
+  notizbuchPfade.set(s.id, { openedAt, pfad });
+  return pfad;
+}
+// DER ABGLEICH DER NOTIZBÜCHER (server/aenderungen.ts#notizbuchAbgleich): im Git-Takt und vor jeder Ansicht. Eine Notiz gehört dem Sitz, dessen Notizbuch es
+// ist; teilen sich mehrere lebende Sitze eins (das geteilte Projekt-Gedächtnis), nennt die Zeile sie alle
+let notizbuchAbgleichLaeuft: Promise<void> | null = null;
+function notizbuecherAbgleichen(): Promise<void> {
+  notizbuchAbgleichLaeuft ??= (async () => {
+    const je = new Map<string, Slot[]>();
+    for (const x of slots) {
+      if (!x.cwd) continue;
+      const pfad = await notizbuchPfadVon(x);
+      if (pfad) je.set(pfad, [...(je.get(pfad) ?? []), x]);
+    }
+    for (const [pfad, wer] of je) notizbuchAbgleich(STATE_DIR, pfad, notizSchreiber(wer));
+  })().catch((e: unknown) => logError("verlauf:abgleich", e)).finally(() => { notizbuchAbgleichLaeuft = null; });
+  return notizbuchAbgleichLaeuft;
+}
+// WER EINE NOTIZ SCHRIEB, nach der Zeit ihrer Datei: der lebende Sitz, wenn sie in seine Belegung fällt; sonst eine frühere, die Fleet nicht mehr
+// fragen kann (eine Notiz kurz vor dem Ende fängt notizbuchVorDemEnde, solange die Belegung noch steht)
+const notizSchreiber = (wer: readonly Slot[]) => (mtimeMs: number): Wer => {
+  const drin = wer.filter((x) => x.openedAt > 0 && mtimeMs >= x.openedAt);
+  if (drin.length === 1) return werVomSitz(drin[0]!);
+  if (drin.length > 1) return { text: `${drin.map((x) => `Slot ${x.id}`).join(" or ")} (shared notebook)`, slot: null, openedAt: null };
+  return { text: `${wer.map((x) => `Slot ${x.id}`).join(" or ")}, an earlier occupancy (written before the seat now there opened)`,
+    slot: wer.length === 1 ? wer[0]!.id : null, openedAt: null };
+};
+// VOR DEM ENDE EINER BELEGUNG (teardownSlotOccupant, die Nachfolge): ihr Notizbuch noch einmal abgleichen, solange sie es hält — sonst schriebe
+// der nächste Blick, was sie zuletzt notierte, der Nachfolgerin zu. Synchron mit dem gemerkten Pfad; ohne ihn tut es die Nachfolge-Tür (await).
+function notizbuchVorDemEnde(s: Slot): void {
+  const hit = notizbuchPfade.get(s.id);
+  if (!hit?.pfad || hit.openedAt !== s.openedAt || s.openedAt === 0) return;
+  try { notizbuchAbgleich(STATE_DIR, hit.pfad, notizSchreiber([s])); } catch (e) { logError("verlauf:vor-dem-ende", e); }
+}
+// WAS EIN SETUP LIEST, als Dinge des Verlaufs: die eigenen Packs, die sein Start trägt oder die es seiner Nachfolgerin gab, seine gebildete Rolle,
+// sein Setup, sein Notizbuch und der gespeicherte Agent, aus dem er kam
+async function verlaufDingeVon(s: Slot): Promise<DingWahl[]> {
+  const eigene = new Set(liesEigenePacks(STATE_DIR).map((p) => p.id));
+  const traegt = await startDesSitzes(s).then((x) => x.traegt, () => new Set<string>());
+  const gesetzt = [...(s.selbst?.jetzt.packs ?? []), ...(s.selbst?.naechster?.packs ?? [])];
+  const packs = [...new Set([...traegt, ...gesetzt])].filter((id) => eigene.has(id));
+  const pfad = await notizbuchPfadVon(s);
+  return [...packs.map((ding) => ({ art: "pack" as const, ding })), ...(s.rolleStein ? [{ art: "rolle" as const, ding: s.rolleStein.id }] : []),
+    { art: "setup", ding: setupDing(s) }, ...(pfad ? [{ art: "notiz" as const, ding: pfad, unter: true as const }] : []),
+    ...(s.agent ? [{ art: "agent" as const, ding: s.agent.id }] : [])];
+}
+// WER DEN VERLAUF EINES DINGS LIEST (server/datengrenze.ts, Tür 18): genau, wer das Ding jetzt lesen dürfte — die Zeilen (wer, warum, wann) so gut wie ihre Texte.
+// Ein Pack, der persönlich ist oder es war, nach der Regel der Ausleih-Tür (persoenlicheAusleiheFehltFuerSitz: nie ein Sitz, der nicht Anthropic ist,
+// sonst wo sein Start ihn trägt oder seine Linie ihn schrieb); eine Rolle mit setup.export (wie ihre Datei), wer sie trägt oder ihre Bildnerin; ein
+// gespeicherter Agent mit setup.save oder der Sitz, der aus ihm kam; ein Setup nur seine Linie; eine Notiz nur der Sitz, dessen Notizbuch es ist.
+async function verlaufVerwehrt(s: Slot, art: AenderungArt, ding: string, warPersoenlich: boolean): Promise<{ refusal: string; error: string } | null> {
+  const wirksam = () => wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s));
+  if (art === "pack") {
+    // der Platz der Person nach seiner eigenen Regel, wie an der Ausleih-Tür (contextBorrowRoute): ihren Text liest nur ein Start, der ihn trägt;
+    // jeder andere Sitz bekommt dort den neutralen Text des Registers, und so auch keine Zeile und keinen Text ihres Verlaufs
+    if (ding === PLATZ_DER_PERSON_ID) {
+      if (!istAnthropic(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
+      return (await startDesSitzes(s)).platz ? null
+        : { refusal: "not-the-persons-place", error: "the history of the person's own place is read only by a seat whose start carries the person's text, as the borrow door serves it" };
+    }
+    const jetzt = liesEigenePacks(STATE_DIR).find((p) => p.id === ding);
+    if (!warPersoenlich && jetzt?.personal !== true) return null;
+    if (!istAnthropic(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
+    return await persoenlicheAusleiheFehltFuerSitz(s, ding);
+  }
+  if (art === "notiz") {
+    const pfad = await notizbuchPfadVon(s);
+    return pfad && ding.startsWith(`${pfad}/`) ? null : { refusal: "not-your-notebook", error: "this note is in another seat's notebook" };
+  }
+  if (art === "setup") return ding === setupDing(s) ? null : { refusal: "not-your-setup", error: "this is the setup of another seat's line" };
+  if (art === "rolle") {
+    const g = liesGebildete(STATE_DIR).find((x) => x.id === ding);
+    const bildnerin = !!g && (g.linie && s.linie ? g.linie === s.linie : g.slot === s.id && g.cwd === s.cwd);
+    return s.rolleStein?.id === ding || bildnerin || wirksam().has("setup.export") ? null
+      : { refusal: "missing-right", error: "the history of a role is read by its former, a seat in it, or with setup.export (as its file)" };
+  }
+  return s.agent?.id === ding || wirksam().has("setup.save") ? null
+    : { refusal: "missing-right", error: "the history of a saved agent is read by a seat from it or with setup.save" };
+}
+const verlaufZeile = (r: Aenderung) => zeileFuerAnsicht(r, tildePfad);
+// DIE TÜREN DES VERLAUFS (docs/self-api.md, „History“): GET /api/self/verlauf (was das eigene Setup liest, oder ?art=&ding= ein Ding),
+// GET /api/self/verlauf/<id> (eine Zeile mit ihren Texten), POST /api/self/verlauf/<id>/zurueck { why? } (den Text davor zurückbringen:
+// durch dieselbe Tür, die ihn schrieb, mit ihrem Recht und ihren Prüfungen)
+async function selfVerlaufTuer(s: Slot & { cwd: string }, openedAt: number, req: Request, url: URL, id: string | null, zurueck: boolean): Promise<Response> {
+  await notizbuecherAbgleichen();
+  if (id === null) {
+    const art = url.searchParams.get("art"), ding = url.searchParams.get("ding");
+    if ((art === null) !== (ding === null)) return json({ error: "art and ding go together: ?art=pack&ding=<id> (pack, notiz, rolle, setup, agent)" }, 400);
+    if (art !== null && !AENDERUNG_ARTEN.includes(art as AenderungArt)) return json({ error: `art is one of ${AENDERUNG_ARTEN.join(", ")}` }, 400);
+    const wahl: DingWahl[] = art !== null && ding !== null ? [{ art: art as AenderungArt, ding: art === "notiz" ? expandCwd(ding) : ding }] : await verlaufDingeVon(s);
+    // je Ding einmal gefragt, ob dieser Sitz es lesen darf: eine Wahl von Hand, die er nicht darf, ist eine Absage; in der eigenen Sicht fällt sie still weg
+    const zeilen = liesAenderungen(STATE_DIR, wahl), urteil = new Map<string, Promise<{ refusal: string; error: string } | null>>();
+    const darf = (r: Aenderung) => { const k = `${r.art}\0${r.ding}`; if (!urteil.has(k)) urteil.set(k, verlaufVerwehrt(s, r.art, r.ding, zeilen.some((x) => x.art === r.art && x.ding === r.ding && x.personal))); return urteil.get(k)!; };
+    if (art !== null) {
+      const nein = await verlaufVerwehrt(s, wahl[0]!.art, wahl[0]!.ding, zeilen.some((x) => x.personal));
+      if (nein) return json(nein, 409);
+    }
+    const lesbar: Aenderung[] = [];
+    for (const r of zeilen) if (!await darf(r)) lesbar.push(r);
+    return json({ changes: lesbar.map(verlaufZeile), things: wahl.map((w) => ({ art: w.art, ding: w.art === "notiz" ? tildePfad(w.ding) : w.ding })),
+      next: "GET /api/self/verlauf/<id> shows a change's texts; POST /api/self/verlauf/<id>/zurueck { why } brings back the text before it" });
+  }
+  const r = aenderungVon(STATE_DIR, id);
+  if (!r) return json({ error: `no change ${id} (GET /api/self/verlauf lists them)` }, 404);
+  const verwehrt = await verlaufVerwehrt(s, r.art, r.ding, alleAenderungen(STATE_DIR).some((x) => x.art === r.art && x.ding === r.ding && x.personal));
+  if (verwehrt) return json(verwehrt, 409);
+  if (!zurueck) return json({ change: verlaufZeile(r), before: textVon(STATE_DIR, r.vorher), after: textVon(STATE_DIR, r.nachher) });
+  const body = await readJson(req);
+  const wy = whyDerTuer(body?.why);
+  if (!wy.ok) return json({ error: wy.error }, 400);
+  if (r.vorher === null) return json({ error: `this change created the ${r.art} — there is no earlier text to bring back` }, 409);
+  const vorher = textVon(STATE_DIR, r.vorher);
+  if (vorher === null) return json({ error: "the text before this change is not kept here" }, 409);
+  if (r.art === "pack") {
+    const noRight = verlangeRecht(s, "text.pack", `POST /api/self/verlauf/${id}/zurueck`, "write a context pack another seat can read");
+    if (noRight) return noRight;
+    const p = packAusText(vorher);
+    if (!p) return json({ error: "the text before this change is no pack" }, 409);
+    return await selfPackSchreiben(s, openedAt, { id: r.ding, useWhen: p.useWhen, text: p.text, why: wy.why, restores: r.id });
+  }
+  if (r.art === "rolle") {
+    const noRight = verlangeRecht(s, "role.form", `POST /api/self/verlauf/${id}/zurueck`);
+    if (noRight) return noRight;
+    return await selfRolleBilden(s, openedAt, { ...rolleBodyAusText(vorher), why: wy.why, restores: r.id });
+  }
+  if (r.art === "setup") {
+    const noRight = verlangeRecht(s, "text.handover", `POST /api/self/verlauf/${id}/zurueck`, "set the purpose and packs its successor starts with");
+    if (noRight) return noRight;
+    return await selfEinrichtenTuer(s, openedAt, "POST", { ...bodyAusText(vorher), why: wy.why, restores: r.id });
+  }
+  if (r.art === "notiz") {
+    if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
+    const pfad = (await notizbuchPfadVon(s))!;
+    const z = notizZurueck(STATE_DIR, pfad, r, werVomSitz(s), wy.why);
+    return "error" in z ? json({ error: z.error }, 409) : json({ ok: true, change: z.id, note: tildePfad(r.ding) });
+  }
+  return json({ error: "a saved agent is brought back by the owner: POST /api/verlauf/<id>/zurueck at the owner's door" }, 409);
+}
+// DER VERLAUF AM OWNER-TOR: dieselbe Ansicht für jedes Ding (?art=&ding=), für alles, was ein Sitz liest (?slot=N), oder alles; eine Zeile mit ihren Texten;
+// und einen gespeicherten Agenten zurückbringen, den nur diese Tür schreibt (PUT /api/agenten/<id>)
+async function ownerVerlaufTuer(req: Request, url: URL, id: string | null, zurueck: boolean): Promise<Response> {
+  await notizbuecherAbgleichen();
+  if (id === null) {
+    if (req.method !== "GET") return json({ error: "GET" }, 405);
+    const art = url.searchParams.get("art"), ding = url.searchParams.get("ding"), slot = url.searchParams.get("slot");
+    if (art !== null && !AENDERUNG_ARTEN.includes(art as AenderungArt)) return json({ error: `art is one of ${AENDERUNG_ARTEN.join(", ")}` }, 400);
+    const sitz = slot !== null ? slots[Number(slot) - 1] : undefined;
+    if (slot !== null && !sitz?.cwd) return json({ error: `slot ${slot} holds no seat` }, 404);
+    const wahl: DingWahl[] | null = sitz ? await verlaufDingeVon(sitz) : art !== null && ding !== null ? [{ art: art as AenderungArt, ding: art === "notiz" ? expandCwd(ding) : ding }] : null;
+    return json({ changes: liesAenderungen(STATE_DIR, wahl).map(verlaufZeile), ...(wahl ? { things: wahl.map((w) => ({ art: w.art, ding: w.art === "notiz" ? tildePfad(w.ding) : w.ding })) } : {}) });
+  }
+  const r = aenderungVon(STATE_DIR, id);
+  if (!r) return json({ error: `no change ${id}` }, 404);
+  if (!zurueck) return json({ change: verlaufZeile(r), before: textVon(STATE_DIR, r.vorher), after: textVon(STATE_DIR, r.nachher) });
+  if (r.art !== "agent") return json({ error: `a ${r.art} is brought back by a seat that may write it: POST /api/self/verlauf/${id}/zurueck` }, 409);
+  const body = await readJson(req);
+  const alt = bodyAusText(textVon(STATE_DIR, r.vorher));
+  if (!alt) return json({ error: "this change created the agent — there is no earlier text to bring back" }, 409);
+  if (!liesAgenten(STATE_DIR).some((a) => a.id === r.ding)) return json({ error: `agent „${r.ding}“ is no longer saved — save it anew` }, 409);
+  const ziel = new URL(`${AGENTEN_ROUTE}/${encodeURIComponent(r.ding)}`, url);
+  return await agentenRoute(new Request(ziel, { method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: alt.name, wahlen: alt.wahlen, agentMd: alt.agentMd, why: body?.why ?? null, restores: r.id }) }), ziel, agentenServer);
+}
+// A SEAT WRITES A PACK OF ITS OWN (the door POST /api/self/packs, and bringing back an earlier text, POST /api/self/verlauf/<id>/zurueck): the same
+// checks either way, and every write is a row in the one history (server/aenderungen.ts) with who, when and the writer's why
+async function selfPackSchreiben(s: Slot, openedAt: number, body: Record<string, unknown> | null): Promise<Response> {
+  const { why, restores, ...rest } = body ?? {};
+  const wy = whyDerTuer(why);
+  if (!wy.ok) return json({ error: wy.error }, 400);
+  // WER ES ÜBERSCHREIBEN DARF (server/pack-herkunft.ts): die eigene Linie und der eigene gespeicherte Agent; ein Sitz der Person auch die Packs ihrer anderen Sitze (quer: der
+  // alte Text bleibt, die Leser sehen „changed by“); ein Kindsitz und ein Sitz aus einer fremden Datei nur ihre eigenen; den Platz der Person (working-with-the-owner) schreiben sie nie
+  const fremdArt = s.openedBy ? "kind" as const : await sitzIstFremd(s) ? "datei" as const : false as const;
+  const lage = { slot: s.id, linie: s.linie, agent: s.agent?.id ?? null, fremd: fremdArt !== false };
+  const pk = eigenerPackDerTuer(body === null ? null : rest, registerIds(), positionRole(s) === "orchestrator", fremdArt);
+  if (!pk.ok) return json({ error: pk.error }, pk.status ?? 400);
+  const alt = liesEigenePacks(STATE_DIR).find((x) => x.id === pk.pack.id) ?? null;
+  const darf = darfUeberschreiben(alt, lage, (linie) => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null);
+  if (!darf.ok) return json({ error: darf.error, ...(darf.anSlot !== null ? { an: { kind: "session", slot: darf.anSlot } } : {}) }, 409);
+  if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
+  const zurueck = pruefeRestores(STATE_DIR, restores, "pack", pk.pack.id, packText(pk.pack.useWhen, pk.pack.text));
+  if (!zurueck.ok) return json({ error: zurueck.error }, 409);
+  const { pack, ersetzt, zurueckDaheim, aenderung } = schreibEigenenPack(STATE_DIR, pk.pack, `Slot ${s.id}`, Date.now(),
+    { herkunft: herkunftDesSchreibenden(lage), ...(darf.quer && alt ? { quer: { slot: s.id } } : {}), wer: werVomSitz(s), why: wy.why,
+      ...(zurueck.restores ? { restores: zurueck.restores } : {}) });
+  // both notes reach the writer (D1b): one text, not two keys of which the later spread would swallow the earlier
+  const hinweise = [
+    ...(pack.personal === true && pk.pack.personal !== true && !zurueckDaheim ? ["this pack stays at home: it was marked personal (or written before packs could travel), and only the person frees it, in the share preview"] : []),
+    ...(zurueckDaheim ? ["this pack had been freed by the person for the text they saw; you wrote another text, so it is back at home and the person frees it again, in one step, in the share preview"] : []),
+    ...(darf.quer && alt ? ["this pack was written by another seat: its old text is kept, and the seats that read it see „changed by“ in their start brief"] : []),
+  ];
+  return json({ ok: true, pack: { id: pack.id, useWhen: pack.useWhen, titel: pack.titel, bytes: pack.bytes, pfad: tildePfad(pack.pfad), personal: pack.personal === true },
+    ersetzt, ...(hinweise.length ? { hinweis: hinweise.join("; ") } : {}), ...(darf.quer && alt ? { geaendertVon: `Slot ${s.id}` } : {}),
+    ...(aenderung ? { change: aenderung.id, ...(aenderung.why === null ? { why: "none given — POST it with \"why\": one sentence, so whoever reads the history knows" } : {}) } : {}),
+    naechster: "POST /api/self/einrichten { packs: [...] } gibt ihn deiner Nachfolgerin; im Startfenster ist er ein Stein" });
+}
+// WHAT A SEAT GIVES ITS SUCCESSOR ON TOP (POST /api/self/einrichten, and bringing back an earlier setup through POST /api/self/verlauf/<id>/zurueck):
+// one function, so both pass the same checks, and every change is a row in the one history (server/aenderungen.ts)
+async function selfEinrichtenTuer(s: Slot & { cwd: string }, openedAt: number, method: string, roh: Record<string, unknown> | null): Promise<Response> {
+  const leer: SelbstStart = { packs: [], zweck: null, ohne: [] };
+  // the subagents a start without its own list gets: Fleet's, where a Claude seat's library is on (server/unteragenten.ts)
+  const standard = await unteragentenStandardVon(s);
+  const ansicht = (x: SlotSelbst | null) => ({ jetzt: { purpose: (x?.jetzt ?? leer).zweck, packs: (x?.jetzt ?? leer).packs, ohne: (x?.jetzt ?? leer).ohne, subagents: (x?.jetzt ?? leer).unteragenten ?? standard },
+    naechster: { purpose: (x?.naechster ?? x?.jetzt ?? leer).zweck, packs: (x?.naechster ?? x?.jetzt ?? leer).packs, ohne: (x?.naechster ?? x?.jetzt ?? leer).ohne, subagents: (x?.naechster ?? x?.jetzt ?? leer).unteragenten ?? standard },
+    zeilen: einrichtenZeilen(x?.jetzt ?? leer, x?.naechster ?? x?.jetzt ?? leer, standard), gilt: "bei deiner Übergabe (POST /api/self/succeed); ein Neustart behält deinen Start" });
+  // a standing role (Orchestratorin, steward, MAIN) reads what its start holds, and is offered nothing to pass on: its POST is refused below
+  if (method === "GET" && !s.worktree && !isSeat(s)) return json(ansicht(s.selbst));
+  // DAS GLEICHE TOR FÜR BEIDE WEGE (D6, fix-1): der GET der Ausleihen steht hinter derselben Schwelle wie der POST —
+  // was keine Nachfolgerin bekommen darf, wird ihr auch nicht angeboten
+  const noRight = verlangeRecht(s, "text.handover", "POST /api/self/einrichten", "set the purpose and packs its successor starts with");
+  if (noRight) return noRight;
+  if (s.worktree) return json({ error: "a lane is set up by its card — einrichten is for a seat of its own" }, 409);
+  if (!isSeat(s)) return json({ error: "a seat with a standing role (MAIN, Orchestratorin, steward) gets its start from that role — einrichten is for a seat without one" }, 409);
+  if (method === "GET") {
+    // WAS DIESE BELEGUNG AUSGELIEHEN HAT (Auftrag 5, T6): das Protokoll context-borrows.jsonl, nur zugestellte Zeilen dieser Belegung;
+    // was schon für die Nachfolgerin gesetzt ist, wird nicht erneut angeboten. Übernehmen tut es der POST, wie jeden anderen Pack.
+    const zeilen = (await readLedger<Record<string, unknown>>(CONTEXT_BORROW_FILE)).rows
+      .filter((row) => row.slot === s.id && row.openedAt === s.openedAt && row.status === 200
+        && typeof row.borrowedAt === "number" && typeof row.id === "string")
+      .sort((a, b) => Number(b.borrowedAt) - Number(a.borrowedAt));
+    const gesetzt = new Set((s.selbst?.naechster ?? s.selbst?.jetzt ?? leer).packs);
+    const geliehen = [...new Set(zeilen.map((row) => row.id as string))].filter((id) => !gesetzt.has(id));
+    // ...und nur, was der POST nähme (fix-4): ein persönlicher Pack nach derselben Antwort, was der Start dieses Sitzes trägt
+    const wissen = geliehen.length ? await seatKnowledgeFor(s.cwd, s.harness).then((k) => k.knowledge, () => null) : null;
+    const start = wissen ? await startDesSitzes(s).catch(() => null) : null;
+    const ausleihen: string[] = [];
+    for (const id of geliehen) if (wissen && start && !await weitergabeFehlt(s, id, wissen, start)) ausleihen.push(id);
+    return json({ ...ansicht(s.selbst), ausleihen, ...(ausleihen.length
+      ? { nimmtMit: "POST /api/self/einrichten { packs: [...] } gibt einen davon deiner Nachfolgerin, wie jeden anderen Pack" } : {}) });
+  }
+  // was die Öffnerin beim Start ausdrücklich nannte (Slot.bibliothek als Liste), bleibt: ohne nimmt nur heraus, was der Sitz ohne eigenen Namen bekam
+  const { why, restores, ...rest } = roh ?? {};
+  const wy = whyDerTuer(why);
+  if (!wy.ok) return json({ error: wy.error }, 400);
+  const er = einrichtenDerTuer(roh === null ? null : rest, s.selbst, Array.isArray(s.bibliothek) ? s.bibliothek : []);
+  if (!er.ok) return json({ error: er.error }, er.status ?? 400);
+  // each subagent a role this seat may open (unteragentenDerTuer), and a role it doesn't have yet only with the right that names one at
+  // seats/open: the same seat can't name more for its successor than for a child
+  const ua = unteragentenDerTuer({ subagents: er.naechster.unteragenten ?? null });
+  if (!ua.ok) return json({ error: ua.error }, ua.status);
+  const hat = new Set(s.selbst?.jetzt.unteragenten ?? standard), dazuRollen = (er.naechster.unteragenten ?? []).filter((id) => !hat.has(id));
+  if (dazuRollen.length) {
+    const ohneRecht = verlangeRecht(s, "seat.open", "POST /api/self/einrichten", `name ${dazuRollen.join(", ")} as subagents it doesn't have`);
+    if (ohneRecht) return ohneRecht;
+  }
+  // each pack one this seat can get: from Fleet's register for its folder, or one of its own (packAuswahlFehlt); ohne nur, was der Start wirklich trägt
+  if (er.naechster.packs.length || er.naechster.ohne.length) {
+    try {
+      const wissen = (await seatKnowledgeFor(s.cwd, s.harness)).knowledge;
+      const fehlt = packAuswahlFehlt(er.naechster.packs, wissen);
+      if (fehlt.length) return json({ error: `no pack ${fehlt.join(", ")} for a seat in this folder — write one with POST /api/self/packs` }, 400);
+      // D1 (fix-1, Karte 97d2f92e; fix-4): ein persönlicher Pack fährt nur, wenn der Sitz ihn selbst ausleihen darf — dieselbe Regel wie an der Ausleih-Tür,
+      // aus derselben Antwort, was sein Start trägt (startDesSitzes)
+      const start = await startDesSitzes(s);
+      for (const id of er.naechster.packs) {
+        const keine = await weitergabeFehlt(s, id, wissen, start);
+        if (keine) return json({ refusal: keine.refusal, error: keine.error }, 409);
+      }
+      // D3 (fix-1; fix-4): ohne nimmt nur, was der Start WIRKLICH von selbst trägt — seine Wahl (Liste, aus, eigenes Setup) und sein Harness zählen
+      if (er.naechster.ohne.length) {
+        const ungetragen = er.naechster.ohne.filter((id) => !start.vonSelbst.has(id));
+        if (ungetragen.length) return json({ refusal: "ohne-not-carried",
+          error: `ohne: pack ${ungetragen.join(", ")} is not in your start — ohne takes out a pack you carry by default` }, 409);
+      }
+    } catch (e) {
+      return json({ error: `Fleet's library could not be read (${e instanceof Error ? e.message : String(e)})` }, 409);
+    }
+  }
+  if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
+  // DER VERLAUF (server/aenderungen.ts): der Start, den die Nachfolgerin bisher bekäme, und der neue; ein Zurückbringen nennt seine Zeile
+  const setupVorher = setupText(s.selbst ? s.selbst.naechster ?? s.selbst.jetzt : leer);
+  const zurueck = pruefeRestores(STATE_DIR, restores, "setup", setupDing(s), setupText(er.naechster));
+  if (!zurueck.ok) return json({ error: zurueck.error }, 409);
+  const merkeSetup = () => merkeAenderung(STATE_DIR, { art: "setup", ding: setupDing(s), name: `the setup of slot ${s.id}`, wer: werVomSitz(s), why: wy.why,
+    vorher: setupVorher, nachher: setupText(er.naechster), personal: false,
+    ...(zurueck.restores ? { restores: zurueck.restores } : {}) });
+  // NOW (server/einrichten-jetzt.ts): the new start holds for this occupancy after a restart in the same conversation, which Fleet makes
+  // when the running turn ends. Claude Code alone renders a resumed prompt fresh (--system-prompt-snapshot off).
+  if (er.jetzt) {
+    if (harnessOf(s.harness).id !== "claude" || !IS_CLAUDE)
+      return json({ error: "wann jetzt needs Claude Code, which can read a new start block in the same conversation — on this harness it holds from your succession (leave wann out)" }, 409);
+    // against the start the conversation reads: a restart still pending means it reads the start before that door (D2)
+    const ausstehend = jetztAusstehend(s);
+    const zeilen = einrichtenZeilen(laufenderStart(s.selbst, ausstehend), er.naechster, standard);
+    if (!zeilen.length && !ausstehend) return json({ ok: true, ...ansicht(s.selbst), gilt: "now: nothing differs from the start this conversation reads — no restart" });
+    s.selbst = mitJetzt(s.selbst, er.naechster, Date.now(), ausstehend);
+    await saveStateNow();
+    merkeSetup();
+    void einrichtenJetztNachDerRunde(s, openedAt, s.selbst.frisch!, zeilen);
+    return json({ ok: true, ...ansicht(s.selbst), zeilen, gilt: JETZT_GILT });
+  }
+  s.selbst = mitNaechstem(s.selbst, er.naechster);
+  await saveStateNow();
+  const aenderung = merkeSetup();
+  return json({ ok: true, ...ansicht(s.selbst), ...(aenderung ? { change: aenderung.id } : {}) });
+}
 // DIE TÜREN DES SITZES AUF SITZE UND ROLLEN, hinter verlangeRecht (seat.open, role.form, setup.export): Öffnen im Ordner, eine Rolle bilden, die gebildeten
 // Rollen lesen, eine als Setup-Datei exportieren (dieselbe Datei, die setupAusAgent schreibt: setupAusRolle)
 async function selfRollenTuer(s: Slot, openedAt: number, req: Request, rolleId: string | undefined): Promise<Response> {
@@ -9965,13 +10280,21 @@ async function selfRollenTuer(s: Slot, openedAt: number, req: Request, rolleId: 
     return stein ? json(setupAusRolle(stein)) : json({ error: `no role „${rolleId}“ formed here (GET /api/self/roles)` }, 404);
   }
   if (req.method === "GET") return json({ roles: [...regalRollen(), ...gebildeteAntworten(STATE_DIR)] });
-  const body = await readJson(req);
+  return await selfRolleBilden(s, openedAt, await readJson(req));
+}
+// EINE ROLLE BILDEN (POST /api/self/roles, und eine frühere Fassung zurückbringen über POST /api/self/verlauf/<id>/zurueck): dieselben Prüfungen —
+// nur ihre Bildnerin bildet sie neu, nie weiter als ihre Rechte —, und jede Fassung ist eine Zeile im einen Verlauf (server/aenderungen.ts)
+async function selfRolleBilden(s: Slot, openedAt: number, roh: Record<string, unknown> | null): Promise<Response> {
+  const { why, restores, ...body } = roh ?? {};
+  const wy = whyDerTuer(why);
+  if (!wy.ok) return json({ error: wy.error }, 400);
   if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
   const bibliothek = (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge;
-  const gebildet = rolleFormen(body, wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)), STATE_DIR, roleLabelOf, { text: `the session in slot ${s.id}`, slot: s.id, cwd: s.cwd!, linie: s.linie }, bibliothek);
+  const gebildet = rolleFormen(roh === null ? null : body, wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)), STATE_DIR, roleLabelOf,
+    { text: `the session in slot ${s.id}`, slot: s.id, cwd: s.cwd!, linie: s.linie }, bibliothek, Date.now(), { wer: werVomSitz(s), why: wy.why, restores });
   if (gebildet.ok) unteragentNeuGebildet(gebildet.rolle.id);
-  return gebildet.ok ? json({ ok: true, role: gebildet.rolle }, 201)
-    : json({ error: gebildet.error, ...(gebildet.missingRight ? { missingRight: gebildet.missingRight, door: `POST ${pfad}` } : {}) }, gebildet.status);
+  return gebildet.ok ? json({ ok: true, role: gebildet.rolle, ...(gebildet.change ? { change: gebildet.change } : {}) }, 201)
+    : json({ error: gebildet.error, ...(gebildet.missingRight ? { missingRight: gebildet.missingRight, door: "POST /api/self/roles" } : {}) }, gebildet.status);
 }
 // WEG A′ (server/unteragenten.ts): eine Rolle wurde neu gebildet — jede laufende Belegung, die sie als Subagent trägt, bekommt ihren Skill neu, und ihr
 // nächster Subagent liest den neuen Text. Die Agent-Datei bleibt (Claude Code liest sie in einem --add-dir nur beim Start); ein Fehler kostet nur diesen Sitz.
@@ -12942,6 +13265,7 @@ async function teardownSlotOccupant(s: Slot, streamOccupant: SlotStreamOccupant,
   // ...and its start row learns when and how it ended, so its free place can name it (server/zuletzt-am-platz.ts); awaited at the end like the run
   const zuletztEnde = merkeNachtrag(s.id, s.openedAt, { ende: { at: Date.now(), why, label: s.label, sessionId: s.sessionId,
     permissionMode: s.permissionMode } }, STATE_DIR).then(zuletztNeuLesen, () => {});
+  notizbuchVorDemEnde(s);
   s.label = null;
   s.openedAt = 0;
   s.successionRetirement = null;
@@ -16887,6 +17211,15 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
     return json({ error: "succession already started for this session" }, 409);
   successionInflight.add(identity);
   try {
+    // what this occupancy noted last belongs to it, not to its successor (server/aenderungen.ts): its notebook is caught while it still holds it,
+    // after the identity is captured; a slot taken anew during the path lookup is not this occupancy, and its notebook is not caught here.
+    // The path lookup reads git (startLageVon): it runs beside the preflight and is awaited only right before the kill, never in front of the
+    // brief's mail mark (Richtung Schritt 2: a mail typed after the brief was read is the successor's, uebergabe-brief.test.ts)
+    const notizbuchBereit = notizbuchPfadVon(s);
+    const notizbuchFangen = async (): Promise<void> => {
+      await notizbuchBereit;
+      if (s.openedAt === predecessorIdentity.openedAt && s.selfToken === identity) notizbuchVorDemEnde(s);
+    };
     // THE PERSON'S NEXT WORD COMES FIRST (Richtung Schritt 2): a prompt that waits in Claude Code's own queue (typed by the person while this turn
     // ran, or a delivery typed into it) would end with this pane, and no successor reads it. The seat answers it first and calls again.
     // Asked here and once more right before the kill (pruef-2 F2: a word queued 33 ms after the call ended with the pane), as the owner door asks.
@@ -17027,13 +17360,13 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
       if (checkpoint) return json({ error: checkpoint }, 409);
       // ...and asks Claude Code's queue once more right before the kill, as the generic rail below does (Prüfer pruef-2, Kurzblick F2)
       return await succeedProgramMain(bound[0]!, s, label, carry, spawn, predecessorIdentity, bound.slice(1), null,
-        async () => { await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); });
+        async () => { await notizbuchFangen(); await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); });
     }
     return await succeedGeneric(s, { label, carry, channel: lineChannel, spawn, predecessorIdentity,
       appendix: standing ? (_room, de) => selfStandingNote(standing.at, de) : null,
       // the mail reference is the LIVE standing handover even when the body names its own channel: the words win for the channel, not for the time
       standingAt: bound.length === 0 ? liveStandingHandover(s)?.at ?? null : null, mailWindowToo: standing === null,
-      beforeKill: async () => { await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); } });
+      beforeKill: async () => { await notizbuchFangen(); await waitForKeepCacheTestLatch(`kill:${s.id}`); return await wortWartet(); } });
   } finally {
     successionInflight.delete(identity);
   }
@@ -52316,6 +52649,9 @@ setInterval(() => void tickParkedSends().catch((e: unknown) => logError("tickPar
 // …and the one owner-inbox row for a composer that keeps every delivery waiting (PARKED_HINT_MS)
 setInterval(() => void tickParkedHints().catch((e: unknown) => logError("tickParkedHints", e)), AUTOS_TICK_MS);
 setInterval(() => void tickGit().catch((e: unknown) => logError("tickGit", e)), GIT_TICK_MS);
+// Claude Code schreibt Notizen ohne Fleets Tür: im Git-Takt gleicht Fleet die Notizbücher der lebenden Sitze mit dem Verlauf ab (server/aenderungen.ts)
+setInterval(() => void notizbuecherAbgleichen(), GIT_TICK_MS);
+void notizbuecherAbgleichen();
 // the owner inbox must not keep a debt nobody can pay — the read and the resend door settle too
 setInterval(() => { if (settleSuccessionDebts()) saveState(); }, GIT_TICK_MS);
 void tickGit().catch((e: unknown) => logError("tickGit", e)); // warm the badge cache so the first paint isn't blank
@@ -56626,27 +56962,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       const noRight = verlangeRecht(s, "text.pack", "POST /api/self/packs", "write a context pack another seat can read");
       if (noRight) return noRight;
-      // WER ES ÜBERSCHREIBEN DARF (server/pack-herkunft.ts): die eigene Linie und der eigene gespeicherte Agent; ein Sitz der Person auch die Packs ihrer anderen Sitze (quer: der
-      // alte Text bleibt, die Leser sehen „changed by“); ein Kindsitz und ein Sitz aus einer fremden Datei nur ihre eigenen; den Platz der Person (working-with-the-owner) schreiben sie nie
-      const fremdArt = s.openedBy ? "kind" as const : await sitzIstFremd(s) ? "datei" as const : false as const;
-      const lage = { slot: s.id, linie: s.linie, agent: s.agent?.id ?? null, fremd: fremdArt !== false };
-      const pk = eigenerPackDerTuer(await readJson(req), registerIds(), positionRole(s) === "orchestrator", fremdArt);
-      if (!pk.ok) return json({ error: pk.error }, pk.status ?? 400);
-      const alt = liesEigenePacks(STATE_DIR).find((x) => x.id === pk.pack.id) ?? null;
-      const darf = darfUeberschreiben(alt, lage, (linie) => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null);
-      if (!darf.ok) return json({ error: darf.error, ...(darf.anSlot !== null ? { an: { kind: "session", slot: darf.anSlot } } : {}) }, 409);
-      if (s.openedAt !== p.openedAt) return json({ error: "this slot has another occupant now" }, 409);
-      const { pack, ersetzt, zurueckDaheim } = schreibEigenenPack(STATE_DIR, pk.pack, `Slot ${s.id}`, Date.now(),
-        { herkunft: herkunftDesSchreibenden(lage), ...(darf.quer && alt ? { quer: { slot: s.id } } : {}) });
-      // both notes reach the writer (D1b): one text, not two keys of which the later spread would swallow the earlier
-      const hinweise = [
-        ...(pack.personal === true && pk.pack.personal !== true && !zurueckDaheim ? ["this pack stays at home: it was marked personal (or written before packs could travel), and only the person frees it, in the share preview"] : []),
-        ...(zurueckDaheim ? ["this pack had been freed by the person for the text they saw; you wrote another text, so it is back at home and the person frees it again, in one step, in the share preview"] : []),
-        ...(darf.quer && alt ? ["this pack was written by another seat: its old text is kept, and the seats that read it see „changed by“ in their start brief"] : []),
-      ];
-      return json({ ok: true, pack: { id: pack.id, useWhen: pack.useWhen, titel: pack.titel, bytes: pack.bytes, pfad: tildePfad(pack.pfad), personal: pack.personal === true },
-        ersetzt, ...(hinweise.length ? { hinweis: hinweise.join("; ") } : {}), ...(darf.quer && alt ? { geaendertVon: `Slot ${s.id}` } : {}),
-        naechster: "POST /api/self/einrichten { packs: [...] } gibt ihn deiner Nachfolgerin; im Startfenster ist er ein Stein" });
+      return await selfPackSchreiben(s, p.openedAt, await readJson(req));
     }
     // DAS SETUP ALS SOLCHES IN DER HAND DES SITZES (Richtung Schritt 4, server/setup-tueren.ts): Speichern, Export und Import über das
     // eigene Token. Alle Türen rufen nach verlangeRecht dieselben Routen wie das Owner-Tor (agentenRoute, setupRoute) — die Datei und die
@@ -56663,7 +56979,16 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // DIE MARKE VON SITZ (server/agenten.ts#vonSitz): nur diese Tür schreibt mit der Marke des Sitzes, der speichert — das
       // Owner-Tor darunter ruft denselben agentenServer ohne sie, und alles bleibt dort, wie es war.
       if (url.pathname === "/api/self/konstellationen") return await selfKonstellationTuer(s, req);
-      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, vonSitzFremd: !!s.openedBy || await sitzIstFremd(s), sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s), rolleBundelVon(s)) }, s.id));
+      return await (selfSetupDatei || url.pathname === "/api/self/setups/import" ? selfSetupTuer(req, url, setupServer) : selfAgentenTuer(req, url, { ...agentenServer, vonSitz: s.id, vonSitzOpenedAt: s.openedAt, vonSitzFremd: !!s.openedBy || await sitzIstFremd(s), sitzRechte: weitergebbareRechte(s.rechte, rechteRollen(s), rolleBundelVon(s)) }, s.id));
+    }
+    // THE HISTORY OF A SETUP (Richtung Schritt 14, server/aenderungen.ts): who changed a pack, a note, a role or a setup, when and why, and bringing back
+    // the text before a change through the door that wrote it. Reading needs only the self token; bringing back asks that door's right.
+    const selfVerlauf = /^\/api\/self\/verlauf(?:\/([0-9]{13}-[0-9a-f]{8})(\/zurueck)?)?$/.exec(url.pathname);
+    if (selfVerlauf && (req.method === "GET" && !selfVerlauf[2] || req.method === "POST" && selfVerlauf[1] && selfVerlauf[2])) {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      return await selfVerlaufTuer(s as Slot & { cwd: string }, p.openedAt, req, url, selfVerlauf[1] ?? null, !!selfVerlauf[2]);
     }
     // WHAT A SEAT GIVES ITS SUCCESSOR ON TOP (Slot.selbst, server/selbst-einrichten.ts; owner 24.10. über Slot 6: without his click, as long
     // as it shows afterwards): packs and a purpose, only text. Set for its own slot, in force with its succession; a restart keeps the
@@ -56673,90 +56998,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      const leer: SelbstStart = { packs: [], zweck: null, ohne: [] };
-      // the subagents a start without its own list gets: Fleet's, where a Claude seat's library is on (server/unteragenten.ts)
-      const standard = await unteragentenStandardVon(s);
-      const ansicht = (x: SlotSelbst | null) => ({ jetzt: { purpose: (x?.jetzt ?? leer).zweck, packs: (x?.jetzt ?? leer).packs, ohne: (x?.jetzt ?? leer).ohne, subagents: (x?.jetzt ?? leer).unteragenten ?? standard },
-        naechster: { purpose: (x?.naechster ?? x?.jetzt ?? leer).zweck, packs: (x?.naechster ?? x?.jetzt ?? leer).packs, ohne: (x?.naechster ?? x?.jetzt ?? leer).ohne, subagents: (x?.naechster ?? x?.jetzt ?? leer).unteragenten ?? standard },
-        zeilen: einrichtenZeilen(x?.jetzt ?? leer, x?.naechster ?? x?.jetzt ?? leer, standard), gilt: "bei deiner Übergabe (POST /api/self/succeed); ein Neustart behält deinen Start" });
-      // a standing role (Orchestratorin, steward, MAIN) reads what its start holds, and is offered nothing to pass on: its POST is refused below
-      if (req.method === "GET" && !s.worktree && !isSeat(s)) return json(ansicht(s.selbst));
-      // DAS GLEICHE TOR FÜR BEIDE WEGE (D6, fix-1): der GET der Ausleihen steht hinter derselben Schwelle wie der POST —
-      // was keine Nachfolgerin bekommen darf, wird ihr auch nicht angeboten
-      const noRight = verlangeRecht(s, "text.handover", "POST /api/self/einrichten", "set the purpose and packs its successor starts with");
-      if (noRight) return noRight;
-      if (s.worktree) return json({ error: "a lane is set up by its card — einrichten is for a seat of its own" }, 409);
-      if (!isSeat(s)) return json({ error: "a seat with a standing role (MAIN, Orchestratorin, steward) gets its start from that role — einrichten is for a seat without one" }, 409);
-      if (req.method === "GET") {
-        // WAS DIESE BELEGUNG AUSGELIEHEN HAT (Auftrag 5, T6): das Protokoll context-borrows.jsonl, nur zugestellte Zeilen dieser Belegung;
-        // was schon für die Nachfolgerin gesetzt ist, wird nicht erneut angeboten. Übernehmen tut es der POST, wie jeden anderen Pack.
-        const zeilen = (await readLedger<Record<string, unknown>>(CONTEXT_BORROW_FILE)).rows
-          .filter((row) => row.slot === s.id && row.openedAt === s.openedAt && row.status === 200
-            && typeof row.borrowedAt === "number" && typeof row.id === "string")
-          .sort((a, b) => Number(b.borrowedAt) - Number(a.borrowedAt));
-        const gesetzt = new Set((s.selbst?.naechster ?? s.selbst?.jetzt ?? leer).packs);
-        const geliehen = [...new Set(zeilen.map((row) => row.id as string))].filter((id) => !gesetzt.has(id));
-        // ...und nur, was der POST nähme (fix-4): ein persönlicher Pack nach derselben Antwort, was der Start dieses Sitzes trägt
-        const wissen = geliehen.length ? await seatKnowledgeFor(s.cwd, s.harness).then((k) => k.knowledge, () => null) : null;
-        const start = wissen ? await startDesSitzes(s).catch(() => null) : null;
-        const ausleihen: string[] = [];
-        for (const id of geliehen) if (wissen && start && !await weitergabeFehlt(s, id, wissen, start)) ausleihen.push(id);
-        return json({ ...ansicht(s.selbst), ausleihen, ...(ausleihen.length
-          ? { nimmtMit: "POST /api/self/einrichten { packs: [...] } gibt einen davon deiner Nachfolgerin, wie jeden anderen Pack" } : {}) });
-      }
-      // was die Öffnerin beim Start ausdrücklich nannte (Slot.bibliothek als Liste), bleibt: ohne nimmt nur heraus, was der Sitz ohne eigenen Namen bekam
-      const er = einrichtenDerTuer(await readJson(req), s.selbst, Array.isArray(s.bibliothek) ? s.bibliothek : []);
-      if (!er.ok) return json({ error: er.error }, er.status ?? 400);
-      // each subagent a role this seat may open (unteragentenDerTuer), and a role it doesn't have yet only with the right that names one at
-      // seats/open: the same seat can't name more for its successor than for a child
-      const ua = unteragentenDerTuer({ subagents: er.naechster.unteragenten ?? null });
-      if (!ua.ok) return json({ error: ua.error }, ua.status);
-      const hat = new Set(s.selbst?.jetzt.unteragenten ?? standard), dazuRollen = (er.naechster.unteragenten ?? []).filter((id) => !hat.has(id));
-      if (dazuRollen.length) {
-        const ohneRecht = verlangeRecht(s, "seat.open", "POST /api/self/einrichten", `name ${dazuRollen.join(", ")} as subagents it doesn't have`);
-        if (ohneRecht) return ohneRecht;
-      }
-      // each pack one this seat can get: from Fleet's register for its folder, or one of its own (packAuswahlFehlt); ohne nur, was der Start wirklich trägt
-      if (er.naechster.packs.length || er.naechster.ohne.length) {
-        try {
-          const wissen = (await seatKnowledgeFor(s.cwd, s.harness)).knowledge;
-          const fehlt = packAuswahlFehlt(er.naechster.packs, wissen);
-          if (fehlt.length) return json({ error: `no pack ${fehlt.join(", ")} for a seat in this folder — write one with POST /api/self/packs` }, 400);
-          // D1 (fix-1, Karte 97d2f92e; fix-4): ein persönlicher Pack fährt nur, wenn der Sitz ihn selbst ausleihen darf — dieselbe Regel wie an der Ausleih-Tür,
-          // aus derselben Antwort, was sein Start trägt (startDesSitzes)
-          const start = await startDesSitzes(s);
-          for (const id of er.naechster.packs) {
-            const keine = await weitergabeFehlt(s, id, wissen, start);
-            if (keine) return json({ refusal: keine.refusal, error: keine.error }, 409);
-          }
-          // D3 (fix-1; fix-4): ohne nimmt nur, was der Start WIRKLICH von selbst trägt — seine Wahl (Liste, aus, eigenes Setup) und sein Harness zählen
-          if (er.naechster.ohne.length) {
-            const ungetragen = er.naechster.ohne.filter((id) => !start.vonSelbst.has(id));
-            if (ungetragen.length) return json({ refusal: "ohne-not-carried",
-              error: `ohne: pack ${ungetragen.join(", ")} is not in your start — ohne takes out a pack you carry by default` }, 409);
-          }
-        } catch (e) {
-          return json({ error: `Fleet's library could not be read (${e instanceof Error ? e.message : String(e)})` }, 409);
-        }
-      }
-      if (s.openedAt !== p.openedAt) return json({ error: "this slot has another occupant now" }, 409);
-      // NOW (server/einrichten-jetzt.ts): the new start holds for this occupancy after a restart in the same conversation, which Fleet makes
-      // when the running turn ends. Claude Code alone renders a resumed prompt fresh (--system-prompt-snapshot off).
-      if (er.jetzt) {
-        if (harnessOf(s.harness).id !== "claude" || !IS_CLAUDE)
-          return json({ error: "wann jetzt needs Claude Code, which can read a new start block in the same conversation — on this harness it holds from your succession (leave wann out)" }, 409);
-        // against the start the conversation reads: a restart still pending means it reads the start before that door (D2)
-        const ausstehend = jetztAusstehend(s);
-        const zeilen = einrichtenZeilen(laufenderStart(s.selbst, ausstehend), er.naechster, standard);
-        if (!zeilen.length && !ausstehend) return json({ ok: true, ...ansicht(s.selbst), gilt: "now: nothing differs from the start this conversation reads — no restart" });
-        s.selbst = mitJetzt(s.selbst, er.naechster, Date.now(), ausstehend);
-        await saveStateNow();
-        void einrichtenJetztNachDerRunde(s, p.openedAt, s.selbst.frisch!, zeilen);
-        return json({ ok: true, ...ansicht(s.selbst), zeilen, gilt: JETZT_GILT });
-      }
-      s.selbst = mitNaechstem(s.selbst, er.naechster);
-      await saveStateNow();
-      return json({ ok: true, ...ansicht(s.selbst) });
+      return await selfEinrichtenTuer(s as Slot & { cwd: string }, p.openedAt, req.method, req.method === "POST" ? await readJson(req) : null);
     }
     if (url.pathname === "/api/self/retire" && req.method === "POST") {
       const p = resolveSelfPrincipal(req);
@@ -57628,6 +57870,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     if (dateiMatch) return await konstDatei(decodeURIComponent(dateiMatch[1]!), url.searchParams.get("repo"));
     if (url.pathname.startsWith(`${K15_KONST_ROUTE}/`)) return await konstFassungen(req, url, STATE_DIR);
     if (url.pathname === K15_HISTORIE_ROUTE) return await startHistorie(req, url, STATE_DIR);
+    // DER VERLAUF JEDER ÄNDERUNG an Pack, Notiz, Rolle, Setup und gespeichertem Agenten (server/aenderungen.ts)
+    const ownerVerlauf = /^\/api\/verlauf(?:\/([0-9]{13}-[0-9a-f]{8})(\/zurueck)?)?$/.exec(url.pathname);
+    if (ownerVerlauf && (req.method === "GET" && !ownerVerlauf[2] || req.method === "POST" && ownerVerlauf[1] && ownerVerlauf[2]))
+      return await ownerVerlaufTuer(req, url, ownerVerlauf[1] ?? null, !!ownerVerlauf[2]);
     if (url.pathname === K15_LAEUFE_ROUTE || url.pathname.startsWith(`${K15_LAEUFE_ROUTE}/`)) return await k15Laeufe(req, url, laufServer, STATE_DIR);
     // DIE AGENTEN (server/agenten.ts): gespeicherte Setups mit Namen, die eine Tür mit `agent` öffnet
     if (url.pathname === AGENTEN_ROUTE || url.pathname.startsWith(`${AGENTEN_ROUTE}/`)) return await agentenRoute(req, url, agentenServer);

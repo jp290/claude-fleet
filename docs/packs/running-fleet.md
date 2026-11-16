@@ -225,6 +225,20 @@ reads as his.
 
 ## Acting on live sessions and instances
 
+- **An overloaded Mac is the overload guard's, not yours** (`server/ueberlast.ts`, `server.ts#tickUeberlast`; its
+  lines start `[ueberlast]` in `server.log`, its rows are `ueberlast` in `audit.jsonl`). Above load5 25 or swap 85 % for
+  2 min it sends one report to the seats holding the right `host.relieve` (the owner grants it, for the person's own
+  agent): the largest seat's process tree, the orphaned headless browsers, and a door call per step. That seat chooses
+  at `POST /api/self/ueberlast {schritt: bitten|waisen|beenden|keiner, slot?}`, and Fleet executes; `beenden` only while
+  load5 is over 40 and swap over 85 % for 3 min. The guard acts alone only when nobody can answer: no awake holder, or
+  no answer in 10 min (then it asks the seat and ends the orphans), or
+  above load5 40 and swap 85 % with the server unanswering or in a restart loop for 3 min (then it also ends the test
+  runs of the largest seat: the trees of Bash calls that hold a headless browser or a test runner). A seat's agent and
+  pane, a server its call started itself (through `npm run` or `bun run` too; one a test runner or a browser's
+  driver started goes with its run), and MCP servers stay. The ended seat learns what ended and how to start it
+  again. Under the same load the watchdog waits longer: 300 s more grace after a respawn, and 20 unanswered probes
+  instead of 3 (memory over its line still 3; `watchdog.sh`, THE HOST UNDER LOAD). Thresholds are `FLEET_UEBERLAST_*` and `FLEET_WATCHDOG_*` settings;
+  `FLEET_UEBERLAST=off` turns the guard off. Don't end another seat's processes yourself: the classifier refuses it.
 - **Never `git checkout --` or `git reset` in another seat's worktree.** Finished uncommitted work is the normal
   state of a working branch, and either command deletes it. Probe with `git stash push -- <file>` and `stash pop`,
   or on a copy.

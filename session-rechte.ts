@@ -35,6 +35,7 @@ export type RechtId =
   | "role.form"
   | "branch.passt"
   | "overview.fleet"
+  | "host.relieve"
   | "owner.bot";
 export const RECHT_IDS: readonly RechtId[] = ["seat.open", "land.branch", "land.program", "fleet.deploy", "edge.grant",
   "text.handover", "text.pack", "text.concept.version", "text.concept.annotation", "text.program",
@@ -50,6 +51,10 @@ export const RECHT_IDS: readonly RechtId[] = ["seat.open", "land.branch", "land.
   // DIE GANZE ÜBERSICHT (W3 Auftrag 11): jeden Sitz in GET /api/self/overview sehen wie die Orchestratorin — ihr Bundel trägt es, der Owner gibt es
   // einem Sitz dazu (sein eigener Agent), am laufenden Sitz über POST /api/slots/<n>/rechte { grant }
   "overview.fleet",
+  // DIE ÜBERLAST DES MAC (server/ueberlast.ts, die Person 15.11.: „[Zitat entfernt]“): der Bericht des Wächters kommt
+  // an die Sitze, die es tragen, und sie lösen seine Schritte an POST /api/self/ueberlast aus. Kein Rollenbundel trägt es, nur der Owner
+  // gibt es einem Sitz (seinem eigenen Agent), am laufenden Sitz über POST /api/slots/<n>/rechte { grant }
+  "host.relieve",
   // DER EIGENE BOT DES OWNERS (Owner 1.11., „[Zitat entfernt]“): die Markierung „[Zitat entfernt]“. Kein Rollenbundel trägt sie,
   // nur der Owner gibt sie einem Sitz (POST /api/slots/<n>/rechte), sie bleibt bei der Nachfolge. Wer sie trägt, dem zeigt Info den Knopf zur Seite /bot.
   "owner.bot"];

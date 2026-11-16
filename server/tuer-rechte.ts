@@ -23,13 +23,14 @@ export const RECHT_WAS: Readonly<Record<RechtId, string>> = {
   "role.form": "form a role of its own",
   "branch.passt": "give „passt“ on the tip of a seat it opened, so that seat may land it",
   "overview.fleet": "see every seat that runs in Fleet",
+  "host.relieve": "get the overload guard's report and choose its step: ask a seat to slow down, end orphaned browsers or a seat's test runs",
   "owner.bot": "be the owner's own bot: his Info offers a page that holds only the chat with this seat",
 };
 
 // DIE RECHTE, DIE NUR DER OWNER GIBT (W3 Auftrag 14): über seine Tür (POST /api/slots/<n>/rechte { grant | revoke }) einem Sitz, sonst nie — kein Kind
 // bekommt es (kindNieWeiter weist es im Body ab und vererbt es nicht), keine gebildete Rolle trägt es (rolleFormen). Die Orchestratorin trägt
 // overview.fleet in ihrem Bundel nur für sich: ein Kind von ihr, vielleicht ein pi-Sitz, sähe sonst Namen und Zwecke jedes Sitzes, was der Owner nie wählte.
-export const RECHTE_NUR_DURCH_OWNER: readonly RechtId[] = ["overview.fleet", "owner.bot"];
+export const RECHTE_NUR_DURCH_OWNER: readonly RechtId[] = ["overview.fleet", "host.relieve", "owner.bot"];
 /** Die Zusage, wie sie die Tür des Owners einem Sitz gibt: die Rechte, die er hat, plus diese. */
 // NUR DIE MARKE „[Zitat entfernt]“ AUF EINEM SITZ OHNE RECHTE (Rechte.nurMarke): sie setzt keine Stufe, sonst läse seine Nachfolge eine neue Zeile und dürfte weniger als er.
 export const mitZusage = (vorher: Rechte | null, rechte: readonly RechtId[]): Rechte => {

@@ -133,6 +133,12 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // Orchestratorin and a bound Program-MAIN (server.ts#selfDoorRoleOf), every other session 409. It queues the audit of
   // the server repo's integration tip at most once and moves no ref; the audit row names the role and slot that asked.
   '= /api/self/repos/audit-tip',
+  // The overload guard's trigger (added 2026-11-15, branch/ueberlast; server/ueberlast.ts): a seat holding host.relieve, a right
+  // only the owner grants (RECHTE_NUR_DURCH_OWNER: no bundle carries it, no child inherits it), chooses the step of an OPEN
+  // incident: bitten | waisen | beenden | keiner, slot?. Without the right 403, with the guard off or no open incident 409.
+  // Fleet executes the step on a fresh reading; the seat never names a pid, `beenden` holds only at the hard line for
+  // 3 min, and a seat's agent, pane and MCP servers are never ended. Every step is an `ueberlast` audit row.
+  '= /api/self/ueberlast',
   // The land sensor without the owner token (Schnitt 2): GET /api/slots/:id/merge for every lane in one read-only answer,
   // for the same two roles. The Orchestratorin reads the fleet, a bound MAIN only the lanes of its own repo (same git
   // common dir); every other session 409. It writes nothing.

@@ -241,6 +241,7 @@ type AuditEvent =
   // exactly the rate it is not evidence for. Same detail vocabulary, different question.
   | "slot_restart"
   | "start_geliefert_bewegt"
+  | "ueberlast" // the overload guard asked a seat to slow down or ended processes (server/ueberlast.ts, server.ts#tickUeberlast)
   | "einrichten_jetzt" // POST /api/self/einrichten with wann jetzt: the restart after the turn, or why none came (server/einrichten-jetzt.ts)
   // the owner put a session to sleep (server.ts#sleepSlot): its pane is gone ON PURPOSE, occupant and
   // session id kept. Detail names the session id — the conversation a later wake must bring back.

@@ -173,14 +173,68 @@ HEALTH_MEM_MB="${FLEET_WATCHDOG_MEM_MB:-1536}"
 HEALTH_LATENCY_S="${FLEET_WATCHDOG_LATENCY_S:-10}"
 HEALTH_EVERY_S="${FLEET_WATCHDOG_PROBE_S:-30}"
 HEALTH_STRIKES="${FLEET_WATCHDOG_STRIKES:-3}"
+# --- THE HOST UNDER LOAD (server/ueberlast.ts, 15.11.2026) --------------------------------------------------------------
+# On 15.11. one seat's test runs held the Mac at load 45-100 and 5 GB swap. srv needed ~2.5 min to boot there, and two
+# probe intervals of grace plus three strikes killed it before it could answer: kills at 16:30, 16:33, 16:53, 16:55,
+# 16:58. While the host is overloaded (load5 over FLEET_WATCHDOG_HOLD_LOAD, default 25, or swap over
+# FLEET_WATCHDOG_HOLD_SWAP_PCT, default 85 %: the overload guard's warn lines; swap alone counts only that high, because a
+# Mac's swap stays high long after its load fell; `off` disarms a half), a respawn gets FLEET_WATCHDOG_LOADED_GRACE_S more
+# grace (default 300) and a kill for an unanswered probe needs FLEET_WATCHDOG_LOADED_STRIKES probes in a row (default 20,
+# so 10 min): a hung server is still restarted, a slow one is no longer looped. Memory over its line keeps the three
+# strikes: load makes srv slow, never big. A reading that cannot be
+# taken counts as overloaded, because forks fail exactly then. FLEET_TEST_HOST_PRESSURE names the simulation file the
+# server reads too. Every probe and every respawn writes <state>/watchdog-health for the server's overload guard: until
+# when the line holds, since when srv has not answered (0: it answers), the strikes and the last kills.
+HOLD_LOAD="${FLEET_WATCHDOG_HOLD_LOAD:-25}"
+HOLD_SWAP_PCT="${FLEET_WATCHDOG_HOLD_SWAP_PCT:-85}"
+LOADED_GRACE_S="${FLEET_WATCHDOG_LOADED_GRACE_S:-300}"
+LOADED_STRIKES="${FLEET_WATCHDOG_LOADED_STRIKES:-20}"
+# one round of this loop; a test's shorter round lets it watch grace and strikes in seconds (server/watchdog-last.test.ts)
+LOOP_S="${FLEET_WATCHDOG_LOOP_S:-5}"
+# "<load5> <swap %>", each a number or ?
+host_pressure() {
+  if [ -n "${FLEET_TEST_HOST_PRESSURE:-}" ]; then
+    tr -d ' \n\t' < "$FLEET_TEST_HOST_PRESSURE" 2>/dev/null | awk '{ l = "?"; s = "?"
+      if (match($0, /"load5":-?[0-9.]+/)) l = substr($0, RSTART + 8, RLENGTH - 8)
+      if (match($0, /"swapPct":-?[0-9.]+/)) s = substr($0, RSTART + 10, RLENGTH - 10)
+      print l, s }'
+  elif [ "$(uname)" = Darwin ]; then
+    # `{ 1.21 2.34 3.45 }` and `total = 3072.00M  used = 1890.38M  free = 1181.62M  (encrypted)`
+    hl=$(/usr/sbin/sysctl -n vm.loadavg 2>/dev/null | awk '{ print $3 }')
+    hs=$(/usr/sbin/sysctl -n vm.swapusage 2>/dev/null | awk 'function mb(v, u, n) { u = substr(v, length(v)); n = v + 0
+        if (u == "G") n *= 1024; else if (u == "K") n /= 1024; else if (u == "T") n *= 1048576; return n }
+      { t = mb($3); x = mb($6); if (t > 0) printf "%.1f\n", x * 100 / t; else print 0 }')
+    echo "${hl:-?} ${hs:-?}"
+  else
+    hl=$(awk '{ print $2 }' /proc/loadavg 2>/dev/null)
+    hs=$(awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { f = $2 } END { if (t > 0) printf "%.1f\n", (t - f) * 100 / t; else print 0 }' /proc/meminfo 2>/dev/null)
+    echo "${hl:-?} ${hs:-?}"
+  fi
+}
+# exit 0 while overloaded; sets pressure_note for the log line
+host_overloaded() {
+  set -- $(host_pressure) ; pressure_note="load5=${1:-?} swap=${2:-?}%"
+  awk -v l="${1:-?}" -v s="${2:-?}" -v ml="$HOLD_LOAD" -v ms="$HOLD_SWAP_PCT" 'BEGIN {
+    over = (ml != "off" && (l == "?" || l + 0 > ml + 0)) || (ms != "off" && (s == "?" || s + 0 > ms + 0)); exit !over }'
+}
+unanswered_since=0
+kills=""
+health_note() {
+  printf 'at=%s until=%s unanswered_since=%s strikes=%s kills=%s\n' "$(date +%s)" "$1" "$unanswered_since" "$strikes" \
+    "$(printf '%s' "$kills" | tr ' ' ',')" > "$WD_STATE/watchdog-health.w" 2>/dev/null \
+    && mv -f "$WD_STATE/watchdog-health.w" "$WD_STATE/watchdog-health" 2>/dev/null
+}
 health_url() {
   ( if [ -f "$WD_ENV" ]; then set -a; . "$WD_ENV" >/dev/null 2>&1; set +a; fi
     printf 'http://%s:%s/' "${FLEET_HOST:-127.0.0.1}" "${FLEET_PORT:-8790}" )
 }
 srv_pid() { tmux -L "$WD_SOCK" list-panes -t '=srv' -F '#{pane_pid}' 2>/dev/null | head -n 1; }
-# MEM as top prints it (`1935M`, `1.9G`, `512K`, a trailing +/-) in whole MB, or nothing
+# srv's memory in whole MB, or nothing. On Linux its resident size from /proc (VmRSS, in kB): `top -l` is macOS's
+# and prints nothing there, so the memory line never struck on the Linux helper (merge check of 15.11.). On a Mac
+# MEM as top prints it (`1935M`, `1.9G`, `512K`, a trailing +/-)
 srv_mem_mb() {
   pid=$(srv_pid); [ -n "$pid" ] || return 0
+  if [ -r "/proc/$pid/status" ]; then awk '/^VmRSS:/ { printf "%d\n", $2 / 1024; exit }' "/proc/$pid/status"; return 0; fi
   top -l 1 -pid "$pid" -stats mem 2>/dev/null | tail -n 1 | awk '{ v = $1; sub(/[+-]$/, "", v)
     if (v !~ /^[0-9.]+[BKMG]?$/) exit
     u = substr(v, length(v)); n = v + 0
@@ -344,7 +398,17 @@ while true; do
     # Either at 0 releases at once (the harnesses do this). Set them in .env, never in this line —
     # the line is the deploy path. Rule and proof: docs/verify-tiering.md §6.0b, server.ts#auditCadenceOf.
     strikes=0
-    next_probe=$(( $(date +%s) + 2 * HEALTH_EVERY_S ))
+    grace=$(( 2 * HEALTH_EVERY_S ))
+    if host_overloaded; then
+      grace=$(( grace + LOADED_GRACE_S ))
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] host overloaded ($pressure_note): srv gets ${grace}s before its first probe" >> "$WD_LOG"
+    fi
+    next_probe=$(( $(date +%s) + grace ))
+    # the server just started has not been asked yet: its predecessor's silence is not its own
+    unanswered_since=0
+    # what the last probe said holds for three probe intervals, not for the grace: a server that is up before its first
+    # probe must not read its predecessor's silence for minutes (its own late event loop still tells it, server/ueberlast.ts#driftSampler)
+    health_note $(( $(date +%s) + 3 * HEALTH_EVERY_S ))
     # THE BOOT SAYS WHO STARTED IT (server.ts#recordUnattributedBoot): a respawn is no deploy, and
     # without this its row read as an unattributed one (11:38 on 2026-10-11, b490faee). The reason is
     # the health strike's when this loop killed srv, else "srv was down"; cut to a safe alphabet.
@@ -395,18 +459,23 @@ while true; do
     fi
   elif [ "$(date +%s)" -ge "$next_probe" ]; then
     next_probe=$(( $(date +%s) + HEALTH_EVERY_S ))
-    why=""
+    why=""; mem_over=""
     mem=$(srv_mem_mb)
-    if [ -n "$mem" ] && [ "$mem" -gt "$HEALTH_MEM_MB" ]; then why="mem=${mem}MB over ${HEALTH_MEM_MB}MB"; fi
+    if [ -n "$mem" ] && [ "$mem" -gt "$HEALTH_MEM_MB" ]; then why="mem=${mem}MB over ${HEALTH_MEM_MB}MB"; mem_over=1; fi
     url=$(health_url)
     curl -s -o /dev/null -m "$HEALTH_LATENCY_S" "$url"; rc=$?
-    if [ "$rc" -eq 0 ]; then answered_url="$url"
-    elif [ "$url" = "$answered_url" ]; then why="${why:+$why, }GET $url no answer within ${HEALTH_LATENCY_S}s (curl $rc)"; fi
+    if [ "$rc" -eq 0 ]; then answered_url="$url"; unanswered_since=0
+    elif [ "$url" = "$answered_url" ]; then why="${why:+$why, }GET $url no answer within ${HEALTH_LATENCY_S}s (curl $rc)"
+      [ "$unanswered_since" = 0 ] && unanswered_since=$(date +%s); fi
     if [ -z "$why" ]; then strikes=0
     else
       strikes=$((strikes + 1))
-      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv health strike $strikes/$HEALTH_STRIKES: $why" >> "$WD_LOG"
-      if [ "$strikes" -ge "$HEALTH_STRIKES" ]; then
+      need=$HEALTH_STRIKES; load_note=""
+      if [ -z "$mem_over" ] && host_overloaded; then need=$LOADED_STRIKES; load_note=" (host overloaded: $pressure_note, so the kill waits for $LOADED_STRIKES)"; fi
+      [ "$need" -ge "$HEALTH_STRIKES" ] 2>/dev/null || need=$HEALTH_STRIKES
+      echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv health strike $strikes/$need: $why$load_note" >> "$WD_LOG"
+      if [ "$strikes" -ge "$need" ]; then
+        kills=$(printf '%s %s' "$(date +%s)" "$kills" | awk '{ for (i = 1; i <= NF && i <= 5; i++) printf "%s%s", (i > 1 ? " " : ""), $i }')
         pid=$(srv_pid)
         echo "$(date +%Y-%m-%dT%H:%M:%S) [watchdog] srv unhealthy $strikes probes in a row — killing srv (pid $pid), respawn follows" >> "$WD_LOG"
         respawn_why="health: $why"
@@ -417,6 +486,7 @@ while true; do
         strikes=0
       fi
     fi
+    health_note $(( $(date +%s) + 3 * HEALTH_EVERY_S ))
   fi
-  sleep 5
+  sleep "$LOOP_S"
 done

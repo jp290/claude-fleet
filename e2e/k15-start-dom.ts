@@ -215,7 +215,7 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
   { name: "a pack's switch sends the library whole", claim: C.packs, file: "src/start-wahl.ts",
     needle: "...(liste !== null ? { bibliothek: liste }", with: "...(liste !== null ? { bibliothek: true }" },
   { name: "a pack switched on is not counted against the place", claim: C.packs, file: "src/start-wahl.ts",
-    needle: "if (!ort.standard.includes(id)) D.push(", with: "if (ort.standard.includes(id)) D.push(" },
+    needle: "for (const id of w.packs) if (!ort.standard.includes(id))", with: "for (const id of w.packs) if (ort.standard.includes(id))" },
   { name: "the packs stand in one row, not under their groups", claim: C.packs, file: "src/start-fenster.ts",
     needle: "return g && CONTEXT_PACK_GROUPS.includes(g) ? g :", with: "return false ? g :" },
   { name: "a pack's stone shows no reason under its name", claim: C.packs, file: "src/start-fenster.ts",

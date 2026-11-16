@@ -236,6 +236,7 @@ import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdic
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
 import { plattenHueterTick } from "./server/platten-hueter";
+import { type Deps as UeberlastDeps, driftSampler, neuerZustand as neuerUeberlastZustand, parseWatchdogHealth, readListening, readProcMax, readProcs, SCHRITTE as UEBERLAST_SCHRITTE, type Schritt as UeberlastSchritt, ueberlastRunde, ueberlastSchritt, ueberlastSettings, type UeberlastSettings } from "./server/ueberlast";
 import { verketteteStatuszeile } from "./server/statuszeile-lesen";
 import { CostStateLeser, KOSTEN_UNBEKANNT, kostenOrdner, kostenStatuszeile, liesLebend, sitzungsKosten, type SitzKosten } from "./server/sitz-kosten";
 import { TRANSKRIPT_JOURNAL, openTranscriptJournal } from "./server/transkript-gesehen";
@@ -26994,8 +26995,9 @@ function hostSwapPct(): number | null {
   if (!Number.isFinite(total) || !Number.isFinite(used)) return null;
   return total > 0 ? (used / total) * 100 : 0;
 }
-function measureHostBrake(): HostBrake | null {
-  if (HOST_LOAD_MAX === null && HOST_SWAP_MAX_PCT === null) return null;
+// THE ONE READING of load5 and swap, the brake's and the overload guard's (server/ueberlast.ts): the halves asked for,
+// or the FLEET_TEST_HOST_PRESSURE file instead of the machine. A half that cannot be read is null.
+function readHostPressure(load: boolean, swap: boolean): { load5: number | null; swapPct: number | null } {
   let load5: number | null = null, swapPct: number | null = null;
   try {
     if (HOST_PRESSURE_TEST_FILE) {
@@ -27003,10 +27005,15 @@ function measureHostBrake(): HostBrake | null {
       if (typeof sim.load5 === "number") load5 = sim.load5;
       if (typeof sim.swapPct === "number") swapPct = sim.swapPct;
     } else {
-      if (HOST_LOAD_MAX !== null) load5 = loadavg()[1] ?? null;
-      if (HOST_SWAP_MAX_PCT !== null) swapPct = hostSwapPct();
+      if (load) load5 = loadavg()[1] ?? null;
+      if (swap) swapPct = hostSwapPct();
     }
   } catch { /* a failed reading holds starts, never retires work */ }
+  return { load5, swapPct };
+}
+function measureHostBrake(): HostBrake | null {
+  if (HOST_LOAD_MAX === null && HOST_SWAP_MAX_PCT === null) return null;
+  const { load5, swapPct } = readHostPressure(HOST_LOAD_MAX !== null, HOST_SWAP_MAX_PCT !== null);
   const held = (HOST_LOAD_MAX !== null && (load5 === null || load5 > HOST_LOAD_MAX))
     || (HOST_SWAP_MAX_PCT !== null && (swapPct === null || swapPct > HOST_SWAP_MAX_PCT));
   if (held !== hostBrakeHeld)
@@ -27021,6 +27028,85 @@ function hostBrakeWaitNote(brake: HostBrake): string {
     + " — no new lane while above; starts on its own below, running lanes untouched";
 }
 // --- end host disk admission ---
+// THE OVERLOAD GUARD'S STATE (server/ueberlast.ts; its tick and readers at server.ts#tickUeberlast): here, early, because
+// its door (POST /api/self/ueberlast) may be asked before the module's end has run
+const UEBERLAST = ueberlastSettings({ env: process.env, sock: SOCK, platform: process.platform });
+const ueberlastZustand = neuerUeberlastZustand();
+const UEBERLAST_PROC_MAX = UEBERLAST ? readProcMax(process.platform) : null;
+const UEBERLAST_UID = process.getuid?.() ?? -1;
+let ueberlastBusy = false;
+// how late the event loop runs, measured apart from the guard's own tick (a tick skipped while the last one still reads
+// the Mac is no lateness)
+const ueberlastDrift = UEBERLAST ? driftSampler() : null;
+// the seat is told in its pane at once, the way a watch event is (path fleet-event): a mailbox entry waits for a pane
+// that rests, and the seat that causes an overload rarely rests. A field holding the owner's draft parks it.
+async function ueberlastAnSitz(slot: number, text: string): Promise<void> {
+  const s = slotFrom(slot);
+  if (!s?.cwd) throw new Error(`slot ${slot} has no seat`);
+  audit("ueberlast", s.id, text.slice(0, 300));
+  const delivered = (receiver: Slot): void => logPrompt(receiver, text, "auto", Date.now());
+  try {
+    await sendText(s, text, true, { path: "fleet-event" });
+    delivered(s);
+  } catch (e) {
+    if (e instanceof SendComposerOccupied && parkFleetSend(s, e, text, { key: `ueberlast:${s.id}:${s.openedAt}:${payloadSha256(text)}`,
+      send: (receiver) => sendText(receiver, text, true, { path: "fleet-event", requireAgent: true }),
+      onDelivered: (receiver) => delivered(receiver) }) === null) return;
+    throw e;
+  }
+}
+// the seats the owner gave host.relieve: each gets the report and may trigger the guard's steps; only an awake one (its
+// pane up) can answer, so only those make the guard wait for an answer
+const ueberlastHalter = (): Slot[] => slots.filter((s) => s.cwd && s.openedAt > 0
+  && wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)).has("host.relieve"));
+// the report and the line afterwards: one mailbox entry from Fleet to each of them, else to the Orchestratorin's role
+function ueberlastBerichte(text: string): void {
+  const to: MessageAddress[] = ueberlastHalter().map((s) => messageAddressesFor(s)[0] ?? { kind: "session", slot: s.id, openedAt: s.openedAt });
+  if (!to.length) to.push({ kind: "role", role: "orchestrator" });
+  for (const a of to) {
+    const entry = appendMessage(FLEET_ABSENDER, a, { kind: "text", text }, `ueberlast:${payloadSha256(text)}:${addressLabel(a)}`, null);
+    audit("ueberlast", a.kind === "session" || a.kind === "lane" ? a.slot : undefined, `told ${addressLabel(a)}: ${entry.id}`);
+  }
+  saveState();
+}
+function ueberlastDeps(s: UeberlastSettings): UeberlastDeps {
+  return {
+  now: () => Date.now(),
+  druck: () => readHostPressure(true, true),
+  antwort: (now) => {
+    try { return parseWatchdogHealth(readFileSync(`${STATE_DIR}/watchdog-health`, "utf8"), now, s); }
+    catch { return { stumm: false, schleife: false, grund: null }; }
+  },
+  lag: () => ueberlastDrift?.lag() ?? 0,
+  prozesse: () => readProcs(),
+  lauscher: () => readListening(UEBERLAST_UID),
+  sitze: async () => {
+    const r = await tmux("list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}");
+    if (r.code !== 0) return [];
+    const pane = new Map(r.out.split("\n").map((l) => l.split("\t")).filter((x) => x.length === 2).map(([n, p]) => [n!, Number(p)]));
+    return slots.filter((x) => x.cwd && pane.get(sess(x.id))).map((x) => ({ slot: x.id, label: x.label ?? "", panePid: pane.get(sess(x.id))! }));
+  },
+  empfaenger: () => ueberlastHalter().filter((x) => !x.sleeping).map((x) => x.id),
+  nieBitten: () => {
+    const o = deliveryRecipient({ kind: "orchestrator" });
+    return new Set([...ueberlastHalter().map((x) => x.id), ...(o ? [o.id] : [])]);
+  },
+  signal: (pid, sig) => process.kill(pid, sig),
+  sleep: (ms) => Bun.sleep(ms),
+  anSitz: ueberlastAnSitz,
+  berichte: async (text) => ueberlastBerichte(text),
+  log: (line) => console.log(line),
+  uid: UEBERLAST_UID,
+  procMax: UEBERLAST_PROC_MAX,
+  nie: new Set([process.pid, process.ppid]),
+  };
+}
+async function tickUeberlast(): Promise<void> {
+  if (!UEBERLAST || ueberlastBusy) return;
+  ueberlastBusy = true;
+  try { await ueberlastRunde(ueberlastZustand, ueberlastDeps(UEBERLAST), UEBERLAST); }
+  catch (e) { logError("tickUeberlast", e); } finally { ueberlastBusy = false; }
+}
 
 async function tickDispatch(): Promise<void> {
   if (dispatchBusy || !DISPATCH_REPO) return;
@@ -52282,6 +52368,15 @@ function tickPlattenHueter(): void {
   } catch (e) { plattenHueterRunning = false; logError("plattenHueter", e); }
 }
 if (PLATTEN_HUETER_MS > 0) { setTimeout(tickPlattenHueter, 10 * 60_000); setInterval(tickPlattenHueter, PLATTEN_HUETER_MS); }
+// THE OVERLOAD GUARD'S TICK (server/ueberlast.ts, 15.11.2026; its readers and doors at server.ts#ueberlastDeps): it reports
+// an overload to the seats holding host.relieve and acts alone only when nobody can answer. Where it runs: ueberlastSettings
+// (unset: the production server only).
+if (UEBERLAST) {
+  setInterval(() => void tickUeberlast(), UEBERLAST.tickMs);
+  console.log(`[fleet] overload guard armed: tick ${UEBERLAST.tickMs} ms, ask above load5 ${UEBERLAST.warnLoad ?? "off"} or swap ${UEBERLAST.warnSwapPct ?? "off"} % for ${UEBERLAST.warnHoldMs / 1000} s,`
+    + ` end test runs above load5 ${UEBERLAST.hardLoad} and swap ${UEBERLAST.hardSwapPct} % with the server unanswering for ${UEBERLAST.hardHoldMs / 1000} s`
+    + (HOST_PRESSURE_TEST_FILE ? ` — readings simulated from FLEET_TEST_HOST_PRESSURE=${HOST_PRESSURE_TEST_FILE}` : ""));
+} else console.log("[fleet] overload guard off (FLEET_UEBERLAST=off, or not the production server)");
 console.log(`[fleet] disk keepers ${PLATTEN_HUETER_MS > 0 ? `armed: every ${Math.round(PLATTEN_HUETER_MS / 60_000)} min, first in 10 min` : "off (not the production server on macOS, or FLEET_PLATTEN_HUETER_MS=0) — no tick registered"}`);
 setInterval(() => {
   void tickHarvest().catch((e: unknown) => logError("tickHarvest", e));
@@ -56767,6 +56862,28 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           return json({ error: "this door queues the audit of this server's own repo — a Program-MAIN asks from a checkout of that repo" }, 409);
       }
       return await auditTipVerb(await readJson(req), `${role} slot=${s.id} openedAt=${s.openedAt}`);
+    }
+    // THE OVERLOAD GUARD'S TRIGGER (server/ueberlast.ts): a seat the owner gave host.relieve chooses the step of an open
+    // incident, and Fleet executes it on a fresh reading. The seat itself never signals a process.
+    if (url.pathname === "/api/self/ueberlast" && req.method === "POST") {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      const noRight = verlangeRecht(s, "host.relieve", "POST /api/self/ueberlast");
+      if (noRight) return noRight;
+      if (!UEBERLAST) return json({ error: "the overload guard is off on this server (FLEET_UEBERLAST, server/ueberlast.ts#ueberlastSettings)" }, 409);
+      const body = await readJson(req);
+      const schritt = body?.schritt as UeberlastSchritt;
+      const slot = body?.slot;
+      if (!body || !UEBERLAST_SCHRITTE.includes(schritt) || (slot !== undefined && !(typeof slot === "number" && Number.isInteger(slot) && slot >= 1)))
+        return json({ error: `expected { schritt: ${UEBERLAST_SCHRITTE.join(" | ")}, slot?: <n> }` }, 400);
+      if (ueberlastBusy) return json({ error: "the guard is reading the Mac right now — ask again in a moment" }, 409);
+      ueberlastBusy = true;
+      try {
+        const r = await ueberlastSchritt(ueberlastZustand, ueberlastDeps(UEBERLAST), UEBERLAST, schritt, slot as number | undefined);
+        audit("ueberlast", s.id, `trigger ${schritt}${slot !== undefined ? ` slot ${slot}` : ""}: ${r.ok ? r.getan : r.error}`);
+        return r.ok ? json({ ok: true, getan: r.getan }) : json({ error: r.error }, 409);
+      } finally { ueberlastBusy = false; }
     }
     if (url.pathname === "/api/self/branches/land" && req.method === "POST") {
       const p = resolveSelfPrincipal(req);

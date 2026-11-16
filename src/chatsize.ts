@@ -106,6 +106,8 @@ export function sizePanel(): HTMLElement {
     const spec = SIZE_SPEC[k];
     const row = document.createElement("label");
     row.className = "sizerow";
+    // the phone hides the Width row: its narrowest column (600 px) is wider than the phone, so it changes nothing there
+    row.dataset.size = k;
     const name = document.createElement("span");
     name.textContent = spec.label;
     const input = document.createElement("input");

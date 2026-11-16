@@ -46,7 +46,7 @@ import { AGENT_LINE_TITLE } from "./agent-message";
 import { foldOwnerToggle } from "./bubble-fold";
 import { safetySystemNote, type SafetyNote } from "./safety-note";
 import { pendingTakeBack } from "./pending-takeback";
-import { deliveryParts, type DeliveryPart } from "./delivery-format";
+import { deliveryParts, OWNER_HEADER, type DeliveryPart } from "./delivery-format";
 import { RUECKFRAGE_SATZ, sendFailureMessage, sendFailureToastMs, VERTRAUEN_SATZ } from "./pendingsend";
 import { isSlashLine, slashCommand, slashOutput, slashSentence, type SlashCommand, type SlashOutput } from "./slashcommand";
 import { askRisk, onDialogWillOpen } from "./dialog";
@@ -954,6 +954,9 @@ function decorateCode(code: HTMLElement): void {
   };
   const copy = copyButton("copy", "copy the code", () => pre.textContent ?? "");
   copy.className = "cbbtn";
+  // on the phone a line that runs off to the right is cut off for the reader: there the block starts wrapped, and
+  // the same button turns it back
+  if (isMobile()) { code.setAttribute("data-wrap", "1"); wrap.classList.add("on"); }
   head.append(wrap, copy);
   code.insertBefore(head, code.firstChild);
 }
@@ -2373,7 +2376,10 @@ class Pane {
       const head = el("span", "mhead", mark ?? header ?? "");
       head.title = [header && `fleet-delivery · ${header}`, mark].filter(Boolean).join("\n");
       head.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
-      meta.appendChild(head);
+      // your own door's head ("owner credential · Slot 14") says what "you" already says: it rides in that word's
+      // tooltip, and a head that tells another path apart keeps its place in the row
+      if (!mark && header && OWNER_HEADER.test(header)) (meta.firstElementChild as HTMLElement).title = head.title;
+      else meta.appendChild(head);
     }
     meta.appendChild(copyButton("copy", "copy this message as Markdown", () => text));
     msg.append(body, ...(fold ? [fold] : []), ...(arrived ? [sendState("done")] : []), meta);
@@ -5968,7 +5974,6 @@ const mDirPop = $("mdirpop"), mHold = $("mhold"), mNowLine = $("mnowl");
 mFind.appendChild(icon("search"));
 mDirect.appendChild(icon("regler"));
 mMore.appendChild(icon("dots"));
-mSlot.append(icon("chevron"), el("span", "", "Sessions"));
 mInfo.append(el("span", "", "Info"), icon("chevron"));
 // the pill's name sits in a band track; a second copy joins it only while it runs (fitPill)
 const mBand = el("span", "mband"), mSpur = el("span", "mspur");
@@ -6027,7 +6032,7 @@ function springTo(f: Spring, from: number, to: number, v0: number, write: (x: nu
 // the pill as wide as the name, 96–168 px; a name that does not fit runs as a band — a second copy
 // behind it, 40 px/s (the CSS starts it after 1.2 s, holds it while open or hidden) — never while
 // still, where it stands cut with a soft edge (liquid-glass.md §5)
-const PILL_PAD = 11 + 12, PILL_DOT = 6 + 6;
+const PILL_PAD = 11 + 12, PILL_DOT = 6 + 6, PILL_GAP = 6;
 function fitPill(): void {
   for (const copy of [...mSpur.children].slice(1)) copy.remove();
   mBand.classList.remove("mover");
@@ -6036,7 +6041,8 @@ function fitPill(): void {
   const nm = mSpur.firstElementChild as HTMLElement | null;
   const nat = nm && portrait() ? nm.scrollWidth : 0;
   if (!nm || !nat) return; // not drawn here (desktop, the phone on its side)
-  const chrome = PILL_PAD + (mPill.querySelector(".act") ? PILL_DOT : 0);
+  const cue = mPill.querySelector<HTMLElement>(".mcue, .mwait");
+  const chrome = PILL_PAD + (mPill.querySelector(".act") ? PILL_DOT : 0) + (cue ? cue.offsetWidth + PILL_GAP : 0);
   const width = Math.max(96, Math.min(168, nat + chrome));
   mTop.style.setProperty("--mpw", `${width}px`);
   if (nat <= width - chrome) return;
@@ -6075,6 +6081,11 @@ export function nowSentence(s: SlotInfo | undefined): { text: string; owner: boo
   if (quiet >= 60_000) return { text: `Idle, last output ${fmtSince(s.lastOutput)}`, owner: false };
   return { text: "Idle", owner: false };
 }
+// how many open sessions besides `slot` wait for him: the drawer's own reading, "wait owner"
+// (an `awaiting` owner, a permission question, a trust question)
+function othersWaiting(slot: number): number {
+  return fleet.filter((x) => isActive(x) && x.id !== slot && slotState(x, serverNow, false) === "wait owner").length;
+}
 let islandKey = "";
 function renderIsland(): void {
   const pane = panes[focused];
@@ -6086,15 +6097,24 @@ function renderIsland(): void {
   const now = nowSentence(s);
   const view = paneControl("viewtoggle"), info = paneControl("boardtoggle");
   const chat = !!pane?.isChat;
+  // the other sessions that wait for him, read as the drawer reads them (slotState "wait owner")
+  const waiting = othersWaiting(slot);
   // the pill's type follows Aa up to 15 px, so its measured width does too
   const fs = portrait() ? getComputedStyle(mPill).fontSize : "";
-  const key = [name, state, now?.text ?? "", now?.owner ?? "", !!view, chat, !!info, slot, fs].join("|");
+  const key = [name, state, now?.text ?? "", now?.owner ?? "", !!view, chat, !!info, slot, fs, waiting].join("|");
   if (key === islandKey) return;
   islandKey = key;
   const dot = () => { const d = el("span", `act ${state}`); d.title = state ? STATE_WORD[state] : ""; return d; };
   mSpur.replaceChildren(el("span", "mnm", name));
-  mPill.replaceChildren(...(state ? [dot()] : []), mBand);
-  mPill.setAttribute("aria-label", `${name}${state ? ` · ${STATE_WORD[state]}` : ""} — open the island`);
+  // WHAT A TAP DOES, seen on the pill: its end opens downward (⌄) — or, while another session waits
+  // for him, says how many do, in the colour that means "waits for you"; the open island leads on to
+  // them through Sessions, which carries the same number
+  const waitWord = `${waiting} other session${waiting === 1 ? "" : "s"} waiting for you`;
+  const cue = waiting ? el("span", "mwait", String(waiting)) : el("span", "mcue");
+  if (!waiting) cue.appendChild(icon("chevron"));
+  mPill.replaceChildren(...(state ? [dot()] : []), mBand, cue);
+  mPill.setAttribute("aria-label", `${name}${state ? ` · ${STATE_WORD[state]}` : ""}${waiting ? ` · ${waitWord}` : ""} — show session controls`);
+  mSlot.replaceChildren(icon("chevron"), el("span", "", "Sessions"), ...(waiting ? [el("span", "mwait", String(waiting))] : []));
   mTop.setAttribute("aria-label", `Session ${name}`);
   const line1 = el("span", "ml1");
   line1.append(...(state ? [dot()] : []), el("span", "mnm", name));
@@ -6108,7 +6128,7 @@ function renderIsland(): void {
   mView.title = viewWord;
   mFind.hidden = !slot || !view;
   mDirect.hidden = !slot || !s?.cwd;
-  mSlot.setAttribute("aria-label", "Sessions");
+  mSlot.setAttribute("aria-label", waiting ? `Sessions · ${waitWord}` : "Sessions");
   mSlot.title = "Sessions";
   mInfo.setAttribute("aria-label", "Info");
   mInfo.title = "Info";
@@ -6490,6 +6510,7 @@ function closeSheet(refocus = false): void {
   document.body.classList.remove("msheet");
   mSheetWrap.setAttribute("aria-hidden", "true");
   mSheet.replaceChildren();
+  sheetMarks.setRows([], 0, 0); // a plant off screen does not move on
   if (refocus) mPill.focus({ preventScroll: true });
 }
 $("msheetshade").onclick = () => closeSheet(true);
@@ -6519,41 +6540,33 @@ function sheetSessions(): ActiveSlot[] {
   }
   return out;
 }
-// the drawer's head row in words (#sidetools; HEAD_BTNS holds the same buttons as glyphs)
+// THE DRAWER'S HEAD, small and where the desktop has it: row one names the list and carries the
+// instance chip (#sidehead), row two the tool glyphs to the right (#sidetools, in its order, queue
+// last). The word is each button's aria-label and title, as on the desktop.
 const SHEET_TOOLS: ReadonlyArray<{ id: string; icon: IconName; word: string }> = [
-  { id: "queuebtn", icon: "list", word: "Queue" },
   { id: "attnbtn", icon: "megaphone", word: "Attention" },
   { id: "opsbtn", icon: "inbox", word: "Inbox" },
-  { id: "outcomebtn", icon: "receipt", word: "Lands" },
   { id: "auditbtn", icon: "shield", word: "Audit" },
+  { id: "outcomebtn", icon: "receipt", word: "Lands" },
   { id: "konstbtn", icon: "tree", word: "Constellation" },
   { id: "devbtn", icon: "laptop", word: "Devices" },
   { id: "saverbtn", icon: "saver", word: "Data saver" },
+  { id: "queuebtn", icon: "list", word: "Queue" },
 ];
+// the sheet's plants: a stage of its own (the bar's draws into #slots), placed after each paint
+const sheetMarks = new MarkStage();
+let sheetMarkItems: MarkItem[] = [];
+// the Codex lines the drawer shows under a row, here with "tap"
+const codexNeed = (s: SlotInfo): string | null => s.codexRecovery?.state === "ambiguous" ? "Codex lost track of its conversation — tap to pick it"
+  : s.codexRecovery?.state === "lost" ? "Codex's conversation is gone — tap to bind another" : null;
 function sessionsSheet(): HTMLElement[] {
-  const refs = laneBandNames(stacksOf());
+  const stacks = stacksOf();
+  const refs = laneBandNames(stacks);
   const rows = sheetSessions();
   const head = el("div", "mshhead");
   const title = el("b", "", "Sessions");
   title.id = "msheettitle";
-  // no waiting count: each row that waits says so itself, on the same sheet
-  head.append(title, el("span", "mshsub", `${rows.length} open`));
-  // the head row's buttons in words, breaking into a second line on a narrow phone (never scrolling
-  // a word off the edge); each one shows when its source shows
-  const tray = el("div", "mshtray");
-  tray.setAttribute("role", "group");
-  tray.setAttribute("aria-label", "Fleet tools");
-  for (const t of SHEET_TOOLS) {
-    const src = $(t.id) as HTMLButtonElement;
-    if (src.style.display === "none") continue;
-    const b = sheetRow("", t.icon, t.word, () => src.click());
-    b.dataset.tool = t.id;
-    b.title = src.title;
-    const n = headBadge(src);
-    if (n) b.appendChild(el("span", "mshn", n));
-    if (t.id === "saverbtn") b.setAttribute("aria-pressed", String(dataSaver));
-    tray.appendChild(b);
-  }
+  head.append(title); // the list's name, no count: a row that waits says so itself
   // the instance chip: with a list it folds the list's own rows out (each forwards to its #instmenu
   // row — the one navigation of this client); a single host has nothing to pick, so it is a word
   const instRows = [...instMenu.querySelectorAll<HTMLButtonElement>(".instrow")];
@@ -6569,13 +6582,32 @@ function sessionsSheet(): HTMLElement[] {
     b.title = instBtn.title;
     b.setAttribute("aria-expanded", String(sheetInst));
     b.onclick = () => { sheetInst = !sheetInst; renderSheet(); };
-    tray.appendChild(b);
+    head.appendChild(b);
   } else if (instanceName) {
     const w = el("span", "mshinst", instanceName);
     w.title = instBtn.title;
-    tray.appendChild(w);
+    head.appendChild(w);
+  }
+  // the tool glyphs, each where its source shows, with the source's count; a narrow phone wraps
+  // them under the row rather than cut one off
+  const tray = el("div", "mshtray");
+  tray.setAttribute("role", "group");
+  tray.setAttribute("aria-label", "Fleet tools");
+  for (const t of SHEET_TOOLS) {
+    const src = $(t.id) as HTMLButtonElement;
+    if (src.style.display === "none") continue;
+    const b = sheetRow("", t.icon, "", () => src.click());
+    b.replaceChildren(icon(t.icon));
+    b.dataset.tool = t.id;
+    b.title = t.word;
+    const n = headBadge(src);
+    b.setAttribute("aria-label", n ? `${t.word} · ${n}` : t.word);
+    if (n) b.appendChild(el("span", "mshn", n));
+    if (t.id === "saverbtn") b.setAttribute("aria-pressed", String(dataSaver));
+    tray.appendChild(b);
   }
   const list = el("div", "mshbody");
+  sheetMarkItems = [];
   if (sheetInst) for (const r of instRows) {
     const b = sheetRow("mshrow mshinstrow", null, r.querySelector(".instname")?.textContent ?? "", () => r.click(),
       r.querySelector(".insturl")?.textContent ?? "");
@@ -6584,23 +6616,45 @@ function sessionsSheet(): HTMLElement[] {
   }
   const cur = panes[focused]?.slot ?? 0;
   for (const s of rows) {
+    // THE DRAWER'S ROW, in its order: plant, number, name, cost, context, state (slotRow) — the
+    // number in the project's ink; what needs his hand on a line under the name
     const addr = s.worktree ? refs.get(s.id) ?? String(s.id) : String(s.id);
-    const state = slotState(s, serverNow, panes.some((p) => p.slot === s.id));
+    const shown = panes.some((p) => p.slot === s.id);
+    const state = slotState(s, serverNow, shown);
     const r = sheetRow(`mshrow${s.worktree ? " lane" : ""}${s.id === cur ? " current" : ""}`, null, "", (e) => showSlot(s.id, e.timeStamp));
     r.dataset.slot = String(s.id);
+    tintProject(r, projectOf(s));
+    const mk = el("span", "mark");
+    sheetMarkItems.push({ el: mk, facts: markFacts(s, projectOf(s) ?? "", outputState(s, serverNow, shown)) });
     const nm = el("span", "mshnm");
     nm.appendChild(el("span", "mshname", laneLabel(s)));
     if (s.awaiting === "owner") nm.appendChild(el("span", "mshwhy", "waiting for you"));
+    if (s.selfTokenStopped) nm.appendChild(el("span", "mshwhy", "Its token does not reach the pane, so Fleet stopped starting it"));
     // what it gave itself at its start (SlotInfo.gaveItself): on the phone in words, there is no hover for the bar's +N
     if (s.gaveItself?.length) nm.appendChild(el("span", "mshwhy mshgave", `gave itself ${s.gaveItself.length} stone${s.gaveItself.length === 1 ? "" : "s"}`));
     // its edges (SlotInfo.kanten), in words like the line above
     for (const k of s.kanten ?? []) nm.appendChild(el("span", "mshwhy mshkante", `writes slot ${k.slot} until ${kanteClock(k.until)}`));
+    const read = el("span", "mshread");
+    // the cost as the drawer shows it (a Claude seat; "$–" is none yet, never $0), then the context
+    if (s.cost !== undefined && (!s.harness || s.harness === "claude")) {
+      const k = s.cost ?? null;
+      read.appendChild(el("span", "mshcost" + (k ? "" : " unknown"), k ? kostenKurz(k.usd) : "$–"));
+    }
+    const c = s.ctx ?? null;
+    read.appendChild(el("span", "mshctx" + (c ? "" : " unknown"), c ? `${Math.round(c.pct)}%` : "?"));
+    if (s.rueckfrage || s.vertrauen) read.appendChild(el("span", "mshasks", "Asks"));
     const act = el("span", `act ${state}`);
     act.title = STATE_WORD[state];
-    r.replaceChildren(el("span", "maddr", addr), nm, act);
+    read.appendChild(act);
+    r.replaceChildren(mk, el("span", "maddr", addr), nm, read);
     r.setAttribute("aria-label", `${addr} ${laneLabel(s)} — ${STATE_WORD[state]}`);
     if (s.id === cur) r.setAttribute("aria-current", "true");
     list.appendChild(r);
+    const need = codexNeed(s);
+    if (need) {
+      const n = sheetRow(`mshrow mshneed${s.worktree ? " lane" : ""}`, null, need, () => openCodexDlg(s.id));
+      list.appendChild(n);
+    }
   }
   // a new session starts in the first free place — the same window „Neue Session“ an empty drawer row opens (src/k15-entwurf.ts)
   const free = fleet.find((s) => s.id <= 16 && !isActive(s));
@@ -6667,8 +6721,9 @@ function renderSheet(): void {
   mSheet.dataset.sheet = sheetOpen;
   mSheet.setAttribute("aria-labelledby", "msheettitle");
   mSheet.replaceChildren(...parts);
-  const body = mSheet.querySelector(".mshbody");
+  const body = mSheet.querySelector<HTMLElement>(".mshbody");
   if (body) body.scrollTop = scroll;
+  if (body && sheetOpen === "sessions") placeMarks(sheetMarks, body, sheetMarkItems);
 }
 if (vv) {
   let vvRefitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -10519,6 +10574,9 @@ async function switchLens(k: ActLens) {
   if (!shell) return;
   actLens = k;
   shell.detail.replaceChildren();
+  // the Timeline's overview is its pushed screen on the phone; another lens starts on its list, or the phone
+  // stood on the emptied detail with the list one ‹ away
+  if (k !== "timeline") shell.showDetail(false);
   shell.setTitle(k === "lands" ? "Outcome feed — what landed, and what review said"
     : k === "commits" ? "Commits — what is actually in the repo"
       : k === "akte" ? "Dossier — one lane, end to end"
@@ -10536,8 +10594,11 @@ async function switchLens(k: ActLens) {
     if (shell.isOpen()) { if (tlMobile()) shell.showDetail(true); renderActivity(); }
     return;
   }
+  // ON THE PHONE THE FOOT KEEPS ONE SENTENCE, and only where he would act wrong without it: there the fixed text
+  // took up to a sixth of the screen under the list. The desk keeps the whole explanation.
+  const phoneFoot = isMobile();
   if (k === "akte") {
-    shell.foot.textContent = "Six append-only files, joined by branch name and read in the order things"
+    shell.foot.textContent = phoneFoot ? "" : "Six append-only files, joined by branch name and read in the order things"
       + " happened. Nothing here is new data and nothing is written: the order that started the lane,"
       + " the prompts and commits it produced, the git note that records WHY it was allowed to land"
       + " (with the verbatim verify command and its output), and what the post-land suite measured"
@@ -10548,8 +10609,10 @@ async function switchLens(k: ActLens) {
     if (shell.isOpen()) renderActivity();
     return;
   }
-  shell.foot.textContent = k === "lands"
+  shell.foot.textContent = k === "lands" || (phoneFoot && k === "commits")
     ? ""
+    : phoneFoot
+      ? "What a session did inside its pane is in its transcript, not here."
     : k === "commits"
       ? "The ledger records what FLEET landed. This records what is in the repo — a commit made by"
         + " hand in a terminal session appears here and in no ledger. Pick one to read its change."

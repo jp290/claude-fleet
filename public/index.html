@@ -731,7 +731,9 @@
   .mask[data-quiet] .maskopt, .mask[data-quiet] .maskown { opacity: .55; cursor: default; }
   .mask[data-quiet] .masksend { opacity: .35; cursor: default; }
   .mask[data-quiet] .maskchip[data-go] { opacity: .55; cursor: default; }
-  @media (pointer: coarse) { .mmeta { opacity: 1; } }
+  /* on touch the row stays, and its copy is a finger's target: the hit area grows to 40 px, the word keeps its size */
+  @media (pointer: coarse) { .mmeta { opacity: 1; } .mmeta .copybtn { padding: 10px 12px; margin: -10px -10px -10px 0; }
+    .msg .cbhead .cbbtn { padding: 10px 12px; margin: -7px 0; } }
   .copybtn, .cbbtn { font: inherit; font-size: var(--chat-ui-fs); color: var(--chat-mute); background: transparent;
     border: 1px solid transparent; border-radius: 6px; padding: 1px 8px; cursor: pointer; }
   .copybtn:hover, .cbbtn:hover { color: var(--chat-ink); background: var(--chat-raised); border-color: var(--chat-edge); }
@@ -814,6 +816,10 @@
   /* a file change pi's tool call made: code lines, no wrapping, and the board's diff colours —
      the same −/+ language as .difftxt, in the compact step card */
   .tstep > pre.fcbody { white-space: pre; font-family: var(--chat-mono); }
+  /* on touch each fold opens under a finger (the rows grow to 40 px, the words keep their size), and what an open
+     step shows wraps: a narrow screen would cut its call and its result off at the right edge */
+  @media (pointer: coarse) { .toolgroup > summary { padding: 11px 12px; } .tstep > summary { padding: 10px 10px; }
+    .tstep > pre, .tstep > pre.fcbody { white-space: pre-wrap; overflow-wrap: anywhere; } }
   .tstep > pre.fcbody .add { color: var(--add); } .tstep > pre.fcbody .del { color: var(--del); }
   /* task-notifications: same collapsed-accordion language as .toolgroup, amber accent so
      they read as "the harness spoke," and hidden by default (collapsed) — click to view */
@@ -1635,6 +1641,20 @@
   .shellfoot { flex: none; padding: 8px 13px; border-top: 1px solid var(--chat-edge-soft);
     color: var(--faint); font-size: 11px; line-height: 1.5; }
   .shellfoot:empty { display: none; }
+  /* ON THE PHONE THE HISTORY READS AT READING SIZE: its lines, tabs and marks are two steps above the desk's
+     Interface size (11 → 13 px by default, and they follow that setting), each tab and filter a finger's height */
+  @media (max-width: 700px), ((pointer: coarse) and (max-height: 500px)) {
+    #shell-outcomes :is(.shellsub, .auditcount, .shellfoot, .shellrow .shrsub, .shrbtn, select) { font-size: calc(var(--chat-ui-fs) + 2px); }
+    #shell-outcomes .shellrow .shrsub .mono { font-size: inherit; }
+    #shell-outcomes .aud-slot { font-size: calc(var(--chat-ui-fs) + 1px); }
+    #shell-outcomes .occhip { font-size: calc(var(--chat-ui-fs) + 1px); }
+    #shell-outcomes :is(.shelltools .shrbtn, .shelltools select) { min-height: 40px; }
+    /* the filter select dressed as the Timeline's and drawn by the page, so WebKit gives it that height and not a
+       21 px native control; its chevron says it opens a choice */
+    #shell-outcomes .shelltools select { -webkit-appearance: none; appearance: none; color: var(--chat-ink);
+      border: 1px solid var(--chat-edge); border-radius: var(--r1); padding: 4px 28px 4px 10px;
+      background: var(--chat-raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238b8b94' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
+  }
   .shellhint { color: var(--chat-mute); font-size: var(--chat-ui-fs); padding: 10px 2px; line-height: 1.5; }
   /* the Activity window (src/client.ts#openActivity) reads in sans (G0.3): the body's mono is the
      terminal's, and every lens here is read by a person. Mono stays on what one copies — a branch,
@@ -3128,6 +3148,12 @@
   /* step 12: the three machine lines — disk, backup, the nightly audit (src/board.ts#machineStateSection) */
   #board .bmach .bmrow { display: flex; align-items: center; gap: 7px; font-size: var(--chat-ui-fs); color: var(--chat-prose); }
   #board .bmach .bmrow + .bmrow { margin-top: 4px; }
+  /* the phone's machine room: one row a finger's height, closed by default; open, its sections follow as on the desk */
+  #board .bsec h3.bmroomhead { min-height: 40px; margin-bottom: 0; cursor: pointer; }
+  #board .bmroomhead .bmrsub { flex: 1; min-width: 0; font-weight: 400; font-size: var(--chat-ui-fs); color: var(--chat-faint); }
+  #board .bmroomhead svg { flex: none; color: var(--chat-faint); transition: transform 0.15s; }
+  #board .bmroomhead[aria-expanded="true"] svg { transform: rotate(180deg); }
+  #board .bmroomhead + .bsec { margin-top: 6px; }
   #board .bmach .bmrow .bmt { min-width: 0; }
   #board .bmach .bmrow.red { color: var(--danger); }
 
@@ -4016,10 +4042,17 @@
       body.linewait #mtop .act { border-radius: 50%; background: #888; box-shadow: none; animation: none; }
       #mtop button { padding: 0; border: 0; background: none; color: var(--chat-ink); font-family: var(--chat-sans); cursor: pointer; }
       #mtop button:focus-visible { outline: 2px solid var(--glas-fokus); outline-offset: -4px; }
-      #mpill { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 11px;
+      /* #mtop #mpill: the island's button reset above (#mtop button) must not take the pill's inner edge, which fitPill counts */
+      #mtop #mpill { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 11px;
         border-radius: inherit; font: 500 min(var(--chat-fs), 15px) / 28px var(--chat-sans); letter-spacing: -0.01em;
         transition: opacity 140ms linear; }
       #mpill .act { width: 6px; height: 6px; }
+      /* the pill's end says what a tap does: it opens downward — or how many other sessions wait for him */
+      #mpill .mcue { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--chat-mute); }
+      #mpill .mcue .ico { width: 14px; height: 14px; filter: var(--glas-glyphe); }
+      #mtop .mwait { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--q-wait);
+        color: var(--chat-void); font: 600 12px / 18px var(--chat-sans); text-align: center; font-variant-numeric: tabular-nums; }
+      #mslot .mwait { margin-left: 4px; }
       .mband { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: center; }
       .mband.mover { text-align: left;
         -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--chat-void) 8px, var(--chat-void) calc(100% - 14px), transparent);
@@ -4216,21 +4249,44 @@
       #msheet button:active, #msheet button:focus-visible { outline: none; background: var(--c-hover); color: var(--chat-ink); }
       #msheet button:disabled { color: var(--chat-faint); cursor: default; background: none; }
       #msheet .ico { flex: none; width: 18px; height: 18px; color: var(--chat-mute); }
-      .mshhead { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px 4px; min-width: 0; }
+      .mshhead { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px 0 10px; min-width: 0; }
       .mshhead b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         color: var(--chat-ink); font: 500 var(--chat-fs) / 1.2 var(--chat-sans); letter-spacing: -0.01em; }
-      .mshsub { flex: none; font-size: var(--chat-ui-fs); color: var(--chat-mute); }
       /* the tool row and the segments break into a second line rather than scroll a word off the edge
          (Abnahme 2026-10-03: a cut word is a fault, not a rest) */
-      .mshtray { flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 0 6px; margin-bottom: 4px;
+      .mshtray { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; padding: 0 4px 6px; margin-bottom: 4px;
         border-bottom: 1px solid var(--chat-edge-soft); }
-      .mshtray > button, .mshtray > span { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px;
-        border-radius: var(--r1); color: var(--chat-mute); font-size: var(--chat-fs); white-space: nowrap; }
+      .mshtray > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+        min-width: 40px; height: 40px; padding: 0 8px; border-radius: var(--r1); color: var(--chat-mute); }
       #msheet .mshtray > [aria-pressed="true"] { color: var(--chat-ink); background: var(--chat-surface); box-shadow: inset 0 0 0 1px var(--chat-mute); }
+      #msheet .mshtray > [aria-pressed="true"] .ico { color: var(--chat-ink); }
       .mshn { font: 500 var(--chat-ui-fs) / 1 var(--chat-sans); color: var(--q-wait); }
-      .mshtray > .mshinst { color: var(--chat-prose); box-shadow: inset 0 0 0 1px var(--chat-edge); }
-      .mshtray > .mshinst[aria-expanded="true"] .ico { transform: rotate(180deg); }
-      .mshbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+      .mshhead > .mshinst { flex: 0 1 auto; min-width: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+        min-height: 40px; padding: 0 10px; border-radius: var(--r1); color: var(--chat-prose); font-size: var(--chat-ui-fs);
+        white-space: nowrap; box-shadow: inset 0 0 0 1px var(--chat-edge); }
+      .mshhead > .mshinst .mshval { margin-left: 0; }
+      .mshhead > .mshinst .ico { width: 16px; height: 16px; }
+      .mshhead > .mshinst[aria-expanded="true"] .ico { transform: rotate(180deg); }
+      .mshbody { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+      /* the drawer's plants (src/marks.ts), one canvas that scrolls with the rows */
+      .mshbody > .markstage { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
+      #msheet .mshrow[data-slot] { gap: 8px; }
+      #msheet .mshrow .mark { flex: none; width: var(--mark-size, 24px); height: var(--mark-size, 24px); }
+      #msheet .mshrow.lane { --mark-size: 19px; }
+      #msheet .mshrow .maddr { color: hsl(var(--proj-h, 0) var(--proj-s) var(--proj-l)); }
+      #msheet .mshrow.current .maddr { background: hsl(var(--proj-h, 0) var(--proj-s) var(--proj-l) / 0.16); }
+      /* the readings at the row's end, as in the drawer: cost, context, then the state glyph */
+      .mshread { flex: none; display: flex; align-items: center; gap: 8px; color: var(--chat-mute);
+        font: 400 var(--chat-ui-fs) / 1 var(--chat-mono); font-variant-numeric: tabular-nums; }
+      .mshcost { min-width: 5ch; text-align: right; }
+      .mshctx { min-width: 3ch; text-align: right; }
+      .mshcost.unknown, .mshctx.unknown { color: var(--chat-faint); }
+      .mshasks { color: var(--q-wait); font-family: var(--chat-sans); }
+      /* a line that needs his hand (the drawer's .needline): under the name, tappable */
+      #msheet .mshrow.mshneed { min-height: 36px; margin-top: -2px; padding: 0 10px 0 calc(10px + 24px + 8px);
+        color: var(--q-wait); font-size: var(--chat-ui-fs); }
+      #msheet .mshrow.mshneed.lane { padding-left: calc(24px + 19px + 8px); }
+      .mshneed .mshw { white-space: normal; }
       #msheet .mshrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 4px 10px; flex: none;
         border-radius: var(--r1); font-size: var(--chat-fs); line-height: 1.25; text-align: left; }
       #msheet .mshrow.lane { padding-left: 24px; }
@@ -4548,6 +4604,15 @@
     #shell-settings .setsec > h3 { display: none; } /* the pressed target already names the one section shown */
     .settoggle, .settab, .setreset, .setin, .setfoot .cmdapply, .setchoice .cmdlevel { min-height: 40px; } /* finger targets, G0.7 */
     .setin { font-size: 16px; } /* no iOS zoom, G0.7 */
+    /* READING SIZE ON THE PHONE: the window's words two steps above the desk's Interface size (11 → 13 px by default,
+       following that setting); the Width row goes, its narrowest column is wider than the phone */
+    #shell-settings :is(.settab, .setsec h3, .setsub, .setlabel, .setnote, .setval, .settoggle, .setreset, .setdash,
+      .setstat, .usetarget, .setdiscard, .autostatusline, .sizepanel, .sizeval, .sizehint) { font-size: calc(var(--chat-ui-fs) + 2px); }
+    #shell-settings .sizerow { grid-template-columns: 92px 1fr 48px; }
+    #shell-settings .sizerow[data-size="width"] { display: none; }
+    /* the five targets stay in one row without scrolling sideways at 390 px; the keyboard hint has no keys to press here */
+    #shell-settings .settab { padding: 6px 7px; }
+    #shell-settings .sizehint { display: none; }
     .useradio { min-height: 40px; }
     .fleetrow .setmain { flex-basis: 100%; }
     .fleetrow .setval { flex: 1; max-width: none; }

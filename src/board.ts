@@ -1280,6 +1280,29 @@ export function runRows(noPane: boolean): HTMLElement {
   }
   return box;
 }
+// THE PHONE'S MACHINE ROOM: the disk, backup and audit lines and the Arbeitsorte (the repo's branches, the
+// checks, the devices) behind one row under the session. Closed it says in one line what lies inside, with a
+// red dot when a machine line is red, so what is wrong still shows; the row is a finger's height.
+const ROOM_FOLD = "maschinenraum";
+function machineRoom(mach: HTMLElement | null, ranke: HTMLElement): HTMLElement {
+  const open = boardFolds.has(ROOM_FOLD);
+  const sec = el("div", "bsec bmroom");
+  // a head like Changes or History, so the room reads as one more section of the column
+  const head = el("h3", "bmroomhead");
+  head.dataset.scope = "repo";
+  if (mach?.querySelector(".bmrow.red")) head.appendChild(el("span", "dot bad"));
+  head.append(el("span", "bmrw", "Machine room"), el("span", "bmrsub", "disk · backup · branches · devices"), icon("chevron"));
+  head.title = open ? "Tap folds the machine room into one line" : "Tap opens the disk, the backup, the repo's branches and the devices";
+  head.setAttribute("aria-expanded", String(open));
+  rowTarget(head, () => {
+    if (boardFolds.has(ROOM_FOLD)) boardFolds.delete(ROOM_FOLD); else boardFolds.add(ROOM_FOLD);
+    prefSet("fleet.board.folds", JSON.stringify([...boardFolds]));
+    repaintBoard();
+  });
+  sec.appendChild(head);
+  if (open) sec.append(...(mach ? [mach] : []), ranke);
+  return sec;
+}
 export const METER_ROWS_MAX = 6;
 const RUNS_FOLD = "pruefungen";
 const RUNS_OPEN_HINT = "Click opens each check as a line of its own";
@@ -1701,12 +1724,16 @@ function paintBoard(r: BoardReads): void {
   // STEP 12: the three machine lines, above the Arbeitsorte and on every board state — disk,
   // backup and the last full audit are about the machines, not about the session under the cursor
   const mach0 = machineStateSection();
-  if (mach0) nodes.push(mach0);
+  // ON THE PHONE THE SESSION COMES FIRST: Info covers the whole screen there, and the machine lines and the
+  // Arbeitsorte pushed the selected session below the fold. They keep their place one tap further, in the
+  // machine room right under the session (machineRoom); the desk keeps its one story top to bottom.
+  const phone = isMobile();
+  if (mach0 && !phone) nodes.push(mach0);
   // 1 — ARBEITSORTE: the selected session's repo as its git structure, the checks, the machines this server knows
   // (cards e66909b1, abe74821, owner Z131); the former lane list and test-instance card live in it
   const ranke = arbeitsorteSection(slot, wts);
-  nodes.push(ranke);
-  if (pla0 && !plaTop) nodes.push(pla0);
+  if (!phone) nodes.push(ranke);
+  if (pla0 && !plaTop && !phone) nodes.push(pla0);
   // for a lane, ahead/behind are vs the base branch (from the brief); for a non-lane session, vs
   // the upstream (from the sessions-poll gitInfo)
   const ahead = brief ? (brief.laneScoped ? brief.ahead : (s.git?.ahead ?? 0)) : 0;
@@ -1716,6 +1743,10 @@ function paintBoard(r: BoardReads): void {
   // 2 — THIS SESSION
   const idsec = sessionSection(c);
   nodes.push(idsec);
+  if (phone) {
+    nodes.push(machineRoom(mach0, ranke));
+    if (pla0 && !plaTop) nodes.push(pla0);
+  }
   if (noGit) {
     // NOT-APPLICABLE, drawn once and quietly: no fail styling, no "keeps trying" — nothing is
     // wrong, the folder simply has no repository for Changes, History, Files or Lanes to read

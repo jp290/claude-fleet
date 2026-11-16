@@ -2161,7 +2161,7 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
     && !/fleet-buendel |fleet-ereignis |Ende des Buendels/.test(bundleSrvSrc),
     "server.ts#bundleText / #fleetEventBundleMessage");
   check("client: a bundle's parts render through src/delivery-format.ts — owner parts as bubbles, the rest as quiet lines",
-    /import \{ deliveryParts, type DeliveryPart \} from "\.\/delivery-format"/.test(cliSrc)
+    /import \{ deliveryParts,[^}]*type DeliveryPart \} from "\.\/delivery-format"/.test(cliSrc)
     && /const parts = deliveryParts\(body\);/.test(cliSrc) && /else this\.addFleetLine\(part, header, "fleet", e\.ts\);/.test(cliSrc)
     && /line\.className = "msys";/.test(cliSrc) && /\.msys \{[^}]*color: var\(--chat-faint\)/.test(indexSrc),
     "Pane.appendEntry / addFleetLine in src/client.ts, .msys in public/index.html");
@@ -8352,8 +8352,15 @@ export async function runPhoneIslandDom(sourceRoot: string, artifacts?: string):
       const hitAt = (dy: number) => pill ? evaluate<boolean>(`window.__fx.hits('#mtop', ${pill.x + pill.w / 2}, ${dy < 0 ? pill.y + dy : pill.b + dy})`) : Promise.resolve(false);
       const hitTop = await hitAt(-7.5), hitBottom = await hitAt(7.5), missBelow = !await hitAt(9) && !await hitAt(10);
       facts.pillHit = { zone: zoneBox, hitTop, hitBottom, missBelow };
-      claims[`${tag}the start is the closed pill: centred, state shape and the session's name, nothing else`] = !st.open && !st.mopen && !!pill
-        && Math.abs(pill.x + pill.w / 2 - W / 2) <= 1 && pill.y === 8 && st.pillText === "Alpha" && /\bact (work|rest|sleep|bad)\b/.test(st.pillShape);
+      // what a tap does shows on it: the glass ends in ⌄ (nobody else waits here), inside the glass
+      const cue = await evaluate<{ cls: string; glyph: boolean; inside: boolean; at: number[] }>(`(() => { const c = document.querySelector('#mpill > :last-child'), g = document.querySelector('#mglas').getBoundingClientRect();
+        const r = c?.getBoundingClientRect(); return { cls: c?.className ?? '', glyph: !!c?.querySelector('svg'), inside: !!r && r.width > 0 && r.left >= g.left && r.right <= g.right - 8,
+          at: r ? [Math.round(r.left), Math.round(r.right), Math.round(g.left), Math.round(g.right)] : [] }; })()`);
+      facts.pillCue = cue;
+      claims[`${tag}the start is the closed pill: centred, state shape, the session's name and the ⌄ that says a tap opens it, nothing else`] = !st.open && !st.mopen && !!pill
+        && Math.abs(pill.x + pill.w / 2 - W / 2) <= 1 && pill.y === 8 && st.pillText === "Alpha" && /\bact (work|rest|sleep|bad)\b/.test(st.pillShape)
+        && cue.cls === "mcue" && cue.glyph && cue.inside;
+      detail[`${tag}the start is the closed pill: centred, state shape, the session's name and the ⌄ that says a tap opens it, nothing else`] = { pill, cue, text: st.pillText, shape: st.pillShape };
       claims[`${tag}the pill is 28 px seen and hits exactly 44 px: 8 px above it (to the screen's edge) and 8 px below belong to the island, 9 and 10 px below no longer`] =
         !!pill && pill.h === 28 && !!zoneBox && zoneBox.y === 0 && zoneBox.h === 44 && zoneBox.y === pill.y - 8 && zoneBox.b === pill.b + 8 && hitTop && hitBottom && missBelow;
       if (pill && !st.open) {
@@ -8469,21 +8476,26 @@ export async function runPhoneIslandDom(sourceRoot: string, artifacts?: string):
           sideways: !!body && body.scrollWidth > body.clientWidth,
           keyboardOpen: document.body.classList.contains('keyboard-open'), islandOpen: document.body.classList.contains('mopen'),
           head: [...sh.querySelectorAll('.mshhead > *')].map((e) => e.textContent),
-          tray: [...sh.querySelectorAll('.mshtray > *')].filter(f.shown).map((b) => word(b) + (b.querySelector('.mshn')?.textContent ?? '') + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')),
+          tray: [...sh.querySelectorAll('.mshtray > *')].filter(f.shown).map((b) => b.title + (b.querySelector('.mshn')?.textContent ?? '') + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')),
+          trayText: [...sh.querySelectorAll('.mshtray > *')].filter(f.shown).map((b) => b.textContent.trim()),
+          trayRows: new Set([...sh.querySelectorAll('.mshtray > *')].filter(f.shown).map((b) => Math.round(b.getBoundingClientRect().top))).size,
+          trayRight: (() => { const t = [...sh.querySelectorAll('.mshtray > *')].filter(f.shown).pop(), c = sh.querySelector('.mshtray'); return t && c ? Math.round(c.getBoundingClientRect().right - t.getBoundingClientRect().right) : -1; })(),
           secs: [...sh.querySelectorAll('.mshsec')].map((e) => e.textContent),
           rows: [...sh.querySelectorAll('.mshbody .mshrow')].filter(f.shown).map((b) => b.dataset.slot
-            ? { addr: b.querySelector('.maddr')?.textContent, name: b.querySelector('.mshname')?.textContent, shape: b.querySelector('.act')?.className ?? '', current: b.getAttribute('aria-current') === 'true' }
+            ? { addr: b.querySelector('.maddr')?.textContent, name: b.querySelector('.mshname')?.textContent, shape: b.querySelector('.act')?.className ?? '', current: b.getAttribute('aria-current') === 'true',
+                parts: [...b.children].map((c) => c.classList[0]), read: [...(b.querySelector('.mshread')?.children ?? [])].map((c) => c.classList[0]) }
             : { word: word(b), value: b.querySelector('.mshval')?.textContent ?? null, disabled: b.disabled }),
           segs: [...sh.querySelectorAll('.mshseg')].map((r) => ({ field: r.dataset.field, values: [...r.querySelectorAll('.mshsegs button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + (b.classList.contains('staged') ? '+' : '')),
             apply: !r.querySelector('.mshapply').disabled })),
           small: btns.filter((b) => b.getBoundingClientRect().height < 40).map(word),
           missed: btns.filter((b) => inView(b) && (() => { const r = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()).map(word) }; })()`;
       type SheetRead = { sheet: Box; shade: Box; where: string; sideways: boolean; keyboardOpen: boolean; islandOpen: boolean; head: string[]; tray: string[]; secs: string[];
-        rows: { addr?: string; name?: string; shape?: string; current?: boolean; word?: string; value?: string | null; disabled?: boolean }[];
+        trayText?: string[]; trayRows?: number; trayRight?: number;
+        rows: { addr?: string; name?: string; shape?: string; current?: boolean; parts?: string[]; read?: string[]; word?: string; value?: string | null; disabled?: boolean }[];
         segs: { field: string; values: string[]; apply: boolean }[]; small: string[]; missed: string[] };
       const readSheet = () => evaluate<SheetRead>(SHEET);
       // a row of the open sheet by its word (or a session row by its slot), tapped where a finger meets it
-      const rowSel = (word: string) => `[...document.querySelectorAll('#msheet button')].find((b) => (b.querySelector('.mshw')?.textContent ?? b.textContent).trim() === ${JSON.stringify(word)})`;
+      const rowSel = (word: string) => `[...document.querySelectorAll('#msheet button')].find((b) => (b.closest('.mshtray') ? b.title : (b.querySelector('.mshw')?.textContent ?? b.textContent).trim()) === ${JSON.stringify(word)})`;
       // a word is first brought into view, as a finger would scroll the list to it
       const tapRow = async (word: string) => { await evaluate(`${rowSel(word)}?.scrollIntoView({ inline: 'nearest', block: 'nearest' })`); await settle(100); return tap(rowSel(word)); };
       const placed = (r: SheetRead) => !!r.sheet && !!r.shade && r.sheet.x === 0 && r.sheet.r === W && r.sheet.b === bottom
@@ -8503,14 +8515,18 @@ export async function runPhoneIslandDom(sourceRoot: string, artifacts?: string):
       detail[sessPlaced] = { sheet: sess.sheet, shade: sess.shade, bottom, islandOpen: sess.islandOpen };
       claims[`${tag}the sheet takes the focus — a keyboard goes with it`] = sess.where === "#msheet" && !sess.keyboardOpen;
       const drawerHidden = await evaluate<boolean>("['attnbtn', 'opsbtn', 'devbtn'].every((id) => document.getElementById(id).style.display === 'none')");
-      const trayClaim = `${tag}its tools stand in words in the drawer's order, only those the drawer shows (Attention, Inbox, Devices hidden here), Data saver off`;
-      claims[trayClaim] = drawerHidden && JSON.stringify(sess.tray) === JSON.stringify(["Queue", "Lands", "Audit", "Constellation", "Data saver"]);
-      detail[trayClaim] = { tray: sess.tray, drawerHidden };
-      const rowsClaim = `${tag}one row per session — address, name, state shape — the current one marked, and "New session" last`;
+      const trayClaim = `${tag}its tools stand as the drawer's glyphs, in the drawer's order and only those it shows (Attention, Inbox, Devices hidden here), each named by its word, in one row at the right, Data saver off`;
+      claims[trayClaim] = drawerHidden && JSON.stringify(sess.tray) === JSON.stringify(["Audit", "Lands", "Constellation", "Data saver", "Queue"])
+        && (sess.trayText ?? []).every((t) => t === "") && sess.trayRows === 1 && (sess.trayRight ?? -1) >= 0 && (sess.trayRight ?? 99) <= 6;
+      detail[trayClaim] = { tray: sess.tray, trayText: sess.trayText, trayRows: sess.trayRows, trayRight: sess.trayRight, drawerHidden };
+      const rowsClaim = `${tag}one row per session as the drawer has it — plant, address, name, then context and state shape — the current one marked, "New session" last, and the head names the list without a count`;
       const sr = sess.rows;
+      const drawerRow = (r: SheetRead["rows"][number]) => JSON.stringify(r.parts) === JSON.stringify(["mark", "maddr", "mshnm", "mshread"])
+        && (r.read ?? []).includes("mshctx") && (r.read ?? []).at(-1) === "act";
       claims[rowsClaim] = sr.length === 3 && sr[0].addr === "1" && sr[0].name === "Alpha" && sr[0].current === true && /\bact (work|rest|sleep|bad)\b/.test(sr[0].shape ?? "")
         && sr[1].addr === "2" && sr[1].name === "Beta" && sr[1].current === false && /\bact (work|rest|sleep|bad)\b/.test(sr[1].shape ?? "")
-        && sr[2].word === "New session" && sr[2].disabled === false && sess.head[0] === "Sessions" && sess.head[1] === "2 open";
+        && drawerRow(sr[0]) && drawerRow(sr[1])
+        && sr[2].word === "New session" && sr[2].disabled === false && JSON.stringify(sess.head) === JSON.stringify(["Sessions"]);
       detail[rowsClaim] = { rows: sr, head: sess.head };
       const sessTargets = `${tag}every target in the Sessions sheet is at least 40 px high and met by a finger at its centre, nothing runs off sideways`;
       claims[sessTargets] = sess.small.length === 0 && sess.missed.length === 0 && !sess.sideways;
@@ -8956,9 +8972,11 @@ export const STRIP_MUTANTS: readonly StripMutant[] = [
     file: "src/client.ts", needle: `mDirect.onclick = () => setDirect(!directOpen);`, with: `mDirect.onclick = islandAction(() => setDirect(true));` },
   { name: "a second Apply", width: 390, steps: ["direct"], claims: ["Model and effort opens its popover"],
     file: "src/client.ts", needle: `    parts.push(apply);`, with: `    parts.push(apply, apply.cloneNode(true) as HTMLElement);` },
-  { name: "the waiting count back in the Sessions head", width: 390, steps: ["sessions"], claims: ["counts what is open, not who waits"],
-    file: "src/client.ts", needle: "head.append(title, el(\"span\", \"mshsub\", `${rows.length} open`));",
+  { name: "a count back in the Sessions head", width: 390, steps: ["sessions"], claims: ["the Sessions head names the list and counts nobody"],
+    file: "src/client.ts", needle: "head.append(title); // the list's name, no count: a row that waits says so itself",
     with: "head.append(title, el(\"span\", \"mshsub\", `${rows.length} open · 1 waiting for you`));" },
+  { name: "the pill says nothing of who waits", width: 390, steps: ["island"], claims: ["the closed pill counts who else waits for you"],
+    file: "src/client.ts", needle: `const cue = waiting ? el("span", "mwait", String(waiting)) : el("span", "mcue");`, with: `const cue = el("span", "mcue");` },
   { name: "the Wecker gone from Mehr", width: 390, steps: ["mehr"], claims: ["More holds the Schedule"],
     file: "src/client.ts", needle: `sheetRow("mshrow", "clock", "Schedule",`, with: `sheetRow("mshrow", "clock", "Planned",` },
   { name: "a process noun in Mehr", width: 390, steps: ["mehr"], claims: ["English, with none of grammatik G0.5"],
@@ -9148,6 +9166,13 @@ export async function runStripDom(sourceRoot: string, only: { mutate?: StripMuta
       await boot(width, height);
       for (const step of steps) {
         if (step === "island") {
+          // closed, the pill's end counts the other sessions that wait for him, in the colour that means it
+          const pill = await evaluate<{ cue: string; ink: string; wait: string; label: string; inGlass: boolean }>(`(() => { const p = document.querySelector('#mpill'), c = p.querySelector('.mwait, .mcue');
+            const g = document.querySelector('#mglas').getBoundingClientRect(), r = c?.getBoundingClientRect();
+            return { cue: c ? c.className + ':' + c.textContent : '', ink: c ? getComputedStyle(c).backgroundColor : '', wait: getComputedStyle(document.documentElement).getPropertyValue('--q-wait').trim(),
+              label: p.getAttribute('aria-label') ?? '', inGlass: !!r && r.left >= g.left && r.right <= g.right }; })()`);
+          say("the closed pill counts who else waits for you: Beta's 1 at its end, in --q-wait, inside the glass, and its label says so",
+            pill.cue === "mwait:1" && pill.inGlass && /1 other session waiting for you/.test(pill.label) && pill.ink.replace(/\s/g, "") !== "" && pill.ink !== "rgba(0, 0, 0, 0)", pill);
           await openIsland();
           const r = await evaluate<{ capsule: string[]; name: string; dot: boolean; inGlass: boolean; ids: string[]; labels: string[]; words: string[]; svgs: number[];
             view: string; viewGlyph: string; below: string[]; wordBtns: string[]; now: string; ort: number; ortShown: boolean; strip: string; card: string }>(`(() => { const f = window.__fx;
@@ -9172,10 +9197,10 @@ export async function runStripDom(sourceRoot: string, only: { mutate?: StripMuta
             && JSON.stringify(r.labels) === JSON.stringify(["Chat|Chat", "Search|Search", "Model and effort|Model and effort", "More|More"]), { words: r.words, svgs: r.svgs, labels: r.labels });
           say("the view symbol shows where it goes: in the terminal it reads Chat and draws the conversation's glyph",
             r.view === "Chat" && r.viewGlyph === GLYPH.chat, { view: r.view, glyph: r.viewGlyph, chat: GLYPH.chat });
-          say("under the strip exactly the word buttons Sessions and Info, then ONE card saying what the session does now — and no Arbeitsort line while none is known",
-            JSON.stringify(r.below) === JSON.stringify(["mz2", "mnow"]) && JSON.stringify(r.wordBtns) === JSON.stringify(["BUTTON:Sessions", "BUTTON:Info"])
+          say("under the strip exactly the word buttons Sessions (carrying the 1 of Beta, who waits for you) and Info, then ONE card saying what the session does now — and no Arbeitsort line while none is known",
+            JSON.stringify(r.below) === JSON.stringify(["mz2", "mnow"]) && JSON.stringify(r.wordBtns) === JSON.stringify(["BUTTON:Sessions1", "BUTTON:Info"])
             && /^(Idle|Working now)/.test(r.now) && r.ort === 0 && !r.ortShown, { below: r.below, wordBtns: r.wordBtns, now: r.now, ort: r.ort, ortShown: r.ortShown });
-          say("no Schedule, no hint card and no waiting count in the island — though Beta waits on the owner",
+          say("no Schedule, no hint card and no waiting sentence in the island — who else waits is the number on Sessions",
             !/Schedule|Planned/i.test(`${r.strip}\n${r.card}\n${r.labels.join("\n")}`) && !/waiting/i.test(`${r.strip}\n${r.card}`) && r.below.length === 2,
             { strip: r.strip, card: r.card, labels: r.labels });
           await closeAll();
@@ -9217,8 +9242,8 @@ export async function runStripDom(sourceRoot: string, only: { mutate?: StripMuta
           await wait("document.body.classList.contains('msheet') && document.querySelector('#msheet').dataset.sheet === 'sessions'", 3000); await settle(200);
           const sh = await evaluate<{ head: string[]; text: string }>(`({ head: [...document.querySelectorAll('#msheet .mshhead > *')].map((e) => e.textContent), text: window.__fx.text(document.querySelector('#msheet')) })`);
           surfaces.push({ surface: "Sessions", text: sh.text });
-          say("the Sessions sheet counts what is open, not who waits: \"2 open\" though Beta waits on the owner",
-            JSON.stringify(sh.head) === JSON.stringify(["Sessions", "2 open"]) && !/\d+\s+waiting/.test(sh.text), sh);
+          say("the Sessions head names the list and counts nobody: Beta's own row says it waits for you",
+            JSON.stringify(sh.head) === JSON.stringify(["Sessions"]) && !/\d+\s+(open|waiting)/.test(sh.text) && /waiting for you/.test(sh.text), sh);
           await closeAll();
         }
         if (step === "mehr") {
@@ -13189,7 +13214,11 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
       // the alarm card, the Arbeitsorte or the session head whose text runs past its box under an ellipsis
       const cut = [...body.querySelectorAll('.plasec *, .ranke *, .bhead *')].filter((e) => getComputedStyle(e).textOverflow === 'ellipsis'
         && e.scrollWidth > e.clientWidth + 1 && e.textContent.trim()).map((e) => String(e.className) + ': ' + e.textContent.trim().slice(0, 40));
-      return { index: kids.indexOf(sec), before: kids.slice(0, kids.indexOf(sec)).map((k) => k.className), next: kids[kids.indexOf(sec) + 1]?.className ?? null,
+      // the column's own node that holds the Arbeitsorte: the section itself at the desk, the machine room on the phone
+      const place = sec.parentElement === body ? sec : sec.closest('#boardbody > *');
+      const inRoom = sec.parentElement?.classList.contains('bmroom') ?? false;
+      return { index: kids.indexOf(place), before: kids.slice(0, kids.indexOf(place)).map((k) => k.className), next: kids[kids.indexOf(place) + 1]?.className ?? null,
+        inRoom, roomBefore: inRoom ? [...sec.parentElement.children].slice(0, [...sec.parentElement.children].indexOf(sec)).map((k) => k.className) : null,
         // STEP 12: the three machine lines above the Arbeitsorte (src/board.ts#machineStateSection)
         mach: [...document.querySelectorAll('#boardbody .bmach .bmrow')].map((r) => ({ k: r.dataset.k ?? null,
           red: r.classList.contains('red'), text: r.innerText.replace(/\\s+/g, ' ').trim(), title: r.title })),
@@ -13237,7 +13266,7 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
       // the right edge of everything the row says, where its way back begins (src/board.ts#drawRankeLines, end)
       wordsR: number; marksR: number | null; endR: number };
     type Line = { cls: string; for: string | null; text: string; title: string; buttons: string[]; points: { key: string | null; cls: string }[]; way: string; wayAria: string };
-    type Read = { index: number; before: string[]; next: string | null; head: string | null; blocks: { cls: string; title: string | null; shown: boolean; rule: string }[]; rows: Row[];
+    type Read = { index: number; before: string[]; next: string | null; inRoom: boolean; roomBefore: string[] | null; head: string | null; blocks: { cls: string; title: string | null; shown: boolean; rule: string }[]; rows: Row[];
       lines: Line[]; text: string; svgPaths: number; inkPaths: number;
       mach: { k: string | null; red: boolean; text: string; title: string }[];
       backs: { cls: string | null; for: string | null; y: number; x0: number }[]; gates: { row: string | null; gate: string | null; placed: string | null; cy: number; title: string; aria: string; vis: boolean;
@@ -13304,7 +13333,7 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
         handover.text3 = null;
         handover.nudges9 = 0;
         await evaluate(`(() => { localStorage.clear(); localStorage.setItem('fleet.view', JSON.stringify({ layout: 1, panes: [${focus ?? 0}], focused: 0 })); localStorage.setItem('fleet.board', '${phone ? "0" : "1"}');
-          ${st === "mehr" ? "localStorage.setItem('fleet.board.folds', JSON.stringify(['setup', 'rechte']));" : ""} })()`);
+          localStorage.setItem('fleet.board.folds', JSON.stringify([${st === "mehr" ? "'setup', 'rechte'" : ""}${phone ? `${st === "mehr" ? ", " : ""}'maschinenraum'` : ""}])); })()`);
         await navigate("http://fleet.fixture/");
         if (phone && st === "leer") {
           // the phone opens Info from a pane's session (src/client.ts#sideOpen); with no session on
@@ -13339,8 +13368,14 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
         facts.base = { index: r.index, before: r.before, head: r.head, blocks: r.blocks, rows: r.rows.length, secOverflow: r.secOverflow, over: r.over, pageScroll: r.pageScroll, cut: r.cut };
         // NO HEAD OF THEIR OWN (owner 2026-10-09: „[Zitat entfernt]“);
         // STEP 12 put the three machine lines between the alarms and this section
-        claims[`${tag}the Arbeitsorte follow the alarms and the machine lines, above the session — no head of their own, the git structure on top (none without a session)`] = r.head === null
-          && (st === "leer" ? !r.blocks.some((b) => b.cls.split(" ").includes("rk-git")) : r.blocks[0]?.cls.split(" ").includes("rk-git") === true && r.blocks[0]?.title === null) && r.before.every((c) => /plasec|berrs|bfail|bmach/.test(c)) && (st === "leer" || /bhead|plasec/.test(r.next ?? ""));
+        // ON THE PHONE THE SESSION COMES FIRST: with a session, the machine lines and the Arbeitsorte sit in the machine
+        // room right under the session head (opened here through its fold), the machine lines above the Arbeitsorte
+        const roomed = phone && st !== "leer";
+        claims[`${tag}the Arbeitsorte follow the alarms and the machine lines, above the session at the desk and in the machine room under the session on the phone — no head of their own, the git structure on top (none without a session)`] = r.head === null
+          && (st === "leer" ? !r.blocks.some((b) => b.cls.split(" ").includes("rk-git")) : r.blocks[0]?.cls.split(" ").includes("rk-git") === true && r.blocks[0]?.title === null)
+          && (roomed ? r.inRoom && /bhead/.test(r.before[r.before.length - 1] ?? "") && r.before.every((c) => /plasec|berrs|bfail|bhead/.test(c))
+            && (r.roomBefore ?? []).every((c) => /bmroomhead|bmach/.test(c)) && (r.roomBefore ?? []).some((c) => /bmach/.test(c))
+            : !r.inRoom && r.before.every((c) => /plasec|berrs|bfail|bmach/.test(c)) && (st === "leer" || /bhead|plasec/.test(r.next ?? "")));
         // STEP 12: the three machine lines — disk (this box's reading and the helper's own report),
         // the backup status file's own line, the newest full (nightly) audit — above the Arbeitsorte
         // on every board state, each with its dot; red only when the server says stopped/lapsed.
@@ -13911,7 +13946,7 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
               alarm: (() => { const a = body.querySelector('.plasec'), e = body.querySelector('.berrs');
                 return { card: a ? { cls: a.className, t: txt(a.querySelector('.plat')), d: txt(a.querySelector('.plad')), btns: [...a.querySelectorAll('button')].map((b) => b.textContent.trim()), detail: txt(a.querySelector('.pladetail')),
                     place: a.dataset.place ?? null, holder: a.dataset.holder ?? null, state: txt(a.querySelector('.plastate')), stateCls: a.querySelector('.plastate')?.className ?? null,
-                    at: [...body.children].indexOf(a), afterRanke: a.previousElementSibling?.classList.contains('ranke') === true, bg: getComputedStyle(a).backgroundColor } : null,
+                    at: [...body.children].indexOf(a), afterRanke: a.previousElementSibling?.classList.contains('ranke') === true || a.previousElementSibling?.classList.contains('bmroom') === true, bg: getComputedStyle(a).backgroundColor } : null,
                   errs: e ? txt(e.querySelector('.errrow')) : null }; })(),
               live: txt(body.querySelector('.ranke .zr[data-kind="live-server"] > .st')), cards: body.querySelectorAll('.plasec').length,
               raised: (() => { const t = document.createElement('span'); t.style.color = 'var(--chat-raised)'; body.append(t); const c = getComputedStyle(t).color; t.remove(); return c; })(),
@@ -14008,15 +14043,18 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
             !n.meter.inHead && n.meter.btn === null && n.meter.rows === null && !n.oldMeter;
           // the order of the sections after the alarms: Arbeitsorte → Session → Changes → Mehr → Notizblock → History
           // (owner 2026-10-09: „[Zitat entfernt]“)
-          const order = n.kids.map((k) => k.includes("ranke") ? "ranke" : k.includes("bhead") ? "sess" : k.includes("bchanges") ? "changes"
+          const order = n.kids.map((k) => k.includes("ranke") ? "ranke" : k.includes("bmroom") ? "room" : k.includes("bhead") ? "sess" : k.includes("bchanges") ? "changes"
             : k.includes("bnotesec") ? "note" : k.includes("bhist") ? "history" : k.includes("bmore") ? "more" : k.includes("bnopane") ? "nopane"
             : /plasec|berrs/.test(k) ? "alarm" : k.includes("bmach") ? "lines" : k.includes("testinstanzmachine") ? "machine" : k).filter((k) => k !== "alarm");
           // the machine's test instances no longer close the column (an instance opens at its lane)
           const story = order;
           // the three machine lines (disk, backup, nightly tests) stand first, above the Arbeitsorte
-          claims[`${it}the sections stand in the owner's order: Machine lines → Arbeitsorte → Session → Changes → Mehr → Notizblock → History`] = !story.includes("machine") && (!hasSession
+          // ON THE PHONE THE SESSION COMES FIRST: the machine lines and the Arbeitsorte wait one tap further, in the
+          // machine room right under the session
+          const top = phone ? ["sess", "room"] : ["lines", "ranke", "sess"];
+          claims[`${it}the sections stand in the owner's order: Machine lines → Arbeitsorte → Session at the desk, Session → Machine room on the phone; then Changes → Mehr → Notizblock → History`] = !story.includes("machine") && (!hasSession
             ? JSON.stringify(story) === JSON.stringify(["lines", "ranke", "nopane"])
-            : JSON.stringify(story) === JSON.stringify(isLane ? ["lines", "ranke", "sess", "changes", "more", "note", "history"] : ["lines", "ranke", "sess", "changes", "more", "history"]));
+            : JSON.stringify(story) === JSON.stringify(isLane ? [...top, "changes", "more", "note", "history"] : [...top, "changes", "more", "history"]));
           claims[`${it}no process word anywhere in the column's visible text`] = !PROCESS.test(n.bodyText) && !ADDRESS.test(n.bodyText);
           if (!hasSession) claims[`${it}without a session the column says so in one sentence and draws no session block`] = /Pick a pane to see its session\./.test(n.bodyText) && !n.sess;
           if (hasSession && detail && n.sess) {

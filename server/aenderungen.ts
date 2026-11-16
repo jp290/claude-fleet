@@ -27,8 +27,9 @@ export const WHY_MAX = 300;
 /** eine Notiz größer als das ist keine Notiz mehr; der Abgleich übergeht sie */
 const NOTIZ_MAX_BYTES = 256_000;
 
-export type AenderungArt = "pack" | "notiz" | "rolle" | "setup" | "agent";
-export const AENDERUNG_ARTEN: readonly AenderungArt[] = ["pack", "notiz", "rolle", "setup", "agent"];
+/** `gabe`: ein eigener Pack, den ein Sitz der Linie eines anderen gab (server/pack-gaben.ts); ihr Ding ist `<Linie>/<Pack>`, und was gilt, ist ihre letzte Zeile */
+export type AenderungArt = "pack" | "notiz" | "rolle" | "setup" | "agent" | "gabe";
+export const AENDERUNG_ARTEN: readonly AenderungArt[] = ["pack", "notiz", "rolle", "setup", "agent", "gabe"];
 export interface Wer {
   /** wie die Person es liest: „Slot 8“, „the owner“, „[Zitat entfernt]“ */
   readonly text: string;
@@ -346,7 +347,8 @@ export const zeileFuerAnsicht = (r: Aenderung, pfadKurz: (p: string) => string =
   why: r.why, size: { before: r.bytesVorher, after: r.bytesNachher, lines: r.zeilen },
   kind: r.vorher === null ? "created" : r.nachher === null ? "removed" : "changed",
   ...(r.personal ? { personal: true } : {}), ...(r.restores ? { restores: r.restores } : {}), ...(r.basis ? { basis: true } : {}),
-  canRestore: r.vorher !== null });
+  // eine Gabe kommt auch zurück, wo es davor keine gab: dann heißt Zurückbringen, sie zurückzunehmen (server.ts#selfVerlaufTuer)
+  canRestore: r.vorher !== null || r.art === "gabe" });
 
 // EIN EINLESEN VON HAND (der Ordner früherer Fassungen liegt nur auf dem Mac): bun server/aenderungen.ts einlesen <zustand> <pack-id> <ordner>
 if (import.meta.main) {

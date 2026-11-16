@@ -30,6 +30,7 @@ import { einrichtenDerTuer, einrichtenZeilen, laufenderStart, mitJetzt, mitNaech
 import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
 import { AENDERUNG_ARTEN, aenderungVon, alleAenderungen, bodyAusText, rolleBodyAusText, liesAenderungen, merkeAenderung, notizbuchAbgleich, notizZurueck, packAusText, packText, pruefeRestores, setupText, textVon, whyDerTuer, zeileFuerAnsicht, type Aenderung, type AenderungArt, type DingWahl, type Wer } from "./server/aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
+import { gabeAusText, gabeDerTuer, gabeDing, gabeGehoert, gabeName, gabenFuerLinie, gabeText, gabeVerwehrt, geltendeGaben, nichtDeineGabe, type Gabe, type GabeFremd, type GabeSitz } from "./server/pack-gaben";
 import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
 import { fassungAufgabeAusSitz, ordnerFehlt, ordnerSatz, ordnerVorschlag, sitzAnsicht, zielAusPosition, zielNachricht } from "./server/position-start";
@@ -4591,6 +4592,17 @@ async function contextCatalogFor(s: Slot, scope: Extract<MemoryScope, { ok: true
 // was im Start-Block und in den Skill-Ordnern steht, ein Skill zählt als getragen, dazu der Block seiner gebildeten Rolle. `vonSelbst`: was
 // seine eigene Wahl trägt (Liste, Bibliothek an), ohne die Steine der Vorgängerin — daraus nimmt `ohne`; `platz`: ob sein Start am Platz der
 // Person ihren Text trägt (server/datengrenze.ts#traegtPlatzDerPerson). Die Orchestratorin hat ihren eigenen Start und ihre eigene Regel.
+// WAS DER START ÜBER DIE BIBLIOTHEK HINAUS TRÄGT: die Steine der Vorgängerin (Slot.selbst) und die Packs, die andere Sitze der Person dieser Linie
+// schenkten (server/pack-gaben.ts), je mit ihrem Autor — ein geschenkter Pack nennt den Geber. Eine Gabe liest nur ein Claude-Sitz auf Anthropic; ein Pack,
+// den die Vorgängerin schon gab, behält deren Autor. Ensure, Ausleihe und Fassung lesen dieselbe Antwort.
+// DIE GABEN, DIE GELTEN (server/pack-gaben.ts): gefaltet aus dem einen Verlauf (server/aenderungen.ts), der seine Zeilen je Stand der Datei einmal liest
+const gabenJetzt = (): Gabe[] => geltendeGaben(alleAenderungen(STATE_DIR), (h) => textVon(STATE_DIR, h));
+function startDazuVon(s: { linie?: string | null; selbst?: SlotSelbst | null; harness: string | null; model: string | null }): { dazu: string[]; autoren: Record<string, string> } {
+  const eigene = s.selbst?.jetzt.packs ?? [];
+  const g = s.linie && istAnthropic(s.harness, s.model) && harnessFamilie(s.harness ?? "claude") === "claude" ? gabenFuerLinie(gabenJetzt(), s.linie) : { packs: [], autoren: {} };
+  return { dazu: [...eigene, ...g.packs.filter((id) => !eigene.includes(id))],
+    autoren: { ...Object.fromEntries(Object.entries(g.autoren).filter(([id]) => !eigene.includes(id))), ...autorenDesStarts(s.selbst) } };
+}
 interface StartDesSitzes { readonly traegt: ReadonlySet<string>; readonly vonSelbst: ReadonlySet<string>; readonly platz: boolean }
 async function startDesSitzes(s: Slot): Promise<StartDesSitzes> {
   const orchestrator = positionRole(s) === "orchestrator";
@@ -4600,10 +4612,10 @@ async function startDesSitzes(s: Slot): Promise<StartDesSitzes> {
   const h = harnessOf(s.harness), pi = harnessFamilie(h.id) === "pi";
   if (orchestrator || !isSeat(s) || !s.cwd || (h.id !== "claude" && !pi)) return nichts;
   const eigen = h.id === "claude" && eigenesSetup({ claude: true, role: "generic", fleetRepo: (await fleetBaumVon(s.cwd)) !== null });
-  const an = seatLibraryOn(s.bibliothek, eigen, !!s.sitz), dazu = s.selbst?.jetzt.packs ?? [], ohne = s.selbst?.jetzt.ohne ?? [];
+  const { dazu, autoren } = startDazuVon(s), an = seatLibraryOn(s.bibliothek, eigen, !!s.sitz), ohne = s.selbst?.jetzt.ohne ?? [];
   if (!(an || dazu.length || pi || eigen || s.selbst?.jetzt.unteragenten?.length)) return nichts;
   const start = await seatStartFor(s.cwd, s.harness, { slot: s.id, openedAt: s.openedAt }, false, s.sitz, s.bibliothek, dazu, an, s.model,
-    packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(s.selbst), s.selbst?.jetzt.unteragenten ?? null, ohne,
+    packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autoren, s.selbst?.jetzt.unteragenten ?? null, ohne,
     !eigen || tuerenZeile(s));
   return { traegt: new Set([...rolle, ...rollenPacksVon(s).map((p) => p.id), ...getragenImStart(start.knowledge)]),
     vonSelbst: new Set(start.vonSelbst), platz: start.platz };
@@ -10008,13 +10020,22 @@ function notizbuchVorDemEnde(s: Slot): void {
 }
 // WAS EIN SETUP LIEST, als Dinge des Verlaufs: die eigenen Packs, die sein Start trägt oder die es seiner Nachfolgerin gab, seine gebildete Rolle,
 // sein Setup, sein Notizbuch und der gespeicherte Agent, aus dem er kam
+// GEHÖRT DIESE GABE DER LINIE? Sie bekam sie (das Ding beginnt mit ihr), oder ein Text einer Zeile des Dings nennt sie als Geberin
+function gabeLiestLinie(ding: string, linie: string | null | undefined): boolean {
+  if (!linie) return false;
+  if (ding.startsWith(`${linie}/`)) return true;
+  return alleAenderungen(STATE_DIR).some((r) => r.art === "gabe" && r.ding === ding
+    && [r.vorher, r.nachher].some((h) => gabeAusText(textVon(STATE_DIR, h))?.von.linie === linie));
+}
 async function verlaufDingeVon(s: Slot): Promise<DingWahl[]> {
   const eigene = new Set(liesEigenePacks(STATE_DIR).map((p) => p.id));
   const traegt = await startDesSitzes(s).then((x) => x.traegt, () => new Set<string>());
   const gesetzt = [...(s.selbst?.jetzt.packs ?? []), ...(s.selbst?.naechster?.packs ?? [])];
   const packs = [...new Set([...traegt, ...gesetzt])].filter((id) => eigene.has(id));
   const pfad = await notizbuchPfadVon(s);
-  return [...packs.map((ding) => ({ art: "pack" as const, ding })), ...(s.rolleStein ? [{ art: "rolle" as const, ding: s.rolleStein.id }] : []),
+  // die Gaben an diese Linie und die, die sie gab (server/pack-gaben.ts): die einen liest ihr Start, die anderen nimmt sie zurück
+  const gaben = [...new Set(alleAenderungen(STATE_DIR).filter((r) => r.art === "gabe" && gabeLiestLinie(r.ding, s.linie)).map((r) => r.ding))];
+  return [...packs.map((ding) => ({ art: "pack" as const, ding })), ...gaben.map((ding) => ({ art: "gabe" as const, ding })), ...(s.rolleStein ? [{ art: "rolle" as const, ding: s.rolleStein.id }] : []),
     { art: "setup", ding: setupDing(s) }, ...(pfad ? [{ art: "notiz" as const, ding: pfad, unter: true as const }] : []),
     ...(s.agent ? [{ art: "agent" as const, ding: s.agent.id }] : [])];
 }
@@ -10023,6 +10044,8 @@ async function verlaufDingeVon(s: Slot): Promise<DingWahl[]> {
 // sonst wo sein Start ihn trägt oder seine Linie ihn schrieb); eine Rolle mit setup.export (wie ihre Datei), wer sie trägt oder ihre Bildnerin; ein
 // gespeicherter Agent mit setup.save oder der Sitz, der aus ihm kam; ein Setup nur seine Linie; eine Notiz nur der Sitz, dessen Notizbuch es ist.
 async function verlaufVerwehrt(s: Slot, art: AenderungArt, ding: string, warPersoenlich: boolean): Promise<{ refusal: string; error: string } | null> {
+  // eine Gabe lesen, die sie gab, die sie bekam, und die Orchestratorin — dieselben, die sie zurücknehmen (server/pack-gaben.ts#gabeGehoert)
+  if (art === "gabe") return positionRole(s) === "orchestrator" || gabeLiestLinie(ding, s.linie) ? null : (({ refusal, error }) => ({ refusal, error }))(nichtDeineGabe(ding.slice(ding.indexOf("/") + 1), orchestratorinLebt()));
   const wirksam = () => wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s));
   if (art === "pack") {
     // der Platz der Person nach seiner eigenen Regel, wie an der Ausleih-Tür (contextBorrowRoute): ihren Text liest nur ein Start, der ihn trägt;
@@ -10059,7 +10082,7 @@ async function selfVerlaufTuer(s: Slot & { cwd: string }, openedAt: number, req:
   await notizbuecherAbgleichen();
   if (id === null) {
     const art = url.searchParams.get("art"), ding = url.searchParams.get("ding");
-    if ((art === null) !== (ding === null)) return json({ error: "art and ding go together: ?art=pack&ding=<id> (pack, notiz, rolle, setup, agent)" }, 400);
+    if ((art === null) !== (ding === null)) return json({ error: "art and ding go together: ?art=pack&ding=<id> (pack, notiz, rolle, setup, agent, gabe)" }, 400);
     if (art !== null && !AENDERUNG_ARTEN.includes(art as AenderungArt)) return json({ error: `art is one of ${AENDERUNG_ARTEN.join(", ")}` }, 400);
     const wahl: DingWahl[] = art !== null && ding !== null ? [{ art: art as AenderungArt, ding: art === "notiz" ? expandCwd(ding) : ding }] : await verlaufDingeVon(s);
     // je Ding einmal gefragt, ob dieser Sitz es lesen darf: eine Wahl von Hand, die er nicht darf, ist eine Absage; in der eigenen Sicht fällt sie still weg
@@ -10082,6 +10105,12 @@ async function selfVerlaufTuer(s: Slot & { cwd: string }, openedAt: number, req:
   const body = await readJson(req);
   const wy = whyDerTuer(body?.why);
   if (!wy.ok) return json({ error: wy.error }, 400);
+  // EINE GABE ZURÜCK (server/pack-gaben.ts): der Stand vor dieser Zeile — keine Gabe heißt zurücknehmen, eine Gabe heißt sie wieder geben, mit den Prüfungen der Tür
+  if (r.art === "gabe") {
+    const noRight = verlangeRecht(s, "text.pack", `POST /api/self/verlauf/${id}/zurueck`, "give a pack of its own to another seat, or take a gift back");
+    if (noRight) return noRight;
+    return await selfGabeSetzen(s, openedAt, r, wy.why);
+  }
   if (r.vorher === null) return json({ error: `this change created the ${r.art} — there is no earlier text to bring back` }, 409);
   const vorher = textVon(STATE_DIR, r.vorher);
   if (vorher === null) return json({ error: "the text before this change is not kept here" }, 409);
@@ -10134,6 +10163,76 @@ async function ownerVerlaufTuer(req: Request, url: URL, id: string | null, zurue
   const ziel = new URL(`${AGENTEN_ROUTE}/${encodeURIComponent(r.ding)}`, url);
   return await agentenRoute(new Request(ziel, { method: "PUT", headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: alt.name, wahlen: alt.wahlen, agentMd: alt.agentMd, why: body?.why ?? null, restores: r.id }) }), ziel, agentenServer);
+}
+// A SEAT GIVES A PACK OF ITS OWN TO ANOTHER SEAT OF THE PERSON (POST /api/self/gaben, server/pack-gaben.ts): the line that wrote it, or the Orchestratorin,
+// gives it to a Claude seat on Anthropic without a standing role that did not come from a foreign file; that seat's line reads it from its next start, with the
+// giver as author, and borrows it at once. The gift is a row in the one history (art gabe) with who, when and why; bringing back the text before a row
+// (POST /api/self/verlauf/<id>/zurueck, selfGabeSetzen) takes a gift back or gives it again.
+const gabeSitzVon = (x: Slot): GabeSitz => ({ slot: x.id, linie: x.linie ?? "", name: `the session in slot ${x.id}${x.label ? ` („${x.label}“)` : ""}` });
+const lebendeLinie = (linie: string): number | null => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null;
+const orchestratorinLebt = (): number | null => slots.find((x) => x.cwd && positionRole(x) === "orchestrator")?.id ?? null;
+// WOHER EIN SITZ AN DER TÜR DER GABE KOMMT: aus einer fremden Datei (sitzIstFremd), oder über seine Öffnerinnen — ein Kind ist nie weiter als der Sitz, der es
+// öffnete (die Hand von selfKonstellationTuer), aber das Kind eines Sitzes der Person bleibt der Person, damit ihre Projektsitze bekommen, was ihr Sitz schrieb.
+// Eine Öffnerin, die Fleet nicht mehr sieht (ihre Linie lebt in keinem Sitz), zählt wie eine fremde: ob sie es war, kann niemand mehr sagen.
+async function gabeFremd(x: Slot): Promise<GabeFremd> {
+  if (await sitzIstFremd(x)) return "datei";
+  const gesehen = new Set<number>([x.id]);
+  let o = x.openedBy;
+  for (let i = 0; o && i < slots.length; i++) {
+    const von = o;
+    const by = slots.find((y) => y.cwd && (von.linie ? y.linie === von.linie : y.id === von.slot && y.openedAt === von.openedAt));
+    if (!by || gesehen.has(by.id) || await sitzIstFremd(by)) return "oeffner";
+    gesehen.add(by.id);
+    o = by.openedBy;
+  }
+  return o ? "oeffner" : false;
+}
+async function selfGabeGeben(s: Slot, openedAt: number, body: unknown, restores?: string): Promise<Response> {
+  const g = gabeDerTuer(body);
+  if (!g.ok) return json({ error: g.error }, 400);
+  const wy = whyDerTuer(g.why);
+  if (!wy.ok) return json({ error: wy.error }, 400);
+  const register = registerIds().has(g.pack);
+  const eigen = register ? undefined : liesEigenePacks(STATE_DIR).find((x) => x.id === g.pack);
+  const r = slots[g.an - 1];
+  const ich = { slot: s.id, linie: s.linie ?? null, name: gabeSitzVon(s).name, orchestrator: positionRole(s) === "orchestrator", fremd: await gabeFremd(s) };
+  const empfaenger = r?.cwd ? { slot: r.id, linie: r.linie ?? null, name: gabeSitzVon(r).name, orchestrator: positionRole(r) === "orchestrator", fremd: await gabeFremd(r),
+    sitzOhneRolle: isSeat(r) && !r.worktree, claude: harnessFamilie(r.harness ?? "claude") === "claude", anthropic: istAnthropic(r.harness, r.model),
+    harness: `${r.harness || "claude"}/${r.model || "default"}` } : null;
+  const nein = gabeVerwehrt(g.pack, eigen ? { herkunftLinie: eigen.herkunft?.linie ?? null, personal: eigen.personal === true } : null, register, ich, empfaenger, g.an, lebendeLinie);
+  if (nein) return json({ refusal: nein.refusal, error: nein.error, ...(nein.an ? { an: nein.an } : {}) }, nein.status);
+  const ding = gabeDing(r!.linie!, g.pack);
+  const schon = gabenJetzt().find((x) => gabeDing(x.an.linie, x.pack) === ding);
+  if (schon) return json({ ok: true, existing: true, change: schon.change, gabe: { pack: schon.pack, an: schon.an.name, von: schon.von.name } });
+  if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
+  const an = gabeSitzVon(r!), von = gabeSitzVon(s);
+  const z = merkeAenderung(STATE_DIR, { art: "gabe", ding, name: gabeName(g.pack, an), wer: werVomSitz(s), why: wy.why,
+    vorher: null, nachher: gabeText({ pack: g.pack, an, von }), personal: false, ...(restores ? { restores } : {}) });
+  return json({ ok: true, change: z!.id, gabe: { pack: g.pack, an: an.name, von: von.name },
+    gilt: `in the start of slot ${r!.id}'s line from its next start (a restart or its successor), as a + line with you as author; it borrows it now at GET /api/self/context/${g.pack}`,
+    zuruecknehmen: `POST /api/self/verlauf/${z!.id}/zurueck { why }`,
+    ...(wy.why === null ? { why: "none given — POST it with \"why\": one sentence, so whoever reads the history knows" } : {}) }, 201);
+}
+// DEN STAND VOR EINER ZEILE DER GABE ZURÜCKBRINGEN: keiner davor nimmt die Gabe zurück (die gebende Linie, die bekommende, die Orchestratorin), eine Gabe davor
+// gibt sie wieder durch selfGabeGeben, an den Sitz, in dem ihre Linie jetzt lebt
+async function selfGabeSetzen(s: Slot, openedAt: number, r: Aenderung, why: string | null): Promise<Response> {
+  const ziel = gabeAusText(textVon(STATE_DIR, r.vorher));
+  const jetzt = gabenJetzt().find((g) => gabeDing(g.an.linie, g.pack) === r.ding) ?? null;
+  if (ziel) {
+    if (jetzt) return json({ ok: true, existing: true, change: jetzt.change, gabe: { pack: jetzt.pack, an: jetzt.an.name, von: jetzt.von.name } });
+    const slot = lebendeLinie(ziel.an.linie);
+    if (slot === null) return json({ refusal: "unknown-seat", error: `the line that got „${ziel.pack}“ lives in no seat now: nothing to give it to.` }, 404);
+    return await selfGabeGeben(s, openedAt, { pack: ziel.pack, an: slot, why }, r.id);
+  }
+  if (!jetzt) return json({ refusal: "not-in-force", error: "this gift is not in force: it was taken back already (GET /api/self/verlauf lists its rows)." }, 409);
+  if (!gabeGehoert(jetzt, { linie: s.linie ?? null, orchestrator: positionRole(s) === "orchestrator" })) {
+    const nein = nichtDeineGabe(jetzt.pack, orchestratorinLebt());
+    return json({ refusal: nein.refusal, error: nein.error, ...(nein.an ? { an: nein.an } : {}) }, nein.status);
+  }
+  if (s.openedAt !== openedAt) return json({ error: "this slot has another occupant now" }, 409);
+  const z = merkeAenderung(STATE_DIR, { art: "gabe", ding: r.ding, name: gabeName(jetzt.pack, jetzt.an), wer: werVomSitz(s), why,
+    vorher: gabeText(jetzt), nachher: null, personal: false, restores: r.id });
+  return json({ ok: true, change: z!.id, gilt: `from the next start of ${jetzt.an.name}'s line (a restart or its successor), „${jetzt.pack}“ is no longer in it` });
 }
 // A SEAT WRITES A PACK OF ITS OWN (the door POST /api/self/packs, and bringing back an earlier text, POST /api/self/verlauf/<id>/zurueck): the same
 // checks either way, and every write is a row in the one history (server/aenderungen.ts) with who, when and the writer's why
@@ -12621,7 +12720,8 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   if (isSeat(s) && (listRole === "generic" || pi)) {
     try {
       // ...and the packs it gave itself (Slot.selbst), even where its library is off — and what it took out of its successor's start (ohne, Auftrag 5 T5)
-      const an = seatLibraryOn(occupant.bibliothek, eigen, !!occupant.sitz), dazu = occupant.selbst?.jetzt.packs ?? [],
+      // (...and the packs other seats of the person gave its line, server/pack-gaben.ts: from this spawn on, with the giver as author)
+      const an = seatLibraryOn(occupant.bibliothek, eigen, !!occupant.sitz), { dazu, autoren } = startDazuVon({ linie: s.linie, selbst: occupant.selbst, harness: occupant.harness, model: occupant.model }),
         ohne = occupant.selbst?.jetzt.ohne ?? [];
       // a pi seat is called on every spawn even with the library off: its skill folder belongs to its adapter, and the
       // spawn is where the skills of an earlier spawn go away (server/sitz-skills.ts#piSkillsWrite)
@@ -12629,7 +12729,7 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
       // ...and the roles it gets as subagents (Slot.selbst.jetzt.unteragenten; none named = Fleet's default where the library is on, server/unteragenten.ts)
       if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
         // (the text at the person's place follows this start's own choice: seatStartFor decides it, and the borrow door reads the same answer, startDesSitzes)
-        const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, !trocken, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(occupant.selbst), occupant.selbst?.jetzt.unteragenten ?? null, ohne,
+        const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, !trocken, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autoren, occupant.selbst?.jetzt.unteragenten ?? null, ohne,
           !eigen || tuerenZeile(s)); // ...the same rule as its succession line below (serverRechte's postfach)
         seat = { text: start.text, skillsDir: start.skillsDir };
         // the files its skills folder gets: the packs and, for Claude Code, its subagents (seatStartFor writes the same two)
@@ -24468,7 +24568,7 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen: b
   if (s.label === STEWARD_LABEL) return [unknownAbschnitt("wissen", "der Steward hat keinen Kontextplan")];
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
     spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null, jetzt: await jetztFassung(s) }, s.sitz, eigen,
-    s.selbst?.jetzt.packs ?? [], s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autorenDesStarts(s.selbst), s.selbst?.jetzt.unteragenten ?? null,
+    startDazuVon(s).dazu, s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), startDazuVon(s).autoren, s.selbst?.jetzt.unteragenten ?? null,
     s.selbst?.jetzt.ohne ?? []);
 }
 // WHO GETS THE DOOR LINES OUTSIDE FLEET'S REPO (server/sitz-wissen.ts#mitTuerenSkill): a seat a session opened (it holds a pass), a seat from a file and one of the
@@ -56963,6 +57063,14 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const noRight = verlangeRecht(s, "text.pack", "POST /api/self/packs", "write a context pack another seat can read");
       if (noRight) return noRight;
       return await selfPackSchreiben(s, p.openedAt, await readJson(req));
+    }
+    if (url.pathname === "/api/self/gaben" && req.method === "POST") {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      const noRight = verlangeRecht(s, "text.pack", "POST /api/self/gaben", "give a pack of its own to another seat, or take a gift back");
+      if (noRight) return noRight;
+      return await selfGabeGeben(s, p.openedAt, await readJson(req));
     }
     // DAS SETUP ALS SOLCHES IN DER HAND DES SITZES (Richtung Schritt 4, server/setup-tueren.ts): Speichern, Export und Import über das
     // eigene Token. Alle Türen rufen nach verlangeRecht dieselben Routen wie das Owner-Tor (agentenRoute, setupRoute) — die Datei und die

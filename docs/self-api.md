@@ -1299,7 +1299,7 @@ bisher in `server/konst-fassungen.ts`.
 - **`GET /api/self/verlauf`** listet die Änderungen an allem, was das eigene Setup liest (die eigenen Packs seines Starts und seiner
   Nachfolge, seine gebildete Rolle, sein Setup, sein Notizbuch, sein gespeicherter Agent), neueste zuerst: `changes` mit `id`, `art`,
   `ding`, `who`, `slot`, `openedAt`, `when`, `why`, `size` (`before`, `after` in Bytes, `lines` plus und minus), `kind`
-  (`created`/`changed`/`removed`), `restores`, `canRestore`, und `things`. `?art=<pack|notiz|rolle|setup|agent>&ding=<id>` zeigt ein Ding.
+  (`created`/`changed`/`removed`), `restores`, `canRestore`, und `things`. `?art=<pack|notiz|rolle|setup|agent|gabe>&ding=<id>` zeigt ein Ding (eine Gabe: `ding=<Linie>/<Pack>`, siehe „Eine Gabe“ unter context).
   Die Zeilen tragen keinen Text.
 - **`GET /api/self/verlauf/:id`** gibt eine Zeile mit `before` und `after`.
 - **Wer liest** (Zeilen wie Texte, `server.ts#verlaufVerwehrt`): genau, wer das Ding jetzt lesen dürfte. Ein Pack, der persönlich ist oder
@@ -1779,13 +1779,31 @@ Beide leihen auch einen eigenen Pack (`POST /api/self/packs`, `origin:"own-pack"
 den sie nicht gewählt haben; trägt Fleets Register dieselbe Id, gilt das Register. Ein als persönlich markierter
 Pack (ein eigener oder einer des Registers) geht an keinen Sitz, der nicht Anthropic ist (409 `personal-text`); ein
 Anthropic-Sitz leiht ihn nur als Orchestratorin oder, wenn sein eigener Start ihn trägt, im Start oder als Skill —
-durch seine Rolle, die Packs, die er beim Öffnen bekam, Fleets Bibliothek, wo sie an ist, oder das einrichten seiner
-Vorgängerin —, oder wenn seine eigene Linie den eigenen Pack schrieb (die Herkunft, die `POST /api/self/packs` in den
+durch seine Rolle, die Packs, die er beim Öffnen bekam, Fleets Bibliothek, wo sie an ist, das einrichten seiner
+Vorgängerin oder eine Gabe an seine Linie —, oder wenn seine eigene Linie den eigenen Pack schrieb (die Herkunft, die `POST /api/self/packs` in den
 Pack schreibt, ist seine Linie: er selbst oder eine Vorgängerin auf ihr). Der Platz der Person (`working-with-the-owner`) gibt den Text der Person nur, wo die eigene Wahl des
 Sitzes ihn trägt, jedem anderen Claude-Sitz den neutralen Text. Jeder andere Sitz erhält 409 `personal-not-named` mit der
 Regel und dem Weg, wer ihm den Pack geben kann: die Person, beim Öffnen (der Öffner kann es an keiner seiner
-Türen — eigene Packs weist die Sitz-Tür dort ab). Dieselbe Regel steht an `POST /api/self/einrichten`: den Pack
+Türen — eigene Packs weist die Sitz-Tür dort ab), oder die Linie, die ihn schrieb, mit einer Gabe. Dieselbe Regel steht an `POST /api/self/einrichten`: den Pack
 zur Nachfolgerin zu geben, darf nur, wer ihn selbst ausleihen darf — dieselbe 409.
+
+**Eine Gabe** (`POST /api/self/gaben {"pack", "an": <slot>, "why"}`, Recht `text.pack`, `server/pack-gaben.ts`) gibt einen eigenen Pack
+einem anderen Sitz der Person. Geben darf die Linie, die ihn schrieb (die Herkunft am Pack, wie oben), und die Orchestratorin jeden eigenen
+Pack; ein Pack des Registers ist keine Gabe (409 `register-pack`), eine andere Linie bekommt 409 `not-your-line` mit dem Sitz, dessen Linie
+ihn schrieb, ein Sitz aus einer fremden Datei oder ihr Kind 409 `foreign-giver`. Empfangen darf ein lebender Claude-Sitz auf Anthropic ohne
+stehende Rolle, der nicht aus einer fremden Datei kam und den kein Sitz aus einer öffnete (`server.ts#gabeFremd`: die Kette seiner Öffnerinnen; das
+Kind eines Sitzes der Person bleibt der Person, eine Öffnerin, die Fleet nicht mehr sieht, zählt als fremd; die Marke einer fremden Datei überlebt
+jedes Speichern, `server/agenten.ts#fremd`); sonst 409 mit
+einem Satz, der den Grund und den nennt, der es stattdessen kann: `personal-text` (ein persönlicher Pack an einen Sitz eines anderen
+Anbieters: niemand), `not-claude` (pi oder Codex auf Anthropic, oder ein Pack ohne Marke: der Sitz leiht ihn selbst), `foreign-seat`,
+`standing-role`, `orchestrator`, `own-line`, `unknown-seat` (404). Die Gabe gehört der Linie des Empfängers: sein Start trägt den Pack ab
+seinem nächsten Start (Neustart oder Nachfolge) und für jede Nachfolgerin auf ihr, wörtlich im Start oder als Skill, mit dem Geber als
+Autor (`author: the session in slot N („Name“), a gift to your line`), und weil sein Start ihn trägt, leiht er ihn sofort an dieser Tür.
+Dieselbe Gabe noch einmal ist 200 mit `existing: true`. Jede Gabe ist eine Zeile im Verlauf (Art `gabe`, Ding `<Linie>/<Pack>`, Text:
+Pack, Empfänger, Geber, nie der Text des Packs) mit wer, wann und warum; was gilt, ist je Ding die letzte Zeile. Lesen und zurücknehmen
+dürfen die gebende Linie, die bekommende und die Orchestratorin: `POST /api/self/verlauf/<change>/zurueck` an der Zeile der Gabe nimmt sie
+zurück, an der Zeile der Rücknahme gibt es sie wieder, mit den Prüfungen dieser Tür (wiedergeben also nur die gebende Linie und die
+Orchestratorin). Jeder andere Sitz bekommt 409 `not-your-gift`, das an die Orchestratorin verweist und den Geber nicht nennt.
 
 Der explizite Abruf ersetzt nur den Trigger der Katalogauswahl: Status, Harness, Mode,
 Capabilities und Quellverfügbarkeit bleiben Grenzen. Die Auswahl im Spawn-Brief bleibt gleich.

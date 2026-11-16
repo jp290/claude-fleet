@@ -341,6 +341,10 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // It can only take away from its own start line, never add a right, names no other slot and acts on no pane now.
   '= /api/self/packs', // added 2026-10-24 (branch/selbst-einrichten): writes a private context pack (server/eigene-packs.ts) into
   // Fleet's state — text only (id, useWhen, text; any other field 400), never a register id, reaches no seat until one chooses it.
+  '= /api/self/gaben', // added 2026-11-16 (branch/packs-teilen): gives a pack of the caller's own line to another live Claude seat of the person
+  // (server/pack-gaben.ts) — a row in the one history (server/aenderungen.ts), read by the receiver's line from its next start. Behind
+  // verlangeRecht(text.pack); the giver's line must have written the pack (or the caller is the Orchestratorin); a seat of another
+  // provider, a lane or MAIN, and a seat from a foreign file get a 409 naming who can instead. Writes no pane and no pack text.
   // THE SETUP DOORS (direction step 4, server/setup-tueren.ts): save, export and import a setup with the self token, each behind
   // verlangeRecht (setup.save / setup.export / setup.import — no role bundle carries them) and then through the SAME routes the
   // owner gate dispatches (agentenRoute, setupRoute), so the exported file and its checks are the same whoever asks. vonSlot at

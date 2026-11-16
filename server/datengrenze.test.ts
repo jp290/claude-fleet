@@ -118,14 +118,15 @@ describe("die Ausleihe eines persönlichen eigenen Packs", () => {
   test("ein Sitz, dessen eigener Start ihn trägt, leiht aus — welcher Weg ihn hineinbrachte, rechnet server.ts#startDesSitzes", () => {
     expect(persoenlicheAusleiheFehlt("p", lage({ startTraegt: true }))).toBeNull();
   });
-  test("jeder andere Sitz bekommt eine 409, die die Regel nennt und als Geberin nur die Person beim Öffnen (D2, fix-1: der Öffner kann es nicht)", () => {
+  test("jeder andere Sitz bekommt eine 409, die die Regel nennt und als Geber die Person beim Öffnen und die Linie, die ihn schrieb, mit einer Gabe (D2, fix-1: der Öffner kann es nicht)", () => {
     const r = persoenlicheAusleiheFehlt("working-with-this-owner", lage())!;
     expect(r.refusal).toBe("personal-not-named");
     expect(r.error).toContain("only where it makes sense");
     expect(r.error).toContain("by the orchestrator");
     expect(r.error).toContain("whose own start carries it (in its start or as a skill)");
-    expect(r.error).toContain("its role, the packs it got at open, Fleet's library where it is on, or its predecessor's einrichten");
+    expect(r.error).toContain("its role, the packs it got at open, Fleet's library where it is on, its predecessor's einrichten, or a gift to its line");
     expect(r.error).toContain("The person gives it to you by naming pack working-with-this-owner at your open");
+    expect(r.error).toContain("the line that wrote it gives it to yours (POST /api/self/gaben)");
     // kein zweiter Weg wird versprochen: die Öffnerin kann den Pack an keiner ihrer Türen geben
     expect(r.error).not.toContain("opened you");
     expect(r.error).not.toContain("opener");

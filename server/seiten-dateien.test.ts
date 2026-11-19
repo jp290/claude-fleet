@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dateienDer, dateiPfad, dateiSchluessel, dateiTyp, dateiKopf, istOrdner, vomDateiSandbox, KEY_MS, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./seiten-dateien";
+import { byteBereich, dateienDer, dateiPfad, dateiSchluessel, dateiTyp, dateiKopf, istOrdner, vomDateiSandbox, KEY_MS, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./seiten-dateien";
 
 const root = mkdtempSync(join(tmpdir(), "seiten-dateien-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -122,5 +122,24 @@ describe("the key opens one line's files for its time", () => {
   });
   test("file types follow the extension", () => {
     expect([dateiTyp("m.glb"), dateiTyp("a.HTML"), dateiTyp("x.unknown")]).toEqual(["model/gltf-binary", "text/html; charset=utf-8", "application/octet-stream"]);
+  });
+});
+
+describe("a file answers one byte range, so a phone plays its video", () => {
+  test("a start and an end, an open end, a suffix; the end is clamped to the file", () => {
+    expect(byteBereich("bytes=0-1", 10)).toEqual({ start: 0, end: 1 });
+    expect(byteBereich("bytes=4-", 10)).toEqual({ start: 4, end: 9 });
+    expect(byteBereich("bytes=-3", 10)).toEqual({ start: 7, end: 9 });
+    expect(byteBereich("bytes=-30", 10)).toEqual({ start: 0, end: 9 });
+    expect(byteBereich("bytes=5-500", 10)).toEqual({ start: 5, end: 9 });
+    expect(byteBereich(`bytes=-${"9".repeat(20)}`, 10)).toEqual({ start: 0, end: 9 });
+  });
+  test("past the end, an empty suffix or an empty file is unsatisfiable (416)", () => {
+    for (const h of ["bytes=10-", "bytes=10-12", "bytes=-0"]) expect([h, byteBereich(h, 10)]).toEqual([h, "unsatisfiable"]);
+    expect(byteBereich("bytes=0-1", 0)).toBe("unsatisfiable");
+  });
+  test("no header, a malformed one, a reversed or several ranges serve the whole file", () => {
+    for (const h of [null, "", "bytes=", "bytes=-", "bytes=3-1", "bytes=30-12", "bytes=0-1,4-5", "items=0-1", "bytes=a-b", "bytes=0x1-2", `bytes=${"9".repeat(30)}-`])
+      expect([h, byteBereich(h, 10)]).toEqual([h, null]);
   });
 });

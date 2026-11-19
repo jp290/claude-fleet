@@ -238,7 +238,7 @@ import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdic
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
 import { antwortDerTuer, antwortText, inhaltDerTuer, liesSeite, loescheSeite, mitFehler, mitGesendet, neueFassung, schreibeSeite, SEITE_LINIE_RE, seitenAdresse, seitenAnsicht, seitenLinien } from "./server/seiten";
-import { DATEI_GRENZEN, dateiKopf, dateiPfad, dateienDer, dateiSchluessel, istOrdner, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./server/seiten-dateien";
+import { DATEI_GRENZEN, byteBereich, dateiKopf, dateiPfad, dateienDer, dateiSchluessel, istOrdner, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./server/seiten-dateien";
 import { plattenHueterTick } from "./server/platten-hueter";
 import { type Deps as UeberlastDeps, driftSampler, neuerZustand as neuerUeberlastZustand, parseWatchdogHealth, readListening, readProcMax, readProcs, SCHRITTE as UEBERLAST_SCHRITTE, type Schritt as UeberlastSchritt, ueberlastRunde, ueberlastSchritt, ueberlastSettings, type UeberlastSettings } from "./server/ueberlast";
 import { verketteteStatuszeile } from "./server/statuszeile-lesen";
@@ -10289,7 +10289,16 @@ function seiteDateiMitSchluessel(req: Request, linie: string, key: string, raw: 
   const pfad = dateiPfad(raw);
   const d = pfad.ok ? liesDatei(STATE_DIR, linie, pfad.value) : null;
   if (!d) return new Response("no such file\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...kopf } });
-  return new Response(d.bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": d.type, "content-length": String(d.bytes.byteLength), ...kopf } });
+  // a byte range, so Safari on the iPhone plays a video (server/seiten-dateien.ts#byteBereich); the same headers on every answer
+  const size = d.bytes.byteLength, bereich = byteBereich(req.headers.get("range"), size);
+  if (bereich === "unsatisfiable")
+    return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}`, "accept-ranges": "bytes", ...kopf } });
+  if (bereich) {
+    const teil = d.bytes.subarray(bereich.start, bereich.end + 1);
+    return new Response(teil as Uint8Array<ArrayBuffer>, { status: 206, headers: { "content-type": d.type, "content-length": String(teil.byteLength),
+      "content-range": `bytes ${bereich.start}-${bereich.end}/${size}`, "accept-ranges": "bytes", ...kopf } });
+  }
+  return new Response(d.bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": d.type, "content-length": String(size), "accept-ranges": "bytes", ...kopf } });
 }
 // the live seat of a line, and how the person reads it
 const seitenSitz = (linie: string): Slot | undefined => slots.find((x) => x.cwd && x.linie === linie);

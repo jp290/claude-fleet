@@ -81,6 +81,23 @@ export function dateiKopf(ordner: string): Record<string, string> {
   };
 }
 
+/** The one byte range a request asks for (`Range: bytes=a-b`, `a-` or `-n`), for a file of `size` bytes: `null` serves the whole file (no header,
+ *  a malformed one or several ranges, which RFC 9110 lets a server ignore), `"unsatisfiable"` is a 416. Safari on the iPhone plays a video only
+ *  from a server that answers ranges. Pure. */
+export function byteBereich(header: string | null, size: number): { start: number; end: number } | "unsatisfiable" | null {
+  const m = header === null ? null : /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  if (m[1] === "") {
+    const n = Number(m[2]); // a suffix longer than the file (even past 2^53) is the whole file
+    if (n === 0 || size === 0) return "unsatisfiable";
+    return { start: Number.isSafeInteger(n) ? Math.max(0, size - n) : 0, end: size - 1 };
+  }
+  const start = Number(m[1]), end = m[2] === "" ? size - 1 : Number(m[2]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (m[2] !== "" && end < start)) return null;
+  if (start >= size) return "unsatisfiable";
+  return { start, end: Math.min(end, size - 1) };
+}
+
 // --- the key -------------------------------------------------------------------------------------------------------------------------------------
 const SECRET = randomBytes(32);
 const sig = (linie: string, exp: number): string => createHmac("sha256", SECRET).update(`fleet.seite.datei:${linie}:${exp}`).digest("base64url").slice(0, 32);

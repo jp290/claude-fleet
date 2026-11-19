@@ -455,6 +455,10 @@ type AuditEvent =
   // exactly like "nobody ever sent anything", so the trail is one of the two places that can still
   // say otherwise (the other is the persisted scar on the rail's own reader).
   | "message_append"
+  // a seat wrote or removed its line's page for the person (server/seiten.ts); his answer is a message_append from the owner
+  | "seite_geschrieben" | "seite_geloescht"
+  // …and a file of the line beside it (server/seiten-dateien.ts)
+  | "seite_datei_geschrieben" | "seite_datei_geloescht"
   | "message_read"
   | "messages_unreadable"
   // the counter BESIDE the rail (messagesDroppedUnread, W1) was unreadable: the post is whole, only the count of lost unread mail fell to its worst case

@@ -1845,6 +1845,155 @@ curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   http://<fleet-host>:<port>/api/self/context/portable-core
 ```
 
+## seite — eine Seite für die Person (`PUT /api/self/seite`, seit 2026-11-19, Richtung Schritt 12)
+
+Ein Sitz schreibt für die Person eine Seite als **Inhalt, nie als Code**; Fleet zeigt sie unter `/seite/<linie>` auf
+derselben Adresse wie das Board (auf dem Tailnet also `http://<board>/seite/<linie>`), und lesen kann sie nur, wer am
+Board eingeloggt ist. Sie gehört der **Linie** (`Slot.linie`), nicht der Belegung: eine Nachfolgerin schreibt dieselbe
+Seite weiter, und die Datei (`<state>/seiten/<linie>.json`) überlebt einen Neustart. Die Zeile des Sitzes im Board trägt
+dann einen Link „Page“. Neben der Seite legt der Sitz **Dateien** ab: Blätter in Markdown, fertige HTML-Seiten, Bilder,
+Ordner wie einen 3D-Viewer (unten, `dateien`). `server/seiten.ts`, `server/seiten-dateien.ts`, Client `src/seite.ts`.
+
+```bash
+curl -s -X PUT "$FLEET_SELF_URL/api/self/seite" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
+  -H 'content-type: application/json' --data @seite.json
+# → {"ok":true,"existing":false,"address":"/seite/<linie>","rev":1}
+```
+
+### Ein ganzes Beispiel, zum Kopieren
+
+Eine Projektübersicht: oben, was auf ihn wartet, darunter die Projekte als Karten, dann Ideen und Entschiedenes. Die
+Abschnitte stehen in der Reihenfolge, in der der Sitz sie schreibt.
+
+```json
+{ "title": "Projekte der Werkstatt", "note": "Stand Do 19.11., abends. Erledigtes fällt einfach weg.",
+  "sections": [
+    { "title": "Wartet auf dich",
+      "asks": [
+        { "id": "dach", "question": "Dach jetzt bauen?", "kind": "yesno",
+          "detail": "Die Fotos bestätigen **16 von 22** Maßen; der Rest kommt aus der Zeichnung.",
+          "yes": "Die sichtbaren Teile werden heute gebaut.", "no": "Das Dach wartet auf das Aufmaß.", "recommended": "yes" },
+        { "id": "zweites", "question": "Welches Modell kommt als zweites?",
+          "choices": [ { "label": "Eines aus einer anderen Familie", "then": "Es zeigt sich, was für jedes gilt.", "recommended": true },
+                       { "label": "Eines aus derselben Familie", "then": "Schneller fertig, weniger gelernt." } ] },
+        { "id": "zugang", "question": "Welcher Zugang?", "kind": "text", "placeholder": "Wenn er da ist: welcher, wo" },
+        { "id": "werkbank", "question": "Wenn du an der Werkbank stehst", "kind": "none",
+          "detail": "Eilt nicht. Zwölf Punkte; wenn nur zehn Minuten da sind: die ersten drei.",
+          "links": [ { "label": "Werkbank-Blatt", "href": "werkbank.md" } ] } ] },
+    { "title": "Projekte",
+      "projects": [
+        { "name": "Schuppen in 3D", "status": "runs", "for": "Wer ihn baut, versteht ihn am Modell.",
+          "state": "Drei Fassungen stehen; alle erklären den Aufbau richtig.", "details": "Je 25 von 25 Punkten.",
+          "new": [ { "date": "19.11.", "text": „[Zitat entfernt]“ } ],
+          "next": „[Zitat entfernt]“, "open": „[Zitat entfernt]“,
+          "links": [ { "label": "3D-Ansicht", "href": "viewer/" }, { "label": "Vergleich", "href": "vergleich.html" } ] },
+        { "name": "Fahrrad-Anleitung", "status": "waits for you", "state": "Bereit; du nennst den ersten Leser." },
+        { "name": "Altes Logbuch", "status": "rests", "state": "Ruht auf dein Wort." } ] },
+    { "title": "Ideen, die ruhen", "items": [ { "date": "19.11.", "title": „[Zitat entfernt]“, "text": „[Zitat entfernt]“ } ] },
+    { "title": "Zuletzt entschieden", "items": [ { "date": "18.11.", "text": „[Zitat entfernt]“ } ] } ] }
+```
+
+### Die Teile
+
+- **Seite:** `title` (Pflicht), `note`, `sections` (1 bis 30). **Abschnitt:** `title` (Pflicht), dann in dieser
+  Reihenfolge auf der Seite `state`, `new`, `asks`, `projects`, `items`, `links`; jeder Teil darf fehlen.
+- **Eine Frage** (`asks[]`): `id` (`[a-z0-9-]`, ≤ 40, je Seite eindeutig; an ihr hängen sein Entwurf auf dem Gerät und
+  „Sent …“ unter dem Punkt), `question`, `detail`, `links`, und ihre **Art** `kind`:
+  `pick` (`choices`, 2 bis 6, je `label`, `then` = der eine Satz, was dann geschieht, `detail`, höchstens eine mit
+  `recommended: true`; dazu ein Feld für seine Worte), `yesno` (`yes` und `no` = was dann geschieht, `recommended`:
+  `"yes"` oder `"no"`; dazu ein Feld für seine Worte), `text` (nur seine Worte, `placeholder` darf den Platzhalter
+  sagen), `none` (nichts zu antworten: ein Punkt zum Lesen, oft mit Links; er zählt nicht als Frage). Ohne `kind` gilt,
+  was Runde 1 schrieb: mit `choices` ein `pick`, ohne ein `text`. Ein Feld einer anderen Art ist eine 400 mit seinem Namen.
+  Die Empfehlung steht als kleine Marke „recommended“; wer empfiehlt, steht nirgends.
+- **Eine Projektkarte** (`projects[]`), auf jeder Karte dieselben Felder in derselben Reihenfolge: `name` und `status`
+  (Pflicht; `runs`, `waits for you` und `rests` bekommen ihre Farbe, jeder andere Text steht grau), `for` (wofür),
+  `state` (Pflicht, ein Satz, was ist), `details` (Zahlen und Belege, kleiner), `new`, `next`, `open`, `links`.
+- **Datierte Zeilen:** `new` nimmt Texte oder `{date?, text}`; `items` (Ideen, Entschiedenes) nimmt `{date?, title?, text}`.
+- **Links** (`{label, href}`): `http(s)://…`, ein Pfad auf dieser Fleet (`/…`), oder **eine Datei der eigenen Linie**
+  (`werkbank.md`, `viewer/`, `plan.pdf`): ein Blatt in Markdown öffnet im Rahmen der Seite, alles andere in einem
+  eigenen Tab hinter seinem Login. Keine Datei-Adresse beginnt mit einem Punkt oder steigt mit `..` auf.
+- **Markdown in Texten:** in `note`, `state`, `detail`, `then`, `for`, `details`, `next`, `open` und den Texten der
+  datierten Zeilen werden `**fett**`, `[Text](https://…)` und nackte Adressen zu Fett und Links (`src/md.ts#mdInline`).
+  HTML aus dem Inhalt bleibt Text, ein Link auf ein anderes Schema als http(s), mailto oder `/` bleibt Text.
+- **Einzeilig** sind `title`, die Titel der Abschnitte, Karten und Einträge, `question`, Labels, `then`, `yes`, `no`,
+  `placeholder`, `status` und `date`: ein Zeilenumbruch oder Tab dort ist eine 400. Diese Texte stehen in seiner
+  Nachricht um seine Wahl herum, und ein Umbruch ließe einen Sitz eine Zeile in der Form seiner Antwort schreiben.
+- **Grenzen** (`server/seiten.ts#SEITE_GRENZEN`): 64 000 Bytes, 30 Abschnitte, je Liste 20, Titel 120 Zeichen, Frage
+  und `then` 500, Texte 4000. Dazu nimmt der eigene Text der Fragen (Seitentitel, je Frage Abschnitt, Frage und längste
+  Wahl mit ihrem `then`) in einer Nachricht, die alles beantwortet, höchstens 4000 Zeichen: so passt eine ganz
+  beantwortete Seite immer in eine Nachricht (Deckel des Postfachs 10 000). Ein Sitz ohne Postfach-Adresse (der
+  Steward) bekommt eine 409: seine Antwort erreichte ihn nie.
+- **Kaputter Inhalt macht die Seite nie leer.** Ein unbekanntes Feld, eine verfehlte Form oder kein JSON ist eine 400
+  mit **einem Satz**, der das Feld nennt (`{"error": "sections[1].projects[0].state must be a non-empty string",
+  "kept": {"rev": 3, …}}`). Die letzte gute Fassung bleibt stehen, und die Seite sagt über dem Inhalt, dass deine
+  Änderung nicht genommen wurde und warum. Der nächste gute Schreibvorgang nimmt den Hinweis weg.
+- **Fassungen:** derselbe Inhalt noch einmal ist dieselbe Fassung (`existing: true`), anderer Inhalt zählt `rev` hoch.
+  `GET /api/self/seite` liest die Seite mit allem, was er schon schickte (`answers`), und den Dateien (`files`);
+  `DELETE /api/self/seite` nimmt die Seite weg (die Dateien bleiben). Kein Recht nötig: es ist die eigene Linie.
+- **Sein Geschmack an einer Stelle:** Farben und Schriften der Seite und ihrer Blätter stehen in einem Block oben in
+  `public/seite.html` (`:root`, dunkel, und gleich darunter hell); die Seite folgt der Einstellung seines Geräts.
+
+### dateien — Dateien der Linie (`PUT /api/self/seite/dateien/<pfad>`)
+
+```bash
+# ein Blatt, eine Datei
+curl -s -X PUT "$FLEET_SELF_URL/api/self/seite/dateien/werkbank.md" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
+  --data-binary @werkbank.md
+# → {"ok":true,"existing":false,"path":"werkbank.md","bytes":812,"address":"/seite/<linie>/blatt/werkbank.md"}
+
+# ein ganzer Ordner (etwa ein 3D-Viewer: index.html, viewer.js, modell.glb), Datei für Datei
+( cd viewer && find . -type f | sed 's|^\./||' | while read -r f; do
+    curl -s -X PUT "$FLEET_SELF_URL/api/self/seite/dateien/viewer/$f" -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
+      --data-binary @"$f"; echo; done )
+```
+
+- `GET /api/self/seite/dateien` listet `{files: [{path, bytes, address}]}`; `DELETE …/dateien/<pfad>` nimmt eine Datei
+  oder einen ganzen Ordner weg. Derselbe Pfad noch einmal ersetzt die Datei ganz. Kein Recht nötig.
+- **Pfade:** Segmente aus Buchstaben, Ziffern, `.`, `_` und `-`, nie mit einem Punkt vorn (kein `..`, keine versteckte
+  Datei), höchstens 8 tief und 300 Zeichen. Ein Ordner wird als seine `index.html` ausgeliefert (`viewer/`).
+- **Grenzen** (`server/seiten-dateien.ts#DATEI_GRENZEN`): 64 MB je Datei, 256 MB und 500 Dateien je Linie.
+- **Wie er sie öffnet:** Eine Datei steht unter `/seite/<linie>/datei/<pfad>` (ein Blatt in Markdown unter
+  `/seite/<linie>/blatt/<pfad>.md`, dort zeichnet die Seite es mit Tabellen). Diese Adresse liegt hinter seinem Login und
+  leitet weiter auf `/seite/<linie>/k/<schlüssel>/<pfad>`: der Schlüssel öffnet nur die Dateien dieser Linie, nur zum
+  Lesen, höchstens 12 Stunden und nur bis zum nächsten Neustart; ein neuer Klick auf der Seite holt einen neuen. Fleet
+  liefert jede Datei **in einer eigenen Sandbox** aus (`Content-Security-Policy: sandbox allow-scripts`, ohne
+  `allow-same-origin`): dein HTML und dein Script laufen, aber nicht als das Board und nicht mit seinem Login, laden
+  und holen nur aus dem Ordner ihres Schlüssels (`default-src <host>/seite/<linie>/k/<schlüssel>/ data: blob:`, nichts
+  von außen, nicht `/api`) und können Fleets Türen nicht für ihn bedienen. Darum braucht ein Viewer alles, was er lädt,
+  in seinem eigenen Ordner, mit relativen Adressen (`./viewer.js`, `fetch("./modell.glb")`).
+- Fleet liest eine Datei nur aus dem eigenen Ordner der Linie (`<state>/seiten/dateien/<linie>/`): ein Symlink auf dem
+  Weg oder als Datei und eine Datei mit einem zweiten Hardlink werden nie ausgeliefert.
+
+**Seine Antwort** schickt er in einem Zug: er beantwortet beliebig viele Fragen und drückt einmal „Send“. Das ist **ein**
+Request (`POST /api/seiten/<linie>/antwort {rev, idempotencyKey, answers: [{ask, choice?, text?}]}`) und wird **eine**
+Nachricht im Postfach, Absender `{kind: "role", role: "owner"}`, an die Adresse, die die Linie jetzt hält (die erste aus
+`messageAddressesFor`: eine Session ihre eigene, die Orchestratorin ihre Rolle). Sie kommt wie jede Post in die Pane
+(`From: Owner`) und steht unter `GET /api/self/messages`. Ihr Text (eine `yesno`-Antwort heißt `Yes` oder `No`, und
+hinter seiner Wahl steht, was dann geschieht, wie du es schriebst):
+
+```
+Answers from your page „Projekte der Werkstatt“ (version 3, 2 of 3 questions):
+
+Wartet auf dich — Dach jetzt bauen?
+→ Yes — Die sichtbaren Teile werden heute gebaut.
+Bis Freitag bitte.
+
+Wartet auf dich — Welcher Zugang?
+Der vom Büro, ab Montag.
+```
+
+Seine Worte stehen darin, wie er sie schrieb (nur Leerraum an Anfang und Ende fällt weg); jede Zeile mit `→` davor ist
+eines der Labels, die der Sitz anbot. Sein Entwurf bleibt auf seinem Gerät, bis er sendet, auch über ein Neuladen, und
+was er schon schickte, steht unter dem Punkt („Sent …“ mit seiner Wahl und seinen Worten). Fleet nimmt die Antwort
+**nur aus seinem Browser-Login** (dem Cookie des Boards); ein Self-Token bekommt 403 „an answer on a page is the
+owner's — a seat's self token cannot send one“, auch wenn ein Owner-Credential mitreist, ein Bearer 403
+`owner-browser-only`. Hat die Seite seit seinem Öffnen eine neue Fassung, ist das eine 409 `page-changed` und nichts
+geht raus: die Seite lädt neu, seine Worte bleiben. Sind seine Worte für eine Nachricht zu lang, nennt die 400, wie viele
+davon dieser Send tragen kann. Läuft der Sitz der Linie gerade nicht (Ende, Mitte einer Nachfolge), ist das eine 409,
+und nichts geht raus. Derselbe `idempotencyKey` noch einmal ist dieselbe Nachricht. Die Hülle `/seite/<linie>` selbst
+trägt keinen Inhalt und wird jeder wohlgeformten Adresse gleich ausgeliefert; den Inhalt liest sie aus
+`GET /api/seiten/<linie>` hinter dem Owner-Tor.
+
 ## memory — `GET /api/self/memory` (seit 2026-09-23, Zeile 42da6bdc)
 
 Das Projektgedächtnis einer Session, gelesen über die EIGENE Self-Tür — in jedem Repo, ohne

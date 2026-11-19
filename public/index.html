@@ -1266,6 +1266,8 @@
     --q-tint-next: color-mix(in srgb, var(--chat-ink) 3%, transparent);
     --q-tint-run: color-mix(in srgb, var(--q-live) 7%, transparent);
     --chat-copied: #86efac;
+    /* ITS PAGE (SlotInfo.seite): the moss of the page for the person (public/seite.html), on its chip and its sheet row */
+    --moss: #8dbe86;
     --t: 160ms cubic-bezier(0.2, 0.7, 0.2, 1); }
   @media (prefers-reduced-motion: reduce) { :root { --t: 0ms; } }
   /* the project STRIPE is gone (2026-09-20): the bar is monochrome now except for the address chip,
@@ -1295,6 +1297,9 @@
   /* AN EDGE (SlotInfo.kanten): the same box, quiet — the other slot it writes directly; the tooltip says until when and why */
   .slot .kante { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px;
     font-size: var(--chat-ui-fs); line-height: 1; color: var(--dim); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dim) 45%, transparent); }
+  /* ITS PAGE (SlotInfo.seite): the same box, in moss, and a link — it opens the page this seat wrote for him in its own tab */
+  .slot .seite { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px; text-decoration: none;
+    font-size: var(--chat-ui-fs); line-height: 1; color: var(--moss); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--moss) 45%, transparent); }
   /* small on purpose: the sidebar is 228px and a lane label is already tight, so the indent buys
      "belongs to the row above" with the least width it can be read at */
   .slot.stacked { margin-left: 10px; }
@@ -4287,6 +4292,7 @@
         color: var(--q-wait); font-size: var(--chat-ui-fs); }
       #msheet .mshrow.mshneed.lane { padding-left: calc(24px + 19px + 8px); }
       .mshneed .mshw { white-space: normal; }
+      #msheet .mshrow.mshneed.mshseite { color: var(--moss); }
       #msheet .mshrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 4px 10px; flex: none;
         border-radius: var(--r1); font-size: var(--chat-fs); line-height: 1.25; text-align: left; }
       #msheet .mshrow.lane { padding-left: 24px; }

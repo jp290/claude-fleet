@@ -385,12 +385,14 @@ export async function run(ctx: Ctx): Promise<StewardCtx> {
   writeFileSync(`${ctx.gapRepo}/public/helper.js`, "// bundle\n");
   writeFileSync(`${ctx.gapRepo}/public/hub.js`, "// bundle\n");
   writeFileSync(`${ctx.gapRepo}/public/k15.js`, "// bundle\n");
+  writeFileSync(`${ctx.gapRepo}/public/seite.js`, "// bundle\n");
   bSet("src/client.ts", T - 100);
   bSet("public/app.js", T - 50);
   bSet("public/share.js", T - 50);
   bSet("public/helper.js", T - 50);
   bSet("public/hub.js", T - 50);
   bSet("public/k15.js", T - 50);
+  bSet("public/seite.js", T - 50);
   const bs1 = await readBundle("/api/steward/sessions");
   check("bundle-staleness: bundles built AFTER the newest source read fresh (stale=false)",
     bs1?.stale === false && bs1.appJsMtime === (T - 50) * 1000 && bs1.shareJsMtime === (T - 50) * 1000

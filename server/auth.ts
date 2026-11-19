@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { audit } from "./audit-log";
 import { HOST, PORT, json } from "./http";
+import { vomDateiSandbox } from "./seiten-dateien";
 import type { Share, Slot } from "./types";
 
 // --- auth: single access token, sent once via ?token= then held in a SameSite=Strict cookie.
@@ -187,7 +188,8 @@ export function guard(req: Request): Response | null {
   if (!ALLOWED_HOSTS.has(host))
     return json({ error: `host '${host}' not allowed — set FLEET_ALLOWED_HOSTS` }, 403);
   const origin = req.headers.get("origin");
-  if (origin) {
+  // a line's file runs sandboxed in an opaque origin ("null") and reads its own siblings at its key's address; nothing else from there passes
+  if (origin && !vomDateiSandbox(req.method, origin, new URL(req.url).pathname)) {
     try {
       if (new URL(origin).host !== host) return json({ error: "cross-origin request blocked" }, 403);
     } catch {

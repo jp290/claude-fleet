@@ -622,6 +622,8 @@ export interface SlotInfo {
   openedBy?: { slot: number; openedAt: number; cwd: string; linie?: string };
   // the seat's own line (server/opener.ts); who opened whom is decided by it (src/linie.ts)
   linie?: string;
+  // the page this line wrote for the person (server/seiten.ts): its address on this Fleet, absent when it has none
+  seite?: string;
   // the run of a constellation it sits in, on which position (server/laeufe.ts)
   lauf?: { id: string; pos: string };
   // the role the server gives this session (server.ts#positionRole), separate from the label the
@@ -6515,6 +6517,16 @@ function closeSheet(refocus = false): void {
 }
 $("msheetshade").onclick = () => closeSheet(true);
 // one row of a sheet: an icon, the word, a quiet value; the click closes the sheet, then acts
+// THE PAGE A SEAT WROTE FOR HIM (server/seiten.ts): a real link, so it opens in its own tab and the row's own click stays the row's
+function seiteLink(href: string): HTMLAnchorElement {
+  const a = el("a", "seite", "Page") as HTMLAnchorElement;
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.title = "the page this session wrote for you: where it stands, what waits for you";
+  a.onclick = (e) => e.stopPropagation();
+  return a;
+}
 function sheetRow(cls: string, ico: IconName | null, word: string, run: (event: MouseEvent) => void, value?: string): HTMLButtonElement {
   const b = el("button", cls) as HTMLButtonElement;
   b.type = "button";
@@ -6654,6 +6666,12 @@ function sessionsSheet(): HTMLElement[] {
     if (need) {
       const n = sheetRow(`mshrow mshneed${s.worktree ? " lane" : ""}`, null, need, () => openCodexDlg(s.id));
       list.appendChild(n);
+    }
+    // its page (server/seiten.ts), on the line under the name like a need: the phone has no hover for the bar's chip
+    if (s.seite) {
+      const url = s.seite;
+      const pg = sheetRow(`mshrow mshneed mshseite${s.worktree ? " lane" : ""}`, null, "Page", () => { window.open(url, "_blank", "noopener"); });
+      list.appendChild(pg);
     }
   }
   // a new session starts in the first free place — the same window „Neue Session“ an empty drawer row opens (src/k15-entwurf.ts)
@@ -8057,6 +8075,8 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
         k.title = s.kanten.map((x) => `writes slot ${x.slot} directly until ${kanteClock(x.until)} — the Orchestrator allowed it: ${x.why}`).join("\n");
         r1.appendChild(k);
       }
+      // ITS PAGE (server/seiten.ts): what this seat wrote for him to read and answer, opened in its own tab
+      if (s.seite) r1.appendChild(seiteLink(s.seite));
       // ⎇+ — the one button the owner calls right as it is. Not on lanes: a lane off a lane would
       // nest .worktrees inside a worktree.
       if (s.git && !s.worktree) {

@@ -16,6 +16,7 @@ export const STATIC: Record<string, { path: string; type: string }> = {
   "/share.js": { path: `${PUB}/public/share.js`, type: "text/javascript" },
   "/helper.js": { path: `${PUB}/public/helper.js`, type: "text/javascript" },
   "/k15.js": { path: `${PUB}/public/k15.js`, type: "text/javascript" },
+  "/seite.js": { path: `${PUB}/public/seite.js`, type: "text/javascript" }, // the client of a page for the person (src/seite.ts, public/seite.html)
   "/k15.css": { path: `${PUB}/public/k15.css`, type: "text/css" },
   "/sitzung.css": { path: `${PUB}/public/sitzung.css`, type: "text/css" },
   "/xterm.css": { path: `${PUB}/node_modules/@xterm/xterm/css/xterm.css`, type: "text/css" },
@@ -268,7 +269,7 @@ export async function staticResponse(req: Request, url: URL, st: { path: string;
     if (asked.includes(etag)) return new Response(null, { status: 304, headers });
     return new Response(html, { headers });
   }
-  if (url.pathname === "/app.js" || url.pathname === "/share.js" || url.pathname === "/helper.js" || url.pathname === "/k15.js") {
+  if (url.pathname === "/app.js" || url.pathname === "/share.js" || url.pathname === "/helper.js" || url.pathname === "/k15.js" || url.pathname === "/seite.js") {
     const b = await bundleBytes(st.path);
     if (!b) return new Response("bundle not built", { status: 404 });
     // only app.js gets the immutable cache: index.html is the only page whose script URL we

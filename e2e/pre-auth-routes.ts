@@ -196,6 +196,20 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // right; it reads no body, no slot, no transcript and writes nothing. Every other caller falls
   // through to the owner gate as before, and the door itself runs only behind it.
   String.raw`~ /^\/api\/slots\/\d+\/last-seat(?:\/(?:transcript|resume))?$/`,
+  // A PAGE FOR THE PERSON (server/seiten.ts), added 2026-11-19 (branch/seiten). The shell /seite/<line> carries no content and is served for
+  // every well-formed address alike, like the board's own index.html — the content is only behind the owner gate (GET /api/seiten/<line>).
+  // The answer route here only REFUSES: a request carrying a self token gets the constant 403 and nothing is read or written; every other
+  // caller falls through to the owner gate, and the answer itself is taken there, from the browser cookie only.
+  // …and since round 2 (19.11., branch/seiten) a sheet in Markdown under it, /seite/<line>/blatt/<path>.md: the same shell, no content, which reads
+  // the sheet behind the owner gate (/seite/<line>/datei/<path>).
+  String.raw`~ /^\/seite\/[0-9a-f]{24}(?:\/blatt\/[^?#]+\.md)?$/`,
+  // A LINE'S FILE AT THE ADDRESS WITH A KEY (server/seiten-dateien.ts), added 19.11. (branch/seiten, round 2). Read-only; it serves a file of ONE line,
+  // only when the key in the path is a signature over that line and an unexpired time with a secret that lives in the server process alone. The key
+  // is handed out only by the owner-gated redirect /seite/<line>/datei/<path>, it lasts at most 12 hours and dies with a restart. It is a key and not
+  // the cookie because a seat's HTML is served sandboxed (its own opaque origin, so it cannot act as the owner), and a sandboxed document's own
+  // subresources carry no cookie of the board. Path segments allow no leading dot, a symlink on the way or a second hard link is refused.
+  String.raw`~ /^\/seite\/([0-9a-f]{24})\/k\/([^/]{1,64})\/(.+)$/`,
+  String.raw`~ /^\/api\/seiten\/[0-9a-f]{24}\/antwort$/`,
   // ACP-16, and it is the entry on this list that comes closest to the queue: a bound Program-MAIN
   // releases a PENDING row of its own Program, `pending → queued` and nothing else. It is on the
   // pre-auth surface for the same reason as its neighbours — the exact self principal IS the
@@ -341,6 +355,12 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // It can only take away from its own start line, never add a right, names no other slot and acts on no pane now.
   '= /api/self/packs', // added 2026-10-24 (branch/selbst-einrichten): writes a private context pack (server/eigene-packs.ts) into
   // Fleet's state — text only (id, useWhen, text; any other field 400), never a register id, reaches no seat until one chooses it.
+  '= /api/self/seite', // added 2026-11-19 (branch/seiten): the caller's OWN line's page for the person (server/seiten.ts) — content only
+  // (a closed loader, plain text, http(s) or local links), one file per line in the state folder. No right: it writes nothing but its own
+  // line's page, names no other slot, writes no pane and no message; the person's answer comes only through the owner gate.
+  String.raw`~ /^\/api\/self\/seite\/dateien(?:\/(.+))?$/`, // added 2026-11-19 (branch/seiten, round 2): the caller's OWN line's files beside its page
+  // (server/seiten-dateien.ts) — list, write one, remove one, into one folder per line in the state folder. No right, like /api/self/seite: it names no
+  // other slot, writes no pane and no message, and its paths cannot leave the line's folder (no leading dot, no symlink on the way).
   '= /api/self/gaben', // added 2026-11-16 (branch/packs-teilen): gives a pack of the caller's own line to another live Claude seat of the person
   // (server/pack-gaben.ts) — a row in the one history (server/aenderungen.ts), read by the receiver's line from its next start. Behind
   // verlangeRecht(text.pack); the giver's line must have written the pack (or the caller is the Orchestratorin); a seat of another

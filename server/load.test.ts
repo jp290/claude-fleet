@@ -459,6 +459,28 @@ describe("Route-Handler ohne Port: wer nicht hereindarf, kommt nicht herein", ()
     const res = await request("/api/sessions", { host: allowedHost, origin: "http://evil.example" });
     expect(res).toEqual({ status: 403, body: { error: "cross-origin request blocked" } });
   });
+  // a line's file runs sandboxed in the opaque origin "null" (server/seiten-dateien.ts): that origin reads at a key's address and nowhere else
+  async function roh(path: string, method: string, headers: Record<string, string>): Promise<{ status: number; text: string; csp: string }> {
+    const { serveOptions } = await load();
+    const server = { requestIP: () => null } as unknown as Parameters<NonNullable<typeof serveOptions.fetch>>[1];
+    const res = await serveOptions.fetch!.call(server, new Request(`http://127.0.0.1:${isolation.FLEET_PORT}${path}`, { method, headers }), server);
+    if (!res) throw new Error(`${path}: der Handler gab keine Antwort`);
+    return { status: res.status, text: await res.text(), csp: res.headers.get("content-security-policy") ?? "" };
+  }
+  test("die Herkunft null einer Datei-Sandbox kommt an keine Tür des Boards", async () => {
+    expect(await request("/api/sessions", { host: allowedHost, origin: "null" })).toEqual({ status: 403, body: { error: "cross-origin request blocked" } });
+    const linie = "a1".repeat(12);
+    const post = await roh(`/seite/${linie}/k/x.y/viewer/model.glb`, "POST", { host: allowedHost, origin: "null" });
+    expect(post).toMatchObject({ status: 403, text: JSON.stringify({ error: "cross-origin request blocked" }) });
+  });
+  test("…und an der Adresse eines Schlüssels liest sie nur mit gültigem Schlüssel, in der Sandbox, die nur diesen Ordner nennt", async () => {
+    const linie = "a1".repeat(12);
+    const res = await roh(`/seite/${linie}/k/x.y/viewer/model.glb`, "GET", { host: allowedHost, origin: "null" });
+    expect(res.status).toBe(403);
+    expect(res.text).toContain("ran out");
+    expect(res.csp).toStartWith("sandbox allow-scripts");
+    expect(res.csp).toContain(`connect-src http://${allowedHost}/seite/${linie}/k/x.y/ data: blob:;`);
+  });
   test("ohne Token keine Sitzungsliste", async () => {
     expect(await request("/api/sessions", { host: allowedHost })).toEqual({ status: 401, body: { error: "unauthorized" } });
   });

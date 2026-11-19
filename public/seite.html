@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fleet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<!-- A PAGE FOR THE PERSON (server/seiten.ts). This shell carries no content: its client (src/seite.ts, built to /seite.js) reads /api/seiten/<line> behind the owner's login and sends his
+     answers to all questions in one POST. Every text a seat wrote goes in through textContent, never as markup. Nothing loads from outside. -->
+<style>
+  /* HIS TASTE, IN ONE PLACE: every colour and both fonts of the page and its sheets stand in this block, dark first and light below it. Nothing
+     further down names a colour or a font of its own. */
+  :root {
+    color-scheme: dark;
+    --ground: #0b0b0c; --surface: #131315; --raised: #18181b; --line: #25252a;
+    --ink: #ececec; --ink2: #b3b3b8; --ink3: #7a7a80;
+    --moss: #8dbe86; --amber: #e3a857; --red: #e5705f;
+    --runs: #8dbe86; --waits: #e3a857; --rests: #7a7a80; --refused-ground: #2a2210; --refused-ink: #f0d9a8;
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --ground: #f6f6f4; --surface: #ffffff; --raised: #f1f1ee; --line: #deded9;
+      --ink: #1b1b1d; --ink2: #4a4a50; --ink3: #7c7c82;
+      --moss: #3f7a39; --amber: #a66512; --red: #b8402f;
+      --runs: #3f7a39; --waits: #a66512; --rests: #7c7c82; --refused-ground: #fff4d6; --refused-ink: #5a4208;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 var(--sans); }
+  main { max-width: 680px; margin: 0 auto; padding: 28px 16px 120px; }
+  h1 { font-size: 26px; line-height: 1.2; font-weight: 600; margin: 0 0 6px; letter-spacing: -.01em; }
+  a { color: var(--moss); }
+  .meta { color: var(--ink3); font-size: 13px; font-family: var(--mono); }
+  .meta .off { color: var(--amber); }
+  .refused { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--refused-ground); color: var(--refused-ink); font-size: 14px; }
+  .note { color: var(--ink2); margin: 14px 0 0; }
+  .note p { margin: 0 0 8px; white-space: pre-line; }
+  .waits { margin: 22px 0 0; color: var(--ink2); font-size: 15px; }
+  .waits b { color: var(--amber); font-weight: 600; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 16px; margin-top: 18px; }
+  h2 { font-size: 19px; font-weight: 600; margin: 0 0 8px; line-height: 1.3; }
+  .state p, .detail p, .for p, .pstate p, .details p, .next p, .open p { margin: 0 0 8px; white-space: pre-line; }
+  .state { color: var(--ink2); }
+  .label { color: var(--ink3); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 6px; }
+  ul.new, ul.items { margin: 0; padding-left: 0; list-style: none; color: var(--ink2); }
+  ul.new li, ul.items li { margin: 0 0 6px; white-space: pre-line; }
+  ul.items li { padding: 8px 0; border-top: 1px solid var(--line); margin: 0; }
+  ul.items li:first-child { border-top: 0; padding-top: 0; }
+  .date { color: var(--ink3); font-family: var(--mono); font-size: 13px; margin-right: 8px; }
+  .et { color: var(--ink); font-weight: 600; margin-right: 6px; }
+  ul.items .et { display: block; }
+  .ask { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+  .ask.first { border-top: 0; margin-top: 0; padding-top: 0; }
+  .q { font-weight: 600; font-size: 17px; line-height: 1.35; margin: 0 0 6px; }
+  .detail { color: var(--ink2); font-size: 15px; }
+  .ask .links { margin: 10px 0 4px; }
+  .choices { display: grid; gap: 8px; margin: 12px 0 10px; }
+  .choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* two equal halves; a long word never pushes one past the edge */
+  .choice { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; background: var(--raised); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px; cursor: pointer; text-align: left; color: inherit; font: inherit; width: 100%; min-width: 0; overflow-wrap: break-word; }
+  .choice[aria-checked="true"] { border-color: var(--moss); box-shadow: inset 0 0 0 1px var(--moss); }
+  .dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink3); margin-top: 2px; }
+  .choice[aria-checked="true"] .dot { border-color: var(--moss); background: radial-gradient(var(--moss) 0 4px, transparent 5px); }
+  .cl { font-weight: 600; }
+  .rec { color: var(--moss); font-size: 12px; font-weight: 500; display: inline-block; white-space: nowrap; }
+  .then { display: block; color: var(--ink); font-size: 14px; margin-top: 3px; }
+  .cd { display: block; color: var(--ink2); font-size: 14px; margin-top: 2px; white-space: pre-line; }
+  textarea { width: 100%; min-height: 46px; resize: vertical; background: var(--ground); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 12px; font: 16px/1.45 var(--sans); }
+  textarea:focus, .choice:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--moss); outline-offset: 1px; }
+  .sent { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; background: var(--raised); border-radius: 10px;
+    padding: 10px 12px; margin-top: 10px; color: var(--ink2); font-size: 14px; }
+  .sent span { white-space: pre-line; }
+  .sent b { color: var(--moss); font-weight: 500; }
+  .again { background: none; border: 0; color: var(--ink3); font: inherit; font-size: 13px; cursor: pointer; padding: 2px 0; white-space: nowrap; text-decoration: underline; }
+  .project { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+  h2 + .project { border-top: 0; padding-top: 0; margin-top: 4px; }
+  .phead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 6px; }
+  h3 { font-size: 17px; font-weight: 600; margin: 0; line-height: 1.35; }
+  .status { font-size: 12px; font-weight: 500; border-radius: 999px; padding: 1px 8px; color: var(--ink3); box-shadow: inset 0 0 0 1px currentColor; white-space: nowrap; }
+  .status.runs { color: var(--runs); } .status.waits { color: var(--waits); } .status.rests { color: var(--rests); }
+  .for { color: var(--ink2); font-size: 15px; }
+  .pstate { font-weight: 600; }
+  .details { color: var(--ink2); font-size: 14px; }
+  .next, .open { color: var(--ink2); }
+  .project .links { margin-top: 12px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .links a { color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font-size: 14px; background: var(--raised); }
+  .links a::after { content: " ↗"; color: var(--ink3); }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--ground); border-top: 1px solid var(--line);
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .bar .in { max-width: 680px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  .bar .say { flex: 1; color: var(--ink2); font-size: 14px; min-width: 0; }
+  .bar .say.err { color: var(--red); }
+  .bar .say.ok { color: var(--moss); }
+  .send { background: var(--ink); color: var(--ground); border: 0; border-radius: 10px; padding: 11px 20px; font: 600 15px var(--sans); cursor: pointer; white-space: nowrap; }
+  .send:disabled { background: var(--raised); color: var(--ink3); cursor: default; }
+  .empty { color: var(--ink2); margin-top: 30vh; text-align: center; }
+  .empty a { color: var(--moss); }
+  /* a sheet of the line (src/md.ts draws it) */
+  .back { display: inline-block; color: var(--ink2); text-decoration: none; font-size: 14px; margin-bottom: 18px; }
+  .sheet { color: var(--ink); }
+  .sheet .mdh { font-weight: 600; line-height: 1.3; margin: 22px 0 8px; }
+  .sheet .mdh1 { font-size: 26px; margin-top: 0; } .sheet .mdh2 { font-size: 20px; } .sheet .mdh3 { font-size: 17px; }
+  .sheet .mdp { margin: 0 0 10px; white-space: pre-wrap; }
+  .sheet .mdul, .sheet .mdol { margin: 0 0 10px; padding-left: 22px; }
+  .sheet .mdq { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--ink2); }
+  .sheet .mdhr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+  .sheet .mdtable { border-collapse: collapse; width: 100%; margin: 0 0 14px; font-size: 14px; display: block; overflow-x: auto; }
+  .sheet .mdtable th, .sheet .mdtable td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .sheet .mdtable th { background: var(--raised); font-weight: 600; }
+  .mdcode { font-family: var(--mono); font-size: .9em; background: var(--raised); border-radius: 4px; padding: 1px 4px; }
+  .sheet pre { font-family: var(--mono); font-size: 13px; background: var(--raised); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+  .sheet .codelang { display: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="page" aria-live="polite"></main>
+<div class="bar" id="bar" hidden><div class="in"><div class="say" id="say"></div><button class="send" id="send" type="button" disabled>Send</button></div></div>
+<script src="/seite.js"></script>
+</body>
+</html>

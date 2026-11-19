@@ -97,6 +97,8 @@ export async function run(): Promise<void> {
         slots: [], deliveryRecipient: () => null, tokenGate: async () => false,
         json: (body: unknown, status: number) => Response.json(body, { status }),
         answerAttention: () => { throw new Error("unauthorized answer reached mutation"); },
+        SEITE_HTML: "", // the page shell's path (server.ts#SEITE_HTML): its route stands in this stretch and never runs here
+        seiteDateiMitSchluessel: () => { throw new Error("a line's file reached in the attention stretch"); }, // the key route of a line's files, never asked here
       };
       const compiled = new Bun.Transpiler({ loader: "ts" }).transformSync(
         `${reader}\nasync function answer(req: Request, url: URL) { ${route}\nreturn null; }`);

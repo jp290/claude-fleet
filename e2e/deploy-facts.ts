@@ -24,7 +24,7 @@ const FIX = `${TMP}/fleet-e2e-deploy-${process.pid}`;
 
 interface Bundle {
   appJsMtime: number | null; shareJsMtime: number | null; helperJsMtime: number | null;
-  hubJsMtime: number | null; k15JsMtime: number | null;
+  hubJsMtime: number | null; k15JsMtime: number | null; seiteJsMtime: number | null;
   srcNewestMtime: number | null; stale: boolean | null;
 }
 interface Facts { deployGap?: Gap | null; bundleStale?: Bundle | null; deployFactsAt?: number | null }
@@ -80,6 +80,7 @@ export async function run(): Promise<void> {
   writeFileSync(`${FIX}/public/helper.js`, "// bundle");
   writeFileSync(`${FIX}/public/hub.js`, "// bundle");
   writeFileSync(`${FIX}/public/k15.js`, "// bundle");
+  writeFileSync(`${FIX}/public/seite.js`, "// bundle");
   // The fixture carries a real IMPORT GRAPH, not just file names, because that is what the roles
   // are read off since 2026-09-07 (server/deploy-classify.ts). package.json#scripts.build names the
   // bundle entries — the same derivation the real repo uses, so a check here fails for the reason
@@ -241,12 +242,12 @@ export async function run(): Promise<void> {
       for (const file of files) utimesSync(`${FIX}/public/${file}`, when, when);
     };
     const old = new Date(Date.now() - 60 * 60_000);
-    stamp(old, "app.js", "share.js", "helper.js", "hub.js", "k15.js");
+    stamp(old, "app.js", "share.js", "helper.js", "hub.js", "k15.js", "seite.js");
     const f = await settle((x) => x.bundleStale?.stale === true);
     check("§3 a bundle older than src/ is stale — landed client code invisible in the browser",
       f.bundleStale?.stale === true, JSON.stringify(f.bundleStale));
     const now = new Date();
-    stamp(now, "app.js", "share.js", "helper.js", "hub.js", "k15.js");
+    stamp(now, "app.js", "share.js", "helper.js", "hub.js", "k15.js", "seite.js");
     const g = await settle((x) => x.bundleStale?.stale === false);
     check("§3 rebuilding clears it — the fact follows the filesystem, it is not sticky",
       g.bundleStale?.stale === false, JSON.stringify(g.bundleStale));

@@ -370,3 +370,10 @@ export function mdInto(target: HTMLElement, text: string, opts: MdOpts = {}): vo
     entityOk = null;
   }
 }
+
+/** ONE TEXT AS A LINE OF PROSE: the inline spans only (bold, code, links, bare urls), no blocks and no entity marks — for a field of a page
+ *  (src/seite.ts) that is a sentence, not a document. Same nodes, same href allowlist. */
+export function mdInline(target: HTMLElement, text: string): void {
+  entityOk = null;
+  inline(target, text);
+}

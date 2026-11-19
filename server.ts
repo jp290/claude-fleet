@@ -237,6 +237,8 @@ import { abschliessen as checkAbschliessen, checkLebt, type LaufMarke, markenLes
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
+import { antwortDerTuer, antwortText, inhaltDerTuer, liesSeite, loescheSeite, mitFehler, mitGesendet, neueFassung, schreibeSeite, SEITE_LINIE_RE, seitenAdresse, seitenAnsicht, seitenLinien } from "./server/seiten";
+import { DATEI_GRENZEN, dateiKopf, dateiPfad, dateienDer, dateiSchluessel, istOrdner, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./server/seiten-dateien";
 import { plattenHueterTick } from "./server/platten-hueter";
 import { type Deps as UeberlastDeps, driftSampler, neuerZustand as neuerUeberlastZustand, parseWatchdogHealth, readListening, readProcMax, readProcs, SCHRITTE as UEBERLAST_SCHRITTE, type Schritt as UeberlastSchritt, ueberlastRunde, ueberlastSchritt, ueberlastSettings, type UeberlastSettings } from "./server/ueberlast";
 import { verketteteStatuszeile } from "./server/statuszeile-lesen";
@@ -548,6 +550,9 @@ const SITZ_WERKZEUGE_PATH = `${import.meta.dir}/.fleet/sitz-werkzeuge.json`;
 // the runner of a repo's own check command (server/pruefbefehl-lauf.ts), up here and not in startBranchCheck: e2e/lanes-lifecycle.ts
 // compiles that region with new Function, where import.meta is a syntax error
 const PRUEFBEFEHL_LAUF_PATH = `${import.meta.dir}/server/pruefbefehl-lauf.ts`;
+// the shell of a page for the person (its client is src/seite.ts, built to /seite.js), up here for the same reason: e2e/attention.ts runs the
+// stretch of the fetch handler that serves it, and e2e/workplaces-schnitt.ts the stretch where the pages' functions stand, both as text outside a module
+const SEITE_HTML = `${import.meta.dir}/public/seite.html`;
 const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 function bauTools(): readonly string[] | null {
   try {
@@ -10164,6 +10169,134 @@ async function ownerVerlaufTuer(req: Request, url: URL, id: string | null, zurue
   return await agentenRoute(new Request(ziel, { method: "PUT", headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: alt.name, wahlen: alt.wahlen, agentMd: alt.agentMd, why: body?.why ?? null, restores: r.id }) }), ziel, agentenServer);
 }
+// A PAGE FOR THE PERSON (direction step 12, server/seiten.ts): a seat writes its line's page as content (PUT /api/self/seite), Fleet serves it at
+// /seite/<line> behind the owner's login, and the person's answers to several questions arrive in one send as ONE message from the owner at the
+// address of whoever holds the line now. `seitenDa` is the set of lines with a page, read at its first use, so /api/sessions names the link without a read.
+let seitenDaSet: Set<string> | null = null;
+const seitenDa = (): Set<string> => seitenDaSet ??= seitenLinien(STATE_DIR);
+const seitenName = (x: Pick<Slot, "id" | "label">): string => x.label ? x.label : `the session in slot ${x.id}`;
+async function selfSeiteTuer(s: Slot, openedAt: number, method: string, req: Request): Promise<Response> {
+  const linie = s.linie;
+  if (!linie) return json({ error: "this seat holds no line yet, so it has no page — a seat gets its line when it opens" }, 409);
+  if (method === "GET") {
+    const alt = liesSeite(STATE_DIR, linie);
+    return alt ? json({ ...seitenAnsicht(alt, { name: seitenName(s), live: true }), answers: alt.gesendet,
+      files: dateienDer(STATE_DIR, linie).map((d) => ({ ...d, address: seiteDateiAdresse(linie, d.path) })) })
+      : json({ error: `this line has no page yet — PUT /api/self/seite writes it, then it stands at ${seitenAdresse(linie)}` }, 404);
+  }
+  if (method === "DELETE") {
+    const weg = loescheSeite(STATE_DIR, linie);
+    seitenDa().delete(linie);
+    audit("seite_geloescht", s.id, linie);
+    return json({ ok: true, existing: !weg });
+  }
+  // a page whose answer could reach no one is no page: the steward holds no mailbox address (messageAddressesFor), so his send would always fail
+  if (!messageAddressesFor(s).length)
+    return json({ error: "this seat has no mailbox address, so the person's answer could never reach it — it cannot have a page" }, 409);
+  // the body is read as text, so that broken JSON gets its own sentence instead of a shape error
+  let roh: unknown;
+  try { roh = JSON.parse(await req.text()); } catch (e) { roh = new SyntaxError(String((e as Error)?.message ?? e)); }
+  const inhalt = roh instanceof SyntaxError ? { ok: false as const, error: `the body is not JSON (${roh.message.slice(0, 160)})` } : inhaltDerTuer(roh);
+  if (s.openedAt !== openedAt || !s.cwd || s.linie !== linie) return json({ refusal: "occupant-changed", error: "the occupant changed during this write — nothing was written" }, 409);
+  // read AFTER the body: a send of his that landed while the body arrived stays in the file (Checker, 19.11.)
+  const alt = liesSeite(STATE_DIR, linie);
+  if (!inhalt.ok) {
+    // BROKEN CONTENT NEVER BLANKS THE PAGE: the last good version stays, and the page names what the door refused above it
+    if (alt) schreibeSeite(STATE_DIR, mitFehler(alt, inhalt.error, Date.now()));
+    return json({ error: inhalt.error, ...(alt ? { kept: { rev: alt.rev, address: seitenAdresse(linie) } } : {}) }, 400);
+  }
+  const f = neueFassung(alt, linie, inhalt.value, { slot: s.id, openedAt, name: seitenName(s) }, Date.now());
+  if (f.schreiben) {
+    schreibeSeite(STATE_DIR, f.seite);
+    seitenDa().add(linie);
+    if (f.neu) audit("seite_geschrieben", s.id, `${linie} rev ${f.seite.rev}`);
+  }
+  return json({ ok: true, existing: !f.neu, address: seitenAdresse(linie), rev: f.seite.rev });
+}
+// THE LINE'S FILES (server/seiten-dateien.ts): the seat writes, lists and removes them; the owner opens them from the page behind his login
+async function selfSeiteDateien(s: Slot, openedAt: number, method: string, raw: string | null, req: Request): Promise<Response> {
+  const linie = s.linie;
+  if (!linie) return json({ error: "this seat holds no line yet, so it has no files — a seat gets its line when it opens" }, 409);
+  const liste = () => ({ files: dateienDer(STATE_DIR, linie).map((d) => ({ ...d, address: seiteDateiAdresse(linie, d.path) })) });
+  if (raw === null) return method === "GET" ? json(liste()) : json({ error: "name the file: PUT or DELETE /api/self/seite/dateien/<path>" }, 405);
+  const pfad = dateiPfad(raw);
+  if (!pfad.ok) return json({ error: pfad.error }, 400);
+  if (method === "DELETE") {
+    const weg = loescheDatei(STATE_DIR, linie, pfad.value);
+    if (weg) audit("seite_datei_geloescht", s.id, `${linie} ${pfad.value.join("/")}`);
+    return json({ ok: true, existing: !weg });
+  }
+  if (method !== "PUT") return json({ error: "a file is written with PUT and removed with DELETE; GET /api/self/seite/dateien lists them" }, 405);
+  const laenge = Number(req.headers.get("content-length") ?? "0");
+  if (laenge > DATEI_GRENZEN.file) return json({ error: `the file has ${laenge} bytes, at most ${DATEI_GRENZEN.file}` }, 413);
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (s.openedAt !== openedAt || !s.cwd || s.linie !== linie) return json({ refusal: "occupant-changed", error: "the occupant changed during this write — nothing was written" }, 409);
+  const w = schreibeDatei(STATE_DIR, linie, pfad.value, bytes);
+  if (!w.ok) return json({ error: w.error }, 400);
+  audit("seite_datei_geschrieben", s.id, `${linie} ${w.value.path} ${w.value.bytes}`);
+  return json({ ok: true, existing: !w.value.neu, path: w.value.path, bytes: w.value.bytes, address: seiteDateiAdresse(linie, w.value.path) });
+}
+/** Where the page opens a file of the line: a sheet in Markdown in the page's own frame, anything else behind the owner gate's redirect. */
+const seiteDateiAdresse = (linie: string, pfad: string): string =>
+  pfad.endsWith(".md") ? `${seitenAdresse(linie)}/blatt/${pfad}` : `${seitenAdresse(linie)}/datei/${pfad}`;
+// THE OWNER OPENS A FILE: his login is checked by the gate before this; the answer is a redirect to the address with the key, which the file's own
+// subresources then share (server/seiten-dateien.ts, why a key and not the cookie)
+function ownerSeiteDatei(linie: string, raw: string): Response {
+  const pfad = dateiPfad(raw);
+  if (!pfad.ok) return json({ error: pfad.error }, 400);
+  const ordner = istOrdner(STATE_DIR, linie, pfad.value);
+  if (!ordner && !liesDatei(STATE_DIR, linie, pfad.value)) return json({ error: "this line has no such file" }, 404);
+  const ziel = `${seitenAdresse(linie)}/k/${dateiSchluessel(linie, Date.now())}/${pfad.value.map(encodeURIComponent).join("/")}${ordner ? "/" : ""}`;
+  return new Response(null, { status: 302, headers: { location: ziel, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+}
+// …and the file itself, at the address with the key: no cookie needed, the key is the gate (it opens this one line's files, to read, until it runs out)
+function seiteDateiMitSchluessel(req: Request, linie: string, key: string, raw: string): Response {
+  const kopf = dateiKopf(`${new URL(req.url).protocol}//${req.headers.get("host")}${seitenAdresse(linie)}/k/${key}/`);
+  if (!schluesselGilt(linie, key, Date.now())) return new Response("this address ran out — open the file again from the page\n", { status: 403, headers: { "content-type": "text/plain; charset=utf-8", ...kopf } });
+  const pfad = dateiPfad(raw);
+  const d = pfad.ok ? liesDatei(STATE_DIR, linie, pfad.value) : null;
+  if (!d) return new Response("no such file\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...kopf } });
+  return new Response(d.bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": d.type, "content-length": String(d.bytes.byteLength), ...kopf } });
+}
+// the live seat of a line, and how the person reads it
+const seitenSitz = (linie: string): Slot | undefined => slots.find((x) => x.cwd && x.linie === linie);
+function ownerSeiteLesen(linie: string): Response {
+  const seite = liesSeite(STATE_DIR, linie);
+  if (!seite) return json({ error: "there is no page at this address" }, 404);
+  const sitz = seitenSitz(linie);
+  return json(seitenAnsicht(seite, { name: sitz ? seitenName(sitz) : seite.von.name, live: !!sitz }));
+}
+// HIS ANSWER, ONE SEND, ONE MESSAGE. Only the owner's browser login sends it (the caller checked the cookie and the absence of a self token): the
+// message's sender is {role: owner}, and its text is his choices and words under the questions they answer. The key makes a resend the same message.
+async function ownerSeiteAntworten(linie: string, body: Record<string, unknown> | null): Promise<Response> {
+  const seite = liesSeite(STATE_DIR, linie);
+  if (!seite) return json({ error: "there is no page at this address" }, 404);
+  // a resend of one send is that send, even after the page moved on: the key is read before the version is held against it
+  const from: MessageAddress = { kind: "role", role: "owner" };
+  const roh = typeof body?.idempotencyKey === "string" ? body.idempotencyKey : null;
+  const frueher = roh === null ? undefined : messages.entries.find((m) => sameAddress(m.from, from) && m.idempotencyKey === `seite:${linie}:${roh}`)?.id
+    ?? seite.gesendet.find((g) => g.key === roh)?.message;
+  if (frueher) return json({ ok: true, existing: true, message: frueher });
+  const a = antwortDerTuer(body, seite);
+  if (!a.ok) return a.refusal ? json({ error: a.error, refusal: a.refusal }, 409) : json({ error: a.error }, 400);
+  const key = `seite:${linie}:${a.value.key}`;
+  const sitz = seitenSitz(linie);
+  const to = sitz ? messageAddressesFor(sitz)[0] : undefined;
+  if (!sitz || !to) return json({ error: "the seat of this page is not running right now — nothing was sent; try again once it runs" }, 409);
+  const resolved = resolveMessageAddress(to);
+  if (!resolved.ok) return json({ error: resolved.error }, 409);
+  const text = antwortText(seite, a.value.answers);
+  // the page's own text is bounded at the write (server/seiten.ts#sitzImText), so what goes over the mailbox's cap is his words
+  if (text.length > MAX_MESSAGE_TEXT) {
+    const seine = a.value.answers.reduce((n, x) => n + (x.text?.length ?? 0), 0);
+    return json({ error: `your words make ${seine} characters and this send can carry ${seine - (text.length - MAX_MESSAGE_TEXT)} of them — nothing was sent; shorten them or send in two parts` }, 400);
+  }
+  const entry = appendMessage(from, to, { kind: "text", text }, key, null);
+  schreibeSeite(STATE_DIR, mitGesendet(seite, { rev: seite.rev, at: entry.at, key: a.value.key, message: entry.id, answers: a.value.answers }));
+  await saveStateNow();
+  return json({ ok: true, existing: false, message: entry.id, to: sitz.id });
+}
+
 // A SEAT GIVES A PACK OF ITS OWN TO ANOTHER SEAT OF THE PERSON (POST /api/self/gaben, server/pack-gaben.ts): the line that wrote it, or the Orchestratorin,
 // gives it to a Claude seat on Anthropic without a standing role that did not come from a foreign file; that seat's line reads it from its next start, with the
 // giver as author, and borrows it at once. The gift is a row in the one history (art gabe) with who, when and why; bringing back the text before a row
@@ -11122,7 +11255,7 @@ const TI_ROOT = process.env.FLEET_TI_ROOT || "/tmp";
 // what Fleet itself leaves ignored in a worktree, as `git status --ignored` names it (PRIVATE_SCAFFOLD, laneGraphView), and
 // the bundles `bun run build` makes again from the tree (package.json#build, .gitignore)
 const BRANCH_END_SCAFFOLD = [...PRIVATE_SCAFFOLD, "node_modules/", "graphify-out/", ...LANE_SCRATCH_IGNORES,
-  "public/app.js", "public/share.js", "public/helper.js", "public/hub.js", "public/k15.js"];
+  "public/app.js", "public/share.js", "public/helper.js", "public/hub.js", "public/k15.js", "public/seite.js"];
 // a counter per path: two successions in one folder each hold it until their own open
 const successionPaths = new Map<string, number>();
 function holdSuccessionPaths(paths: readonly (string | null)[]): () => void {
@@ -54664,10 +54797,11 @@ async function deployGap(): Promise<DeployGap> {
 // 2026-07-25 false fresh cost an invisible hour). A new bundle belongs in this list and in the
 // named mtimes below, so a `stale:null` can still say WHICH side could not be stat'd.
 // k15.js (src/k15-entwurf.ts, the K15 window, its own bundle since ae9ab968) is the fifth and was missing here the same way.
-const BUNDLES = ["app.js", "share.js", "helper.js", "hub.js", "k15.js"] as const;
+// seite.js (src/seite.ts, the client of a page for the person, public/seite.html) is the sixth.
+const BUNDLES = ["app.js", "share.js", "helper.js", "hub.js", "k15.js", "seite.js"] as const;
 interface BundleStale {
   appJsMtime: number | null; shareJsMtime: number | null; helperJsMtime: number | null;
-  hubJsMtime: number | null; k15JsMtime: number | null;
+  hubJsMtime: number | null; k15JsMtime: number | null; seiteJsMtime: number | null;
   srcNewestMtime: number | null; stale: boolean | null;
 }
 function newestMtime(dir: string): number | null {
@@ -54743,13 +54877,14 @@ function bundleStale(): BundleStale {
   const helperJsMtime = bundleMtime(BUNDLES[2]);
   const hubJsMtime = bundleMtime(BUNDLES[3]);
   const k15JsMtime = bundleMtime(BUNDLES[4]);
+  const seiteJsMtime = bundleMtime(BUNDLES[5]);
   const srcRaw = newestMtime(`${REPO_DIR}/src`);
   const srcNewestMtime = srcRaw === null ? null : Math.round(srcRaw);
-  const bundles = [appJsMtime, shareJsMtime, helperJsMtime, hubJsMtime, k15JsMtime].filter((m): m is number => m !== null);
+  const bundles = [appJsMtime, shareJsMtime, helperJsMtime, hubJsMtime, k15JsMtime, seiteJsMtime].filter((m): m is number => m !== null);
   const stale = srcNewestMtime === null || bundles.length !== BUNDLES.length
     ? null
     : !bundles.every((m) => m >= srcNewestMtime);
-  return { appJsMtime, shareJsMtime, helperJsMtime, hubJsMtime, k15JsMtime, srcNewestMtime, stale };
+  return { appJsMtime, shareJsMtime, helperJsMtime, hubJsMtime, k15JsMtime, seiteJsMtime, srcNewestMtime, stale };
 }
 
 // --- VERB 2, DEPLOY: the two facts above, given a hand ------------------------------------------
@@ -57064,6 +57199,20 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (noRight) return noRight;
       return await selfPackSchreiben(s, p.openedAt, await readJson(req));
     }
+    // A PAGE FOR THE PERSON (server/seiten.ts, selfSeiteTuer): the seat's line writes, reads and removes its page; no right, it is its own page
+    if (url.pathname === "/api/self/seite" && (req.method === "GET" || req.method === "PUT" || req.method === "DELETE")) {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      return await selfSeiteTuer(s, p.openedAt, req.method, req);
+    }
+    const selfDatei = /^\/api\/self\/seite\/dateien(?:\/(.+))?$/.exec(url.pathname);
+    if (selfDatei && (req.method === "GET" || req.method === "PUT" || req.method === "DELETE")) {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      return await selfSeiteDateien(s, p.openedAt, req.method, selfDatei[1] ?? null, req);
+    }
     if (url.pathname === "/api/self/gaben" && req.method === "POST") {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
@@ -57965,6 +58114,17 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     if (/^\/api\/slots\/\d+\/last-seat(?:\/(?:transcript|resume))?$/.test(url.pathname) && !tokenOk(tokenFrom(req)) && resolveSelfPrincipal(req))
       return json(ZULETZT_NUR_OWNER, 409);
 
+    // A PAGE FOR THE PERSON: its shell carries no content (server/seiten.ts), so it is served like the board's own page, for every well-formed
+    // address alike; the content and the answer go through /api/seiten behind the owner gate below
+    // …a sheet in Markdown under it is the same shell, which reads the sheet behind the login; a file at the address with a key is read by the key
+    const mitSchluessel = req.method === "GET" ? /^\/seite\/([0-9a-f]{24})\/k\/([^/]{1,64})\/(.+)$/.exec(url.pathname) : null; // = seiten-dateien.ts#SCHLUESSEL_ADRESSE, literal for the pre-auth reader
+    if (mitSchluessel) return seiteDateiMitSchluessel(req, mitSchluessel[1]!, mitSchluessel[2]!, mitSchluessel[3]!);
+    if (req.method === "GET" && /^\/seite\/[0-9a-f]{24}(?:\/blatt\/[^?#]+\.md)?$/.test(url.pathname))
+      return new Response(Bun.file(SEITE_HTML), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    // …and the answer is his alone: a seat's pass is refused with its sentence, even beside an owner credential
+    if (/^\/api\/seiten\/[0-9a-f]{24}\/antwort$/.test(url.pathname) && req.headers.has("x-fleet-self-token"))
+      return json({ error: "an answer on a page is the owner's — a seat's self token cannot send one", refusal: "owner-only" }, 403);
+
     // everything below carries authority — token required
     if (!(await tokenGate(tokenFrom(req)))) return json({ error: "unauthorized" }, 401);
     if (INSTANCE_SOURCE && tokenChannel(req) === "cookie") noteInstanceLook();
@@ -58008,6 +58168,19 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     if (url.pathname === "/api/operational-view" && req.method === "GET")
       return json(operationalView?.read() ?? { schema: "fleet.operational-view/v1", freshness: "unknown", unknown: ["boot"] });
 
+    // A PAGE FOR THE PERSON (server/seiten.ts): read with the owner credential, answered only from his browser login
+    const seiteDatei = req.method === "GET" ? /^\/seite\/([0-9a-f]{24})\/datei\/(.+)$/.exec(url.pathname) : null;
+    if (seiteDatei) return ownerSeiteDatei(seiteDatei[1]!, seiteDatei[2]!);
+    const seitenRoute = /^\/api\/seiten\/([0-9a-f]{24})(\/antwort)?$/.exec(url.pathname);
+    if (seitenRoute && SEITE_LINIE_RE.test(seitenRoute[1]!)) {
+      if (!seitenRoute[2] && req.method === "GET") return ownerSeiteLesen(seitenRoute[1]!);
+      if (seitenRoute[2] && req.method === "POST") {
+        if (tokenChannel(req) !== "cookie")
+          return json({ error: "an answer on a page comes from the owner's browser login, not from a bearer token", refusal: "owner-browser-only" }, 403);
+        return await ownerSeiteAntworten(seitenRoute[1]!, await readJson(req));
+      }
+      return json({ error: "a page is read with GET and answered with POST …/antwort" }, 405);
+    }
     if (url.pathname === "/api/messages" && req.method === "GET") return ownerMessageView(url);
     const ownerMessageReply = /^\/api\/messages\/([0-9a-f]{24})\/reply$/.exec(url.pathname);
     if (ownerMessageReply && req.method === "POST")
@@ -58297,6 +58470,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             ...(s.cwd && s.openedBy ? { openedBy: s.openedBy } : {}),
             // ...and this seat's own line (server/opener.ts): the board's tree asks the same rule as the doors (src/linie.ts)
             ...(s.cwd && s.linie ? { linie: s.linie } : {}),
+            // ...and the page of that line, where it has one (server/seiten.ts)
+            ...(s.cwd && s.linie && seitenDa().has(s.linie) ? { seite: seitenAdresse(s.linie) } : {}),
             // the edges the Orchestratorin granted this seat (server/kanten.ts): whom it writes directly, until when. Omitted when none
             ...(s.cwd ? (() => {
               const seat = { slot: s.id, cwd: s.cwd!, linie: s.linie }, now = Date.now();

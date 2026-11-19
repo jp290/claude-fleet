@@ -128,6 +128,10 @@ export interface PiZaiFenceInput {
   // tmpRoots — or NO profile is built. getconf answering nothing would otherwise leave $TMPDIR, the
   // user cache and every Fleet copy in them readable while the profile still looked complete.
   darwin?: boolean;
+  // THE NETWORK FENCE (server/pi-egress.ts): the egress helper's own file, bound read-only into the Linux fence so the
+  // forwarder can run there. The network namespace is unshared either way: without the file a seat has no network at all,
+  // never the host's. Absent or null: no bind.
+  egressScript?: string | null;
 }
 
 // The tools whose atomic writes behind the fence are let through. Foundation's atomic write stages
@@ -280,6 +284,13 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
     + `(deny file-write* ${gitNeverWrite.join(" ")})`
     // (D) the live tmux socket: without it a lane reads and drives every pane of the fleet (T2)
     + `(deny network-outbound ${socks.map((s) => `(remote unix-socket (path-literal "${s}"))`).join(" ")})`
+    // (F) THE NETWORK (server/pi-egress.ts): SBPL's `remote ip` names only `*` and `localhost`, so it cannot tell the
+    // tailnet from the internet. Every IP connection is refused (IPv4 and IPv6, TCP and UDP, the host's loopback
+    // included) except the one to the egress proxy, which runs outside the fence on a port the kernel chose for it
+    // and filters by address. The port comes as `sandbox-exec -D FLEET_EGRESS_PORT=<n>`: without it no IP connection
+    // is allowed at all (a fence without its way out, never one without a fence).
+    + `(deny network-outbound (remote ip "*:*"))`
+    + `(if (param "FLEET_EGRESS_PORT") (allow network-outbound (remote ip (string-append "localhost:" (param "FLEET_EGRESS_PORT")))))`
     // (E) the process-environment channel, and it takes BOTH rules: either alone left 508–531 PIDs
     // readable through sysctl(KERN_PROCARGS2), the pair left 2 — this pane's own tree (T3). The sysctl
     // half names kern.procargs* only, not every kern.proc*: KERN_PROC_PID (kinfo_proc — pid, start
@@ -364,7 +375,8 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   if (!i.denyRoots || i.denyRoots.length === 0) return null;
   const g = i.git;
   const paths = [i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
-    ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : []), ...(i.drops ? [i.drops] : [])];
+    ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : []), ...(i.drops ? [i.drops] : []),
+    ...(i.egressScript ? [i.egressScript] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   if (i.toolRoots.some((p) => p === "/" || i.home === p || i.home.startsWith(`${p}/`))) return null;
@@ -380,7 +392,10 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
     }
   } catch { return null; }
 
-  const a: string[] = ["--unshare-all", "--share-net", "--die-with-parent"];
+  // --unshare-all WITHOUT --share-net: the seat gets its own network namespace with only its loopback. Its one way out
+  // is the egress forwarder on that loopback, which pipes to the proxy outside (server/pi-egress.ts); the tailnet, the
+  // LAN and the host's own services have no route in here at all.
+  const a: string[] = ["--unshare-all", "--die-with-parent"];
   if (o.newSession ?? !piZaiTiocstiClosed()) a.push("--new-session");
   const mkdirs: string[] = [];
   const opened: string[] = [];
@@ -459,6 +474,8 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   const ownSession = `${i.agentDir}/sessions/${piSessionSlug(i.cwd)}`;
   a.push("--bind", ownSession, ownSession);
   a.push("--ro-bind-try", auth, auth);
+  // the egress forwarder's code, the one file of Fleet's checkout the fence shows (read-only)
+  if (i.egressScript && exists(i.egressScript)) a.push("--ro-bind", i.egressScript, i.egressScript);
 
   // (B) git. The common dir is read-only; objects/, this worktree's admin dir and the one branch's
   // directory are the writes git needs for a commit. Every file that makes the NEXT, unfenced git run

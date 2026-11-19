@@ -1087,11 +1087,13 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   // holds no backslash by construction, so the de-escaped copy is byte-for-byte what the pane runs.
   const pzSbx = process.env.FLEET_PI_ZAI_SANDBOX_EXEC ?? "/usr/bin/sandbox-exec";
   const pzProfile = /FLEET_PZ_SB='([^']*)'/.exec(pzCmd)?.[1] ?? "";
-  const pzFenceAt = pzCmd.indexOf(`'${pzSbx}' -p "$FLEET_PZ_SB" /usr/bin/true`);
+  // the fence's call carries the egress proxy's port (server/pi-egress.ts): without it the profile allows no IP connection
+  const pzSbxCall = `'${pzSbx}' -p "$FLEET_PZ_SB" -D FLEET_EGRESS_PORT="$FLEET_EGRESS_PORT"`;
+  const pzFenceAt = pzCmd.indexOf(`${pzSbxCall} /usr/bin/true`);
   check("§6a pi-zai spawn self-tests its read fence at /usr/bin/true and starts pi only inside it",
     pzProfile.startsWith("(version 1)(allow default)") && pzFenceAt > 0
-      && pzCmd.includes(`ZAI_API_KEY="$(cat '${zaiKeyFile}')" '${pzSbx}' -p "$FLEET_PZ_SB" pi --provider zai`)
-      && !/(^|[\s;])pi --provider/.test(pzCmd.replace(`'${pzSbx}' -p "$FLEET_PZ_SB" pi --provider`, "")),
+      && pzCmd.includes(`ZAI_API_KEY="$(cat '${zaiKeyFile}')" ${pzSbxCall} pi --provider zai`)
+      && !/(^|[\s;])pi --provider/.test(pzCmd.replace(`${pzSbxCall} pi --provider`, "")),
     `profile=${pzProfile.length} bytes, selfTestAt=${pzFenceAt}`);
   // FAIL-CLOSED, on every platform: the same line with an unreachable fence binary must print the
   // named marker and never start pi: the marker branch ends in `exec $SHELL`, so no path leads

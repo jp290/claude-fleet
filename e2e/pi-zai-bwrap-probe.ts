@@ -237,7 +237,8 @@ export async function probeBwrapFence(): Promise<BwrapProbe> {
           && !without.mkdirs.includes(ownInbox); })(),
       maskAfterOpening: cwdBind >= 0 && maskAt > cwdBind,
       rootReadOnlyLast: args?.slice(-2).join(" ") === "--remount-ro /",
-      pidNamespaceNetShared: !!args && args.includes("--unshare-all") && args.includes("--share-net") && !args.includes("--share-pid"),
+      // the network namespace is the seat's own: its one way out is the egress forwarder (e2e/pi-egress-probe.ts measures it)
+      pidNamespaceOwnNet: !!args && args.includes("--unshare-all") && !args.includes("--share-net") && !args.includes("--share-pid"),
       diesWithParent: !!args && args.includes("--die-with-parent"),
       noWholeHomeNoRootBind: !!args && !args.some((x, k) => (x === home || x === "/") && ["--bind", "--ro-bind"].includes(args[k - 1] ?? "")),
       noMainRefBinding: !!topLevel && !topLevel.args.some((x) => x === `${g?.common}/refs/heads` || x === `${g?.common}/logs/refs/heads`),

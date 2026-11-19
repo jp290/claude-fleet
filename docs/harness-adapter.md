@@ -989,8 +989,8 @@ Bash-Werkzeug (erbt den Zaun), `curl` an die Self-API, `cc`, `swiftc` und
 `swift build --disable-sandbox` (kompilieren und laufen).
 Ein lokaler Suite-Lauf hinter dem Zaun nimmt den Mutex wieder (`e2e-stage.sh#_st_birth_kinfo`, unten).
 
-**Offen bleibt:** das eigene Env (`ZAI_API_KEY`, der eigene `FLEET_SELF_TOKEN`); das Netz — was
-lesbar ist, ist exfiltrierbar, also alles im Worktree, die gemeinsame git-Historie und alles außerhalb
+**Offen bleibt:** das eigene Env (`ZAI_API_KEY`, der eigene `FLEET_SELF_TOKEN`); das öffentliche Internet
+(der Netzzaun unten lässt es offen) — was lesbar ist, ist dorthin exfiltrierbar, also alles im Worktree, die gemeinsame git-Historie und alles außerhalb
 von Home und Temp, was nicht in `FLEET_PI_ZAI_DENY_ROOTS` steht (gemountete Volumes, `/Users/Shared`);
 andere tmux-Sockets als `claudefleet`; Signale an fremde Prozesse (bewusst offen: der Suite-Mutex
 prüft fremde Halter per `kill -0`); Metadaten unter Home für bekannte Namen; ein liegengelassenes
@@ -1047,8 +1047,8 @@ Haupt-Checkout samt `fleet.json`/`.env`, `~/.ssh`, der Key und jede andere Home-
 da. (C) wirkt nur dort, wo eine Öffnung ein Geheimnis enthält (ein pi-zai-MAIN im Server-Checkout, ein
 liegengebliebenes `.env` im cwd): `/dev/null` über die Datei, ein leeres Nur-Lese-tmpfs über das
 Verzeichnis, nach allen Öffnungen. (E): eigener PID-Namespace mit eigenem `/proc` — kein fremder Prozess,
-also keine fremde Umgebung (das Gegenstück zum Paar process-info/sysctl). `--unshare-all --share-net`:
-Netz offen wie auf macOS, die Wurzel nach den Mounts nur lesend (`--remount-ro /`, damit ein Schreibversuch
+also keine fremde Umgebung (das Gegenstück zum Paar process-info/sysctl). `--unshare-all` ohne
+`--share-net`: ein eigener Netz-Namespace (Netzzaun unten), die Wurzel nach den Mounts nur lesend (`--remount-ro /`, damit ein Schreibversuch
 unter Home nicht in ein flüchtiges tmpfs fällt). `--die-with-parent`; `--new-session` nur, wenn der Kernel
 TIOCSTI nicht selbst sperrt (`/proc/sys/dev/tty/legacy_tiocsti` ≠ 0), sonst fehlte pi das SIGWINCH.
 git: das gemeinsame Verzeichnis nur lesend, `objects/`, das Admin-Verzeichnis und die Ref-Ordnung des
@@ -1057,6 +1057,55 @@ EIGENEN Branches schreibbar; `hooks`, `config`, `config.worktree`, `commondir`, 
 User-Namespaces (`docs/messungen/2026-10-16-pi-zai-linux-zaun.md`): Commit auf dem eigenen Branch grün,
 `main` verschieben, ein Hook, die Repo-Config und der Live-Socket verweigert; `e2e/pi-zai-bwrap-probe.ts`
 führt es als Verhaltenstest samt Gegenprobe und Mutanten aus (`e2e/pins.ts`).
+
+**Netzzaun (seit 2026-11-19, beide gezäunten Pi-Sitze, Linux und macOS).** Ein gezäunter Sitz eines anderen
+Anbieters (pi-zai, pi-deepseek) erreicht die API seines Anbieters und das öffentliche Internet, nie das Tailnet,
+das lokale Netz oder die Dienste des eigenen Rechners. Keiner der beiden Zäune kann nach Adresse filtern (bwrap
+hat keinen Filter, am Workhorse fehlen pasta, slirp4netns und nft; SBPL kennt bei `remote ip` nur `*` und
+`localhost`), also nimmt der Zaun das Netz weg und lässt genau einen Weg offen: den Egress-Proxy
+`server/pi-egress.ts`, der AUSSERHALB läuft, jeden Namen selbst auflöst, jede Adresse prüft, zu der er auflöst,
+und zu genau der geprüften Adresse verbindet (kein zweiter Lookup, ein Name, der ins Tailnet umbindet, gewinnt
+nichts). Verweigert wird alles außer globalem Unicast: IPv4 aus IANAs Sonderregister (darunter 100.64.0.0/10,
+10/8, 172.16/12, 192.168/16, 127/8, 169.254/16), IPv6 außerhalb 2000::/3 (darunter fd7a:115c:a1e0::/48, fe80::/10,
+::1), IPv4-gemappte, 6to4-, Teredo- und NAT64-Formen nach ihrer IPv4-Adresse oder ganz, jede Adresse, die der
+Rechner selbst trägt, und jedes Netz, an dem eine seiner Schnittstellen hängt (das LAN auch dann, wenn seine
+Geräte globale IPv6-Adressen haben). Verglichen wird je Adresse eine 128-Bit-Zahl, nicht ihre Schreibweise. Durch kommt außerdem genau die eigene Fleet-Tür, Host und Port aus `FLEET_SELF_URL`
+(tokengeschützt; ohne sie liest ein Sitz weder Brief noch Postfach). Die Clients finden den Proxy über
+`HTTP(S)_PROXY`/`http(s)_proxy` (pi baut daraus undicis EnvHttpProxyAgent; curl, bun, npm, git lesen sie,
+`NODE_USE_ENV_PROXY=1` deckt node's fetch); ein Client, der sie übergeht, hat gar kein Netz.
+*Linux:* `--unshare-all` ohne `--share-net`, der Sitz hat nur sein eigenes Loopback. Dort lauscht der
+Weiterleiter (`pi-egress.ts forward`, unter dem node, das pi mitbringt) auf 127.0.0.1:47391 und reicht jede
+Verbindung an den Unix-Socket `<eigenes Temp-Home>/egress-<PID>.sock`, an dem der Proxy draußen lauscht. Socket und
+Port-Datei (macOS) tragen die PID der äußeren Shell der Pane: zwei gezäunte Sitze im selben Ordner teilen ihr
+Temp-Home, und ein gemeinsamer Name ließ den zweiten Start dem ersten das Netz nehmen. Der Proxy räumt beides bei
+seinem Ende. Liegt die
+eigene Tür auf dem Loopback des Rechners (`FLEET_SELF_URL` auf 127.0.0.1, die Voreinstellung), öffnet er ihren Port
+auch auf dem eigenen Loopback und tunnelt ihn per CONNECT genau zu ihr; `NO_PROXY` nennt das eigene Loopback.
+`server/pi-egress.ts#egressInnerArgv` ist der eine Startbefehl im Zaun für Startzeile und Probe.
+*macOS:* kein Netz-Namespace. Der Proxy lauscht auf 127.0.0.1:0 (der Kernel wählt, niemand hält den Port
+vorher), das Profil verweigert jede IP-Verbindung (`(deny network-outbound (remote ip "*:*"))`: IPv4, IPv6, TCP,
+UDP, das Loopback des Rechners eingeschlossen) und erlaubt danach nur `localhost:<Port>`, der als
+`sandbox-exec -D FLEET_EGRESS_PORT=<n>` kommt; ohne den Parameter erlaubt das Profil gar keine IP-Verbindung.
+`NO_PROXY` ist dort leer: auch eine Tür auf 127.0.0.1 geht durch den Proxy. Die Port-Datei liegt in
+`<eigenes Temp-Home>.egress/`, das der Zaun weder lesen noch schreiben kann, und die Zeile nimmt nur Ziffern an.
+*Lebensdauer:* der Proxy startet in der äußeren Shell vor dem Zaun, schreibt nach `<eigenes Temp-Home>.egress/egress.log`
+(nie in die Pane), wird nach pi beendet und endet spätestens 2 s nach der Shell, die er beobachtet. Kommt er
+nicht hoch, startet pi nicht: die Pane zeigt die Zeile des gescheiterten Zauns. *Gemessen:*
+`e2e/pi-egress-probe.ts` (Zeilen in `e2e/pins.ts`) startet hinter dem echten Zaun des Rechners ein Skript gegen
+Listener auf dessen localhost, LAN- und Tailnet-Adresse, IPv6-Loopback und UDP, direkt und über den Proxy (auch als
+Name, gemappte und dezimale Adresse, plain http); erreicht wird nur die eigene Tür. Gegenprobe ohne Zaun, Mutanten:
+Zaun ohne Netzteil (`--share-net` bzw. Profil ohne die Netzregel) und ein Proxy, der die Ziele zulässt. Am
+19.11. grün am Mac und am Workhorse, dazu ein echter pi-deepseek- und pi-zai-Sitz am Workhorse (GLM-Zug durch den
+Zaun, Tailnet/LAN/localhost verweigert, die APIs von DeepSeek und Z.ai, pi.dev und npm erreicht).
+*Hält nicht:* (1) das öffentliche Internet ist offen; was der Sitz lesen kann, kann er dorthin schicken — die
+Datengrenze ist der Lesezaun, nicht dieser. (2) Eine öffentliche Adresse, die zurück ins LAN führt (Hairpin-NAT,
+eine Portfreigabe des Routers), sieht der Proxy nicht. (3) macOS: Unix-Sockets bleiben bis auf die Live-tmux-
+Sockets erreichbar, Namensauflösung über mDNSResponder ebenfalls (nur Auflösung, keine Verbindung); und der Sitz
+erreicht seine EIGENEN Server auf localhost nicht (kein Namespace trennt sie von denen des Rechners) — ein
+lokaler Dev-Server-Test braucht am Mac den Linux-Sitz. (4) Der Code der Lane läuft ungezäunt, sobald ihn Gate,
+Audit oder Helfer ausführen (wie beim Lesezaun). (5) macOS: `(allow default)` lässt mach-lookup offen; `open <URL>`
+lässt LaunchServices die Adresse im Browser des Owners öffnen, außerhalb des Zauns (älter als der Netzzaun, offen).
+(6) `NODE_OPTIONS=--disable-warning=UNDICI-EHPA` setzt node ≥ 20.11 voraus; ein älteres node startet im Sitz nicht.
 
 *Entschieden `unsupported`, benannt:* (1) **Der Suite-Mutex.** `/tmp/fleet-e2e.lock` beweist seinen Halter
 über PID und Startzeit; im PID-Namespace ist jede PID außerhalb bedeutungslos, ein geteilter Mutex ließe

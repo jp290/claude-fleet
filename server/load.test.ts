@@ -160,7 +160,8 @@ describe("pi-Sitze: Start auf dem normalen Bildschirm", () => {
           ["ohne Startdatei", { ...base, cwd }, " --tui-mode regular"],
           ["mit Startdatei", { ...base, cwd, startDatei }, ` --append-system-prompt '${startDatei}' --tui-mode regular`],
         ] as const) {
-          const line = h.spawnCmd(o);
+          // a fenced seat stops its egress proxy (server/pi-egress.ts) right after pi ends: that one step may stand between
+          const line = h.spawnCmd(o).replace(/; kill "\$FLEET_EGRESS_PID" 2>\/dev\/null(?=; exec )/, "");
           const exec = line.lastIndexOf("; exec ");
           expect([h.id, fall, exec > 0]).toEqual([h.id, fall, true]);
           const aufruf = line.slice(0, exec);

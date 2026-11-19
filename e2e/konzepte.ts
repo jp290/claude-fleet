@@ -1111,7 +1111,8 @@ async function privatePackHandover(): Promise<void> {
     // lane's own mutation run: without the shadow, the host's `pi` was spawned and handed the brief)
     writeFileSync(`${bin}/pi`, launcher("pi"), { mode: 0o755 });
     writeFileSync(`${FIXH}/zai-fixture.key`, "synthetic-not-a-provider-key\n", { mode: 0o600 });
-    writeFileSync(`${bin}/sandbox-fixture`, '#!/bin/sh\n[ "$1" = -p ] && shift 2\nexec "$@"\n', { mode: 0o755 });
+    // sandbox-exec's shape: `-p <profile>` and every `-D <name>=<value>` (the egress proxy's port, server/pi-egress.ts) dropped
+    writeFileSync(`${bin}/sandbox-fixture`, '#!/bin/sh\nwhile [ "$1" = -p ] || [ "$1" = -D ]; do shift 2; done\nexec "$@"\n', { mode: 0o755 });
     mkdirSync(`${FIXH}/codex-home`, { recursive: true });
     const bootH = async (root: string): Promise<boolean> => {
       i.proc = Bun.spawn(["bun", "server.ts"], {

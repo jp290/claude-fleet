@@ -248,6 +248,7 @@ import { repoGraph, roleOf } from "./server/deploy-classify";
 import { configureTmuxWacht, pruefeTmux, tmuxVerloren, tmuxWachtTakt } from "./server/tmux-wacht";
 import { SOCK, tmux, tmuxNewSession, TMUX_NEW_SESSION_TIMEOUT_MS, TmuxNewSessionUnavailable, type TmuxResult, type TmuxSlotObservation, type TmuxSlotObservations } from "./server/tmux";
 import type { PiZaiFenceInput } from "./server/pi-zai-fence";
+import { EGRESS_INNER_PORT, EGRESS_LOG, EGRESS_PORT_FILE, EGRESS_SOCK, egressEnv, egressInnerArgv } from "./server/pi-egress";
 import { PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piHomeLockCleanup, piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiGitOf, piZaiTmpFor } from "./server/pi-zai-fence";
 import { STATIC, bundleV, revalidatedJson, staticResponse, finishHttp, startHttpTiming, httpPhase, transportWs, transportSince, transportPeers, transportPaths } from "./server/transport";
 import { DIRS_CAP, FIND_MAX_DEPTH, FIND_MAX_VISIT, FIND_MAX_HITS, FIND_MAX_MS, FIND_FANOUT, FIND_MAX_SLOW,
@@ -1497,8 +1498,23 @@ function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBra
     tmpRoots: piZaiTmpRoots(), ownTmp: piZaiTmpFor(realpathLoose("/tmp"), realCwd),
     suiteLock: realpathLoose(SUITE_LOCK), toolRoots: piZaiToolRoots(home), git: piZaiGitOf(realCwd, laneBranch),
     paneInbox: paneInbox ? realpathLoose(paneInbox) : null, drops: piSeatDrops(realCwd),
-    userTemp: piZaiUserTemp(), darwin: process.platform === "darwin",
+    userTemp: piZaiUserTemp(), darwin: process.platform === "darwin", egressScript: PI_EGRESS_SCRIPT,
   };
+}
+// THE NETWORK FENCE's helper (server/pi-egress.ts): the proxy runs outside the fence under this server's bun, the Linux
+// forwarder inside under the node pi itself runs on. One file, bound read-only into the bwrap fence.
+const PI_EGRESS_SCRIPT = realpathLoose(`${import.meta.dir}/server/pi-egress.ts`);
+// The proxy's start in the pane's OUTER shell, before the fence: it watches that shell ($$) and ends with it, writes
+// its lines and (Darwin) its port into `<own>.egress`, a folder beside the seat's temp home that the fence can neither
+// write nor read (never into the pane over pi's screen), and the shell waits, bounded, for the socket or port file.
+// `listen` is the socket path or `tcp <port file>`.
+function piEgressDir(own: string): string { return `${own}.egress`; }
+// `ready` carries the pane's `$$` (EGRESS_SOCK, EGRESS_PORT_FILE), so it stands in double quotes; the fixed parts are
+// fence paths (FENCE_PATH_RE), which hold no quote, `$` or backslash.
+function piEgressStart(own: string, listen: string, ready: string): string {
+  const dir = piEgressDir(own);
+  return `(umask 077; mkdir -p '${dir}'); rm -f "${ready}"; '${process.execPath}' '${PI_EGRESS_SCRIPT}' proxy ${listen} $$ >/dev/null 2>>'${dir}/${EGRESS_LOG}' & FLEET_EGRESS_PID=$!; `
+    + `fleet_n=0; while [ ! -s "${ready}" ] && [ ! -S "${ready}" ] && [ $fleet_n -lt 50 ]; do sleep 0.1; fleet_n=$((fleet_n+1)); done; `;
 }
 // THE SEAT'S OWN UPLOADS FOLDER on a Claude Code line (agentCmd's --add-dir): its path only, nothing made, so building a line
 // for a hash or a look leaves the disk as it was. SPAWN_PATH_RE: the path lands in a shell line.
@@ -1754,6 +1770,9 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
   }
   const own = piZaiTmpFor(realpathLoose("/tmp"), realpathLoose(o.cwd));
   const auth = `${seat.agentDir}/auth.json`;
+  // both named by this pane's outer shell (EGRESS_SOCK): another fenced seat in the same folder has its own
+  const sock = `${own}/${EGRESS_SOCK}`;
+  const ready = `${own}/tmp/.egress-ready-$$`;
   const q = (x: string): string => `'${x}'`;
   // the pane-inbox folder is made in the OWNER-ONLY group (umask 077), like the pane's temp home, and
   // left out of the plain mkdirs above it — the server creates the same folder 0700 (storePaneInboxText),
@@ -1765,9 +1784,15 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
     + `{ mkdir -p '${seat.agentDir}/sessions/${piSessionSlug(realpathLoose(o.cwd))}' ${mkdirs.map(q).join(" ")} `
     + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp'${inboxMk}) && { [ -e '${auth}' ] || printf '{}' > '${auth}'; } && fleet_pz /usr/bin/true; } `
     + `|| { printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
+    + piEgressStart(own, `"${sock}"`, sock)
+    + `[ -S "${sock}" ] || { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
     + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
     + `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false `
-    + `PI_CODING_AGENT_DIR='${seat.agentDir}' ${seat.keyEnv}="$(cat '${seat.keyFile}')" fleet_pz ${cmd}; exec ${SHELL}`;
+    + egressEnv(String(EGRESS_INNER_PORT), false)
+    // inside: the forwarder on the seat's own loopback first (it writes its ready file once it listens), then pi in
+    // the shell's place, so bwrap's child is pi as before; the forwarder ends with the fence's PID namespace
+    + `PI_CODING_AGENT_DIR='${seat.agentDir}' ${seat.keyEnv}="$(cat '${seat.keyFile}')" fleet_pz `
+    + `${egressInnerArgv("node", PI_EGRESS_SCRIPT, sock, ready).map((x) => x === sock || x === ready ? `"${x}"` : q(x)).join(" ")} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec ${SHELL}`;
 }
 function piZaiBwrapLine(guard: string, o: { cwd: string; laneBranch?: string | null; fenceBwrap?: string | null }, cmd: string): string {
   return piFencedBwrapLine({ prefix: "pi-zai", agentDir: PI_ZAI_AGENT_DIR, keyFile: PI_ZAI_KEY_FILE,
@@ -1824,11 +1849,19 @@ const PI_ZAI_HARNESS: Harness = {
     // closed, so HOME, TMPDIR and bun's cache point below it for pi and every child — a tool that
     // writes its cache under the real home would die on EPERM, here it writes its own.
     const own = piZaiTmpFor(realpathLoose("/tmp"), realpathLoose(o.cwd));
-    const sbx = `'${PI_ZAI_SANDBOX_EXEC}' -p "$FLEET_PZ_SB"`;
+    // THE NETWORK FENCE (server/pi-egress.ts): the proxy listens on a port the kernel chose, the profile allows outbound
+    // to that one port and no other IP connection (piZaiFenceProfile (F)); the port reaches the profile as a parameter
+    const portFile = `${piEgressDir(own)}/${EGRESS_PORT_FILE}`;
+    const sbx = `'${PI_ZAI_SANDBOX_EXEC}' -p "$FLEET_PZ_SB" -D FLEET_EGRESS_PORT="$FLEET_EGRESS_PORT"`;
     return `${guard}FLEET_PZ_SB='${profile}'; `
       + `{ mkdir -p '${PI_ZAI_AGENT_DIR}/sessions/${piSessionSlug(realpathLoose(o.cwd))}' `
-      + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp') && ${sbx} /usr/bin/true; } `
-      + `|| { printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
+      + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp'); } || { printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
+      + piEgressStart(own, `tcp "${portFile}"`, portFile)
+      // a port and nothing else: the parameter becomes `localhost:<value>` in the profile, and `*` there would open every port
+      + `FLEET_EGRESS_PORT="$(cat "${portFile}" 2>/dev/null)"; case "$FLEET_EGRESS_PORT" in ''|*[!0-9]*) FLEET_EGRESS_PORT= ;; esac; `
+      + `{ [ -n "$FLEET_EGRESS_PORT" ] && ${sbx} /usr/bin/true; } `
+      + `|| { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
+      + egressEnv("$FLEET_EGRESS_PORT", true)
       + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
       // git's automatic gc/maintenance would pack refs into the SHARED packed-refs, which the fence
       // keeps read-only (it would rewrite every branch, main included): off for this pane's git alone
@@ -1837,7 +1870,7 @@ const PI_ZAI_HARNESS: Harness = {
       // (SwiftPM, xcodebuild) finds the home through getpwuid, not $HOME: both pointed at the own home
       + `CLANG_MODULE_CACHE_PATH='${own}/home/.cache/clang/ModuleCache' CFFIXED_USER_HOME='${own}/home' `
       + (piZaiDevPath() ? `PATH='${piZaiDevPath()}':"$PATH" ` : "")
-      + `PI_CODING_AGENT_DIR='${PI_ZAI_AGENT_DIR}' ZAI_API_KEY="$(cat '${PI_ZAI_KEY_FILE}')" ${sbx} ${cmd}; exec ${SHELL}`;
+      + `PI_CODING_AGENT_DIR='${PI_ZAI_AGENT_DIR}' ZAI_API_KEY="$(cat '${PI_ZAI_KEY_FILE}')" ${sbx} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec ${SHELL}`;
   },
   // Unsupported for the same reason as Pi: there is no host Claude transcript return channel,
   // and Pi has no equivalent of the worker tier's Claude ToolProfile.
@@ -1895,7 +1928,7 @@ const PI_ZAI_HARNESS: Harness = {
     selfSchedule: false,
     container: false,
   },
-  note: "fixed provider zai/glm-5.3 (default) or glm-5.3-flash (Coding Plan); key from ~/.config/claude-fleet/secrets/zai-coding-plan.key; read fence (sandbox-exec): home and shared temp closed except the lane worktree, its git, the pi runtime, PATH tools and an own temp home; owner secrets, other sessions, other process environments and the live tmux socket denied; no copied CLAUDE.md/OWNER.md/.env in its lanes; network open; process-local agent directory leaves ~/.pi untouched",
+  note: "fixed provider zai/glm-5.3 (default) or glm-5.3-flash (Coding Plan); key from ~/.config/claude-fleet/secrets/zai-coding-plan.key; read fence (sandbox-exec): home and shared temp closed except the lane worktree, its git, the pi runtime, PATH tools and an own temp home; owner secrets, other sessions, other process environments and the live tmux socket denied; no copied CLAUDE.md/OWNER.md/.env in its lanes; network fenced: only its provider's API and the public internet through Fleet's egress proxy, never the tailnet, the LAN or the host's own services (its own Fleet door excepted); process-local agent directory leaves ~/.pi untouched",
   role: "agent",
   browserProfile: "not-applicable", // Pi has no MCP layer
 };
@@ -2046,7 +2079,7 @@ const PI_DEEPSEEK_HARNESS: Harness = {
     selfSchedule: false,
     container: false,
   },
-  note: "fixed provider deepseek/deepseek-flash (default, pi's \"DeepSeek V4.1 Flash\") or deepseek-v4-pro; key from ~/.config/fleet-deepseek/key via the environment only (never argv, never printed, and the key file stays unreadable inside the fence); read fence (bwrap, the one pi-zai uses): home and shared temp closed except the lane worktree, its git, the pi runtime, PATH tools and an own temp home; owner secrets, other sessions, other process environments and the live tmux socket denied; no copied CLAUDE.md/OWNER.md/.env in its lanes; network open; process-local agent directory leaves ~/.pi untouched; Linux/Workhorse only, there without an opt-in because the fence is the admission, and off on the Mac",
+  note: "fixed provider deepseek/deepseek-flash (default, pi's \"DeepSeek V4.1 Flash\") or deepseek-v4-pro; key from ~/.config/fleet-deepseek/key via the environment only (never argv, never printed, and the key file stays unreadable inside the fence); read fence (bwrap, the one pi-zai uses): home and shared temp closed except the lane worktree, its git, the pi runtime, PATH tools and an own temp home; owner secrets, other sessions, other process environments and the live tmux socket denied; no copied CLAUDE.md/OWNER.md/.env in its lanes; network fenced: only its provider's API and the public internet through Fleet's egress proxy, never the tailnet, the LAN or the host's own services (its own Fleet door excepted); process-local agent directory leaves ~/.pi untouched; Linux/Workhorse only, there without an opt-in because the fence is the admission, and off on the Mac",
   role: "agent",
   browserProfile: "not-applicable", // Pi has no MCP layer
 };

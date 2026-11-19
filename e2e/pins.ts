@@ -48,6 +48,7 @@ import { auditScopeEnv, modulesEnv } from "../helper-daemon/daemon";
 import { readEventLog, readLedger } from "../server/persist";
 // pi-zai's read-fence builder is IMPORTED and RUN: the pin holds the profile it generates, not prose
 import { ALLOWED as BW_ALLOWED, PROTECTED as BW_PROTECTED, probeBwrapFence } from "./pi-zai-bwrap-probe";
+import { DIRECT as EG_DIRECT, OPEN as EG_OPEN, PROXIED as EG_PROXIED, probeEgress } from "./pi-egress-probe";
 import { LIVE_TMUX_SOCK, PIZAI_NSIRD_TOOLS, PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piZaiFenceProfile, piZaiGitOf } from "../server/pi-zai-fence";
 import { readJsonl } from "../tools/briefstats";
 import { laneStandNudge, laneStandNudgeText, type LaneStandView } from "../lane-signals";
@@ -1233,7 +1234,8 @@ await import(pathToFileURL(process.argv[2]).href);
     // every allow but the leading `(allow default)`; past the never-rules only this pane's own
     // session may re-open (and the bare listing of sessions/ that pi's mkdir needs), and the lock
     // DIRECTORIES pi makes beside the files it reads from its agent home (Mangel 175; the home itself is read-only)
-    const openings = [...prof.matchAll(/\(allow (?!default\))[^()]*/g)].map((m) => m.index ?? -1);
+    // (file rules only: the one network allow, to the egress proxy's port, is pinned in its own row below)
+    const openings = [...prof.matchAll(/\(allow (?!default\))(?!network-outbound)[^()]*/g)].map((m) => m.index ?? -1);
     const lateOpenings = openings.filter((i) => i > dfAt).map((i) => prof.slice(i, prof.indexOf("))", i)));
     const shape = {
       closedFirst: closeAt > 0 && openings.length > 0 && openings.every((i) => i > closeAt),
@@ -1244,6 +1246,15 @@ await import(pathToFileURL(process.argv[2]).href);
       ownBranchOnly: prof.includes(`(literal "${fx.git.common}/${fx.git.ref}")`) && !prof.includes(`(subpath "${fx.git.common}/refs")`),
     };
     pin(RULE_PZ_ALLOWLIST, Object.values(shape).every(Boolean), JSON.stringify(shape));
+    // THE NETWORK FENCE (server/pi-egress.ts): every IP connection is refused and only the egress proxy's port, passed as a
+    // parameter, opens again, after the refusal (the later rule wins). What it DOES is executed in e2e/pi-egress-probe.ts.
+    {
+      const denyIp = prof.indexOf('(deny network-outbound (remote ip "*:*"))');
+      const allowPort = prof.indexOf('(if (param "FLEET_EGRESS_PORT") (allow network-outbound (remote ip (string-append "localhost:" (param "FLEET_EGRESS_PORT")))))');
+      const ipAllows = [...prof.matchAll(/\(allow network-outbound/g)].length;
+      pin("pi-zai's fence refuses every IP connection but the one to its egress proxy's port",
+        denyIp > 0 && allowPort > denyIp && ipAllows === 1, JSON.stringify({ denyIp, allowPort, ipAllows }));
+    }
     // what may never be written even inside an opening: every file that makes the NEXT, unfenced git
     // run in this worktree execute something (hooks, a config's fsmonitor/hooksPath, a re-aimed
     // `.git` or `commondir` pointer), and the private scaffold's content inside the cwd
@@ -1536,8 +1547,36 @@ export default function (pi) {
         bw.inboxOpen.foreigninbox === true && bw.inboxOpen.owninbox === true,
         `foreigninbox=${bw.inboxOpen.foreigninbox} owninbox=${bw.inboxOpen.owninbox}`);
       const bad = Object.entries(bw.build).filter(([, ok]) => !ok).map(([k]) => k);
-      pin(`${RULE_BW} builder contract: refuses unbuildable input, masks lie after the openings, pid namespace, net shared, root read-only, no home/root bind`,
+      pin(`${RULE_BW} builder contract: refuses unbuildable input, masks lie after the openings, pid namespace, own network namespace, root read-only, no home/root bind`,
         bad.length === 0, `failed: ${fmt(bad)}`);
+    }
+  }
+  // THE NETWORK FENCE, MEASURED (server/pi-egress.ts, e2e/pi-egress-probe.ts): behind this host's real fence and its real
+  // egress proxy, the host's localhost, LAN and tailnet addresses, IPv6 loopback and a UDP datagram stay unreached, directly
+  // and through the proxy by every spelling; the seat's own Fleet door is reached, by a raw tunnel and by curl reading the
+  // proxy from the environment. Control and two mutants make each refusal mean something.
+  {
+    const RULE_EG = "fenced Pi seat's network fence";
+    const eg = await probeEgress();
+    if (eg.unavailable) {
+      skip(`${RULE_EG} behaviour and mutants`, eg.unavailable);
+    } else {
+      const present = (keys: readonly string[]): string[] => keys.filter((k) => eg.control[k] !== undefined);
+      const direct = present(EG_DIRECT), proxied = [...EG_PROXIED];
+      const reached = (m: Record<string, boolean>, keys: readonly string[]): string[] => keys.filter((k) => m[k] === true);
+      const fmt = (a: string[]): string => (a.length ? a.join(",") : "none");
+      pin(`${RULE_EG} control: without the fence the script reaches every host target directly and the own door (targets ${Object.keys(eg.targets).join(",")})`,
+        direct.length >= 3 && direct.every((k) => eg.control[k] === true) && eg.control.door_proxy === true,
+        `unreached: ${fmt(direct.filter((k) => eg.control[k] !== true))} door=${eg.control.door_proxy}`);
+      pin(`${RULE_EG} refuses the host's localhost, LAN and tailnet addresses, IPv6 loopback and UDP, directly and through the proxy (name, mapped, decimal, plain http)`,
+        reached(eg.fenced, [...direct, ...proxied]).length === 0, `reached: ${fmt(reached(eg.fenced, [...direct, ...proxied]))}`);
+      pin(`${RULE_EG} lets the seat reach its own Fleet door through the proxy, by a tunnel and by curl from the environment`,
+        EG_OPEN.every((k) => eg.fenced[k] === true), `refused: ${fmt(EG_OPEN.filter((k) => eg.fenced[k] !== true))}`);
+      pin(`${RULE_EG} mutant: the fence without its network part - the probe reports the direct leaks (detector can fail)`,
+        direct.every((k) => eg.netOpen[k] === true), `reached: ${fmt(reached(eg.netOpen, direct))}`);
+      pin(`${RULE_EG} mutant: a proxy that admits the targets - the probe reports the proxied leaks (detector can fail)`,
+        ["lo_proxy", "v6lo_proxy", "mapped_proxy", "http_proxy"].every((k) => eg.proxyOpen[k] === true),
+        `reached: ${fmt(reached(eg.proxyOpen, proxied))}`);
     }
   }
   // automation-eligibility FLIPPED 2026-09-18, coupled to its readiness seam the way codex's is:

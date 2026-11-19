@@ -1030,7 +1030,7 @@ chmod 600 "$PI_ZAI_KEY_FILE"
 # Probed, not guessed: one nested apply of the emptiest profile, here, before anything spawns.
 # EXPORTED like CODEX_HOME above: the srv and the runner (restartSrv forwards every FLEET_*) see it.
 if [ "$(uname -s)" != Darwin ] || ! /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
-  printf '#!/bin/sh\n[ "$1" = -p ] && shift 2\nexec "$@"\n' > "$DIR/sandbox-exec-standin"
+  printf '#!/bin/sh\nwhile [ "$1" = -p ] || [ "$1" = -D ]; do shift 2; done\nexec "$@"\n' > "$DIR/sandbox-exec-standin"
   chmod +x "$DIR/sandbox-exec-standin"
   export FLEET_PI_ZAI_SANDBOX_EXEC="$DIR/sandbox-exec-standin"
 fi

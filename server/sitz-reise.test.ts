@@ -327,7 +327,7 @@ describe("ein pi-Sitz reist ganz und startet an seiner Position", () => {
     expect((await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "pi-deepseek", dir, null, () => false)).ok).toBe(true);
     const codex = await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "codex", dir, null, () => false);
     expect(codex.ok).toBe(false);
-    if (!codex.ok) expect(codex.error).toBe("harness codex takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code and pi feature; this harness reads none of it");
+    if (!codex.ok) expect(codex.error).toBe("harness codex takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code, pi and agy feature; this harness reads none of it");
   });
 
   test("der geladene Stand behält den mitgereisten Block für claude und pi, für keinen anderen", () => {

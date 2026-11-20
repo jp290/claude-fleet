@@ -30,7 +30,7 @@ export interface SessionBlock {
   readonly schicht: string;
   readonly autor: readonly ("Owner-Promotion" | "MAIN" | "Repo-Autor" | "Fleet" | "Session selbst")[];
   readonly harness: { readonly art: "alle" }
-    | { readonly art: "eingeschraenkt"; readonly werte: readonly ("claude" | "codex" | "pi")[]; readonly grund: string };
+    | { readonly art: "eingeschraenkt"; readonly werte: readonly ("claude" | "codex" | "pi" | "agy")[]; readonly grund: string };
   readonly lieferart: readonly ("plan" | "native Datei" | "Session-Datei" | "Prompt" | "Systemprompt" | "Skill" | "Abruf" | "Zustellung")[];
   readonly rollenDefault: Readonly<Record<SessionRole, SessionDefault>>;
   readonly source: SessionSource | "nicht zugestellt";
@@ -307,10 +307,10 @@ export const SESSION_BLOCKS: readonly SessionBlock[] = [
     grenze: {"art": "frei"},
     schicht: "Fleets Register, Packs mit seat-start(-any-repo)",
     autor: ["Owner-Promotion", "Fleet"],
-    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi"], "grund": "Nur Claude und pi lesen Fleets Start-Block (Claude Code als Systemprompt, pi als angehängte Datei); andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
+    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi", "agy"], "grund": "Nur Claude, pi und agy lesen Fleets Start-Block (Claude Code als Systemprompt, pi als angehängte Datei, agy als GEMINI.md seines eigenen Zustands); andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
     lieferart: ["Systemprompt"],
     // an in jedem Repo (server.ts#seatLibraryOn, Owner 22.10.: „[Zitat entfernt]“); was sie dort bringt, entscheiden die Auslöser im Register
-    rollenDefault: {"lane": "aus", "main": "aus", "orchestratorin": "aus", "nur-ordner": {"zustand": "bedingt", "grund": "Claude oder pi, und ein Pack aus Fleets Bibliothek passt zu diesem Sitz"}},
+    rollenDefault: {"lane": "aus", "main": "aus", "orchestratorin": "aus", "nur-ordner": {"zustand": "bedingt", "grund": "Claude, pi oder agy, und ein Pack aus Fleets Bibliothek passt zu diesem Sitz"}},
     source: "server.ts#seatStartFor",
     belege: ["server.ts#seatStartFor", "server.ts#seatLibraryOn", "server/sitz-wissen.ts#renderSeatStart", "server.ts#agentCmd"],
     breaksWithout: "Der Sitz weiß beim ersten Akt nicht, für wen er baut und wie der Owner mit ihm spricht; ausleihen kann er es weiter.",
@@ -590,7 +590,7 @@ export const FLEET_BYTES_JE_TOKEN = { wert: 2.1, quelle: "docs/messungen/2026-10
 // `pack:<packId>` in their place, their parts only in `details` (owner 01.10.: no card list).
 export type PlanZustand = "an" | "aus" | `ersetzt:${string}`;
 export type PlanOrt = "worktree" | "repo" | "ordner";
-export type HarnessFamilie = "claude" | "codex" | "pi" | "container";
+export type HarnessFamilie = "claude" | "codex" | "pi" | "agy" | "container";
 export type PlanBytes = number | "unknown";
 
 export const SESSION_BLOCK_VORLAGEN = ["founding-packs", "konzept"] as const;
@@ -610,10 +610,10 @@ const seedKern = (packId: string): readonly { readonly sorte?: ContextPartSorte 
 export const ROLLE_WORT: Readonly<Record<SessionRole, string>> =
   { lane: "Lane", main: "MAIN", orchestratorin: "Orchestratorin", "nur-ordner": "Nur Ordner" };
 
-// The register's harness words are families: every pi-* adapter is "pi"; `container` is named by no
+// The register's harness words are families: every pi-* adapter is "pi", Google's agy is its own; `container` is named by no
 // block and so is valid only where a block holds for all harnesses.
 export function harnessFamilie(harness: string): HarnessFamilie {
-  return harness === "codex" ? "codex" : harness === "container" ? "container" : harness.startsWith("pi") ? "pi" : "claude";
+  return harness === "codex" ? "codex" : harness === "container" ? "container" : harness === "agy" ? "agy" : harness.startsWith("pi") ? "pi" : "claude";
 }
 
 export interface PlanPackInstanz {

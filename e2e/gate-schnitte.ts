@@ -12,8 +12,13 @@ import type { SlotInfo } from "../src/client";
 
 // FIXTURE TWIN of session-blocks.ts#harnessFamilie: the extracted openSlot/ensureSlot bodies need the pure family
 // map, but e2e/pins.ts counts every file importing session-blocks as a resolver (server.ts must stay the only one).
-const harnessFamilie = (id: string): "claude" | "codex" | "pi" | "container" =>
-  id === "codex" ? "codex" : id === "container" ? "container" : id.startsWith("pi") ? "pi" : "claude";
+const harnessFamilie = (id: string): "claude" | "codex" | "pi" | "agy" | "container" =>
+  id === "codex" ? "codex" : id === "container" ? "container" : id === "agy" ? "agy" : id.startsWith("pi") ? "pi" : "claude";
+// ...and the TWIN of server.ts#startAlsDatei, the one question whether a seat's start reaches it as a file (pi, agy)
+const startAlsDatei = (harness: string | null | undefined): boolean => {
+  const f = harnessFamilie(harness ?? "claude");
+  return f === "pi" || f === "agy";
+};
 
 export async function checkPaneAgentAtFixtures(source: string, checkFixture: (name: string, ok: boolean, detail: string) => void): Promise<void> {
   const start = source.indexOf("async function paneAgentAt(");
@@ -490,7 +495,7 @@ export async function checkCodexSpawnFixtures(source: string,
       waitForSlotTeardown: async () => { if (fixture.joined) Object.assign(slot, { cwd: null, openedAt: 0 }); await barrier("teardown"); },
       waitForSlotSpawn: () => barrier("spawn"), assertProgramFoundingTargetOpen: () => {},
       repoCanon: (p: string) => p, assertGameMakerTreeOpen: () => {}, openSlotIntents: new Set(),
-      harnessOf: () => ({ id: "codex", allowsLanes: true, singleton: false }), harnessFamilie, rechteFuerHarness,
+      harnessOf: () => ({ id: "codex", allowsLanes: true, singleton: false }), harnessFamilie, startAlsDatei, rechteFuerHarness,
       permissionsOf: () => ({ ok: true, permissions: { sandbox: "danger-full-access", approval: "never" } }),
       slotOpeningGuard: (target: Record<string, unknown>) => {
         const expected = JSON.stringify([target.cwd, target.openedAt, target.selfToken, target.permissions]);
@@ -920,7 +925,7 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       } catch(e) {error=String(e);}
       return {commands,publications,awaited,error,profile:s.permissions};
     };`);
-  const exercise = new Function("codexPermissionsFrom", "harnessFamilie", "rechteFuerHarness", code)(codexPermissionsFrom, harnessFamilie, rechteFuerHarness) as
+  const exercise = new Function("codexPermissionsFrom", "harnessFamilie", "startAlsDatei", "rechteFuerHarness", code)(codexPermissionsFrom, harnessFamilie, startAlsDatei, rechteFuerHarness) as
     (scenario: string) => Promise<{ commands: string[]; publications: string[]; awaited: boolean; error: string | null;
       profile: { sandbox?: string; approval?: string; state?: string } }>;
   const fresh = await exercise("fresh"), resume = await exercise("resume");

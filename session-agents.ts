@@ -95,7 +95,7 @@ export function renderSessionAgents(input: SessionAgentsInput): SessionAgents {
   const pointers: string[] = [];
   const carriedIds = new Set<string>();
   const harness = resolveContextHarness(input.harness);
-  const nativeContract = harness === "codex" || harness.startsWith("pi");
+  const nativeContract = harness === "codex" || harness.startsWith("pi") || harness === "agy";
   const selections = [...input.plan.selected];
   if (nativeContract && !selections.some((pack) => pack.id === "portable-core")) {
     const seed = CONTEXT_PACKS.find((pack) => pack.id === "portable-core")!;

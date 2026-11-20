@@ -35,7 +35,7 @@ export type ContextPackTrigger = (typeof CONTEXT_PACK_TRIGGERS)[number];
 export const CONTEXT_PACK_HARDNESS = ["hard", "guidance"] as const;
 export type ContextPackHardness = (typeof CONTEXT_PACK_HARDNESS)[number];
 
-export const CONTEXT_PACK_HARNESSES = ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex"] as const;
+export const CONTEXT_PACK_HARNESSES = ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"] as const;
 export type ContextPackHarness = (typeof CONTEXT_PACK_HARNESSES)[number];
 
 export const CONTEXT_PACK_MODES = ["read-only", "mutating", "monitoring"] as const;
@@ -183,6 +183,10 @@ export const CONTEXT_PACK_MCP_ANSCHLUSS: Readonly<Partial<Record<ContextPackHarn
   // belegt" and hide that this adapter was judged at all.
   "pi-deepseek": { zustand: "unsupported", beleg: "pi mcp --help (pi 1.0.2): nur mcp.json, kein Startflag; pi-deepseek startet mit --no-approve "
     + "und liest kein .pi/mcp.json des Projekts, sein Agent-Verzeichnis beschreibt ein Pack nicht" },
+  // Google's agy keeps its MCP servers in ~/.gemini/config/mcp_config.json of its own state and manages them with
+  // `agy mcp`; its start line takes none, and Fleet writes none into that state.
+  agy: { zustand: "unsupported", beleg: "agy --help (1.5.12): kein MCP-Startflag, MCP nur ueber `agy mcp` in ~/.gemini/config/mcp_config.json "
+    + "seines eigenen Zustands; ein Pack installiert nichts" },
 };
 export interface ContextPackVariante {
   readonly sources: readonly ContextPackSource[];

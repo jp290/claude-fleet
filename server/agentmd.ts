@@ -52,7 +52,8 @@ export async function agentMdDerTuer(body: Record<string, unknown> | null, harne
 export const PURPOSE_TITEL = "Purpose";
 // WHICH HARNESSES READ A PURPOSE: Claude Code in its system prompt, every pi adapter in the start block its
 // `--append-system-prompt` carries (server.ts#piStartDatei). A saved profile stays Claude Code's alone.
-const purposeHarness = (harness: string): boolean => harness === "claude" || harness.startsWith("pi");
+// ...and agy in the GEMINI.md of its own state (server.ts#agyPrepare)
+const purposeHarness = (harness: string): boolean => harness === "claude" || harness.startsWith("pi") || harness === "agy";
 function purposeDerTuer(v: unknown, profil: unknown, harness: string, zweckAutor?: string): { ok: true; agentMd: AgentMd } | { ok: false; error: string } {
   if (profil !== undefined && profil !== null) return { ok: false, error: "purpose and profil are two purposes — send one" };
   if (typeof v !== "string" || !v.trim()) return { ok: false, error: "purpose must be a non-empty text" };
@@ -68,7 +69,7 @@ export function agentMdGeladen(raw: unknown, harness: string): AgentMd | null {
   const r = rec(raw);
   if (!r) return null;
   const { profil, titel, text, name, getippt, zweckAutor } = r;
-  const piPurpose = harness !== "claude" && harness.startsWith("pi") && getippt === true;
+  const piPurpose = harness !== "claude" && (harness.startsWith("pi") || harness === "agy") && getippt === true;
   if (harness !== "claude" && !piPurpose) return null;
   if (typeof profil !== "string" || typeof titel !== "string" || typeof text !== "string" || !text) return null;
   return { profil: getippt === true ? "" : profil, titel, text, sha256: sha(text), ...(typeof name === "string" ? { name } : {}),

@@ -438,6 +438,126 @@ describe("pi-deepseek: die Startzeile", () => {
   });
 });
 
+describe("agy: die Startzeile", () => {
+  // derselbe Kniff wie bei pi-deepseek: der bwrap-Pfad wird GENANNT, nicht vom Host gelesen, also prueft Mac und Workhorse dieselbe Zeile
+  const BWRAP = "/usr/bin/bwrap";
+  const cwd = mkdtempSync(join(tmpdir(), "fleet-agy-"));
+  afterAll(() => rmSync(cwd, { recursive: true, force: true }));
+  const base = {
+    sessionId: null, resume: false, model: null, effort: null, container: "", containerContext: "",
+    cwd, browserMcp: false, context: null, permissions: null, fleetCheckout: false, remoteName: null, fenceBwrap: BWRAP as string | null,
+  };
+  // die Standardpfade, abgeleitet aus HOME wie server.ts: das Token der Person und Fleets eigener agy-Zustand
+  const token = `${process.env.HOME}/.gemini/antigravity-cli/antigravity-oauth-token`;
+  const agentDir = `${process.env.HOME}/.config/claude-fleet/agy-agent`;
+  const fn = (line: string): string => /fleet_pz\(\) \{ ([\s\S]*?) "\$@"; \};/.exec(line)?.[1] ?? "";
+
+  test("agy mit gemini-4-neon-high als Standard, ohne eigene Rueckfragen, HOME im eigenen Zustand des Ordners", async () => {
+    const { AGY_HARNESS } = await load();
+    const line = AGY_HARNESS.spawnCmd({ ...base });
+    // im Zaun steht agy hinter dem Weiterleiter des Netzzauns, und der Proxy endet mit ihm
+    expect(line).toContain(`/.egress-ready-$$" agy --model 'gemini-4-neon-high' --dangerously-skip-permissions 9>&-; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec `);
+    expect(line).toMatch(new RegExp(`HOME='${agentDir}/sessions/[^']+' TMPDIR=`));
+    // agy (Go, net/http) nimmt seinen einzigen Weg hinaus aus der Umgebung: ohne den Proxy hat es im Zaun kein Netz
+    expect(line).toContain("HTTPS_PROXY=\"http://127.0.0.1:47391\"");
+    // pi's Variable gehoert nicht auf eine agy-Zeile, und kein Schluessel steht in der Umgebung
+    expect(line).not.toContain("PI_CODING_AGENT_DIR");
+    expect(line).not.toMatch(/_API_KEY=/);
+    expect(AGY_HARNESS.spawnCmd({ ...base, model: "gemini-4-argon-low", resume: true })).toContain("agy --model 'gemini-4-argon-low' --dangerously-skip-permissions --continue 9>&-;");
+  });
+
+  // Die Ordner-Sperre (server/agy-zustand.ts) haelt nur die aeussere Shell: der Proxy, den die Zeile im Hintergrund
+  // startet, darf fd 9 nicht erben, sonst haelt er die Sperre nach dem Ende des Sitzes noch. Gelaufen, nicht gelesen:
+  // der Proxy-Start der Zeile wird mit offenem fd 9 ausgefuehrt, an Stelle des Proxys antwortet ein Prozess, ob er fd 9 hat.
+  test("der Proxy eines agy-Sitzes erbt die Ordner-Sperre nicht (ein pi-zai-Proxy ohne Sperre behaelt fd 9: die Probe sieht es)", async () => {
+    const { AGY_HARNESS, PI_ZAI_HARNESS } = await load();
+    const dir = mkdtempSync(join(tmpdir(), "fleet-agy-fd9-"));
+    const made: string[] = [];
+    try {
+      const fd9 = (line: string, tag: string): string => {
+        // the line's own steps: its log folder, then the backgrounded proxy with every redirect the line gives it
+        const start = /(\(umask 077; mkdir -p '([^']*\.egress)'\); )rm -f "[^"]*"; '[^']+' '[^']*pi-egress[^']*' proxy (.*? & FLEET_EGRESS_PID=\$!;)/.exec(line);
+        expect(start).not.toBeNull();
+        made.push(start![2]);
+        const out = join(dir, `${tag}.out`);
+        // `true`, not `:`: where sh is dash (Linux), a redirect error on a special builtin ends the shell with 2
+        const probe = `${start![1]}sh -c 'if { true >&9; } 2>/dev/null; then echo held; else echo free; fi > "$0"' '${out}' ${start![3]} wait "$FLEET_EGRESS_PID"`;
+        const r = Bun.spawnSync(["bash", "-c", `exec 9>>'${join(dir, "l.lock")}'; ${probe}`]);
+        expect(r.stderr.toString()).toBe("");
+        expect(r.exitCode).toBe(0);
+        return readFileSync(out, "utf8").trim();
+      };
+      expect(fd9(AGY_HARNESS.spawnCmd({ ...base }), "agy")).toBe("free");
+      expect(fd9(PI_ZAI_HARNESS.spawnCmd({ ...base, model: null }), "zai")).toBe("held");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      for (const d of made) rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test("das Token der Person nennt nur die aeussere Shell: es wird kopiert, nie gelesen, nie in den Zaun gebunden", async () => {
+    const { AGY_HARNESS } = await load();
+    const line = AGY_HARNESS.spawnCmd({ ...base });
+    expect(fn(line)).toContain("--unshare-all");
+    expect(fn(line)).not.toContain(token);
+    // Existenzpruefung, ihr Fehlersatz, der Vergleich -nt und das cp — kein cat, kein $(...)
+    expect(line.split(token).length - 1).toBe(4);
+    expect(line).not.toContain(`cat '${token}'`);
+    expect(line).toMatch(new RegExp(`fleet_agy_put '${agentDir}/sessions/[^']+/antigravity-oauth-token' < '${token}'`));
+  });
+
+  test("der Ordner ist in seinem eigenen Zustand vertraut, und Fleets Start wird seine GEMINI.md", async () => {
+    const { AGY_HARNESS } = await load();
+    const startDatei = `/tmp/fleet-start/${"b".repeat(32)}.md`;
+    const mit = AGY_HARNESS.spawnCmd({ ...base, startDatei });
+    expect(mit).toContain(`"trustedWorkspaces":["${realpathSync(cwd)}"]`);
+    expect(mit).toMatch(new RegExp(`fleet_agy_put '[^']+/\\.gemini/GEMINI\\.md' < '${startDatei}'`));
+    const ohne = AGY_HARNESS.spawnCmd({ ...base });
+    expect(ohne).toMatch(/rm -f '[^']+\/\.gemini\/GEMINI\.md'/);
+    // die Vorbereitung laeuft draussen, NACH dem Selbsttest des Zauns und vor agy, und ihr Fehlschlag sagt seinen eigenen Satz
+    expect(ohne.indexOf("antigravity-cli/settings.json")).toBeGreaterThan(ohne.indexOf("fleet_pz /usr/bin/true"));
+    expect(ohne.indexOf("antigravity-cli/settings.json")).toBeLessThan(ohne.indexOf("fleet_pz '/bin/sh'"));
+    expect(ohne).toContain("agy: could not prepare the seat agy state");
+  });
+
+  test("es ist DERSELBE Zaun wie pi-zai: die Argumente unterscheiden sich nur im Sitz", async () => {
+    const { AGY_HARNESS, PI_ZAI_HARNESS } = await load();
+    const zaiAgentDir = `${process.env.HOME}/.config/claude-fleet/pi-zai-agent`;
+    const zai = fn(PI_ZAI_HARNESS.spawnCmd({ ...base, sessionId: "s" }));
+    const agy = fn(AGY_HARNESS.spawnCmd({ ...base }));
+    expect(agy.split(agentDir).join("<seat>")).toBe(zai.split(zaiAgentDir).join("<seat>"));
+  });
+
+  test("ein Ordner mit einem Zeichen ausserhalb der Startzeile startet kein agy, und kein Pfad steht in der Zeile", async () => {
+    const { AGY_HARNESS } = await load();
+    const boese = join(cwd, "x'$(touch PWNED)'");
+    mkdirSync(boese);
+    const line = AGY_HARNESS.spawnCmd({ ...base, cwd: boese });
+    expect(line).toContain("agy: the working folder path has a character");
+    expect(line).not.toContain("PWNED");
+    expect(line).not.toContain("agy --model");
+  });
+
+  test("ohne bwrap startet kein agy, und die Zeile sagt es", async () => {
+    const { AGY_HARNESS } = await load();
+    const line = AGY_HARNESS.spawnCmd({ ...base, fenceBwrap: null });
+    expect(line).toContain("agy: agy was NOT started");
+    expect(line).not.toContain("fleet_pz");
+    expect(line).not.toContain("agy --model");
+  });
+
+  test("ein Bauer hinter dem Zaun: Modelle aus dem Register, kein Effort neben dem Modell, keine Arbeiter-Zeile", async () => {
+    const { AGY_HARNESS } = await load();
+    expect(AGY_HARNESS.models).toContain("gemini-4-neon-high");
+    expect(AGY_HARNESS.models.every((m: string) => AGY_HARNESS.modelRe!.test(m))).toBe(true);
+    expect(AGY_HARNESS.modelRe!.test("claude-opus-5-5-high")).toBe(false);
+    expect(AGY_HARNESS.effortLevels).toEqual([]);
+    expect(AGY_HARNESS.worker({ sessionId: "x", model: "m", effort: null, tools: "" as never })).toBeNull();
+    expect(AGY_HARNESS.automatable && AGY_HARNESS.allowsLanes && !AGY_HARNESS.singleton).toBe(true);
+    expect(AGY_HARNESS.readiness?.accept?.test("? for shortcuts                       auto · Gemini 4 Neon · high")).toBe(true);
+  });
+});
+
 describe("Route-Handler ohne Port: wer nicht hereindarf, kommt nicht herein", () => {
   async function request(path: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
     const { serveOptions } = await load();

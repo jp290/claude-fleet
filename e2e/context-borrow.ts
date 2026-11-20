@@ -14,8 +14,13 @@ import type { ContextPlanCheck } from "./context-plan";
 
 // FIXTURE TWIN of session-blocks.ts#harnessFamilie: the borrow probe needs the pi fallback's condition, but
 // e2e/pins.ts keeps session-blocks imports to server.ts (a second importer reads as a second resolver).
-const harnessFamilie = (id: string): "claude" | "codex" | "pi" | "container" =>
-  id === "codex" ? "codex" : id === "container" ? "container" : id.startsWith("pi") ? "pi" : "claude";
+const harnessFamilie = (id: string): "claude" | "codex" | "pi" | "agy" | "container" =>
+  id === "codex" ? "codex" : id === "container" ? "container" : id === "agy" ? "agy" : id.startsWith("pi") ? "pi" : "claude";
+// ...and the TWIN of server.ts#startAlsDatei, the one question whether a seat's start reaches it as a file (pi, agy)
+const startAlsDatei = (harness: string | null | undefined): boolean => {
+  const f = harnessFamilie(harness ?? "claude");
+  return f === "pi" || f === "agy";
+};
 
 export async function run(check: ContextPlanCheck): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "fleet-context-borrow-"));
@@ -175,7 +180,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       startDesSitzes: async () => ({ traegt: new Set<string>(), vonSelbst: new Set<string>(), platz: false }),
       // the pi fallback in contextBorrowRoute reads Fleet's seat sheet; this fixture has no Fleet library, so it stays
       // on the lane's own catalogue (the fallback catches this and continues, exactly as on a machine without the library)
-      harnessFamilie, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },
+      harnessFamilie, startAlsDatei, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },
     };
     const functions = [fn("secretEq", auth), fn("resolveSelfPrincipal", auth), ...["sessionIdMatchOf", "mainUnboundError", "boundProgramsForMain", "mainBindingOf", "ownProgramsPhrase", "boundProgramForMain", "waveRowsOf",
       "memoryScopeFor", "contextCatalogFor", "contextBorrowRoute", "contextLedgersFor", "memorySourcesView", "treeListingAt", "showAtHead", "repoManifestContextPlan",

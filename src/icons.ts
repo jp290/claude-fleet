@@ -155,6 +155,7 @@ export function harnessMark(id: string): Element | null {
   if (id === "claude") return clawd();
   if (id === "codex") return wordMark(">_", "codexmark");
   if (id === "pi" || id.startsWith("pi-")) return wordMark("pi", "pimark");
+  if (id === "agy") return wordMark("agy", "agymark");
   return null;
 }
 

@@ -112,6 +112,7 @@ import { composerArrival, composerBuffer, composerCollapsedPaste, composerDelive
 import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from "./continuity";
 import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary } from "./slotstats";
 import { scanTitleOnly } from "./titlebytes";
+import { AGY_FD_CLOSE, agyZustandWorte } from "./server/agy-zustand";
 import { buildTrace, type TraceInput, type TraceLiveLane, type TraceRefs } from "./trace-index";
 import { TimelineIndex, timelineStamp, type TimelineReceipt, type TimelineSource } from "./trace-timeline";
 import {
@@ -1374,6 +1375,12 @@ const PI_ZAI_KEY_FILE = safeSpawnPath("FLEET_PI_ZAI_KEY_FILE", `${HOME}/.config/
 // it, never read or print it.
 const PI_DEEPSEEK_AGENT_DIR = safeSpawnPath("FLEET_PI_DEEPSEEK_AGENT_DIR", `${HOME}/.config/claude-fleet/pi-deepseek-agent`);
 const PI_DEEPSEEK_KEY_FILE = safeSpawnPath("FLEET_PI_DEEPSEEK_KEY_FILE", `${HOME}/.config/fleet-deepseek/key`);
+// Google's agy seat (Antigravity CLI): the root of its seats' own state, one folder per working folder below
+// `sessions/` (the one folder of that root the fence binds read-write), and the OAuth token the person created with
+// his own agy. Fleet names the token's path and copies the file into the seat's state from the outer pane shell; it
+// never reads, prints or logs it, and the rest of his agy state (settings, conversations, trusted folders) stays his.
+const AGY_AGENT_DIR = safeSpawnPath("FLEET_AGY_AGENT_DIR", `${HOME}/.config/claude-fleet/agy-agent`);
+const AGY_TOKEN_FILE = safeSpawnPath("FLEET_AGY_TOKEN_FILE", `${HOME}/.gemini/antigravity-cli/antigravity-oauth-token`);
 // The plain Pi seats (`pi`, `pi-unfenced`) keep the owner's ~/.pi for every run that pins no GLM id.
 // A GLM run needs a catalogue pi does not bundle reliably, and that catalogue may only live below
 // Fleet: writing it into ~/.pi/agent would touch the owner's own agent home. This is the Fleet-owned
@@ -1511,9 +1518,10 @@ const PI_EGRESS_SCRIPT = realpathLoose(`${import.meta.dir}/server/pi-egress.ts`)
 function piEgressDir(own: string): string { return `${own}.egress`; }
 // `ready` carries the pane's `$$` (EGRESS_SOCK, EGRESS_PORT_FILE), so it stands in double quotes; the fixed parts are
 // fence paths (FENCE_PATH_RE), which hold no quote, `$` or backslash.
-function piEgressStart(own: string, listen: string, ready: string): string {
+// `release`: a redirect the proxy must not inherit (agy's lock fd, server/agy-zustand.ts), so its end never decides a lock.
+function piEgressStart(own: string, listen: string, ready: string, release?: string): string {
   const dir = piEgressDir(own);
-  return `(umask 077; mkdir -p '${dir}'); rm -f "${ready}"; '${process.execPath}' '${PI_EGRESS_SCRIPT}' proxy ${listen} $$ >/dev/null 2>>'${dir}/${EGRESS_LOG}' & FLEET_EGRESS_PID=$!; `
+  return `(umask 077; mkdir -p '${dir}'); rm -f "${ready}"; '${process.execPath}' '${PI_EGRESS_SCRIPT}' proxy ${listen} $$ >/dev/null 2>>'${dir}/${EGRESS_LOG}'${release ? ` ${release}` : ""} & FLEET_EGRESS_PID=$!; `
     + `fleet_n=0; while [ ! -s "${ready}" ] && [ ! -S "${ready}" ] && [ $fleet_n -lt 50 ]; do sleep 0.1; fleet_n=$((fleet_n+1)); done; `;
 }
 // THE SEAT'S OWN UPLOADS FOLDER on a Claude Code line (agentCmd's --add-dir): its path only, nothing made, so building a line
@@ -1750,10 +1758,18 @@ const PI_FENCED_COMMS = PI_ZAI_BWRAP ? ["pi", "bwrap"] : ["pi"];
 // variable pi reads its key from — so those are parameters; every keeping-safe word is spelled once.
 interface PiFencedSeat {
   prefix: string;      // names the seat in the console line when no fence can be built
-  agentDir: string;    // its process-local PI_CODING_AGENT_DIR
+  agentDir: string;    // its process-local PI_CODING_AGENT_DIR (agy: the root of its seats' own state)
   keyFile: string;     // the file the OUTER shell reads the key from (never inside the fence)
-  keyEnv: string;      // the variable pi itself reads the key from (ZAI_API_KEY, DEEPSEEK_API_KEY)
+  keyEnv: string | null; // the variable pi itself reads the key from (ZAI_API_KEY, DEEPSEEK_API_KEY); null: no key in the environment (agy)
   fenceFailed: string; // the pane's one line, no apostrophe by construction
+  // agy alone: the HOME the agent gets inside instead of the pane's temp home, and no PI_CODING_AGENT_DIR (it is pi's variable)
+  home?: string;
+  agentEnv?: false;
+  // agy alone: the outer shell's words after the fence's self-test and before the proxy starts (they end the line themselves when
+  // they fail), and the redirect that lets go of what they hold, on the egress proxy and every later exec of the pane's shell
+  // (server/agy-zustand.ts)
+  prepare?: string;
+  release?: string;
 }
 // The bwrap path a line builds its fence with: the boot-decided PI_ZAI_BWRAP, unless a test names
 // one explicitly (fenceBwrap above). One reader, so both fenced seats answer the same question.
@@ -1773,6 +1789,7 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
   // both named by this pane's outer shell (EGRESS_SOCK): another fenced seat in the same folder has its own
   const sock = `${own}/${EGRESS_SOCK}`;
   const ready = `${own}/tmp/.egress-ready-$$`;
+  const shellAfter = `exec ${SHELL}${seat.release ? ` ${seat.release}` : ""}`;
   const q = (x: string): string => `'${x}'`;
   // the pane-inbox folder is made in the OWNER-ONLY group (umask 077), like the pane's temp home, and
   // left out of the plain mkdirs above it — the server creates the same folder 0700 (storePaneInboxText),
@@ -1784,15 +1801,17 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
     + `{ mkdir -p '${seat.agentDir}/sessions/${piSessionSlug(realpathLoose(o.cwd))}' ${mkdirs.map(q).join(" ")} `
     + `&& (umask 077; mkdir -p '${own}/home' '${own}/tmp'${inboxMk}) && { [ -e '${auth}' ] || printf '{}' > '${auth}'; } && fleet_pz /usr/bin/true; } `
     + `|| { printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
-    + piEgressStart(own, `"${sock}"`, sock)
-    + `[ -S "${sock}" ] || { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
-    + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
+    + (seat.prepare ?? "")
+    + piEgressStart(own, `"${sock}"`, sock, seat.release)
+    + `[ -S "${sock}" ] || { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${seat.fenceFailed}'; ${shellAfter}; }; `
+    + `HOME='${seat.home ?? `${own}/home`}' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
     + `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false `
     + egressEnv(String(EGRESS_INNER_PORT), false)
     // inside: the forwarder on the seat's own loopback first (it writes its ready file once it listens), then pi in
     // the shell's place, so bwrap's child is pi as before; the forwarder ends with the fence's PID namespace
-    + `PI_CODING_AGENT_DIR='${seat.agentDir}' ${seat.keyEnv}="$(cat '${seat.keyFile}')" fleet_pz `
-    + `${egressInnerArgv("node", PI_EGRESS_SCRIPT, sock, ready).map((x) => x === sock || x === ready ? `"${x}"` : q(x)).join(" ")} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec ${SHELL}`;
+    + (seat.agentEnv === false ? "" : `PI_CODING_AGENT_DIR='${seat.agentDir}' `)
+    + (seat.keyEnv ? `${seat.keyEnv}="$(cat '${seat.keyFile}')" ` : "") + `fleet_pz `
+    + `${egressInnerArgv("node", PI_EGRESS_SCRIPT, sock, ready).map((x) => x === sock || x === ready ? `"${x}"` : q(x)).join(" ")} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; ${shellAfter}`;
 }
 function piZaiBwrapLine(guard: string, o: { cwd: string; laneBranch?: string | null; fenceBwrap?: string | null }, cmd: string): string {
   return piFencedBwrapLine({ prefix: "pi-zai", agentDir: PI_ZAI_AGENT_DIR, keyFile: PI_ZAI_KEY_FILE,
@@ -2082,6 +2101,105 @@ const PI_DEEPSEEK_HARNESS: Harness = {
   note: "fixed provider deepseek/deepseek-flash (default, pi's \"DeepSeek V4.1 Flash\") or deepseek-v4-pro; key from ~/.config/fleet-deepseek/key via the environment only (never argv, never printed, and the key file stays unreadable inside the fence); read fence (bwrap, the one pi-zai uses): home and shared temp closed except the lane worktree, its git, the pi runtime, PATH tools and an own temp home; owner secrets, other sessions, other process environments and the live tmux socket denied; no copied CLAUDE.md/OWNER.md/.env in its lanes; network fenced: only its provider's API and the public internet through Fleet's egress proxy, never the tailnet, the LAN or the host's own services (its own Fleet door excepted); process-local agent directory leaves ~/.pi untouched; Linux/Workhorse only, there without an opt-in because the fence is the admission, and off on the Mac",
   role: "agent",
   browserProfile: "not-applicable", // Pi has no MCP layer
+};
+
+// Adapter #2e — Google's agy (Antigravity CLI 1.5.12) on the Workhorse, behind the SAME bwrap fence as `pi-zai` and
+// `pi-deepseek` (piFencedBwrapLine: one builder, so the fence cannot drift). Driven as a TUI in the pane, like pi. agy
+// is a Go binary that keeps all its state under $HOME/.gemini; MEASURED 2026-11-19 on the Workhorse (agy 1.5.12, own
+// tmux socket, a HOME holding nothing but a copy of the token): `agy models` answers, the TUI starts, and a pasted
+// question with Enter is answered. So the seat's HOME inside the fence is its own state folder,
+// `<AGY_AGENT_DIR>/sessions/<slug of the cwd>`: private to this working folder, kept across restarts, and the only
+// place the seat's agy writes. The outer shell prepares it once the fence's self-test passed (agyPrepare; a failure
+// says so and starts no agy): the token copy, its trust and first-run settings, Fleet's start as GEMINI.md
+// (server/agy-zustand.ts; measured: a sentinel in GEMINI.md came back as the answer).
+// `--dangerously-skip-permissions`: behind the fence the fence is the boundary, as pi runs without approval; without
+// it every tool call waits for a person in the pane.
+const AGY_DEFAULT_MODEL = "gemini-4-neon-high";
+const AGY_MODEL_RE = /^gemini-4-(?:neon-(?:low|medium|high|xhigh)|argon-(?:low|medium|high)|hydrogen-(?:low|medium|high|xhigh))$/;
+const AGY_MODEL_ERR = "one of: gemini-4-neon-low|medium|high|xhigh, gemini-4-argon-low|medium|high, gemini-4-hydrogen-low|medium|high|xhigh";
+// No apostrophe by construction: they sit inside single-quoted shell words.
+const AGY_FENCE_FAILED = "agy: agy was NOT started - its read fence (bwrap) is missing or failed its self-test. "
+  + "This pane is a plain shell, not an agent.";
+const AGY_CWD_REFUSED = "agy: the working folder path has a character a start line cannot carry (only letters, digits, space and _ . @ + - /) - agy not started.";
+const AGY_COMMS = PI_ZAI_BWRAP ? ["agy", "bwrap"] : ["agy"];
+/** the seat's own agy state for a working folder (its HOME inside the fence): the session folder the fence binds */
+function agyStateDir(cwd: string): string {
+  return `${AGY_AGENT_DIR}/sessions/${piSessionSlug(realpathLoose(cwd))}`;
+}
+/** the outer shell's words that make that state ready (server/agy-zustand.ts) */
+function agyPrepare(cwd: string, startDatei: string | null): string {
+  const slug = piSessionSlug(realpathLoose(cwd));
+  return agyZustandWorte({ stateDir: agyStateDir(cwd), lockFile: `${AGY_AGENT_DIR}/locks/${slug}.lock`, tokenFile: AGY_TOKEN_FILE,
+    realCwd: realpathLoose(cwd), startDatei, quote: shellSingleQuote, shell: SHELL,
+    busy: "agy: another agy seat runs in this folder and holds its state - agy not started. This pane is a plain shell.",
+    failed: "agy: could not prepare the seat agy state - agy not started. This pane is a plain shell." });
+}
+const AGY_HARNESS: Harness = {
+  id: "agy",
+  spawnCmd: (o) => {
+    // o.model is one of the ids modelRe admitted at SET time; absent = the default. The effort is part of the id.
+    const model = o.model ?? AGY_DEFAULT_MODEL;
+    // the folder's real path lands in the UNFENCED outer shell's quoted words and in agy's settings: a quote, a backslash or a
+    // newline in it would end such a word, so a folder outside the spawn charset starts no agy (no path in this line either)
+    // resolved here and handed on: every later word (slug, settings, fence, own temp) derives from this path, not from o.cwd
+    const real = realpathLoose(o.cwd);
+    if (!SPAWN_PATH_RE.test(real)) {
+      console.error("agy: working folder outside the spawn charset - agy not started");
+      return `${PATH_EXPORT}printf '%s\\n' '${AGY_CWD_REFUSED}'; exec ${SHELL}`;
+    }
+    // a resumed pane continues the last conversation of ITS state folder, which belongs to this working folder alone;
+    // fd 9 is the outer shell's lock on that state (server/agy-zustand.ts), never agy's
+    const cmd = `agy --model '${model}' --dangerously-skip-permissions${o.resume ? " --continue" : ""} ${AGY_FD_CLOSE}`;
+    const keyError = `agy: missing or empty agy token file: ${AGY_TOKEN_FILE}`;
+    const guard = `${PATH_EXPORT}if [ ! -s '${AGY_TOKEN_FILE}' ]; then printf '%s\\n' '${keyError}'; exec ${SHELL}; fi; `;
+    if (!piFenceBwrapFor(o)) {
+      console.error(`agy: no bwrap fence on this host for ${o.cwd} - agy not started`);
+      return `${guard}printf '%s\\n' '${AGY_FENCE_FAILED}'; exec ${SHELL}`;
+    }
+    // the state is prepared once the fence stands, and only by the one seat holding the folder's lock
+    return piFencedBwrapLine({ prefix: "agy", agentDir: AGY_AGENT_DIR, keyFile: AGY_TOKEN_FILE, keyEnv: null,
+      fenceFailed: AGY_FENCE_FAILED, home: agyStateDir(real), agentEnv: false,
+      prepare: agyPrepare(real, o.startDatei ?? null), release: AGY_FD_CLOSE }, guard, { ...o, cwd: real }, cmd);
+  },
+  // no Claude transcript for a worker's answer, and no tool profile
+  worker: () => null,
+  // agy keeps its conversations as protobuf (.pb) in its own state: Fleet reads no context share and no chat from them
+  context: null,
+  // agy cannot take a conversation id at a fresh start (only --conversation <id> to resume one)
+  pinsSession: false,
+  comms: AGY_COMMS,
+  // MEASURED 2026-11-19 (agy 1.5.12, 140×44, rendered frames): the composer row is `> ` between two full-width rules and
+  // the footer line under it begins `? for shortcuts`; the trust question and the first-run color picker never share a
+  // frame with that footer. The composer's idle placeholder ("Auto mode: edits & safe commands auto-approved …") is
+  // painted in a colour, NOT dim, so no composer form is declared: a delivery reads "not-applicable", never a draft.
+  readiness: {
+    accept: /^\? for shortcuts\b/m,
+    blocks: [
+      { re: /^ *Do you trust the contents of this project\? *$[\s\S]*^ *(?:> *)?Yes, I trust this folder *$[\s\S]*Navigate · enter Confirm/m, why: "agy workspace trust prompt" },
+      { re: /^ *Choose your color scheme:/m, why: "agy first-run setup" },
+    ],
+  },
+  hostCommits: false,
+  // with `readiness` above, like pi-zai: the trust prompt keeps agy alive, so only the rendered pane can refuse it
+  automatable: true,
+  allowsLanes: true,
+  singleton: false,
+  laneForm: null,
+  modelRe: AGY_MODEL_RE,
+  modelErr: AGY_MODEL_ERR,
+  // nothing evidenced yet from agy's own docs or a pane probe (the evidence rule above)
+  commands: [],
+  models: modelsForHarness("agy"),
+  effortLevels: [],
+  supports: { resume: true, transcript: false, model: true, effort: false, selfSchedule: false, container: false },
+  note: "Google's agy (Antigravity CLI), models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); "
+    + "read fence (bwrap, the one pi-zai uses): home closed except the working folder, its git, PATH tools and the seat's own agy state; "
+    + "the person's agy token is copied into that state, the rest of his agy state stays closed; "
+    + "Fleet's start reaches it as GEMINI.md; it compacts nothing for Fleet (no context share is read), runs without its own permission prompts "
+    + "(the fence is the boundary), cannot update itself behind the fence, and never sees its trust question (the folder is trusted in its own state); "
+    + "Linux/Workhorse only",
+  role: "agent",
+  browserProfile: "not-applicable", // agy's own browser tooling is not Fleet's MCP layer
 };
 
 // Adapter #3 — the formerly exceptional unfenced Pi. Since the 2026-08-12 full-access decision its
@@ -2728,9 +2846,17 @@ const CODEX_HARNESS: Harness = {
 // prose and must have a positive answer. Neither moves per slot, and neither should.
 const HARNESS_AUTOMATION = process.env.FLEET_HARNESS_AUTOMATION === "1";
 
-const HARNESSES: readonly Harness[] = [CLAUDE_HARNESS, PI_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, PI_UNFENCED_HARNESS, CONTAINER_HARNESS, CODEX_HARNESS];
+const HARNESSES: readonly Harness[] = [CLAUDE_HARNESS, PI_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, PI_ZAI_UNFENCED_HARNESS, PI_UNFENCED_HARNESS, CONTAINER_HARNESS, CODEX_HARNESS];
 // null/unknown → the default adapter. Unknown ids never reach persistence (the routes reject
 // them), so this fallback is for a hand-edited state file, and it fails toward the safe harness.
+// A FOREIGN HARNESS THAT READS FLEET'S START AS A FILE: the pi family (--append-system-prompt) and agy (GEMINI.md in its own
+// state, server.ts#agyPrepare). Every reader that decides whether such a seat gets purpose, library, rights line and stones in
+// its start asks this one question, so the spawn, the Fassung and the door's preview cannot answer it apart. What is pi's CLI
+// alone (skills folder, --skill, session files, trust json) keeps asking for the "pi" family.
+const startAlsDatei = (harness: string | null | undefined): boolean => {
+  const f = harnessFamilie(harness ?? "claude");
+  return f === "pi" || f === "agy";
+};
 const harnessOf = (id: string | null | undefined): Harness =>
   HARNESSES.find((h) => h.id === id) ?? CLAUDE_HARNESS;
 
@@ -4729,7 +4855,7 @@ async function contextBorrowRoute(req: Request, url: URL, id: string): Promise<R
         programId: found.program?.id ?? null });
       // A PI SESSION WITH A STANDING ROLE still gets Fleet's own seat sheet: fleet-doors is offered to every seat, but a lane's
       // plan carries its task's packs. It is a FALLBACK, after its own catalogue, so a lane never loses its own pack to this one.
-      if (s.cwd && harnessFamilie(s.harness ?? "claude") === "pi") {
+      if (s.cwd && startAlsDatei(s.harness)) {
         try {
           const seat = await seatKnowledgeFor(s.cwd, s.harness ?? null, true);
           for (const pack of seat.knowledge.packs) if (pack.personal === true) personalIds.add(pack.id);
@@ -8382,7 +8508,7 @@ async function linkLaneGraph(root: string, path: string): Promise<void> {
 // The fenced Pi seats get no copied scaffold: their fence refuses those files' CONTENT inside the cwd
 // anyway, so a copy would be a lie with no reader. `pi-deepseek` joins for the same reason pi-zai is
 // here — same fence, same closed files (owner 2026-10-26).
-const scaffoldFree = (h: Harness): boolean => h === PI_ZAI_HARNESS || h === PI_DEEPSEEK_HARNESS;
+const scaffoldFree = (h: Harness): boolean => h === PI_ZAI_HARNESS || h === PI_DEEPSEEK_HARNESS || h === AGY_HARNESS;
 // NO CLAUDE.md IN A WORKTREE (E9, owner 2026-10-23: Fleet stops supporting the hidden layer): neither a
 // rendering nor a copy of the source's gitignored one. A lane or branch session follows the repo's own
 // AGENTS.md, which Claude Code loads only while no CLAUDE.md sits beside it, and its session file.
@@ -12854,8 +12980,8 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   // a foreign harness reads none of the role facts, as before the spawn record (fleet-e2e-harness.ts drives a codex ensureSlot)
   const listRole = h.id !== "claude" ? null : spawnListRole({ claude: true, lane: !!s.worktree,
     orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
-  // ...but a pi seat reads Fleet's library through its start file (server/sitz-wissen.ts, server.ts#piStartDatei).
-  const pi = harnessFamilie(h.id) === "pi";
+  // ...but a pi or agy seat reads Fleet's library through its start file (server/sitz-wissen.ts, server.ts#piStartDatei, #agyPrepare).
+  const pi = startAlsDatei(h.id);
   // the same reading tickMigrate takes: no handover for the steward, none at a 0 % base — and Claude Code's own
   // compaction stays on where Fleet does not act at the cap (server/succession.ts#autoCompactOff)
   const handoverOn = h.id === "claude" && occupant.label !== STEWARD_LABEL
@@ -13273,7 +13399,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   s.browser = browser; // ...and a text lane must not inherit a browser lane's MCP profile, or back
   s.webSearch = !!worktree && h.id === "codex" && webSearch;
   s.remote = remote; // ...nor a session the previous occupant's Remote Control
-  const pi = harnessFamilie(h.id) === "pi";
+  const pi = startAlsDatei(h.id);
   s.rechte = rechteFuerHarness(rechte, h.id); // server rights on every harness; the four switches stay Claude's (Owner 2026-10-26)
   s.agentMd = h.id === "claude" || pi ? agentMd : null; // ...nor its Agent-MD (a pi seat keeps the purpose it reads)
   s.sitz = h.id === "claude" || pi ? sitz : null; // ...nor what an imported seat reads (a pi seat reads it in its start file, server.ts#piStartDatei)
@@ -24778,7 +24904,7 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
     textAbschnitt("wissen", `Slot.selbst · ${pack.id}`, pack.text, true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)) : [];
   try {
     const claude = harnessFamilie(harness ?? "claude") === "claude";
-    const pi = harnessFamilie(harness ?? "claude") === "pi";
+    const pi = startAlsDatei(harness);
     // pi reads its start block on every spawn (--append-system-prompt), so the library follows the same switch as a Claude seat;
     // a harness without a prompt keeps the old "nothing to switch off" reading (seatFassungAbschnitte names its borrow path).
     const an = claude || pi ? seatLibraryOn(wahl, eigen, !!sitz) : true;
@@ -24916,6 +25042,11 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   if (!listRole && harness !== null && harnessFamilie(harness) === "pi")
     return { zusatz: textAbschnitt("systemzusatz", "server.ts#piStartDatei (--append-system-prompt)",
       "Fleet hängt seinen Start als Datei an den Systemprompt (--append-system-prompt): den Zweck, die Zeile seiner Server-Rechte und die "
+        + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
+  // An agy seat has the same start as its rules file (server.ts#agyPrepare): GEMINI.md in its own state, read into every turn.
+  if (!listRole && harness !== null && harnessFamilie(harness) === "agy")
+    return { zusatz: textAbschnitt("systemzusatz", "server.ts#agyPrepare (GEMINI.md)",
+      "Fleet legt seinen Start als GEMINI.md in den eigenen agy-Zustand des Sitzes, den agy als Regeln in jeden Zug liest: den Zweck, die Zeile seiner Server-Rechte und die "
         + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
   if (!listRole) return { zusatz: unknownAbschnitt("systemzusatz", "Fleet legt nur auf die Claude-Zeile eigene Teile; dieser Harness bekommt keine"), start: null, darf: [] };
   const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
@@ -25209,7 +25340,7 @@ async function liestFreiesHeft(rolle: FassungRolle, cwd: string, belegung: { slo
   return rolle === "generic" && await fleetBaumVon(cwd) !== null && !(belegung && wirdProgramMain(belegung.slot, belegung.openedAt));
 }
 // ein Stein im Start braucht einen angehängten Systemprompt: Claude Code und die pi-Familie haben einen, Codex nicht
-const traegtKorrekturStein = (harness: string): boolean => harnessOf(harness) === CLAUDE_HARNESS || harnessFamilie(harness) === "pi";
+const traegtKorrekturStein = (harness: string): boolean => harnessOf(harness) === CLAUDE_HARNESS || startAlsDatei(harness);
 async function freierSitzKorrekturStein(rolle: FassungRolle, cwd: string, harness: string,
     belegung: { slot: number; openedAt: number } | null): Promise<string | null> {
   // die Harness zuerst, ohne git: der Spawn eines Codex-Sitzes wartet sonst auf zwei git-Aufrufe, die nichts ergeben
@@ -25308,7 +25439,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
   const { rolle, spawnPick, cwd, spawnRolle, fleetBaum, eigen, bau } = await startLageVon(s);
   const repoRoot = realpathLoose(s.worktree?.repo ?? s.cwd!);
   const modell = spawnPick.model ?? (harnessFamilie(spawnPick.harness) === "claude" && modelPinned(eigen) ? DEFAULT_MODEL : null);
-  const pi = harnessFamilie(spawnPick.harness) === "pi";
+  const pi = startAlsDatei(spawnPick.harness);
   // EIN EIGENER AGENT AUSSERHALB VON FLEETS REPO zeigt seine gewählten Steine auch in der Fassung: Rollentext, Rechte,
   // Konzepte und den leeren Richtungsplatz. In Fleets Repo bleibt der Orchestratorin-Start unverändert.
   const agentWahl = s.agent ? liesAgenten(STATE_DIR).find((a) => a.id === s.agent!.id)?.wahlen ?? null : null;
@@ -25479,7 +25610,7 @@ const fassungSlotDerOeffnung = (basis: Slot, eingang: OeffnungEingang): Slot => 
 };
 const fassungSlotDerOeffnungOhneRegeln = (basis: Slot, eingang: OeffnungEingang): Slot => {
   const claude = harnessOf(eingang.harness).id === "claude";
-  const pi = harnessFamilie(eingang.harness ?? "claude") === "pi";
+  const pi = startAlsDatei(eingang.harness);
   const openedAt = Date.now();
   return { ...basis, cwd: eingang.cwd, label: eingang.label, openedAt, awaiting: null, successionRetirement: null, mission: null, worktree: null, boardBranch: null,
     model: eingang.model, harness: eingang.harness, effort: eingang.effort, browser: false, webSearch: false, remote: claude && eingang.remote === true,
@@ -47288,8 +47419,7 @@ async function seatTreeOf(cwd: string): Promise<SeatTree> {
 // a pack the seat could never get is refused, not silently left out. Claude Code and pi read the library; null = nothing to refuse.
 async function packAuswahlAnDerTuer(wahl: BibliothekWahl | null, cwd: string, harness: string | null, nurRegister = false): Promise<string | null> {
   // a pi seat reads the same library in its start file (server.ts#piStartDatei); only a harness without one cannot take a list
-  const familie = harnessFamilie(harness ?? "claude");
-  if (!Array.isArray(wahl) || (familie !== "claude" && familie !== "pi")) return null;
+  if (!Array.isArray(wahl) || (harnessFamilie(harness ?? "claude") !== "claude" && !startAlsDatei(harness))) return null;
   try {
     const wissen = (await seatKnowledgeFor(cwd, harness)).knowledge;
     // at a self door a pack of the owner's own is no choice for another seat: only the register's text, which every seat may borrow anyway
@@ -47726,7 +47856,7 @@ async function foundingSessionInput(fp: Pick<FoundingPlan, "repoRoot" | "head" |
   const paths = new Set(fp.plan.selected.flatMap((pack) => "privateSourceId" in pack.sources ? [] : pack.sources.map((source) => source.path)));
   // Codex and Pi always carry the contract (session-agents.ts#renderSessionAgents boxes the portable-core
   // seed for them), so its sources are read even when the plan did not select the pack
-  if (resolveContextHarness(harness) === "codex" || resolveContextHarness(harness).startsWith("pi"))
+  if (resolveContextHarness(harness) === "codex" || resolveContextHarness(harness).startsWith("pi") || resolveContextHarness(harness) === "agy")
     for (const source of CONTEXT_PACKS.find((pack) => pack.id === "portable-core")!.sources) paths.add(source.path);
   for (const path of paths) {
     const entry = await gitRead(fp.repoRoot, "ls-tree", fp.head, "--", path);
@@ -47970,7 +48100,7 @@ async function foundingSessionPlan(fp: FoundingPlan, o: { rolle: SessionRole; or
   // a pi seat reads the same library block and — as `<agent-dir>/skills/<id>/SKILL.md` — the same skills as Claude Code,
   // in its adapter's agent directory (piAgentDirOf) or, for pi and pi-unfenced, in the occupancy's folder given with `pi --skill`
   // (server/sitz-wissen.ts#seatSkillFiles); the window names both for it, as it does for a Claude seat
-  const bibliothek = o.rolle === "nur-ordner" && (familie === "claude" || familie === "pi")
+  const bibliothek = o.rolle === "nur-ordner" && (familie === "claude" || startAlsDatei(o.harness))
     ? await seatStartFor(fp.repoRoot, o.harness, null, false, null, null, [], true, null, null, [], true, {}, null, [], !eigenPlan).then((start) => ({ start, ...seatPacks(start.knowledge) }),
       (e: unknown) => ({ grund: `seatKnowledgeFor: ${e instanceof Error ? e.message : String(e)}` }))
     : null;
@@ -62423,7 +62553,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { settleLostChecks, armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { settleLostChecks, armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

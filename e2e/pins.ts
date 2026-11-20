@@ -1642,7 +1642,12 @@ export default function (pi) {
   // ...and the status line a seat would get without Fleet (server/statuszeile-lesen.ts): read for Fleet's status line, which runs it after
   // keeping the seat's cost (server/kosten-zeile.ts), and for the Fassung. It imports fs readers only and calls no write, as the readers above.
   const STATUSZEILE_READER = "server/statuszeile-lesen.ts";
-  const naming = (file: string, line: string): boolean => /settings\.json|enabledPlugins/.test(file === SANDBOX_LOCK_FILE ? line.replaceAll("settings.json.lock", "") : line);
+  // ...and ONE more named exception: an agy seat's own state (server/agy-zustand.ts) carries agy's `antigravity-cli/settings.json`,
+  // the trusted folder and colour scheme in the seat's HOME inside its fence, never the person's ~/.gemini and never a Claude
+  // settings file. The exception is this module and this one path only, as for the lock above.
+  const AGY_STATE_FILE = "server/agy-zustand.ts";
+  const naming = (file: string, line: string): boolean => /settings\.json|enabledPlugins/.test(file === SANDBOX_LOCK_FILE ? line.replaceAll("settings.json.lock", "")
+    : file === AGY_STATE_FILE ? line.replaceAll("/antigravity-cli/settings.json`", "") : line);
   const runtimeNaming = serverU.files.filter((f) => !f.file.endsWith(".test.ts") && f.file !== SETTINGS_READER && f.file !== KLASSIFIZIERER_READER && f.file !== STATUSZEILE_READER && f.file !== LINE_BUILDER)
     .flatMap((f) => f.text.split("\n").filter((l) => !l.trim().startsWith("//") && naming(f.file, l))
       .map((l) => `${f.file}: ${l.trim().slice(0, 80)}`));

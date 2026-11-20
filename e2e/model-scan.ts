@@ -278,9 +278,9 @@ export async function run(check: (name: string, ok: boolean) => void = (name, ok
     const redirected = await scanModels({ home: join(home, "unused"), env: {
       CODEX_HOME: override, CLAUDE_CONFIG_DIR: join(home, ".claude"), FLEET_PI_ZAI_AGENT_DIR: pi,
     } });
-    deepStrictEqual(redirected.harnesses.map((row) => row.harness), ["claude", "codex", "pi-zai", "pi-zai-unfenced", "pi-deepseek", "pi", "pi-unfenced"]);
-    // the plain Pi seats have no catalogue to compare with: unknown, never a false 'registeredButUnavailable'
-    for (const row of redirected.harnesses.filter((r) => r.harness === "pi" || r.harness === "pi-unfenced")) {
+    deepStrictEqual(redirected.harnesses.map((row) => row.harness), ["claude", "codex", "pi-zai", "pi-zai-unfenced", "pi-deepseek", "agy", "pi", "pi-unfenced"]);
+    // the plain Pi seats and agy have no catalogue to compare with: unknown, never a false 'registeredButUnavailable'
+    for (const row of redirected.harnesses.filter((r) => r.harness === "pi" || r.harness === "pi-unfenced" || r.harness === "agy")) {
       strictEqual(row.status, "unknown");
       deepStrictEqual(row.registeredButUnavailable, null);
     }

@@ -1253,6 +1253,52 @@ kein Nutzungslimit und keinen Resume. Der `/model`-Kurzbefehl im Board-Client ke
 (`src/client.ts`); `src/` bleibt in dieser Runde unberührt (zwei andere Branches schreiben das
 Startfenster um).
 
+### `agy`: Googles Antigravity CLI hinter demselben Zaun wie pi-zai (2026-11-19)
+
+Ein Sitz mit `{"harness":"agy"}` startet Googles `agy` (Antigravity CLI 1.5.12, ein Go-Programm) als TUI in der Pane,
+Standardmodell `gemini-4-neon-high`; die Denkstufe steckt in der Modell-ID (`gemini-4-neon-low|medium|high|xhigh`,
+`gemini-4-argon-low|medium|high`, `gemini-4-hydrogen-low|medium|high|xhigh`, `server/model-register.ts`), darum hat
+der Harness keine eigenen Effort-Stufen. Wie pi-deepseek läuft er nur auf dem Workhorse (`kind:"platform-only"`).
+
+*Der Zaun.* Dieselbe Zeile wie pi-zai und pi-deepseek (`server.ts#piFencedBwrapLine`): Leserzaun und Netzzaun gelten
+wörtlich, agy geht nur über den Egress-Proxy hinaus (es liest `HTTPS_PROXY` aus der Umgebung, gemessen: Google über
+den Proxy erreicht, Tailnet verweigert, direkt kein Netz). Zwei Wörter unterscheiden die Zeile: `HOME` im Zaun ist
+der eigene agy-Zustand des Ordners, `~/.config/claude-fleet/agy-agent/sessions/<slug>` (`FLEET_AGY_AGENT_DIR`), und
+pi's `PI_CODING_AGENT_DIR` und ein Schlüssel in der Umgebung fehlen. Lässt sich kein Zaun bauen, startet kein agy.
+
+*Der Zustand, den der Sitz selbst beschreibt.* Die äußere Shell bereitet ihn nach dem Selbsttest des Zauns vor
+(`server/agy-zustand.ts`) und traut darin nichts: ein Ordner, der ein Link ist, wird ersetzt, jede Datei entsteht neben
+ihrem Namen und wird darüber umbenannt, so dass ein vom Sitz gelegter Link nie einen Schreibvorgang zu einer Datei der
+Person trägt. Ein Ordner hat einen agy-Sitz zugleich: die äußere Shell hält `flock` auf
+`agy-agent/locks/<slug>.lock`, ein zweiter Sitz im selben Ordner startet kein agy und sagt es. Ein Arbeitsordner mit
+einem Zeichen außerhalb der Startzeile (nur Buchstaben, Ziffern, Leerzeichen und `_ . @ + - /`) startet kein agy.
+Der Zustand gehört dem Ordner: eine spätere Belegung desselben Ordners liest die Gespräche der früheren.
+
+*Das Token.* Die äußere Shell kopiert das OAuth-Token der Person (`~/.gemini/antigravity-cli/antigravity-oauth-token`,
+`FLEET_AGY_TOKEN_FILE`) in den Zustand des Sitzes, wenn dort keins liegt oder ihres neuer ist; im Zaun ist ihre Datei
+nicht gebunden, ihr übriger agy-Zustand auch nicht. Das Token steht nie in einer Zeile, einem Log oder einer Umgebung.
+agy erneuert seine Kopie selbst, wenn sie stündlich abläuft, und der Wechsel bricht eine laufende Aufgabe nicht ab
+(gemessen: eine Aufgabe über den Ablauf hinweg und die Nachricht danach beantwortet); offen ist nur eine
+Modellanfrage, die genau während des Ablaufs streamt. Die Anmelde-E-Mail der Person steht im Zustand jedes agy-Sitzes
+(`id_token_email` in der Token-Kopie, agys eigene Logs), und der Sitz kann sie lesen; Fleet liest diesen Zustand nicht.
+
+*Sein Start.* Fleets Startdatei (Zweck, Packs, Rechte) wird `GEMINI.md` im Zustand des Sitzes, agys globale
+Regeldatei, die jeden Zug mitliest (`server/agy-zustand.ts`). Skills bekommt agy nicht: ein gewählter Pack steht
+wörtlich im Start, der Rest kommt über `GET /api/self/context/<id>`. MCP-Server reicht Fleet ihm nicht durch (kein
+Startflag, `context-packs.ts`).
+
+*Was agy anders macht, je ein Satz:*
+- Er verdichtet nichts für Fleet, und Fleet liest keinen Kontextanteil aus ihm (`context: null`, seine Gespräche
+  liegen als protobuf in seinem Zustand).
+- Seine eigenen Freigabe-Modi bleiben aus: `--dangerously-skip-permissions`, weil der Zaun die Grenze ist wie bei pi.
+- Sein Selbst-Update scheitert im Zaun (der Pfad seines Binärprogramms ist nur lesbar); aktualisiert wird außerhalb.
+- Seine Vertrauensfrage für einen Ordner kommt nie: `settings.json` im Zustand nennt genau den Arbeitsordner als
+  `trustedWorkspaces`, und `cache/onboarding.json` überspringt die Farbwahl beim ersten Start.
+- Fortsetzen ist `--continue` im Zustand dieses Ordners; eine Gesprächs-ID nimmt er beim Start nicht.
+- Keine Composer-Form (sein Platzhalter ist farbig, nicht gedimmt), keine bekannten Befehle (`commands: []`).
+- Im Leerlauf sendet er alle 2 s `ESC [?2004h ESC [>4;2m`; reine Modus-Sequenzen zählen darum nicht als Arbeit
+  (`titlebytes.ts`), sonst bliebe die Pane „busy“ und bekäme kein Postfach.
+
 ## Welches Modell läuft — die Rangfolge
 
 Drei Leser für „welches Modell läuft“, EINE Rangfolge, an EINEM Ort in Code benannt

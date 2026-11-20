@@ -128,6 +128,10 @@ export async function scanModels(options: {
       harnesses.push(compare(harness, [label], usable && !stale ? available : null, source.reason ?? (stale
         ? `${label}: stale zai catalogue (checkedAt older than ${ZAI_CATALOGUE_MAX_AGE_MS / DAY_MS} days)` : usable ? null
         : `${label}: missing or incomplete zai catalogue (expected nonempty models[].id and checkedAt)`), cacheTime, register));
+    } else if (harness === "agy") {
+      // agy keeps no catalogue on disk: `agy models` asks Google over the network with the person's login, which a scan
+      // tick must not do. Unknown, never the Claude catalogue's false "registeredButUnavailable" for every Gemini id.
+      harnesses.push(compare(harness, ["no catalogue source"], null, "no model catalogue source for this seat (agy models asks the network)", null, register));
     } else if (harness === "pi" || harness === "pi-unfenced") {
       // The plain Pi seats start a fixed list of provider models (server.ts#PI_SEAT_MODELS) and keep no catalogue of their own
       // to compare against; the Claude catalogue below says nothing about them and would call all four "registeredButUnavailable".

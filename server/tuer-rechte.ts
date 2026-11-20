@@ -117,7 +117,7 @@ export function wirksameMitRolle(rechte: Rechte | null | undefined, rollen: read
 // DIE HARNESSES MIT FLEETS EIGENEM LESEZAUN: pi-zai und pi-deepseek startet Fleet hinter einem Lesezaun (server/pi-zai-fence.ts, sandbox-exec
 // auf macOS, bwrap auf Linux); baut er sich nicht, startet kein pi (server.ts#PI_ZAI_FENCE_FAILED). Mängel 342: ihr Startbrief sagte, es gebe keinen.
 // je Harness der Zaun, den die Plattform wirklich baut (pi-deepseek nur bwrap: server.ts#PI_DEEPSEEK_HARNESS)
-const FLEET_LESEZAUN: ReadonlyMap<string, string> = new Map([["pi-zai", "sandbox-exec on macOS, bwrap on Linux"], ["pi-deepseek", "bwrap, on Linux only"]]);
+const FLEET_LESEZAUN: ReadonlyMap<string, string> = new Map([["pi-zai", "sandbox-exec on macOS, bwrap on Linux"], ["pi-deepseek", "bwrap, on Linux only"], ["agy", "bwrap, on Linux only"]]);
 
 // Was GET /api/self und der Startbrief lesen: dieselbe Rechnung, getrennt nach Herkunft, damit ein Sitz sieht,
 // was seine Rolle gibt und was der Owner ihm zusätzlich zugesagt hat.
@@ -170,7 +170,7 @@ export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly
   // main rot am 28.10., „[Zitat entfernt]“). Der Satz ist der, den die Session selbst im Systemprompt liest.
   const schalter = rechte && harness === "claude" && !rechte.nurMarke ? [rechteSatz(rechte)] : [];
   const fence = FLEET_LESEZAUN.has(harness)
-    ? `FLEET'S READ FENCE: Fleet starts ${harness} behind its own read fence (${FLEET_LESEZAUN.get(harness)}), which closes the owner's home except your working folder and pi's own state; if the fence cannot be built, pi does not start. Only the server rights above are checked at Fleet's doors.`
+    ? `FLEET'S READ FENCE: Fleet starts ${harness} behind its own read fence (${FLEET_LESEZAUN.get(harness)}), which closes the owner's home except your working folder and ${harness === "agy" ? "your own agy state" : "pi's own state"}; if the fence cannot be built, ${harness === "agy" ? "agy" : "pi"} does not start. Only the server rights above are checked at Fleet's doors.`
     : view.noFence
     ? `FLEET SETS NO HARNESS FENCE for this seat: ${harness} applies its own rules; only the server rights above are checked at Fleet's doors.`
     : "FLEET'S FENCE: the four start switches are Claude Code permission rules, not server checks; file edits and shell commands beyond them are held only by Claude Code. The owner's key bypasses them.";

@@ -131,8 +131,9 @@ function paintGlow(ctx: Pen, glow: "warm" | "red", s: number): void {
   ctx.fillRect(0, 0, s, s);
 }
 
+// agy draws the plant of the other terminal agents (pi's), never Claude's
 export const harnessOf = (h: string): MarkHarness =>
-  h === "codex" ? "codex" : h === "pi" || h.startsWith("pi-") ? "pi" : "claude";
+  h === "codex" ? "codex" : h === "pi" || h.startsWith("pi-") || h === "agy" ? "pi" : "claude";
 
 // --- state: what moves, and how the shape closes ------------------------------------------------
 // amp = wind strength (radians over the whole axis), om = beat. `lauf` decides whether the cell is

@@ -1187,7 +1187,7 @@
   .compmascot[hidden], .optage[hidden] { display: none; }
   .compmascot .mark { display: block; transform-origin: center; }
   .compmascot .clawd { width: 24px; height: 16px; fill: currentColor; }
-  .compmascot .codexmark, .compmascot .pimark { font: 700 var(--chat-ui-fs)/1 var(--chat-mono); }
+  .compmascot .codexmark, .compmascot .pimark, .compmascot .agymark { font: 700 var(--chat-ui-fs)/1 var(--chat-mono); }
   .optage { width: 16px; height: 16px; border-radius: 50%; cursor: default;
     background: conic-gradient(var(--chat-mute) calc(var(--cache-fill, 0) * 1turn), var(--chat-edge) 0); }
   .optage.cold { background: var(--chat-faint); }
@@ -1204,9 +1204,10 @@
   .cmdcancel:hover { color: var(--chat-ink); background: var(--c-hover); }
   /* the harness marks are the CLIs' own signs (src/icons.ts#harnessMark), each in its own colour */
   .optmark .mark.clawd { display: block; width: auto; height: 12px; }
-  .optmark .mark.codexmark, .optmark .mark.pimark { font: 700 12px/1 var(--chat-mono); }
+  .optmark .mark.codexmark, .optmark .mark.pimark, .optmark .mark.agymark { font: 700 12px/1 var(--chat-mono); }
   .optmark .mark.codexmark { color: var(--chat-ink); }
   .optmark .mark.pimark { color: #8abeb7; }
+  .optmark .mark.agymark { color: #8ab4f8; }
   .slot .autobadge { flex: none; font-size: var(--chat-ui-fs); color: var(--q-wait); }
   /* A lane needs no accent of its own any more: its NAME says it is one. `3A` is band 3's first
      lane, and the band is a slot number — so the chip that carries the address carries the

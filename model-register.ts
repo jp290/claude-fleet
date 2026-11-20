@@ -1,5 +1,5 @@
 // model-register.ts — the model policy, defaults, aliases and display windows for Fleet harnesses.
-export type ModelHarness = "claude" | "codex" | "pi" | "pi-unfenced" | "pi-zai" | "pi-deepseek" | "pi-zai-unfenced";
+export type ModelHarness = "claude" | "codex" | "pi" | "pi-unfenced" | "pi-zai" | "pi-deepseek" | "pi-zai-unfenced" | "agy";
 export type ModelStatus = "current" | "superseded";
 export type FleetWorkerRole = "summary" | "commitMsg" | "enhance" | "digest" | "review" | "merge" | "repair" | "cleanReview" | "card";
 export type ModelRole = "orchestrator" | "main" | "worker" | "denk" | FleetWorkerRole
@@ -56,6 +56,9 @@ const OFF_BY_DEFAULT: Readonly<Record<string, MachineRule>> = {
     onPlatform: "linux",
   },
   "pi-deepseek": { kind: "platform-only", onPlatform: "linux" },
+  // Google's agy (Antigravity CLI) runs behind the same bwrap fence, so the same rule as pi-deepseek: on the Workhorse
+  // without a switch, off everywhere else.
+  agy: { kind: "platform-only", onPlatform: "linux" },
 };
 export const harnessOffReason = (
   id: string,
@@ -161,6 +164,19 @@ export const MODEL_REGISTER: readonly ModelEntry[] = [
   // "DeepSeek V4 Pro", both contextWindow 1000000), not this register's guesswork.
   { harness: "pi-deepseek", id: "deepseek-flash", status: "current", displayWindow: 1_000_000 },
   { harness: "pi-deepseek", id: "deepseek-v4-pro", status: "current", displayWindow: 1_000_000 },
+  // Google's agy (Antigravity CLI 1.5.12): the ids `agy models` lists for the Gemini 4 families, effort in the id. No
+  // displayWindow: agy publishes none, and a guessed window is the guess this register refuses.
+  { harness: "agy", id: "gemini-4-neon-low", status: "current" },
+  { harness: "agy", id: "gemini-4-neon-medium", status: "current" },
+  { harness: "agy", id: "gemini-4-neon-high", status: "current" },
+  { harness: "agy", id: "gemini-4-neon-xhigh", status: "current" },
+  { harness: "agy", id: "gemini-4-argon-low", status: "current" },
+  { harness: "agy", id: "gemini-4-argon-medium", status: "current" },
+  { harness: "agy", id: "gemini-4-argon-high", status: "current" },
+  { harness: "agy", id: "gemini-4-hydrogen-low", status: "current" },
+  { harness: "agy", id: "gemini-4-hydrogen-medium", status: "current" },
+  { harness: "agy", id: "gemini-4-hydrogen-high", status: "current" },
+  { harness: "agy", id: "gemini-4-hydrogen-xhigh", status: "current" },
   // The plain Pi seats (`pi`, `pi-unfenced`) — owner 27.10.: „[Zitat entfernt]“
   // .
   // The same four ids their start line now really carries (server.ts#PI_SEAT_MODELS), and nothing

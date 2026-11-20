@@ -53,7 +53,7 @@ export function sitzStartGeladen(raw: unknown, harness: string): SitzStart | nul
   // DER START TRÄGT DEN MITGEREISTEN SITZ auf jedem Harness mit Startdatei (Claude Code und pi, server.ts#piStartDatei);
   // ein Harness ohne diese Datei hätte den Lesestoff nirgends zu lesen
   const familie = harnessFamilie(harness);
-  if ((familie !== "claude" && familie !== "pi") || !r || typeof r.konst !== "string" || typeof r.pos !== "string") return null;
+  if ((familie !== "claude" && familie !== "pi" && familie !== "agy") || !r || typeof r.konst !== "string" || typeof r.pos !== "string") return null;
   const s = sitzAus({ liest: r.liest, persoenlich: r.persoenlich, darf: {}, notizbuch: null,
     ...(r.richtung !== undefined ? { richtung: r.richtung } : {}), ...(r.konzepte !== undefined ? { konzepte: r.konzepte } : {}),
     ...(r.rolle !== undefined ? { rolle: r.rolle } : {}) });
@@ -203,8 +203,8 @@ export async function sitzDerTuer(body: Record<string, unknown> | null, harness:
   // Zweck, Lesestoff, Rechtezeile und die leeren Plätze kommen dort an wie bei Claude Code. Ein Harness ohne diese
   // Datei hätte davon nichts zu lesen und nimmt keinen sitz.
   const familie = harnessFamilie(harness);
-  if (familie !== "claude" && familie !== "pi")
-    return { ok: false, error: `harness ${harness} takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code and pi feature; this harness reads none of it` };
+  if (familie !== "claude" && familie !== "pi" && familie !== "agy")
+    return { ok: false, error: `harness ${harness} takes no sitz — Fleet's start file (purpose, packs, rights line) is a Claude Code, pi and agy feature; this harness reads none of it` };
   const g = await sitzPosition(v, dir, eigene, selbst);
   if ("error" in g) return { ok: false, error: g.error };
   const posId = String(g.pos.id);

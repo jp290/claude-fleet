@@ -4537,6 +4537,13 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
       same(others, [false, false, false, false, false]) && same(aborted, [false])
         && scanTitleOnly(new Uint8Array(0), "text").titleOnly === false,
       JSON.stringify({ others, aborted }));
+    // an idle agy pane repeats `ESC [?2004h ESC [>4;2m` every ~2 s (measured 2026-11-19): mode settings are not work,
+    // split across reads too; any other CSI, a wrong final byte or one plain byte is still activity
+    const modes = scan(["\x1b[?2004h\x1b[>4;2m\x1b[?2004h\x1b[>4;2m", "\x1b[?25l\x1b[?1049h", "\x1b[?20", "04h"]);
+    const notModes = scan(["\x1b[2J", "\x1b[31m", "\x1b[?2004m", "\x1b[>4;2h", "\x1b[?2004hx", "\x1b[?2004h\x1b[H"]);
+    check("title scanner: terminal mode settings (DECSET/DECRST, modifyOtherKeys) are not work; every other CSI is",
+      same(modes, [true, true, false, true]) && same(notModes, [false, false, false, false, false, false]),
+      JSON.stringify({ modes, notModes }));
 
     const row3 = async () =>
       ((await (await get("/api/sessions")).json()) as { slots: { id: number; lastOutput: number }[] })

@@ -83,7 +83,8 @@ export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>, plat
 // vergleicht nur eine Claude-Öffnerin; die Server-Rechte vergleicht JEDE Öffnerin, auch die ohne Schranke
 // (Owner 2026-10-26: ein Recht, das die Öffnerin nicht hat, gibt sie nicht weiter). Ein Branch-Kind ist eine
 // freie Session ohne Bindung, also generic — sein Rollenbundel bleibt sein eigenes.
-const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek"];
+// ...and Google's agy, behind the same bwrap fence (server.ts#AGY_HARNESS): agy does not start when the fence fails its self-test
+const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek", "agy"];
 
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek

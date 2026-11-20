@@ -1291,6 +1291,8 @@ Startflag, `context-packs.ts`).
 - Er verdichtet nichts für Fleet, und Fleet liest keinen Kontextanteil aus ihm (`context: null`, seine Gespräche
   liegen als protobuf in seinem Zustand).
 - Seine eigenen Freigabe-Modi bleiben aus: `--dangerously-skip-permissions`, weil der Zaun die Grenze ist wie bei pi.
+- Ein Video in voller HD-Auflösung, das er selbst liest (`read_file`), lässt den Zug hängen; Standbilder mit `ffmpeg`
+  vorher, oder ein kleines Video.
 - Sein Selbst-Update scheitert im Zaun (der Pfad seines Binärprogramms ist nur lesbar); aktualisiert wird außerhalb.
 - Seine Vertrauensfrage für einen Ordner kommt nie: `settings.json` im Zustand nennt genau den Arbeitsordner als
   `trustedWorkspaces`, und `cache/onboarding.json` überspringt die Farbwahl beim ersten Start.

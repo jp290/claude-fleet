@@ -42,8 +42,9 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
    a seat above the mark that has just answered the person gets the offer once, and the person's next word still
    comes first.
 3. **What you see is what starts, and it is what the seat needs.** The start window, the Fassung and its hash show
-   exactly what the seat gets, on every door, on desktop and phone; and what a seat gets is the knowledge its work
-   needs, in a form that fits that work, with the system explained to it and nothing it doesn't need.
+   exactly what the seat gets, on every door, on desktop and phone; and what a seat gets is only what its coding agent
+   doesn't bring itself: the person's words for the task, the material and the real limits with their reason; packs, a
+   library and a role text come only where the task shows it needs them.
    *Today:* 20 open rows (98, 99, 106, 112–114, 138–142 and others); whether a start is bloated is unmeasured since
    10.10. (row 10: a MAIN started at 98–103k tokens then).
    *Check:* for every door that starts a seat, the hash shown before the start equals the hash of what the pane

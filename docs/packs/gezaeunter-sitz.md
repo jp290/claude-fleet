@@ -5,10 +5,14 @@ Read this when a step fails in a way that smells like the environment: a fixture
 
 ## What the fence is
 
-A pi seat (`pi-zai`, `pi-deepseek`) runs behind bwrap — owner decision 2026-10-26: the base configuration stays the
-bwrap sandbox. Inside it: `/` is a read-only tmpfs, `/dev` is fresh (so no `/dev/bus/usb`), `$HOME` is a per-session
-temp dir, and the only writable bind is the repository — or the one worktree, if you sit on a board branch. Owner
-secrets, other sessions, their process environments and the live tmux socket are denied; the network is open.
+A fenced seat (`pi-zai`, `pi-deepseek`, `agy`) runs behind Fleet's bwrap sandbox on Linux (and `sandbox-exec` for
+`pi-zai` on macOS). Both close the owner's home except your working folder (the repository, or the one worktree if you
+sit on a board branch), its git, the PATH tools, your own state and a per-session temp `$HOME`; owner secrets, other
+sessions, their process environments and the live tmux socket are denied. Under bwrap `/` is also a read-only tmpfs
+and `/dev` is fresh (so no `/dev/bus/usb`); `sandbox-exec` has no such mounts and works by rules on paths. The network
+is fenced too: the only way out is Fleet's proxy (`HTTPS_PROXY`), which reaches your provider and the public internet,
+never the tailnet, the local network or the host's own services, except your own Fleet door (`$FLEET_SELF_URL`); a
+client that ignores the proxy has no network.
 
 ## What that costs, and what it does not
 
@@ -17,8 +21,8 @@ secrets, other sessions, their process environments and the live tmux socket are
 - **Fleet's own merge check no longer fails on the fence's HOME.** `ci/merge-check.ts` spawns `e2e-isolated.sh`, whose
   base fixture opens `POST /api/slots/1/open` with a throwaway repository the runner makes and removes again, naming
   nothing from `$HOME` (`e2e/base-fixture.ts`). Before that it opened `{ cwd: "~/claude-fleet" }`: behind the fence
-  the door answered 400, the shard died in five seconds and the verdict read as a red gate (measured 2026-10-28:
-  three of four audit shards failed this way while `local`, `gate` and `review` were green). The server's own door
+  the door answered 400, the shard died in five seconds and the verdict read as a red gate (three of four audit shards
+  failed this way while `local`, `gate` and `review` were green). The server's own door
   (`POST /api/self/branches/check`) starts the check with the host's HOME.
 - **Out of reach:** the owner's home (`~/ci`, `~/.claude`, `~/seat-home`), other sessions' panes, the live tmux socket,
   USB and the owner's `fleet.json`/`.env` (they show up as a character device `1,3` — that is `denied for you`, not

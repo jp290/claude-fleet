@@ -25,6 +25,8 @@ interface Lauf {
   // the open door only: the window's start number as the preview named it, and the same bytes read from the stand-in's argv
   zeile?: { allow: string[] | null; modus: string | null; auto: boolean; zeiger: boolean }; darfKl?: boolean;
   zahl?: { fleetAus: string | null; gezeigt: Bytes | null; zeile: Bytes | null };
+  // the open door only: the packs the window's plan names in its library-skills row (the auto-mode pack follows the door's mode)
+  planSkills?: string[] | null;
 }
 interface Bytes { start: number; anhang: number; skills: number }
 
@@ -165,7 +167,9 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       const v = await call("GET", "/api/founding-plan?" + new URLSearchParams({ repo: cwd, role: "nur-ordner", anlass: "neu", agent: AG }));
       bewege = bewegt && cwd;
       let n = starts(cwd).length;
-      let o = await call("POST", "/api/slots/" + slot + "/open", { cwd, agent: AG, ...(v.body?.fassungsHash ? { fassung: v.body.fassungsHash } : {}) });
+      // ...with the plan hash too, as the window sends it when the start is startable (src/start-fenster.ts): the door re-reads the plan in the same mode
+      let o = await call("POST", "/api/slots/" + slot + "/open", { cwd, agent: AG, ...(v.body?.fassungsHash ? { fassung: v.body.fassungsHash } : {}),
+        ...(v.body?.start?.startbar && v.body?.plan?.planHash ? { plan: { hash: v.body.plan.planHash, role: "nur-ordner" } } : {}) });
       if (o.status === 409 && process.env.GELIEFERT_KEEP) {
         const o2 = await call("POST", "/api/slots/" + slot + "/open", { cwd, harness });
         const lf = await warte(async () => { const r = await call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend"); return r.status === 200 ? r.body : null; });
@@ -173,6 +177,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       }
       await nimm("open", harness, slot, cwd, o, v.body?.fassungsHash ?? null, n);
       laeufe.at(-1).zahl = { fleetAus: v.body?.startSumme?.fleetAus ?? null, gezeigt: v.body?.startSumme?.geliefertBytes ?? null, zeile: argsBytes(cwd) };
+      laeufe.at(-1).planSkills = (v.body?.plan?.bausteine ?? []).find((z) => z.id === "bibliothek-skills")?.details?.packs ?? null;
       await Bun.write(${JSON.stringify(out)}, JSON.stringify(laeufe));
       console.log("zahl " + JSON.stringify(laeufe.at(-1).zahl));
       const self = (await zustand(slot))?.selfToken;
@@ -259,6 +264,15 @@ describe("Schritt 3 nach Schritt 4: Klassifizierer-Einträge und Modus im gezeig
         .toEqual({ door: l.door, mode, allow: ["$defaults", "Writing to the scratch folder /tmp/fleet-probe is allowed: it is wiped every night"], auto: mode === "auto", darfKl: true });
     });
   });
+  test("der Plan des Fensters nennt den Klassifizierer-Pack genau dann, wenn die Zeile in auto startet", () => {
+    const offen = laeufe.filter((x) => x.door === "open");
+    expect(offen.length).toBeGreaterThan(1);
+    for (const l of offen) {
+      expect(Array.isArray(l.planSkills)).toBe(true);
+      expect(l.planSkills!.includes("classifier-in-fleet")).toBe(l.zeile?.modus === "auto");
+    }
+  });
+
   test("die Startzahl des Fensters zählt die Zeile", () => {
     for (const l of laeufe.filter((x) => x.door === "open")) expect(l.zahl?.gezeigt).toEqual(l.zahl?.zeile);
   });

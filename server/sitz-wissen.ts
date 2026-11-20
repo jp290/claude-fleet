@@ -349,16 +349,23 @@ export function packVererbbar(id: string, k: SeatKnowledge): boolean {
   return !pack || !(pack.privat || pack.mitgereist || pack.personal);
 }
 
+/** Packs, die von selbst nur in einem Claude-Sitz im Auto-Modus kommen (server/session-start.ts#autoModeZeile):
+ *  ein Sitz in bypassPermissions, manual, plan, dontAsk, acceptEdits oder ohne Modus-Flag läuft nicht unter dem
+ *  Klassifizierer. Gewählt (`bibliothek: [ids]`) oder ausgeliehen (`GET /api/self/context/<id>`) bleiben sie erreichbar. */
+export const AUTO_MODUS_PACKS: ReadonlySet<string> = new Set(["classifier-in-fleet"]);
+
 /** Die Bibliothek eines Sitzes, wie seine Wahl sie lässt: bei einer Liste nur ihre Packs, sonst jeder Pack des Registers, ein eigener
  *  oder einer zur Wahl nie von selbst; in der Reihenfolge des Katalogs. `dazu`: was der Sitz sich selbst gab (server/selbst-einrichten.ts),
  *  kommt immer dazu; `an` false = die Bibliothek ist für ihn aus, dann nur das. Ein gewählter Pack mit `statt` nimmt den genannten heraus,
  *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. `ohne`: was die Vorgängerin für die Nachfolgerin herausnahm
  *  (Auftrag 5, T5) — es nimmt nur aus dem, was die Bibliothek von selbst gibt; ein Pack aus `dazu` bleibt. `autoren`: wer einen Pack aus `dazu`
- *  gab, wenn nicht die Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn. Rein. */
+ *  gab, wenn nicht die Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn.
+ *  `autoModus`: läuft der Sitz wirklich im Auto-Modus (server/session-start.ts#autoModeZeile); sonst bleiben `AUTO_MODUS_PACKS` ohne Wahl weg. Rein. */
 export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null, dazu: readonly string[] = [], an = true,
-  autoren: Readonly<Record<string, string>> = {}, ohne: readonly string[] = []): SeatKnowledge {
+  autoren: Readonly<Record<string, string>> = {}, ohne: readonly string[] = [], autoModus = true): SeatKnowledge {
   const ids = Array.isArray(wahl) ? new Set(wahl) : null, extra = new Set(dazu), hinweg = new Set(ohne);
-  const da = k.packs.filter((pack) => extra.has(pack.id) || an && !hinweg.has(pack.id) && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist))
+  const da = k.packs.filter((pack) => extra.has(pack.id) || an && !hinweg.has(pack.id)
+    && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist && (autoModus || !AUTO_MODUS_PACKS.has(pack.id))))
     .map((pack) => extra.has(pack.id) ? { ...pack, autor: pack.autor ?? autoren[pack.id] ?? "your predecessor in this slot" } : pack);
   const weg = new Set(da.flatMap((pack) => pack.statt ? [pack.statt] : []));
   return { ...k, packs: da.filter((pack) => !weg.has(pack.id)) };

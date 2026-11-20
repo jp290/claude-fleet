@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
+import { AUTO_MODUS_PACKS, SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
   seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
@@ -38,12 +38,13 @@ afterAll(() => {
   cleanup();
 });
 
-interface RegisterPack { id: string; useWhen: string; triggers: string[]; sources: { path: string; anchor: string }[] }
+interface RegisterPack { id: string; useWhen: string; triggers: string[]; harnesses: string[]; sources: { path: string; anchor: string }[] }
 const register = JSON.parse(sh(ROOT, "show", "HEAD:.fleet/context-packs.json")) as RegisterPack[];
 const pack = (id: string): RegisterPack => register.find((p) => p.id === id)!;
-// die Regel, wie sie der Auftrag beschreibt: überall `seat-start-any-repo`, im Fleet-Repo dazu `seat-start`
-const erwartet = (fleet: boolean): string[] => register.filter((p) => p.triggers.includes("seat-start-any-repo")
-  || (fleet && p.triggers.includes("seat-start"))).map((p) => p.id);
+// die Regel für Claude-Sitze: überall `seat-start-any-repo`, im Fleet-Repo dazu `seat-start`, nur Claude-Harnesses und Auto-Modus-Packs nur im Auto-Modus
+const erwartet = (fleet: boolean, autoModus = fleet): string[] => register.filter((p) => p.harnesses.includes("claude")
+  && (p.triggers.includes("seat-start-any-repo") || (fleet && p.triggers.includes("seat-start")))
+  && (autoModus || !AUTO_MODUS_PACKS.has(p.id))).map((p) => p.id);
 // ...für einen Sitz auf Claude Code, wie jeder unten: was SKILL_AUF_CLAUDE nennt, kommt als Skill, wo sein Start die Nachfolge-Zeile trägt — in
 // Fleets Repo; ein Sitz, den der Owner im fremden Repo von Hand öffnet, hat sie nicht und trägt den Pack wörtlich (Prüferin 3c, D1)
 const imStart = (fleet: boolean) => (id: string): boolean => id in SEAT_BOX && !(fleet && SKILL_AUF_CLAUDE.has(id));
@@ -545,6 +546,29 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     expect(skillsIn(hart14.addDirs).has(sanft)).toBe(false);
     expect(hart14.appended).not.toContain(textOf(sanft));
   }, LIFE_DEADLINE_MS * 4);
+
+  test("classifier-in-fleet kommt von selbst nur im Auto-Modus (nicht in bypassPermissions), gezaeunter-sitz nie auf Claude", async () => {
+    const f = fixture();
+    const other = join(TMP, "modus-repo");
+    mkdirSync(other);
+    sh(other, "init", "-q", "-b", "main");
+    writeFileSync(join(other, "README"), "modus\n");
+    sh(other, "add", "README");
+    sh(other, "commit", "-q", "-m", "start");
+    const [inAuto, inBypass, fleetBypass] = await life(f, [
+      post("/api/slots/10/open", { cwd: other, bibliothek: true, permissionMode: "auto" }),
+      post("/api/slots/11/open", { cwd: other, bibliothek: true, permissionMode: "bypassPermissions" }),
+      post("/api/slots/12/open", { cwd: FLEET_WT, permissionMode: "bypassPermissions" }),
+    ]);
+    expect([inAuto?.status, inBypass?.status, fleetBypass?.status]).toEqual([200, 200, 200]);
+    const sAuto = skillsIn((await startOf(10)).addDirs);
+    const sBypass = skillsIn((await startOf(11)).addDirs);
+    const sFleetBypass = skillsIn((await startOf(12)).addDirs);
+    expect(sAuto.has("classifier-in-fleet")).toBe(true);
+    expect(sBypass.has("classifier-in-fleet")).toBe(false);
+    expect(sFleetBypass.has("classifier-in-fleet")).toBe(false);
+    for (const s of [sAuto, sBypass, sFleetBypass]) expect(s.has("gezaeunter-sitz")).toBe(false);
+  }, LIFE_DEADLINE_MS * 3);
 });
 
 // ZEILE D (Owner): whoever reads a seat's Fassung sees per pack whether it is proven. The register's evidence and status fields carry

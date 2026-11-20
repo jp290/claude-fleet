@@ -319,7 +319,7 @@
     "reason": "Knows Fleet's extras: second computer, helpers, test instances.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "advanced-features.text", "path": "docs/packs/advanced-features.md", "anchor": "# Fleet's advanced features", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -406,9 +406,9 @@
       { "id": "gezaeunter-sitz.text", "path": "docs/packs/gezaeunter-sitz.md", "anchor": "# Working inside Fleet's fence", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
     "requiredCapabilities": ["tracked-source-read"],
-    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "harnesses": ["pi-zai", "pi-deepseek", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 2350,
+    "estimatedBytes": 2733,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -903,7 +903,7 @@
     "reason": "Sharpens its orders before it sends them to other sessions.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["orchestrator-start", "seat-start-any-repo"],
+    "triggers": ["orchestrator-start", "seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "sharpening-an-order.text", "path": "docs/packs/sharpening-an-order.md", "anchor": "# Sharpening an order", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "box" } }
@@ -1032,7 +1032,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 7321,
+    "estimatedBytes": 12116,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1064,7 +1064,7 @@
     "reason": "Makes a web app answer every press at once, and finds why it feels slow.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo", "visible-surface"],
+    "triggers": ["seat-choice", "visible-surface"],
     "hardness": "guidance",
     "sources": [
       { "id": "snappy-web-app.text", "path": "docs/packs/snappy-web-app.md", "anchor": "# Making a web app feel snappy", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -1205,7 +1205,7 @@
     "scope": "repo-contract",
     "audience": "agent",
     "triggers": [
-      "seat-start-any-repo"
+      "seat-choice"
     ],
     "hardness": "guidance",
     "sources": [
@@ -1251,7 +1251,7 @@
     "reason": "Makes pages, diagrams and pictures you understand at one look, also on a phone.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo", "visible-surface"],
+    "triggers": ["seat-choice", "visible-surface"],
     "hardness": "guidance",
     "sources": [
       { "id": "pages-and-diagrams.text", "path": "docs/packs/pages-and-diagrams.md", "anchor": "# Pages and diagrams", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -1259,7 +1259,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 7664,
+    "estimatedBytes": 7800,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

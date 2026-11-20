@@ -96,10 +96,11 @@ describe("ein pi-Sitz bekommt Zweck und gewählte Packs als Start-Datei", () => 
     const skills = (a: Answer | undefined) => ((a?.body.plan as { bausteine: Zeile[] } | undefined)?.bausteine ?? []).find((z) => z.id === "bibliothek-skills");
     expect([pi?.status, unfenced?.status, zai?.status]).toEqual([200, 200, 200]);
     const zaiPacks = [...(skills(zai)?.details?.packs ?? [])].sort();
-    expect(zaiPacks.length).toBeGreaterThan(0);
+    expect(zaiPacks).toContain("gezaeunter-sitz");
     expect(skills(zai)?.zustand).toBe("an");
+    const ungezaeunt = zaiPacks.filter((id) => id !== "gezaeunter-sitz");
     for (const antwort of [pi, unfenced]) {
-      expect([...(skills(antwort)?.details?.packs ?? [])].sort()).toEqual(zaiPacks);
+      expect([...(skills(antwort)?.details?.packs ?? [])].sort()).toEqual(ungezaeunt);
       expect(skills(antwort)?.zustand).toBe("an");
     }
   }, LIFE_DEADLINE_MS * 2);

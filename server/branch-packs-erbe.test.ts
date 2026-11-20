@@ -37,7 +37,7 @@ const als = (self: string, step: ReturnType<typeof post>) => ({ ...step, token: 
 
 // zwei Wahlen, die sich nicht überschneiden: P steht wörtlich im Start, Q kommt als Skill-Zeile
 const P = ["who-it-is-for", "building-an-agent"] as const;
-const Q = ["sharpen3", "advanced-features"] as const;
+const Q = ["sharpen3", "your-seat-in-fleet"] as const;
 
 describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
   test("Wahl P kommt mit, eine fremde Wahl Q nicht, und ohne Wahl bleibt es beim heutigen Start", async () => {

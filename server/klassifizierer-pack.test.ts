@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { planRepoContext, readContextManifest } from "../context-manifest";
 import type { ContextPackCapability, ContextPackTrigger } from "../context-packs";
 import { AUTO_MODE_BRIEF, startAspects } from "./session-start";
-import { seatContextFacts } from "./sitz-wissen";
+import { AUTO_MODUS_PACKS, bibliothekGewaehlt, seatContextFacts, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = join(import.meta.dir, "..");
 const ID = "classifier-in-fleet";
@@ -40,5 +40,33 @@ describe("der Pack zum Klassifizierer", () => {
     for (const role of ["lane", "main", "generic"] as const)
       expect(startAspects({ ...base, role } as Parameters<typeof startAspects>[0]).briefLine).toBe(AUTO_MODE_BRIEF);
     expect(startAspects({ ...base, role: "orchestrator" } as Parameters<typeof startAspects>[0]).briefLine).toBeNull();
+  });
+
+  test("auto-Modus-Filter: ohne Wahl nur im Auto-Modus, gewählt bleibt er wählbar", () => {
+    expect(AUTO_MODUS_PACKS.has(ID)).toBe(true);
+    const k: SeatKnowledge = { tree: "foreign", repoRoot: "/r", head: "h", packs: [
+      { id: "sharpen3", useWhen: "When sharpen.", sources: [], text: "# s" },
+      { id: ID, useWhen: "When blocked.", sources: [], text: "# c" },
+    ] };
+    expect(bibliothekGewaehlt(k, null, [], true, {}, [], true).packs.map((p) => p.id)).toEqual(["sharpen3", ID]);
+    expect(bibliothekGewaehlt(k, null, [], true, {}, [], false).packs.map((p) => p.id)).toEqual(["sharpen3"]);
+    expect(bibliothekGewaehlt(k, [ID], [], true, {}, [], false).packs.map((p) => p.id)).toEqual([ID]);
+  });
+
+  test("seat-start-any-repo trägt nur Allgemeines; die fünf Wahl-Packs behalten visible-surface / orchestrator-start", () => {
+    const entries = JSON.parse(manifestText) as { id: string; triggers: string[]; harnesses: string[]; estimatedBytes: number; sources: { path: string }[] }[];
+    const byId = (id: string) => entries.find((e) => e.id === id)!;
+    for (const id of ["snappy-web-app", "sharpening-an-order", "advanced-features", "a-browser-for-an-agent", "pages-and-diagrams"]) {
+      expect(byId(id).triggers).toContain("seat-choice");
+      expect(byId(id).triggers).not.toContain("seat-start-any-repo");
+    }
+    expect(byId("snappy-web-app").triggers).toContain("visible-surface");
+    expect(byId("pages-and-diagrams").triggers).toContain("visible-surface");
+    expect(byId("sharpening-an-order").triggers).toContain("orchestrator-start");
+    expect(byId("proaktiv-arbeiten").triggers).toContain("seat-start-any-repo");
+    expect(byId("sharpen3").triggers).toContain("seat-start-any-repo");
+    expect(byId("gezaeunter-sitz").harnesses).toEqual(["pi-zai", "pi-deepseek", "agy"]);
+    for (const id of [ID, "gezaeunter-sitz", "pages-and-diagrams"])
+      expect(byId(id).estimatedBytes).toBe(Buffer.byteLength(readFileSync(join(ROOT, byId(id).sources[0]!.path), "utf8")));
   });
 });

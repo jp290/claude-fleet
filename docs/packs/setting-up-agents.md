@@ -133,8 +133,9 @@ back against the task. Three things decide whether that work is excellent:
 
 ### The doors of leading
 
-The bodies of these doors, the base URL and the token header are in the pack `fleet-doors` (borrow it with
-`GET /api/self/context/fleet-doors` when your start does not carry it).
+The base URL, token header and five core doors are in `fleet-doors`; the doors for opening seats and branches are in
+`fleet-doors-seats`, and forming roles in `fleet-doors-forming-roles` (borrow any of them with
+`GET /api/self/context/<id>`).
 
 - **A checker that needs a seat of its own opens through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,

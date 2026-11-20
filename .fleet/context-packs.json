@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 16814,
+    "estimatedBytes": 16878,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -516,7 +516,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 16745,
+    "estimatedBytes": 16845,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -992,7 +992,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 21378,
+    "estimatedBytes": 21848,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1079,7 +1079,7 @@
   },
   {
     "id": "fleet-doors",
-    "useWhen": "When you work through Fleet with your self token: which door does what, and what opens it.",
+    "useWhen": "When you work through Fleet with your self token: the five core doors, 409s, and where the other door packs live.",
     "group": "in-fleet",
     "reason": "Works through Fleet's doors with its own token: which door does what.",
     "scope": "repo-contract",
@@ -1092,7 +1092,107 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 52252,
+    "estimatedBytes": 5952,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "fleet-doors-seats",
+    "useWhen": "When you open a seat or branch, run a test instance, answer a child's question or check your constellation's doors.",
+    "group": "leading",
+    "reason": "Knows the doors for opening seats and branches, subagents, test instances and its constellation.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-doors-seats.text", "path": "docs/packs/fleet-doors-seats.md", "anchor": "# Fleet's doors: opening and leading seats", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 15920,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "fleet-doors-forming-roles",
+    "useWhen": "When you form a role on Fleet's shelf, list roles a seat can open in or export a role as a setup file.",
+    "group": "shaping-agents",
+    "reason": "Knows the doors for forming, listing and exporting roles on Fleet's shelf.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-doors-forming-roles.text", "path": "docs/packs/fleet-doors-forming-roles.md", "anchor": "# Fleet's doors: forming roles", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 4343,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "fleet-doors-setups",
+    "useWhen": "When you save, copy, export or import an agent or a constellation through Fleet's self doors.",
+    "group": "shaping-agents",
+    "reason": "Knows the doors for saving, copying, exporting and importing agents and constellations.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-doors-setups.text", "path": "docs/packs/fleet-doors-setups.md", "anchor": "# Fleet's doors: saving and sharing setups", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 5337,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "fleet-doors-tools",
+    "useWhen": "When you write packs, gifts, pages, concepts, autos, watches, jobs, history or need Fleet's full rights model.",
+    "group": "in-fleet",
+    "reason": "Knows the doors for packs, pages, concepts, history, schedules, jobs and Fleet's rights model.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-doors-tools.text", "path": "docs/packs/fleet-doors-tools.md", "anchor": "# Fleet's doors: packs, pages, concepts, schedules and rights", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 15050,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "fleet-doors-own-roles",
+    "useWhen": "When you act as a lane, bound MAIN or the Orchestratorin: Programs, queue rows, reports, audits and edges.",
+    "group": "in-fleet",
+    "reason": "Knows the doors reserved for Fleet's own roles: lanes, bound MAINs and the Orchestratorin.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "fleet-doors-own-roles.text", "path": "docs/packs/fleet-doors-own-roles.md", "anchor": "# Fleet's doors: Fleet's own roles", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+    ],
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 6459,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1179,7 +1279,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 6813,
+    "estimatedBytes": 6888,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

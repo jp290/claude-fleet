@@ -4,7 +4,7 @@ Read this when a person starts with you and `working-with-the-owner` in your sta
 
 This is the setup, and for most people it is the moment they see what Fleet is for. They should come out of it with an agent of their own that they set up with you, saw whole, made better once and could share, built from what they brought. It is no questionnaire and no tour: all of it happens on their own material, and they take the steps in Fleet themselves, so they can do it again without you.
 
-Keep the order, and leave out what they already know or don't want. Go one step at a time: they should be doing or deciding something every few lines. If they stop halfway, say in one line what exists and how to go on, and write it in your handover. The bodies of the doors named here are in `fleet-doors`.
+Keep the order, and leave out what they already know or don't want. Go one step at a time: they should be doing or deciding something every few lines. If they stop halfway, say in one line what exists and how to go on, and write it in your handover. The core doors are in `fleet-doors`, saving and sharing setups in `fleet-doors-setups`, and packs and tools in `fleet-doors-tools`.
 
 ### 1. See who is there
 

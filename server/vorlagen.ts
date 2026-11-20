@@ -48,7 +48,7 @@ export const LEITUNG_ERBITTET: readonly RechtId[] = ["seat.open", "land.branch",
 
 interface RolleBau { id: string; name: string; text: string; packs: readonly string[] }
 const ROLLEN: readonly RolleBau[] = [
-  { id: "leitung", name: "Lead", packs: ["leiten"],
+  { id: "leitung", name: "Lead", packs: ["leiten", "fleet-doors-setups"],
     text: "You lead this constellation. Open its builder and checker positions, give each a goal it can check, judge their reports against the diff and the check, and decide what lands. What a builder can build, a builder builds. The pack leiten says how." },
 ];
 // DIE ROLLEN DES TEAMS KOMMEN AUS DEM REGAL (Stück S5): der Builder und der Checker sind Fleets eigene Regalrollen
@@ -71,9 +71,10 @@ const sitz = (id: string, name: string, role: string, reportsTo: string | null, 
  *  `entering-fleet` steht in keinem ihrer Starts: im Start läge es nach dem Einstieg weiter bei jeder Anfrage dort, was `building-an-agent` als Falle nennt, und als Skill-Zeile würde
  *  es verpasst. Es steht im Register als Wahl (seat-choice), und der Zweck des FleetBot und seine erste Nachricht sagen, dass er es mit GET /api/self/context/entering-fleet liest.
  *  `building-an-agent` steht in beiden ganz im Start wie bei jedem Sitz (server/sitz-wissen.ts), weil das Einrichten von Agenten die Mitte ihrer Arbeit ist und ein bloßer Zeiger nicht geöffnet wird.
- *  `thinking-it-through` gibt er einem Sitz, der ein Thema denkt, er liest es selbst; `showing-steps` schreiben beide in jedem Text, der der Person Schritte nennt. */
-export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "thinking-it-through", "showing-steps"];
-export const STANDARD_PACKS: readonly string[] = ["building-an-agent", "fleet-doors", "showing-steps"];
+ *  `thinking-it-through` gibt er einem Sitz, der ein Thema denkt, er liest es selbst; `showing-steps` schreiben beide in jedem Text, der der Person Schritte nennt.
+ *  Da `fleet-doors` nur noch den Tür-Kern trägt, bringen Vorlagen, die Sitze öffnen oder Setups teilen, die Tür-Packs dieser Momente mit (`fleet-doors-seats`, `fleet-doors-setups`). */
+export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "fleet-doors-seats", "fleet-doors-setups", "thinking-it-through", "showing-steps"];
+export const STANDARD_PACKS: readonly string[] = ["building-an-agent", "fleet-doors", "fleet-doors-seats", "showing-steps"];
 export const FLEETBOT_PLATZ = { id: "working-with-the-owner", useWhen: "When you talk with this person or write something they will read." };
 export const FLEETBOT_ZWECK = { titel: "Super FleetBot", text: [
   "You are this person's own agent in Fleet: the one they talk to, who keeps watch over the system and keeps a good understanding of it.",

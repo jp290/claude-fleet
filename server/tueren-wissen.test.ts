@@ -119,7 +119,7 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
     }
     const s12 = await startOf(12);
     expect(s12.appended).toContain(SEAT_START_HEAD);
-    expect([...skillsIn(s12.addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+    expect([...skillsIn(s12.addDirs).keys()].sort()).toEqual(["fleet-doors"]);
   }, LIFE_DEADLINE_MS * 2);
   // Prüferin 3c, D1: the probe that moved building-an-agent into the skills gave every condition the succession line; a start without it keeps the box
   test("ein einfacher Start mit der ganzen Bibliothek an hat keine Nachfolge-Zeile und trägt building-an-agent darum wörtlich", async () => {
@@ -145,28 +145,26 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
     expect([ohne?.status, gewaehlt?.status, liste?.status, aus?.status]).toEqual([200, 200, 200, 200]);
     const [s10, s11, s12, s13] = [await startOf(10), await startOf(11), await startOf(12), await startOf(13)];
 
-    // ohne Wahl: der Kopf nennt die Skill, der Text steht nicht im Start, die Skill-Datei trägt die useWhen-Zeile und den Pack
+    // ohne Wahl: der Kopf nennt den Tür-Kern als Skill, der Text steht nicht im Start, setting-up-agents kommt erst beim Öffnen eines Sitzes
     expect(s10.appended).toContain(SEAT_START_HEAD);
-    expect(s10.appended).toContain(`As skills: fleet-doors, setting-up-agents. ${SKILL_OEFFNEN}`);
-    for (const id of ["fleet-doors", "setting-up-agents"]) {
-      expect(s10.appended).not.toContain(textOf(id));
-      const datei = skillsIn(s10.addDirs).get(id)!;
-      expect(datei.startsWith(`---\nname: ${id}\ndescription: ${JSON.stringify(pack(id).useWhen)}\n---\n`)).toBe(true);
-      expect(datei.endsWith(textOf(id))).toBe(true);
-    }
-    expect([...skillsIn(s10.addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+    expect(s10.appended).toContain(`As skills: fleet-doors. ${SKILL_OEFFNEN}`);
+    expect(s10.appended).not.toContain(textOf("fleet-doors"));
+    const datei = skillsIn(s10.addDirs).get("fleet-doors")!;
+    expect(datei.startsWith(`---\nname: fleet-doors\ndescription: ${JSON.stringify(pack("fleet-doors").useWhen)}\n---\n`)).toBe(true);
+    expect(datei.endsWith(textOf("fleet-doors"))).toBe(true);
+    expect([...skillsIn(s10.addDirs).keys()].sort()).toEqual(["fleet-doors"]);
 
-    // gewählt: wörtlich im Start wie bisher, nicht zusätzlich als Skill; die andere Tür-Zeile kommt als Skill dazu
+    // gewählt: wörtlich im Start, nicht zusätzlich als Skill
     expect(s11.appended).toContain(textOf("fleet-doors"));
-    expect([...skillsIn(s11.addDirs).keys()]).toEqual(["setting-up-agents"]);
+    expect([...skillsIn(s11.addDirs).keys()]).toEqual([]);
     // eine Liste ohne ihn: der gewählte Pack im Start, `fleet-doors` als Skill-Zeile, der Text erst beim Aufruf
     expect(s12.appended).toContain(textOf("setting-up-agents"));
     expect(s12.appended).not.toContain(textOf("fleet-doors"));
     expect([...skillsIn(s12.addDirs).keys()]).toEqual(["fleet-doors"]);
-    // false: keine Bibliothek, aber beide Tür-Zeilen als Skill
+    // false: keine Bibliothek, aber die Tür-Zeile als Skill
     expect(s13.appended.includes(SEAT_START_HEAD)).toBe(true);
     expect(s13.appended).not.toContain(textOf("fleet-doors"));
-    expect([...skillsIn(s13.addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+    expect([...skillsIn(s13.addDirs).keys()].sort()).toEqual(["fleet-doors"]);
 
     // die Fassung des Sitzes zeigt die Zeile mit ihrer Quelle, und die Ausleihe liefert den Text
     const [fassung, leih] = await life(f, [get("/api/slots/10/fassung?anlass=laufend"), borrow(tokenOf(f, 10), "fleet-doors")]);
@@ -352,10 +350,10 @@ describe("ein Sitz mit seat.open öffnet ein Kind und gibt ihm genau ein Pack un
     expect(start.appended).toContain(textOf("setting-up-agents"));
     expect(start.appended).not.toContain(textOf("fleet-doors"));
     expect([...skillsIn(start.addDirs).keys()]).toEqual(["fleet-doors"]);
-    // `true` heißt an dieser Tür: die Voreinstellung, also die Tür-Zeilen
+    // `true` heißt an dieser Tür: die Voreinstellung, also die Tür-Zeile
     expect([voreinstellung?.status, voreinstellung?.body.error]).toEqual([200, undefined]);
     const vor = await startOf(Number(voreinstellung?.body.slot));
-    expect([...skillsIn(vor.addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+    expect([...skillsIn(vor.addDirs).keys()].sort()).toEqual(["fleet-doors"]);
   }, LIFE_DEADLINE_MS * 5);
   test("ein Kind in Fleets Baum trägt auf seiner Zeile den Modus der Rolle, nicht den seines Ordners: unter einer engeren Öffnerin startet es in ihrem, auch wenn der Ordner enger aussieht (Auftrag 8, B5)", async () => {
     const f = fixture();
@@ -414,9 +412,9 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     expect(zwei?.body.start).toEqual(["+ pack setting-up-agents · in the start", "+ pack system-concept · in the start", "+ pack fleet-doors · as a skill",
       "+ subagent fleet-researcher (role Researcher, built into Fleet; without Write and Edit, its Bash unfenced): + pack working-in-few-calls, + pack researching-for-a-seat",
       "+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code"]);
-    // die Zeilen sind die des Starts, den das Kind wirklich bekam — auch ohne Wahl und mit der Bibliothek aus (dann bleiben die Tür-Zeilen)
+    // die Zeilen sind die des Starts, den das Kind wirklich bekam — auch ohne Wahl und mit der Bibliothek aus (dann bleibt die Tür-Zeile)
     for (const a of [zwei, ohne, aus]) expect([...(a?.body.start as string[])].sort()).toEqual(await zeilenAus(Number(a?.body.slot)));
-    expect(aus?.body.start).toEqual(["+ pack fleet-doors · as a skill", "+ pack setting-up-agents · as a skill"]);
+    expect(aus?.body.start).toEqual(["+ pack fleet-doors · as a skill"]);
     // `plan` ist derselbe wie ohne Wahl: die Wahl der Bibliothek ist kein Gründungsplan, und es gibt keine zweite Liste daneben
     expect(zwei?.body.plan).toBe("none");
     expect(zwei?.body.plan).toEqual(ohne?.body.plan);

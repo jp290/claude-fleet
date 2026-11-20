@@ -364,14 +364,18 @@ export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null
   return { ...k, packs: da.filter((pack) => !weg.has(pack.id)) };
 }
 
-/** DIE TÜREN DES SELF-TOKENS FÜR JEDEN FREMDEN SITZ (F3, Owner 24.10.: „[Zitat entfernt]“): ein Sitz außerhalb von Fleets Repo hält `FLEET_SELF_TOKEN` und `FLEET_SELF_URL`, und ohne diese Zeile weiß er nicht, was sie
- *  öffnen und wie er andere Sitze aufsetzt und führt. Beide Packs kommen als SKILL (im Kontext nur ihre useWhen-Zeile, der Text erst beim Aufruf),
- *  damit ein schlanker Agent schlank bleibt. Die Zeile gehört dem Token, den der Sitz hält, nicht seiner Bibliothekswahl: sie kommt auch bei einer
- *  Liste ohne die Packs, bei `bibliothek: false` und bei einem Sitz aus einer Datei (`sitz`). Ausnahme (Owner 1.11.): das einfache Claude Code, das der Owner selbst
- *  öffnet (keine Öffnerin, keine Datei, kein Agent), bekommt sie nicht, bis er die Bibliothek anschaltet (server.ts#tuerenZeile). Gewählt (`bibliothek: [ids]` mit ihnen) stehen sie
- *  wörtlich im Start wie bisher und werden nicht doppelt. `register`: das Wissen, aus dem die Packs kommen (bei einem Sitz aus einer Datei das
- *  Register des Ordners, nicht das, was die Datei mitbrachte). Rein. */
-export const TUEREN_PACKS: readonly string[] = ["fleet-doors", "setting-up-agents"];
+/** DIE TÜREN DES SELF-TOKENS FÜR JEDEN FREMDEN SITZ: ein Sitz außerhalb von Fleets Repo hält `FLEET_SELF_TOKEN` und
+ *  `FLEET_SELF_URL` und bekommt darum den schmalen Tür-Kern (`fleet-doors`) als SKILL (im Kontext nur seine
+ *  useWhen-Zeile, der Text erst beim Aufruf). Die Zeile gehört dem Token, nicht der Bibliothekswahl: sie kommt auch
+ *  bei einer Liste ohne ihn, bei `bibliothek: false` und bei einem Sitz aus einer Datei (`sitz`). Ausnahme: das
+ *  einfache Claude Code, das der Owner selbst öffnet (keine Öffnerin, keine Datei, kein Agent), bekommt sie nicht,
+ *  bis er die Bibliothek anschaltet (server.ts#tuerenZeile). Gewählt (`bibliothek: [ids]`) steht der Pack wörtlich
+ *  im Start und wird nicht doppelt. `setting-up-agents` reitet hier nicht mit: ein Sitz wählt oder leiht es vor dem
+ *  Öffnen (`GET /api/self/context/setting-up-agents`); nur sein Moment (`## Leading the work`) kommt von selbst in der
+ *  Antwort nach dem ersten `POST /api/self/seats/open` je Belegung (nicht an `branches/open`). `register`: das Wissen,
+ *  aus dem die Packs kommen (bei einem Sitz aus einer Datei das Register des Ordners, nicht das, was die Datei
+ *  mitbrachte). Rein. */
+export const TUEREN_PACKS: readonly string[] = ["fleet-doors"];
 export function mitTuerenSkill(gewaehlt: SeatKnowledge, register: SeatKnowledge): SeatKnowledge {
   if (gewaehlt.tree !== "foreign") return gewaehlt;
   const dazu = TUEREN_PACKS.flatMap((id) => {

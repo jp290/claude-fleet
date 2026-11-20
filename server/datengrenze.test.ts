@@ -250,8 +250,9 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
       expect(args.indexOf("--skill")).toBeLessThan(args.indexOf("--tui-mode"));
       const ids = readdirSync(dir).sort();
       expect([slot, ids.length > 0]).toEqual([slot, true]);
-      // Skill-Packs der Bibliothek liegen da, der persönlich markierte (proaktiv-arbeiten, im Register ein Skill) fehlt
-      expect(ids).toEqual(expect.arrayContaining(["fleet-doors", "setting-up-agents", "your-seat-in-fleet"]));
+      // Skill-Packs der Bibliothek liegen da, der persönlich markierte (proaktiv-arbeiten) und setting-up-agents (kein Tür-Kern) fehlen
+      expect(ids).toEqual(expect.arrayContaining(["fleet-doors", "your-seat-in-fleet"]));
+      expect(ids).not.toContain("setting-up-agents");
       expect(ids).not.toContain("proaktiv-arbeiten");
       for (const id of ids) expect(readFileSync(join(dir, id, "SKILL.md"), "utf8")).toMatch(new RegExp(`^---\\nname: ${id}\\n`));
     }

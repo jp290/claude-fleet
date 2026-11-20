@@ -7761,8 +7761,13 @@ Ein Sitz mit Self-Token außerhalb von Fleets Repo startete ohne ein Wort darüb
   auch mit `bibliothek: false`. Der Zaun („FLEET'S FENCE …“) bleibt Auskunft der Fassung. **Codex** liest weder Start-Block noch Flag: dort steht die Zeile
   nicht (offen). Die Fassung führt die Zeile als `systemzusatz` mit ihrer Quelle; im eigenen Setup war dieser Abschnitt leer, **darum ändert sich der
   Start-Hash** eines solchen Sitzes, und die „Darf“-Spalte nannte die Zeile schon vorher, ohne dass der Start sie trug.
-- **`fleet-doors` und `setting-up-agents` als Skill-Zeile** (`server/sitz-wissen.ts#mitTuerenSkill`): im Kontext nur ihre `useWhen`-Zeile, der Text beim
-  Aufruf. Für jeden fremden Sitz mit Self-Token, auch mit einer Liste ohne sie, mit `bibliothek: false` und für einen Sitz aus einer Datei (`sitz`): die Zeile
-  gehört dem Token, nicht der Wahl der Bibliothek. Wer eines der beiden wählt, bekommt es wörtlich im Start (und nicht zusätzlich als Skill).
-  `setting-up-agents` und `system-concept` tragen `seat-choice` und sind in jedem Ordner wählbar und über `GET /api/self/context/<id>` ausleihbar; im
-  Fleet-Repo kommen sie wie bisher von selbst.
+- **`fleet-doors` als Skill-Zeile** (`server/sitz-wissen.ts#mitTuerenSkill`): im Kontext nur seine `useWhen`-Zeile,
+  der Text (der schmale Tür-Kern) erst beim Aufruf; die weiteren Tür-Packs (`fleet-doors-seats`,
+  `fleet-doors-forming-roles`, `fleet-doors-setups`, `fleet-doors-tools`, `fleet-doors-own-roles`) stehen auf Wahl und
+  Ausleihe. Für jeden fremden Sitz mit Self-Token, auch mit einer Liste ohne ihn, mit `bibliothek: false` und für
+  einen Sitz aus einer Datei (`sitz`): die Zeile gehört dem Token, nicht der Wahl der Bibliothek. Wer `fleet-doors`
+  wählt, bekommt es wörtlich im Start (und nicht zusätzlich als Skill). `setting-up-agents` kommt nicht mehr über
+  `mitTuerenSkill`, sondern auf Wahl oder Ausleihe vor dem Öffnen (`GET /api/self/context/setting-up-agents`); nur sein
+  Moment (`## Leading the work`) reist in der Antwort nach dem ersten `POST /api/self/seats/open` je Belegung mit (nicht
+  an `branches/open`); `setting-up-agents`
+  und `system-concept` tragen `seat-choice` und kommen im Fleet-Repo weiter von selbst.

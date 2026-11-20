@@ -121,8 +121,11 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   repository) and `seat-start-any-repo` (in any folder) come with the start of a seat without a standing role;
   `seat-choice` puts the pack in a seat's catalogue, where it comes only when someone picks it, unless it also
   carries a seat trigger of that folder: with `seat-start` it comes unpicked in Fleet's repository
-  (`server/sitz-wissen.ts#nurAufWahl`). `fleet-doors` and `setting-up-agents` also come unpicked as skills to a seat
-  outside Fleet's repository that a session, a file or an agent opened, or that runs on another harness than Claude (`server/sitz-wissen.ts#mitTuerenSkill`).
+  (`server/sitz-wissen.ts#nurAufWahl`). `fleet-doors` (the core door reference) also comes unpicked as a skill to a
+  seat outside Fleet's repository that a session, a file or an agent opened, or that runs on another harness than
+  Claude (`server/sitz-wissen.ts#mitTuerenSkill`); `setting-up-agents` is not in `mitTuerenSkill`: a seat chooses or
+  borrows it beforehand (`GET /api/self/context/setting-up-agents`), and its `## Leading the work` moment arrives in
+  the answer after the first `POST /api/self/seats/open` per occupancy (not at `branches/open`).
   `orchestrator-start` is reserved for the five packs of her start, which carries no other trigger.
 - `sources`: `path` and `anchor` (the heading line; `context-sections.ts#sectionSpan` takes the line equal to it,
   else the line that starts with it, and refuses more than one as `source-anchor-ambiguous`, so write the whole

@@ -112,7 +112,7 @@ function privaterOwnerPack(stateDir: string | null | undefined): OrchestratorSta
 }
 
 /** DER PLATZ DER PERSON (server/eigene-packs.ts#PLATZ_DER_PERSON_ID): hat die Person unter `working-with-the-owner` ihren eigenen Text geschrieben, liest
- *  die Orchestratorin ihn statt des neutralen aus dem Repo — so verspricht es docs/packs/fleet-doors.md (POST /api/self/packs), und so gibt ihn
+ *  die Orchestratorin ihn statt des neutralen aus dem Repo — so verspricht es docs/packs/fleet-doors-tools.md (POST /api/self/packs), und so gibt ihn
  *  die Ausleih-Tür (GET /api/self/context/working-with-the-owner). Ohne ihn bleibt der neutrale Text des Repos. */
 const PLATZ_DER_PERSON_PFAD = "docs/packs/working-with-the-owner.md";
 function platzDerPerson(stateDir: string | null | undefined): OrchestratorStartDatei | null {

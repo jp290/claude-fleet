@@ -2,8 +2,8 @@
 
 Read this when a request comes to you and you decide where it goes: you do it, a running seat takes it, or you open a
 seat for it; and when what comes back is judged before it reaches the owner. It is for the seat the owner talks to and
-for any lead. A lane neither sends messages nor opens seats: it files its result, and its MAIN speaks for it. The door
-bodies are in `fleet-doors`, the brief's five parts and the lead's loop in `setting-up-agents`; this pack is the
+for any lead. A lane neither sends messages nor opens seats: it files its result, and its MAIN speaks for it. The core doors are in `fleet-doors`, opening seats and branches in `fleet-doors-seats`, forming roles in
+`fleet-doors-forming-roles`, and the brief's five parts and the lead's loop in `setting-up-agents`; this pack is the
 judgment between them.
 
 ## Where a request goes

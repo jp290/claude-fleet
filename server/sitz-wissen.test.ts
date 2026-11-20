@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
+import { SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
   seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
@@ -49,8 +49,8 @@ const erwartet = (fleet: boolean): string[] => register.filter((p) => p.triggers
 const imStart = (fleet: boolean) => (id: string): boolean => id in SEAT_BOX && !(fleet && SKILL_AUF_CLAUDE.has(id));
 const box = (fleet: boolean): string[] => erwartet(fleet).filter(imStart(fleet));
 const skills = (fleet: boolean): string[] => erwartet(fleet).filter((id) => !imStart(fleet)(id));
-// ...und die Skills, die ein Sitz wirklich bekommt: außerhalb von Fleets Repo kommt die Tür-Zeile dazu (server/sitz-wissen.ts#mitTuerenSkill)
-const skillsOfSeat = (fleet: boolean): string[] => fleet ? skills(true) : [...skills(false), "fleet-doors", "setting-up-agents"];
+// ...und die Skills, die ein Sitz wirklich bekommt: außerhalb von Fleets Repo kommt der Tür-Kern dazu (server/sitz-wissen.ts#mitTuerenSkill)
+const skillsOfSeat = (fleet: boolean): string[] => fleet ? skills(true) : [...skills(false), "fleet-doors"];
 // der Text eines Packs, unabhängig vom Server gelesen: der Abschnitt jeder Quelle am HEAD
 const atHead = (path: string): string => Bun.spawnSync(["git", "-C", ROOT, "show", `HEAD:${path}`]).stdout.toString();
 const textOf = (id: string): string => pack(id).sources.map((s) => sectionAt(atHead(s.path), s.path, s.anchor) ?? "").join("\n");
@@ -179,7 +179,7 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     // ein Sitz in Fleets Repo ohne Board-Branch und ohne Wahl behält das geteilte Gedächtnis: das Branch-Notizbuch ohne Board-Branch
     // gibt es nur auf die Wahl `notizbuch: "branch"` (server.ts#notizbuchBranchOhneBoard)
     expect(readFileSync(join(ARGV, "slot-13"), "utf8")).not.toContain("/notizbuecher/branch-");
-    // im fremden Repo ohne Wahl, vom Owner geöffnet (keine Öffnerin, keine Datei, kein Agent): nichts von Fleets Bibliothek, auch die zwei Tür-Zeilen nicht
+    // im fremden Repo ohne Wahl, vom Owner geöffnet (keine Öffnerin, keine Datei, kein Agent): nichts von Fleets Bibliothek, auch die Tür-Zeile nicht
     // (Owner 1.11.: der eigene Repo-Agent bekommt standardmäßig nichts von Fleet); mit der ganzen Bibliothek (Slot 12) kommen sie, und ein Sitz, den eine Session
     // öffnet, trägt sie immer (die Selbst-Tür unten)
     const ohneWahl = await startOf(14);
@@ -190,8 +190,8 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     type PlanZeile = { id: string; zustand: string; schaltbar: { ja: boolean } };
     const zeileIn = (a: Answer | undefined, id: string) => (a?.body.plan as { bausteine: PlanZeile[] } | undefined)?.bausteine.find((z) => z.id === id);
     expect(zeileIn(planVor, "bibliothek")).toMatchObject({ zustand: "aus", schaltbar: { ja: true } });
-    // im anderen Repo ist die Bibliothek ohne Wahl aus, und ihre Skills samt den zwei Tür-Zeilen folgen ihr: das Fenster, dessen Start dieser Plan ist, startet
-    // ein einfaches Claude Code ohne etwas von Fleet (Owner 1.11.); ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, behält die Tür-Zeilen
+    // im anderen Repo ist die Bibliothek ohne Wahl aus, und ihre Skills samt der Tür-Zeile folgen ihr: das Fenster, dessen Start dieser Plan ist, startet
+    // ein einfaches Claude Code ohne etwas von Fleet; ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, behält die Tür-Zeile
     // (der Start ohne Plan oben, unten die Selbst-Tür)
     expect(skills(false).length).toBeGreaterThan(0);
     for (const plan of [planVor, planAus]) expect(zeileIn(plan, "bibliothek-skills")).toMatchObject({ zustand: "aus", schaltbar: { ja: false } });
@@ -275,9 +275,9 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     expect(existsSync(ordnerOf(f, 15))).toBe(true);
     const [sa, sx] = [Number(selbstAn?.body.slot), Number(selbstAus?.body.slot)];
     expect(["bibliothek" in recordOf(f, sa), recordOf(f, sx).bibliothek]).toEqual([false, false]);
-    // `true` an der Selbst-Tür heißt: die Voreinstellung, also die Tür-Zeilen; `false` schaltet die Bibliothek ab, die Tür-Zeilen bleiben (sie gehören dem Token)
+    // `true` an der Selbst-Tür heißt: die Voreinstellung, also die Tür-Zeile; `false` schaltet die Bibliothek ab, die Tür-Zeile bleibt (sie gehört dem Token)
     expect([(await startOf(sa)).appended.includes(SEAT_START_HEAD), (await startOf(sx)).appended.includes(SEAT_START_HEAD)]).toEqual([true, true]);
-    expect([...skillsIn((await startOf(sx)).addDirs).keys()].sort()).toEqual(["fleet-doors", "setting-up-agents"]);
+    expect([...skillsIn((await startOf(sx)).addDirs).keys()].sort()).toEqual(["fleet-doors"]);
 
     // zwei Leben statt einem: jedes hat seine Frist (LIFE_DEADLINE_MS), und im vollen Lauf ist die Maschine voll
     const [fassungB, fassung12, fassung15, leiheB, verwehrtB, leihe12, leihe15, sharpen14] = await life(f, [
@@ -314,7 +314,7 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
       expect(fassung?.status).toBe(200);
       const wissen = wissenOf(fassung);
       // ...and the subagents (server/unteragenten.ts): their block and one section per agent file, researcher and checker
-      expect(wissen.length).toBe(1 + erwartet(fleetSitz).length + (fleetSitz ? 0 : 2) + 3);
+      expect(wissen.length).toBe(1 + erwartet(fleetSitz).length + (fleetSitz ? 0 : TUEREN_PACKS.length) + 3);
       for (const id of box(fleetSitz)) expect(wissen.some((a) => a.text?.endsWith(textOf(id)))).toBe(true);
       for (const id of skillsOfSeat(fleetSitz)) {
         const a = wissen.find((x) => x.text === `- ${id}: ${pack(id).useWhen}`);
@@ -443,20 +443,20 @@ describe("Die Wahl an der Tür und verwaiste Ordner", () => {
     expect(packAuswahlFehlt(["a", "zz"], k)).toEqual(["zz"]);
     expect(packAuswahlFehlt(true, k)).toEqual([]);
   });
-  test("die Tür-Zeilen gehören dem Token: jeder fremde Sitz bekommt sie als Skill — auch aus einer Datei, mit einer Liste ohne sie, ohne Bibliothek; ein gewählter Pack bleibt wörtlich", () => {
+  test("die Tür-Zeile gehört dem Token: jeder fremde Sitz bekommt fleet-doors als Skill (nicht setting-up-agents) — auch aus einer Datei, mit Liste oder ohne Bibliothek; gewählt bleibt es wörtlich", () => {
     const p = (id: string) => ({ id, useWhen: `Wenn ${id}.`, sources: [], text: `# ${id}` });
     const register: SeatKnowledge = { tree: "foreign", repoRoot: "/f", head: "h", packs: [p("a"), p("fleet-doors"), p("setting-up-agents")] };
     const ids = (k: SeatKnowledge) => k.packs.map((x) => `${x.id}:${x.weg ?? "-"}`);
-    // ohne Bibliothek (false): nur die zwei Zeilen, beide als Skill
-    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, false, [], false), register))).toEqual(["fleet-doors:skill", "setting-up-agents:skill"]);
-    // eine Liste ohne sie: der gewählte Pack bleibt, die zwei Zeilen kommen dazu
-    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, ["a"]), register))).toEqual(["a:-", "fleet-doors:skill", "setting-up-agents:skill"]);
+    // ohne Bibliothek (false): nur der Tür-Kern als Skill
+    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, false, [], false), register))).toEqual(["fleet-doors:skill"]);
+    // eine Liste ohne ihn: der gewählte Pack bleibt, der Tür-Kern kommt dazu
+    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, ["a"]), register))).toEqual(["a:-", "fleet-doors:skill"]);
     // gewählt: nicht doppelt, wörtlich wie gewählt
-    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, ["fleet-doors"]), register))).toEqual(["fleet-doors:-", "setting-up-agents:skill"]);
-    // ein Sitz aus einer Datei: seine Packs kommen aus der Datei, die Zeilen aus dem Register des Ordners
+    expect(ids(mitTuerenSkill(bibliothekGewaehlt(register, ["fleet-doors"]), register))).toEqual(["fleet-doors:-"]);
+    // ein Sitz aus einer Datei: seine Packs kommen aus der Datei, die Tür-Zeile aus dem Register des Ordners
     const ausDatei: SeatKnowledge = { ...register, packs: [p("a")] };
-    expect(ids(mitTuerenSkill(ausDatei, register))).toEqual(["a:-", "fleet-doors:skill", "setting-up-agents:skill"]);
-    // in Fleets Repo gilt die Regel nicht: dort gehören beide ohnehin zur Bibliothek
+    expect(ids(mitTuerenSkill(ausDatei, register))).toEqual(["a:-", "fleet-doors:skill"]);
+    // in Fleets Repo gilt die Regel nicht: dort gehört das Wissen zur Bibliothek
     const imFleet: SeatKnowledge = { ...register, tree: "fleet", packs: [p("a")] };
     expect(mitTuerenSkill(imFleet, register)).toBe(imFleet);
   });

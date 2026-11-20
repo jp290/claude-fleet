@@ -1,6 +1,6 @@
-// DIE TÜREN DES SITZES UND DER PACK, DER SIE NENNT (Richtung Schritt 1, Owner-Ja 2026-10-26). Der Test liest die
-// /api/self-Türen aus server.ts — die wörtlichen Vergleiche und die Muster mit Parameter — und verlangt, dass jede
-// in docs/packs/fleet-doors.md steht. Eine neue Tür ohne ihren Satz im Pack macht diesen Test rot und nennt die Tür.
+// DIE TÜREN DES SITZES UND DIE PACKS, DIE SIE NENNEN. Der Test liest die /api/self-Türen aus server.ts — die
+// wörtlichen Vergleiche und die Muster mit Parameter — und verlangt, dass jede in den Tür-Packs (Kern + abgetrennte
+// Moment-Packs) genau einmal steht, ihr Recht mit verlangeRecht übereinstimmt und der Kern fleet-doors klein bleibt.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,17 @@ import { gegenVorgaengerin, type Fassung } from "../src/start-brief";
 
 const ROOT = join(import.meta.dir, "..");
 const SERVER = readFileSync(join(ROOT, "server.ts"), "utf8");
-const PACK = readFileSync(join(ROOT, "docs/packs/fleet-doors.md"), "utf8");
+const DOOR_PACK_IDS = [
+  "fleet-doors",
+  "fleet-doors-seats",
+  "fleet-doors-forming-roles",
+  "fleet-doors-setups",
+  "fleet-doors-tools",
+  "fleet-doors-own-roles",
+] as const;
+const DOOR_PACKS = DOOR_PACK_IDS.map((id) => ({ id, path: `docs/packs/${id}.md`, text: readFileSync(join(ROOT, `docs/packs/${id}.md`), "utf8") }));
+const PACK = DOOR_PACKS[0]!.text;
+const ALLE_PACKS = DOOR_PACKS.map((p) => p.text).join("\n\n");
 const REGISTER = JSON.parse(readFileSync(join(ROOT, ".fleet/context-packs.json"), "utf8")) as { id: string; triggers: string[];
   sources: { id?: string; path: string; anchor: string; sorte?: string; positions?: Record<string, string> }[]; estimatedBytes: number }[];
 
@@ -55,11 +65,31 @@ export function tuerenAusPack(text: string): Set<string> {
   return out;
 }
 
-describe("der Pack nennt jede Selbst-Tür aus server.ts", () => {
+describe("die Tür-Packs nennen jede Selbst-Tür aus server.ts, ohne Lücke und ohne Doppelzeile", () => {
   test("keine Tür fehlt — der Fehler nennt sie", () => {
-    const tueren = tuerenAusServer(SERVER), imPack = tuerenAusPack(PACK);
+    const tueren = tuerenAusServer(SERVER), imPack = tuerenAusPack(ALLE_PACKS);
     const fehlt = [...tueren].filter((tuer) => !imPack.has(tuer)).sort();
     expect(fehlt).toEqual([]);
+  });
+  test("jede Tabellenzeile einer Tür steht in genau einem Tür-Pack; der Kern bleibt klein und trägt keine Rollen-Türen", () => {
+    const gesehen = new Map<string, string>();
+    const doppelt: string[] = [];
+    for (const p of DOOR_PACKS) {
+      for (const z of p.text.split("\n").filter((l) => l.startsWith("| `"))) {
+        const zelle = z.split(/(?<!\\)\|/)[1] ?? "";
+        for (const m of zelle.matchAll(/`((?:GET|POST|PUT|DELETE|PATCH)\s+\/api\/self\/[^`]+)`/g)) {
+          const tuer = m[1]!.trim().replace(/<[^>]+>/g, "<id>");
+          const schon = gesehen.get(tuer);
+          if (schon && schon !== p.id) doppelt.push(`${tuer} (${schon} + ${p.id})`);
+          else gesehen.set(tuer, p.id);
+        }
+      }
+    }
+    expect(doppelt).toEqual([]);
+    expect(Buffer.byteLength(PACK)).toBeLessThanOrEqual(6000);
+    const kernPfade = new Set(packZeilen(PACK).flatMap((z) => z.pfade));
+    for (const rolleTuer of ["/api/self/tasks", "/api/self/programs", "/api/self/fleet-report", "/api/self/post-land-audits/adjudicate"])
+      expect(kernPfade.has(rolleTuer)).toBe(false);
   });
   test("die Zerlegung selbst hält die Fälle, für die sie da ist: wörtlich, Parameter, optional, Alternation", () => {
     expect(tuerenAusServer('if (url.pathname === "/api/self/branch" && req.method === "GET") {}'))
@@ -161,7 +191,7 @@ export function packZeilen(text: string): PackZeile[] {
 }
 
 describe("das Recht jeder Tür im Pack ist das, was server.ts verlangt", () => {
-  const aufrufe = rechtsAufrufe(SERVER).filter((a) => a.pfade.length), zeilen = packZeilen(PACK);
+  const aufrufe = rechtsAufrufe(SERVER).filter((a) => a.pfade.length), zeilen = packZeilen(ALLE_PACKS);
   const rechteDes = (pfad: string): Set<string> => new Set(zeilen.filter((z) => z.pfade.includes(pfad)).flatMap((z) => z.rechte));
   test("die Auslese findet die Aufrufe der Selbst-Türen (nicht null, jeder mit Pfad)", () => {
     expect(aufrufe.length).toBeGreaterThanOrEqual(17);
@@ -215,13 +245,15 @@ describe("der gewählte Tür-Pack steht im Startbrief als ein + Teil", () => {
   });
 });
 
-describe("der Tür-Pack ist im Register und an jedem Sitz wählbar", () => {
-  test("seat-choice, eine Quelle, die exakte Größe", () => {
-    const eintrag = REGISTER.find((e) => e.id === "fleet-doors");
-    expect(eintrag).toBeTruthy();
-    expect(eintrag!.triggers).toEqual(["seat-choice"]);
-    expect(eintrag!.sources).toEqual([{ id: "fleet-doors.text", path: "docs/packs/fleet-doors.md", anchor: "# Fleet's doors", sorte: "anleitung",
-      positions: { lane: "ausleihe", main: "ausleihe", orchestratorin: "ausleihe" } }]);
-    expect(eintrag!.estimatedBytes).toBe(Buffer.byteLength(PACK));
+describe("die Tür-Packs stehen im Register mit exakter Größe", () => {
+  test("fleet-doors und seine abgetrennten Packs: seat-choice, eine Quelle, die exakte Größe", () => {
+    for (const p of DOOR_PACKS) {
+      const eintrag = REGISTER.find((e) => e.id === p.id);
+      expect(eintrag).toBeTruthy();
+      expect(eintrag!.triggers).toEqual(["seat-choice"]);
+      expect(eintrag!.sources).toEqual([{ id: `${p.id}.text`, path: p.path, anchor: p.text.split("\n")[0]!, sorte: "anleitung",
+        positions: { lane: "ausleihe", main: "ausleihe", orchestratorin: "ausleihe" } }]);
+      expect(eintrag!.estimatedBytes).toBe(Buffer.byteLength(p.text));
+    }
   });
 });

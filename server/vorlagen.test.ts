@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { hashText, importiereSetup, liesShelf, pruefeSetupDatei, roleStein, type SetupDatei } from "./setup-datei";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import type { SeatKnowledge } from "./sitz-wissen";
-import { FLEETBOT_PACKS, FLEETBOT_PLATZ, LEAD_WITH_BUILDERS, LEITUNG_ERBITTET, SUPER_FLEETBOT, VORLAGEN, vorlageDatei } from "./vorlagen";
+import { FLEETBOT_PACKS, FLEETBOT_PLATZ, LEAD_WITH_BUILDERS, LEITUNG_ERBITTET, STANDARD_AGENT, STANDARD_PACKS, SUPER_FLEETBOT, VORLAGEN, vorlageDatei } from "./vorlagen";
 
 const pack = (id: string, text: string) => ({ id, useWhen: `When ${id}.`, sources: [{ path: `docs/packs/${id}.md`, anchor: `# ${id}` }], text, weg: "start" as const, zurWahl: true as const });
 const bibliothek = (ids: readonly string[]): SeatKnowledge => ({ tree: "fleet", repoRoot: "/fleet", head: "a".repeat(40),
   packs: ids.map((id) => pack(id, `# ${id}\n\nText of ${id}.\n`)) });
-const ALLE = ["leiten", "bauen", "clean-and-effective-code"];
+const ALLE = ["leiten", "fleet-doors-setups", "bauen", "clean-and-effective-code"];
 
 describe("vorlageDatei", () => {
   test("lead-with-builders: drei Sitze, zwei reports-to-Kanten zur Leitung; die Team-Rollen kommen aus dem Regal, mit Stufe und Modus, und die Datei besteht die Prüfung", () => {
@@ -23,7 +23,7 @@ describe("vorlageDatei", () => {
     expect(d.edges).toEqual([{ from: "builder", to: "lead", kind: "reports-to" }, { from: "checker", to: "lead", kind: "reports-to" }]);
     // die Leitung bleibt die eigene Rolle der Vorlage; Builder und Checker sind die Steine des Regals, wörtlich, mit ihren Packs
     expect(d.roles.map((r) => [r.id, r.packs.map((p) => [p.id, p.hash])])).toEqual([
-      ["leitung", [["leiten", hashText("# leiten\n\nText of leiten.\n")]]], ["builder", [["bauen", hashText("# bauen\n\nText of bauen.\n")]]],
+      ["leitung", [["leiten", hashText("# leiten\n\nText of leiten.\n")], ["fleet-doors-setups", hashText("# fleet-doors-setups\n\nText of fleet-doors-setups.\n")]]], ["builder", [["bauen", hashText("# bauen\n\nText of bauen.\n")]]],
       ["checker", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")]]]]);
     for (const rid of ["builder", "checker"]) {
       const stein = roleStein(rid, null);
@@ -56,13 +56,18 @@ describe("vorlageDatei", () => {
     expect(d.seats[0]!.start.role).toBeUndefined();
     expect(d.seats[0]!.start.purpose?.text.length).toBeGreaterThan(200);
     expect(d.seats[0]!.reads.map((r) => r.id)).toEqual([...FLEETBOT_PACKS, FLEETBOT_PLATZ.id]);
+    expect(FLEETBOT_PACKS).toContain("fleet-doors-seats");
+    expect(FLEETBOT_PACKS).toContain("fleet-doors-setups");
+    const std = vorlageDatei(STANDARD_AGENT, bibliothek([...STANDARD_PACKS, ...ALLE])) as SetupDatei;
+    expect(std.seats[0]!.reads.map((r) => r.id)).toEqual([...STANDARD_PACKS, FLEETBOT_PLATZ.id]);
+    expect(STANDARD_PACKS).toContain("fleet-doors-seats");
     const platz = d.packs.find((p) => p.id === FLEETBOT_PLATZ.id)!;
     expect([platz.text, platz.hash, platz.personal]).toEqual([null, null, true]);
     expect(d.packs.filter((p) => p.id !== FLEETBOT_PLATZ.id).every((p) => typeof p.text === "string" && p.hash !== null)).toBe(true);
     expect(vorlageDatei(SUPER_FLEETBOT, bibliothek(["fleet-doors"]))).toContain("needs the pack");
   });
   test("ein Pack, den die Bibliothek nicht hat, und eine unbekannte Vorlage sind ein Satz", () => {
-    expect(vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(["leiten", "clean-and-effective-code"]))).toContain("needs the pack „bauen“");
+    expect(vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(["leiten", "fleet-doors-setups", "clean-and-effective-code"]))).toContain("needs the pack „bauen“");
     expect(vorlageDatei("keine", bibliothek(ALLE))).toContain(`Fleet's templates: ${VORLAGEN.map((v) => v.id).join(", ")}`);
   });
   test("der Import legt die Team-Rollen aus dem Regal auf das Regal des Empfängers — mit Stufe und Modus, ohne Freigabe (keine Rechte), und die Sitze bleiben wie sie waren", async () => {

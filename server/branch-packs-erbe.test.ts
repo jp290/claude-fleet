@@ -75,9 +75,9 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
     expect(sQ).toContain(SEAT_START_HEAD);
     for (const id of Q) expect(sQ).toContain(id);
     for (const id of P) expect(sQ).not.toContain(id);
-    // ohne Wahl der Öffnerin: kein Pack im Start (dieses Repo ist ein eigenes Setup, die Bibliothek ist dort aus), nur die Tür-Zeilen als Skills
+    // ohne Wahl der Öffnerin: kein Pack im Start (dieses Repo ist ein eigenes Setup, die Bibliothek ist dort aus), nur die Tür-Zeile als Skill
     expect(sN).not.toContain("--- ");
-    expect(sN).toContain("As skills: fleet-doors, setting-up-agents.");
+    expect(sN).toContain("As skills: fleet-doors.");
   }, 90_000);
 
   test("die Packs, die die Öffnerin sich selbst gab, gehen mit — ihr Zweck und ein persönlicher Pack nicht", async () => {

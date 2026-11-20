@@ -642,7 +642,7 @@ describe("F4 · ein unveränderter Rundlauf behält seinen Hash", () => {
 });
 
 describe("S5 · die drei Regalrollen und ihre Felder", () => {
-  // DIE STARTTEXTE DER REGALROLLEN (Auftrag S5): der Bau nimmt sie unverändert, geändert werden sie nur auf Wort des Owners.
+  // Die Starttexte der drei Regalrollen: der Bau nimmt sie wörtlich, geändert werden sie nur auf Wort des Owners.
   const entwuerfe: Record<string, string> = {
     builder: `You build one goal to done: on your own branch, until its check is green.
 
@@ -651,7 +651,7 @@ If you have no goal yet, ask for it in one question. Before you change anything,
 If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
 
 Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.`,
-    checker: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing.
+    checker: `You check independently against the named outcome and its key aspects: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what changed, and after two fix rounds the lead decides and names what stays open.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.`,
     researcher: `You find out what is true and report it with where you found it. You change nothing.
@@ -669,7 +669,7 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
   });
   test("die Steine lesen ihre Packs aus Fleets eigenem Regal: fehlt ein Pack, fehlt der Stein", () => {
     expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual(["bauen"]);
-    expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code", "security-review-of-doors"]);
+    expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code"]);
     expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls", "researching-for-a-seat"]);
   });
   test("pruefeRolle liest Stufe und Modus, lehnt Unbekanntes und bypass ab, und alte Rollen ohne die Felder hashen weiter gleich", () => {

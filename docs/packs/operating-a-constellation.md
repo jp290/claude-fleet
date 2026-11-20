@@ -66,7 +66,7 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 | Request | Seat | What comes back |
 | --- | --- | --- |
 | a change that lands (code, a pack, a doc) | a builder on the branch the work belongs to (`POST /api/self/branches/open`; a new branch with `POST /api/self/branches` first; both only in the repository you sit in) | one final report: commits, the check, what was missing from its start |
-| "is this right?" about a change, a text or a plan | an independent checker, changing no file: a fresh subagent, a seat only for a reason in setting-up-agents (One agent or two) | per point holds or fails, with the input that shows each defect, in a file; it looks again after each fix |
+| "is this right?" about a change, a text or a plan | an independent checker, changing no file: a fresh subagent, a seat only for a reason in setting-up-agents (One agent or two) | per point against the outcome and its key aspects: holds or fails with the input that shows each defect, in a file; after a fix a short look at what changed, after two fix rounds the lead decides and names what stays open |
 | facts across many files, logs or transcripts | a researcher | findings with `file:line` and a closing line of what it did not verify |
 | a choice between options | a judge, with the facts in its brief | a verdict with its reasons |
 | a change to the system you all run on, or to its plan | the orchestrator, through the mailbox | it takes it into its plan, or says why not |
@@ -122,13 +122,15 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 
 ## What comes back
 
+- **Show something visible early.** Don't hold the work back until the last round before you or the owner can see it.
 - **A report is a claim until you have seen the line.** Before it reaches the owner, read the line or run the command
   behind each claim the result rests on, in one tool call.
-- **On a difficult or important task, the checker says "done", not the builder.** Which tasks those are is in
-  setting-up-agents (Leading the work); any other task carries on the builder's own probe, and you read its result.
-  Its first look is whole; give each fix back to it for a short look
-  at what the fix changed, and the loop ends when it finds nothing. When the same defect comes back, the brief was
-  the cause: rewrite it rather than add a look.
+- **On a difficult or important task, the checker says "done", not the builder — up to two fix rounds.** Which tasks
+  those are is in `setting-up-agents` (Leading the work); any other task carries on the builder's own probe, and you
+  read its result. Before the check, name the outcome and its key aspects, and have the checker judge against them.
+  Its first look is whole; after a fix, give it back for a short look at what the fix changed. After two fix rounds,
+  you decide yourself and name what stays open. When the same defect comes back, the brief was the cause: rewrite it
+  rather than add a look.
 - **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
 - **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end` for a seat you opened.
 - **Keep what was missing.** Each report ends with what was missing from its start. Put it into the next brief you

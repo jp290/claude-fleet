@@ -12,7 +12,7 @@ import { FLEETBOT_PACKS, FLEETBOT_PLATZ, LEAD_WITH_BUILDERS, LEITUNG_ERBITTET, S
 const pack = (id: string, text: string) => ({ id, useWhen: `When ${id}.`, sources: [{ path: `docs/packs/${id}.md`, anchor: `# ${id}` }], text, weg: "start" as const, zurWahl: true as const });
 const bibliothek = (ids: readonly string[]): SeatKnowledge => ({ tree: "fleet", repoRoot: "/fleet", head: "a".repeat(40),
   packs: ids.map((id) => pack(id, `# ${id}\n\nText of ${id}.\n`)) });
-const ALLE = ["leiten", "bauen", "clean-and-effective-code", "security-review-of-doors"];
+const ALLE = ["leiten", "bauen", "clean-and-effective-code"];
 
 describe("vorlageDatei", () => {
   test("lead-with-builders: drei Sitze, zwei reports-to-Kanten zur Leitung; die Team-Rollen kommen aus dem Regal, mit Stufe und Modus, und die Datei besteht die Prüfung", () => {
@@ -24,8 +24,7 @@ describe("vorlageDatei", () => {
     // die Leitung bleibt die eigene Rolle der Vorlage; Builder und Checker sind die Steine des Regals, wörtlich, mit ihren Packs
     expect(d.roles.map((r) => [r.id, r.packs.map((p) => [p.id, p.hash])])).toEqual([
       ["leitung", [["leiten", hashText("# leiten\n\nText of leiten.\n")]]], ["builder", [["bauen", hashText("# bauen\n\nText of bauen.\n")]]],
-      ["checker", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")],
-        ["security-review-of-doors", hashText("# security-review-of-doors\n\nText of security-review-of-doors.\n")]]]]);
+      ["checker", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")]]]]);
     for (const rid of ["builder", "checker"]) {
       const stein = roleStein(rid, null);
       const rolle = d.roles.find((r) => r.id === rid);

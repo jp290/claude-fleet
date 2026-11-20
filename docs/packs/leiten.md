@@ -60,11 +60,14 @@ to your recipient when you act. The start brief of the seat you open shows the s
 
 ## Judging a report
 
+- Show something visible early; don't hold the work back until the final round.
 - A report is a claim until you read the diff and the check's tail yourself. Accept, or return it with the reason
   and the one thing that would change your mind.
-- Building and judging stay apart: the builder doesn't judge its own work. For anything that matters, have it checked
-  independently (a fresh subagent with the claim to check; a seat on the builder's branch only for a reason in
-  setting-up-agents, One agent or two), and accept only on its finding.
+- Building and judging stay apart: the builder doesn't judge its own work. For a difficult or important task, name
+  the outcome and its key aspects before the check, have it checked independently against them (a fresh subagent with
+  the claim to check; a seat on the builder's branch only for a reason in `setting-up-agents`, One agent or two), and
+  accept only on its finding; otherwise the builder's own probe carries it. The checker's first look is whole; after a
+  fix it takes a short look at what changed. After two fix rounds you decide yourself and name what stays open.
 - Visible work is accepted only after someone clicked it through in a test instance (`testinstanz-abnahme`).
 - A red check is the builder's to fix. The same red twice means the cut was wrong: re-cut the goal instead of a
   third round.

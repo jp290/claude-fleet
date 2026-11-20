@@ -507,14 +507,16 @@ function packBlockAusFleet(root: string, path: string, teil?: string, register?:
     sources: [seed?.source ?? { path, anchor: `# ${basename(path, ".md")}` }], way: "start" };
 }
 
-// DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT (Stück S5): ein fremder Agent öffnet „den Checker“,
-// statt einen Zweck neu zu erfinden. Die drei Texte sind die Starttexte der Regalrollen; der Bau nimmt sie wörtlich, geändert
-// werden sie nur durch sein Wort. Jede Rolle trägt Stufe und Modus: wo die Tür keine nennt, startet der Träger so.
-// Ihre Rechte nennt jede (FALTE S5): der Builder das, was er zum Bauen und Berichten braucht — seinen eigenen Zweig
-// landen; das Übergaberecht trägt jedes Rollenbundel an den Türen (server/tuer-rechte.ts#bundelMitRolle). Checker
-// und Researcher lesen nur: ihr Zaun ist ihre Stufe, und die Türen geben ihnen nichts. Ihre Packs liest sie aus
-// Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der Orchestratorin). Dieselben Steine sind Fleets Subagenten
-// (server/unteragenten.ts): der Researcher trägt darum, wie man für einen Sitz recherchiert, der Checker, wie Fleets Türen angegriffen werden.
+// DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT: ein fremder Agent öffnet „den Checker“, statt einen Zweck neu
+// zu erfinden. Die drei Starttexte werden wörtlich übernommen und nur auf Wort des Owners geändert. Jede Rolle trägt
+// Stufe und Modus: wo die Tür keine nennt, startet der Träger so. Ihre Rechte nennt jede: der Builder das, was er zum
+// Bauen und Berichten braucht — seinen eigenen Zweig landen; das Übergaberecht trägt jedes Rollenbundel an den Türen
+// (server/tuer-rechte.ts#bundelMitRolle). Checker und Researcher lesen nur: ihr Zaun ist ihre Stufe, und die Türen
+// geben ihnen nichts. Ihre Packs lesen sie aus Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der
+// Orchestratorin). Dieselben Steine sind Fleets Subagenten (server/unteragenten.ts): der Researcher trägt, wie man
+// für einen Sitz recherchiert, der Checker nur allgemeines Prüfwissen (clean-and-effective-code); Fleets eigene
+// Tür-Prüfung (security-review-of-doors) bleibt im Register (seat-start im Fleet-Repo, sonst wähl- oder ausleihbar)
+// und reist nicht in fremde Repos mit.
 const REGAL_ROLLEN: readonly { id: string; name: string; stufe: RechteStufe; modus: PermissionModeWahl; packs: readonly string[]; rights: readonly RechtId[]; text: string }[] = [
   { id: "builder", name: "Builder", stufe: "bauen", modus: "auto", packs: ["bauen"], rights: ["land.branch"],
     text: `You build one goal to done: on your own branch, until its check is green.
@@ -524,8 +526,8 @@ If you have no goal yet, ask for it in one question. Before you change anything,
 If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
 
 Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.` },
-  { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code", "security-review-of-doors"], rights: [],
-    text: `You check independently: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing.
+  { id: "checker", name: "Checker", stufe: "lesen", modus: "auto", packs: ["clean-and-effective-code"], rights: [],
+    text: `You check independently against the named outcome and its key aspects: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what changed, and after two fix rounds the lead decides and names what stays open.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.` },
   { id: "researcher", name: "Researcher", stufe: "lesen", modus: "auto", packs: ["working-in-few-calls", "researching-for-a-seat"], rights: [],

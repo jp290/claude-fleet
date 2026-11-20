@@ -268,8 +268,9 @@ depends on your harness.
 
 - **Claude Code: a role subagent carries its role.** A subagent that is a role carries the role's start text and
   packs in its agent file, which Fleet writes into your start folder as `fleet-<role id>` (`fleet-researcher` with
-  `researching-for-a-seat`, `fleet-checker` with `security-review-of-doors`; choose the roles with `subagents` at
-  `seats/open`, `branches/open` and `einrichten`).
+  `working-in-few-calls` and `researching-for-a-seat`, `fleet-checker` with `clean-and-effective-code` — for Fleet's
+  own doors, give or borrow `security-review-of-doors`; choose the roles with `subagents` at `seats/open`,
+  `branches/open` and `einrichten`).
 - **Call it by the name your start lists:** a project agent with the role's bare name would win over Fleet's.
 - **A read-only role keeps Bash.** It loses Write and Edit, is told to change no file, and Fleet sets no fence for
   its Bash.

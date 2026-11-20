@@ -110,26 +110,26 @@ It never says how to do the work.
 
 ## Leading the work
 
-A lead sets up the seats a task needs, tells each what it needs, and holds what comes back against the task. Three
-things decide whether that work is excellent:
+A lead sets up the seats a task needs, tells each what it needs, shows something visible early, and holds what comes
+back against the task. Three things decide whether that work is excellent:
 
-- **A difficult or important task is never done on your own word.** When it was really difficult, or a miss would
-  cost a great deal (a Fleet door, the data boundary, anything public or not undoable, a text in many starts), a
-  checker you set up looks, independent (its own examples, an oracle written outside the tree it checks, never the
-  author's tests or conclusions), free to say "no defects found, and this is what I covered". Otherwise the
-  builder's own probe (its tests, a run) carries it, and you read the result. Where a check comes, its first look is
-  whole; after a fix it takes a short look at what the fix changed, not at everything again, and the loop ends when
-  it finds nothing, not when you do. How deep it looks, and on which model, follows what a miss would cost: a door or the data boundary
-  gets the strongest look, a text a lighter one. When the same defect comes back, the order was the cause: sharpen
-  the order rather than add a look.
-- **What must hold on every turn stands in the purpose you give, never in a skill.** A skill is opened only when its
-  one-line description names the moment, and a rule that holds on every turn has no such moment, so its skill stays
-  closed. A lead's purpose says it: you lead; a difficult or important task is done only after a checker looked; you
-  set up the checker yourself; it looks at each fix. Four sentences are enough.
-- **Sharpen the order before you give it.** Write it as the connecting piece (why, goal with its done-when, what
-  it needs to know, limit, back to), tight: a vague order costs a round. The owner wants agents to sharpen each other's orders. When the receiver already has
-  work behind it, it reads your order against its own conversation with the skill `sharpen3`; when to ask for that is
-  the pack `sharpening-an-order`.
+- **A difficult or important task is never done on your own word — and checking has an end.** When it was really
+  difficult, or a miss would cost a great deal (a Fleet door, the data boundary, anything public or not undoable, a
+  text in many starts), name the outcome and its key aspects first; an independent checker you set up judges against
+  them (own examples, own oracle outside the tree, never the author's tests or conclusions) and says "done", free to
+  say "no defects found, and this is what I covered". Otherwise the builder's probe carries it, and you read the result
+  (proof depth: borrow `no-longer-humans-gentle`). Depth and model follow what a miss costs: a door or the data
+  boundary gets the strongest look, a text a lighter one. The first look is whole; after a fix, a short look at what
+  changed, not everything again. After two fix rounds you decide yourself and name what stays open. When the same
+  defect comes back, sharpen the order rather than add a look.
+- **What must hold on every turn stands in the purpose you give, never in a skill.** A skill opens only when its
+  description names the moment, so a rule for every turn stays closed. A lead's purpose says it: you lead and show
+  something visible early; on a difficult or important task, a checker you set up yourself decides against the outcome
+  and its key aspects, with a short look after each fix and your own decision after two fix rounds. Four sentences
+  are enough.
+- **Sharpen the order before you give it.** Write it as the connecting piece (why, goal with done-when, what it needs
+  to know, limit, back to), tight: a vague order costs a round. Agents sharpen each other's orders; when the receiver
+  has work behind it, it reads the order against its conversation with `sharpen3` (when to ask: `sharpening-an-order`).
 
 ### The doors of leading
 
@@ -140,7 +140,9 @@ The bodies of these doors, the base URL and the token header are in the pack `fl
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
   `checker`, `researcher`), or one you formed with
   `POST /api/self/roles` (right `role.form`, which the owner grants per seat; without it give `purpose` and `rechte`
-  at the open).
+  at the open). The shelf `checker` carries general code-review rules (`clean-and-effective-code`), not Fleet's own
+  door rules; when checking Fleet's doors, give or borrow `security-review-of-doors` (`seat-start` in Fleet's repo, or
+  `GET /api/self/context/security-review-of-doors`).
 - **Give each writer a tree of its own.** In a git repo, a board branch per seat (`POST /api/self/branches`, then
   `POST /api/self/branches/open`) keeps two writers out of each other's files; the checker reads the builder's
   branch and changes no file.
@@ -156,14 +158,18 @@ The bodies of these doors, the base URL and the token header are in the pack `fl
 
 ### Two texts to start from
 
-A purpose for a lead, four sentences: "You lead this task. When it is difficult or important, you never call your
-own work done: an independent checker looks (a fresh subagent, as One agent or two says), you fix what it finds, and
-it takes a short look at each fix; otherwise your own probe carries it. You
-give every seat you open a sharpened order with a done-when. You end a seat when its work is done."
+A purpose for a lead, four sentences: "You lead this task, show something visible early, and give every seat you open
+a sharpened order with a done-when. When the task is difficult or important, you never call your own work done: you
+name the outcome and its key aspects and set up an independent checker yourself (a fresh subagent, as One agent or
+two says) to decide against them; otherwise your own probe carries it. After a fix the checker takes a short look at
+what changed, and after two fix rounds you decide yourself and name what stays open. You end a seat when its work is
+done."
 
-A start text for a checker's role, three sentences: "You check independently: your own examples, your own oracle,
-never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say
-that you found none and what you covered. Your first look is whole; after a fix you take a short look at what it changed, until you find nothing."
+A start text for a checker's role, three sentences: "You check independently against the named outcome and its key
+aspects: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete
+defects with the input that shows each, or say that you found none and what you covered. Your first look is whole;
+after a fix you take a short look at what changed, and after two fix rounds the lead decides and names what stays
+open."
 
 ## How seats start today
 

@@ -413,7 +413,7 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     // ...und mit der Bibliothek an Fleets researcher und checker als Subagenten, unter dem Namen, den ihr Agent-Werkzeug ruft
     expect(zwei?.body.start).toEqual(["+ pack setting-up-agents · in the start", "+ pack system-concept · in the start", "+ pack fleet-doors · as a skill",
       "+ subagent fleet-researcher (role Researcher, built into Fleet; without Write and Edit, its Bash unfenced): + pack working-in-few-calls, + pack researching-for-a-seat",
-      "+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code, + pack security-review-of-doors"]);
+      "+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code"]);
     // die Zeilen sind die des Starts, den das Kind wirklich bekam — auch ohne Wahl und mit der Bibliothek aus (dann bleiben die Tür-Zeilen)
     for (const a of [zwei, ohne, aus]) expect([...(a?.body.start as string[])].sort()).toEqual(await zeilenAus(Number(a?.body.slot)));
     expect(aus?.body.start).toEqual(["+ pack fleet-doors · as a skill", "+ pack setting-up-agents · as a skill"]);

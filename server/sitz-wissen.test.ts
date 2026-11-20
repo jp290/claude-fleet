@@ -504,14 +504,16 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     expect(wieder.appended).toContain(textOf(gewaehlt));
     expect(wieder.appended).not.toContain(textOf(weg));
   }, LIFE_DEADLINE_MS * 3);
-  // EIN PACK ZUR WAHL (Auslöser seat-choice, Feld statt): das Fenster bietet ihn als Stein an, ein Sitz mit der ganzen Bibliothek bekommt ihn nicht, und wer ihn
-  // wählt (das Fenster schickt die Standardpacks mit), bekommt ihn statt des genannten
-  test("die harte Fassung steht zur Wahl: ohne Wahl kommt die sanfte als Skill, gewählt kommt nur die harte, wörtlich im Start", async () => {
+  // EIN PACK ZUR WAHL (Auslöser seat-choice, Feld statt): im fremden Repo stehen beide Fassungen zur Wahl und keine kommt von selbst;
+  // im Fleet-Repo kommt die sanfte als Skill (seat-start), und wer die harte wählt, bekommt sie statt der sanften, wörtlich im Start
+  test("sanfte und harte Fassung: im fremden Repo nur auf Wahl, im Fleet-Repo kommt die sanfte als Skill und gewählt ersetzt die harte sie", async () => {
     const zurWahl = register.filter((p) => p.triggers.includes("seat-choice"));
     const hart = zurWahl.find((p) => (p as RegisterPack & { statt?: string }).statt);
     if (!hart) throw new Error("kein Pack mit statt im Register");
     const sanft = (hart as RegisterPack & { statt: string }).statt;
-    expect(skills(false)).toContain(sanft);
+    expect(erwartet(false)).not.toContain(sanft);
+    expect(skills(true)).toContain(sanft);
+    expect(pack(sanft).triggers).toEqual(["seat-start", "seat-choice"]);
     expect(erwartet(true)).not.toContain(hart.id);
     const f = fixture();
     const other = join(TMP, "wahl-repo");
@@ -520,23 +522,29 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     writeFileSync(join(other, "README"), "anderes Repo\n");
     sh(other, "add", "README");
     sh(other, "commit", "-q", "-m", "start");
-    const [plan, ohne, mit] = await life(f, [get(`/api/founding-plan?repo=${encodeURIComponent(other)}&role=nur-ordner&harness=claude`),
-      post("/api/slots/12/open", { cwd: other, bibliothek: true }), post("/api/slots/13/open", { cwd: other, bibliothek: [...erwartet(false), hart.id] })]);
+    const [plan, ohneFremd, imFleet, mitHart] = await life(f, [
+      get(`/api/founding-plan?repo=${encodeURIComponent(other)}&role=nur-ordner&harness=claude`),
+      post("/api/slots/12/open", { cwd: other, bibliothek: true }),
+      post("/api/slots/13/open", { cwd: FLEET_WT, bibliothek: true }),
+      post("/api/slots/14/open", { cwd: FLEET_WT, bibliothek: [...erwartet(true), hart.id] }),
+    ]);
     const details = (plan?.body.plan as { bausteine: { id: string; details?: { zurWahl?: unknown } }[] } | undefined)
       ?.bausteine.find((z) => z.id === "bibliothek")?.details;
     expect(details?.zurWahl).toEqual(zurWahl.map((p) => expect.objectContaining({ id: p.id,
       titel: p.sources[0]!.anchor.replace(/^#+\s*/, ""), useWhen: p.useWhen })));
     expect(details?.zurWahl).toContainEqual(expect.objectContaining({ id: hart.id, statt: sanft,
       stattTitel: pack(sanft).sources[0]!.anchor.replace(/^#+\s*/, "") }));
-    expect([ohne?.status, mit?.status]).toEqual([200, 200]);
-    // gewählt steht er wörtlich im Start, wie ein eigener Pack: der Start-Brief zeigt, was der Stein hinzufügt
-    const ohne12 = await startOf(12), mit13 = await startOf(13);
-    expect(skillsIn(ohne12.addDirs).has(sanft)).toBe(true);
-    expect(ohne12.appended).not.toContain(textOf(hart.id));
-    expect(mit13.appended).toContain(textOf(hart.id));
-    expect(skillsIn(mit13.addDirs).has(sanft)).toBe(false);
-    expect(mit13.appended).not.toContain(textOf(sanft));
-  }, LIFE_DEADLINE_MS * 3);
+    expect([ohneFremd?.status, imFleet?.status, mitHart?.status]).toEqual([200, 200, 200]);
+    const fremd12 = await startOf(12), fleet13 = await startOf(13), hart14 = await startOf(14);
+    expect(skillsIn(fremd12.addDirs).has(sanft)).toBe(false);
+    expect(fremd12.appended).not.toContain(textOf(sanft));
+    expect(fremd12.appended).not.toContain(textOf(hart.id));
+    expect(skillsIn(fleet13.addDirs).has(sanft)).toBe(true);
+    expect(fleet13.appended).not.toContain(textOf(hart.id));
+    expect(hart14.appended).toContain(textOf(hart.id));
+    expect(skillsIn(hart14.addDirs).has(sanft)).toBe(false);
+    expect(hart14.appended).not.toContain(textOf(sanft));
+  }, LIFE_DEADLINE_MS * 4);
 });
 
 // ZEILE D (Owner): whoever reads a seat's Fassung sees per pack whether it is proven. The register's evidence and status fields carry

@@ -1,6 +1,6 @@
 // ROLLEN ALS SUBAGENTEN (Plan 2 §2.2, T7): ein Subagent startet frisch und bekommt nur seinen Prompt; Fleets Start-Block des
 // Sitzes bekommt er nicht (code.claude.com/docs/en/sub-agents: „Subagents receive only this system prompt plus basic environment
-// details“). Die Packs, die für seine Arbeit geschrieben sind (wie man für einen Sitz recherchiert, wie man Fleets Türen angreift),
+// details“). Die Packs, die für seine Arbeit geschrieben sind (wie man für einen Sitz recherchiert, was sauberen Code ausmacht),
 // erreichten also den Sitz, nicht den Subagenten, der die Arbeit tut. Darum rendert Fleet eine Rolle als Claude-Code-Agent-Datei
 // in den Ordner der Belegung, den der Start mit `--add-dir` bekommt: Name = Rollen-Kennung, Beschreibung = wofür, Körper =
 // Starttext der Rolle und ihre Packs wörtlich („[Zitat entfernt]“, ebd.).

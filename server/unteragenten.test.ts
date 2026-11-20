@@ -31,7 +31,7 @@ describe("Fleets Rollen als Agent-Dateien (Weg A)", () => {
     expect(datei).toContain("You find out what is true and report it with where you found it.");
     expect(datei).toMatch(/\n--- pack researching-for-a-seat \(docs\/packs\/researching-for-a-seat\.md · [^)]+\) ---\n# Researching for a seat\n/);
     expect(datei).toContain("Label every outside source as primary");
-    expect(fleets("checker").packs).toEqual(["clean-and-effective-code", "security-review-of-doors"]);
+    expect(fleets("checker").packs).toEqual(["clean-and-effective-code"]);
     // der Builder baut: er behält seine Werkzeuge
     expect(agentDateiText(fleets("builder"))).not.toContain("disallowedTools");
     expect(fleets("builder").beschreibung).not.toContain("fence");
@@ -40,7 +40,7 @@ describe("Fleets Rollen als Agent-Dateien (Weg A)", () => {
   test("der Block im Start nennt jede Rolle unter dem Namen, den das Agent-Werkzeug ruft, mit ihren Packs, und dass ein Fork statt dessen trägt, was der Sitz trägt", () => {
     const block = unteragentenBlock([fleets("researcher"), fleets("checker")]);
     expect(block).toContain("+ subagent fleet-researcher (role Researcher, built into Fleet; without Write and Edit, its Bash unfenced): + pack working-in-few-calls, + pack researching-for-a-seat");
-    expect(block).toContain("+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code, + pack security-review-of-doors");
+    expect(block).toContain("+ subagent fleet-checker (role Checker, built into Fleet; without Write and Edit, its Bash unfenced): + pack clean-and-effective-code");
     expect(block.startsWith(UNTERAGENTEN_KOPF)).toBe(true);
     expect(UNTERAGENTEN_KOPF).toContain("a fork carries what you carry instead.");
     expect(unteragentenBlock([])).toBe("");

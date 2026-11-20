@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 16240,
+    "estimatedBytes": 16814,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -339,7 +339,7 @@
     "reason": "When it hands work to other agents, it asks them for proof.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo"],
+    "triggers": ["seat-start", "seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "no-longer-humans-gentle.text", "path": "docs/packs/no-longer-humans-gentle.md", "anchor": "# Don't forget: you're no longer working with humans (gentle)", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -516,7 +516,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 16241,
+    "estimatedBytes": 16745,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -563,7 +563,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 5753,
+    "estimatedBytes": 6114,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -871,7 +871,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 2865,
+    "estimatedBytes": 3168,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1092,7 +1092,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 52154,
+    "estimatedBytes": 52252,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

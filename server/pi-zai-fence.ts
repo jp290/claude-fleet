@@ -234,6 +234,10 @@ export function piZaiFenceProfile(i: PiZaiFenceInput): string | null {
     // node) stat ancestors, and an EPERM there kills them where an ENOENT is the normal answer. A
     // stat answers only for a name already known; enumerating one is a listing, and that is closed.
     + `(deny ${content} file-write* ${sub(h)} ${i.tmpRoots.map(sub).join(" ")})`
+    // ...and WRITES EVERYWHERE, not only there: outside home a user may own folders on the outer shell's PATH (Homebrew's
+    // /opt/homebrew/bin comes before /usr/bin), and a command the seat planted there would run in the next pane's outer shell
+    // with no fence at all. Only the openings below write again, and the devices (/dev/null, the pane's tty).
+    + `(deny file-write* (subpath "/"))(allow file-write* (subpath "/dev"))`
     // (B) OPENED again inside them — the census' standard need, nothing conditional.
     + `(allow ${content} file-write* ${sub(i.cwd)} ${sub(i.ownTmp)}`
     + ` ${sub(i.suiteLock)} ${sub(`${i.suiteLock}.q`)} ${sub(i.tmuxDir)})`

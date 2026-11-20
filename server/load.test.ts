@@ -13,7 +13,7 @@ import { contextWindowFor } from "../src/protocol";
 import { safetySystemNote } from "../src/safety-note";
 import { katalogAus, modelleVon } from "../src/k15-agent";
 import { MODEL_REGISTER, modelsForHarness, piSeatProvider } from "../model-register";
-import { piHomeLockCleanup } from "./pi-zai-fence";
+import { piHomeLockCleanup, piZaiTmpFor } from "./pi-zai-fence";
 
 const ROOT = join(import.meta.dir, "..");
 const SERVER = join(ROOT, "server.ts");
@@ -1440,6 +1440,47 @@ describe("zwischen zwei Aufträgen: der Kopf einer Postfach-Nachricht an einen S
     } finally {
       delete process.env.FLEET_CLAUDE_PROJECTS_DIR;
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// Befund F1 der Checker-Prüfung (agy am Mac, 20.11.): der pi-zai-Zaun am Mac schloss das Schreiben nur unter Home und den
+// Temp-Wurzeln. Ein Ordner, der der Person außerhalb davon gehört, blieb beschreibbar, etwa Homebrews /opt/homebrew/bin, das
+// auf dem PATH vor /usr/bin steht: ein Befehl, den der Sitz dort ablegt, liefe in der nächsten Pane ohne Zaun. Gelaufen, nicht
+// gelesen: das Profil der echten Startzeile hinter dem echten sandbox-exec.
+describe("pi-zai am Mac: der Zaun schreibt nur, wo der Sitz schreiben soll", () => {
+  const base = {
+    sessionId: null, resume: false, model: null, effort: null, container: "", containerContext: "",
+    browserMcp: false, context: null, permissions: null, fleetCheckout: false, remoteName: null, fenceBwrap: null as string | null,
+  };
+  test.skipIf(process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec"))(
+    "Arbeitsordner und Geräte ja; ein Ordner der Person außerhalb von Home und Temp nein, /opt/homebrew/bin nein", async () => {
+    const { PI_ZAI_HARNESS } = await load();
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "fleet-pizai-schreib-")));
+    // a folder the person owns outside home and the temp roots, as Homebrew's bin
+    const aussen = existsSync("/Users/Shared") ? realpathSync(mkdtempSync("/Users/Shared/fleet-pizai-aussen-")) : null;
+    const brew = existsSync("/opt/homebrew/bin") ? "/opt/homebrew/bin/fleet-pizai-probe-gepflanzt" : null;
+    try {
+      const profile = /FLEET_PZ_SB='([^']*)'/.exec(PI_ZAI_HARNESS.spawnCmd({ ...base, cwd }))?.[1];
+      expect(profile).toBeTruthy();
+      const own = piZaiTmpFor(realpathSync("/tmp"), cwd);
+      mkdirSync(`${own}/home`, { recursive: true });
+      mkdirSync(`${own}/tmp`, { recursive: true });
+      const p = (name: string, cmd: string): string => `if ${cmd} 2>/dev/null; then echo "${name} ok"; else echo "${name} refused"; fi`;
+      const probes = [p("selftest", "/usr/bin/true"), p("cwd", `echo x > '${cwd}/geschrieben'`), p("dev", "echo x > /dev/null"),
+        ...(aussen ? [p("aussen", `echo x > '${aussen}/gepflanzt'`)] : []), ...(brew ? [p("brew", `echo x > '${brew}'`)] : []),
+        // the pane's own temp home, which the line gives pi as HOME and TMPDIR
+        p("own", `echo x > '${own}/home/geschrieben' && echo x > '${own}/tmp/geschrieben'`)].join("; ");
+      const r = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", profile!, "-D", "FLEET_EGRESS_PORT=1", "/bin/sh", "-c", probes], { stdin: "ignore", timeout: 20_000 });
+      expect(r.stdout.toString().trim().split("\n")).toEqual(["selftest ok", "cwd ok", "dev ok",
+        ...(aussen ? ["aussen refused"] : []), ...(brew ? ["brew refused"] : []), "own ok"]);
+      if (aussen) expect(existsSync(join(aussen, "gepflanzt"))).toBe(false);
+      if (brew) expect(existsSync(brew)).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(piZaiTmpFor(realpathSync("/tmp"), cwd), { recursive: true, force: true });
+      if (aussen) rmSync(aussen, { recursive: true, force: true });
+      if (brew) rmSync(brew, { force: true });
     }
   });
 });

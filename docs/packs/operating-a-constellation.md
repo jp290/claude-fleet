@@ -32,8 +32,9 @@ Ask in this order and take the first that fits.
 - **Open only what your own door can open.** A child is never wider than you. Under a fence, a Claude seat opens
   Claude seats and the fenced pi seats (`pi-zai`, and `pi-deepseek` on Linux); any other seat opens only its own
   harness, and another one answers 409. Without a fence (Claude Code in `bypassPermissions`, Codex with
-  `danger-full-access` and approval `never`) a seat opens any harness, as the owner's door does; your rights still
-  cap the child's. What you cannot open, ask the owner for, or the seat that opened you.
+  `danger-full-access` and approval `never`) a seat opens any harness, as the owner's door does, except an unfenced pi
+  seat on the Mac (`pi`, `pi-unfenced`, `pi-zai-unfenced`): there only the person starts one; your rights still cap
+  the child's. What you cannot open, ask the owner for, or the seat that opened you.
 - **Keep your own context for the overview.** When you have read for a while without an answer to the owner, the work
   belongs in a seat.
 

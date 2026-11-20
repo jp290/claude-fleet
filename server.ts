@@ -18,7 +18,7 @@ import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, sh
 import { plannedShardSeconds } from "./server/plan-gewicht";
 import { handRunsIn } from "./server/handlaeufe";
 import { faellig, liesAbnahme, mitAbnahme, ohneAbnahme, schreibAbnahme, vonLebt, vonSitz } from "./server/abnahme-instanz";
-import { kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
+import { fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
 import { rechteDerTuer, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
 import { laufModus, letzterModusInDatei } from "./server/lauf-modus";
 import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergissFassung } from "./server/start-fassung";
@@ -22047,6 +22047,8 @@ async function releaseTaskForMain(s: Slot, id: string): Promise<Response> {
   const spawnH = harnessOf(taskSpawnOf(t).harness);
   const releasePaused = harnessPausedError(spawnH);
   if (releasePaused) return json({ error: releasePaused }, 409);
+  // a card's ROLLE may name an unfenced pi seat; on the Mac a seat's row never starts one
+  if (fremdUngezaeuntHier(spawnH.id)) return json({ error: `harness ${spawnH.id} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it, no unattended path (server/kind-weite.ts#fremdUngezaeuntHier)` }, 409);
   if (!harnessAutomatableFor(spawnH))
     return json({ error: `harness ${spawnH.id} is not automatable — no unattended path may drive it (FLEET_HARNESS_AUTOMATION off)` }, 409);
   // (8) THE CAP, counted per Program over the rows this door has released and the tick has not yet
@@ -22296,6 +22298,7 @@ async function releaseValidView(program: Program): Promise<ReleaseValidView> {
         : !target ? ["no dispatch repo is configured — a released row would have nowhere to run"]
           : repoCanon(target) !== repo ? [`targets ${basename(repoCanon(target))} — this program releases in ${basename(repo)}`] : []),
       ...(harnessPausedError(spawnH) ? [harnessPausedError(spawnH)!]
+        : fremdUngezaeuntHier(spawnH.id) ? [`harness ${spawnH.id} runs another provider's model without Fleet's fence, which on this Mac only the person's own door starts`]
         : harnessAutomatableFor(spawnH) ? [] : [`harness ${spawnH.id} is not automatable — no unattended path may drive it`]),
       ...(release.released ? [] : [release.why ?? "not released under card-valid"]),
     ];
@@ -24206,6 +24209,7 @@ async function dispatchTask(next: Task, free: Slot, ownerAct: boolean, clarify =
   if (spawnPaused) return { ok: false, error: spawnPaused };
   const spawnPermissions = permissionsOf(spawn.permissions === undefined ? null : { permissions: spawn.permissions }, spawnH);
   if (!spawnPermissions.ok) return { ok: false, error: spawnPermissions.error };
+  if (!ownerAct && fremdUngezaeuntHier(spawnH.id)) return { ok: false, error: `harness ${spawnH.id} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it, no unattended path (server/kind-weite.ts#fremdUngezaeuntHier)` };
   if (spawnH !== CLAUDE_HARNESS && !ownerAct && !(HARNESS_AUTOMATION && spawnH.automatable))
     return { ok: false, error: `harness ${spawnH.id} is not automatable — no unattended path may drive it (FLEET_HARNESS_AUTOMATION off)` };
   if (dispatchingTasks.has(next.id)) return { ok: false, error: "task is already being dispatched" };
@@ -27124,6 +27128,7 @@ async function startVariantGroup(row: Task, ownerAct: boolean): Promise<VariantG
   if (!ownerAct) {
     for (const r of rows) {
       const h = harnessOf(taskSpawnOf(r).harness);
+      if (fremdUngezaeuntHier(h.id)) return hold(`waiting: variant ${r.variantIndex}/${n} runs harness ${h.id}, which runs another provider's model without Fleet's fence, which on this Mac only the person's own door starts`);
       if (!harnessAutomatableFor(h))
         return hold(`waiting: variant ${r.variantIndex}/${n} runs harness ${h.id}, which is not automatable — no unattended path may drive it (${harnessAutomationWhy()})`);
     }
@@ -27836,6 +27841,7 @@ async function tickDispatch(): Promise<void> {
       const rowH = harnessOf(rowSpawn.harness);
       const rowPaused = harnessPausedError(rowH);
       if (rowPaused) { waiting(`waiting: ${rowPaused}`); continue; }
+      if (fremdUngezaeuntHier(rowH.id)) { waiting(`waiting: harness ${rowH.id} runs another provider's model without Fleet's fence, which on this Mac only the person's own door starts — hand dispatch only`); continue; }
       if (!harnessAutomatableFor(rowH)) {
         waiting(`waiting: harness ${rowH.id} is not automatable — no unattended path may drive it, hand dispatch only (${harnessAutomationWhy()})`);
         continue;

@@ -20,7 +20,8 @@ describe("eine Öffnerin unter dem Klassifizierer", () => {
   test("öffnet keinen anderen Harness, auch keinen unbekannten — außer den gezäunten pi-zai- und pi-deepseek-Sitzen", () => {
     for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced", "container", "gibtsnicht"]) {
       const r = kindNieWeiter(AUTO, { branch: "b", harness });
-      expect(r.ok ? "geöffnet" : r.error).toContain(`harness ${harness} is not yours (claude)`);
+      // am Mac sagt die Tür zuerst, dass ein ungezäunter pi dort nur an der Tür der Person startet
+      expect(r.ok ? "geöffnet" : r.error).toMatch(new RegExp(`harness ${harness} (is not yours \\(claude\\)|runs another provider's model without Fleet's fence)`));
     }
   });
   // Owner 2026-10-29: ein Claude-Sitz darf einen GEZÄUNTEN pi-zai-Sitz öffnen (bwrap, nur sein Worktree beschreibbar)
@@ -119,6 +120,22 @@ describe("eine Öffnerin ohne Schranke öffnet, was sie heute öffnet", () => {
   });
   test("Codex mit danger-full-access und never", () => {
     expect(kindNieWeiter(CODEX("danger-full-access", "never"), { branch: "b", harness: "claude" }).ok).toBe(true);
+  });
+  // Richtung, Grenzen: Modelle anderer Anbieter laufen nur auf dem Workhorse; am Mac startet einen ungezäunten pi nur die Person
+  test("am Mac öffnet auch eine Öffnerin ohne Schranke keinen ungezäunten pi-Sitz; auf Linux und gezäunt wie bisher", () => {
+    for (const o of [ORCH, CODEX("danger-full-access", "never")]) for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced"]) {
+      const r = spawnNieWeiter(o, { branch: "b", harness }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain(`harness ${harness} runs another provider's model without Fleet's fence`);
+      expect(spawnNieWeiter(o, { branch: "b", harness }, "linux").ok).toBe(true);
+    }
+    for (const harness of ["pi-zai", "pi-deepseek", "claude", "codex"]) expect(spawnNieWeiter(ORCH, { branch: "b", harness }, "darwin").ok).toBe(true);
+  });
+  test("ein pi-Sitz, den die Person am Mac öffnete, öffnet keinen zweiten, auch nicht ohne harness im Body", () => {
+    for (const harness of ["pi", "pi-unfenced"]) {
+      const o: Oeffnerin = { harness, modus: null, permissions: null, rechte: null };
+      for (const body of [{}, { harness }, { harness: "" }]) expect(spawnNieWeiter(o, body, "darwin").ok).toBe(false);
+      expect(spawnNieWeiter(o, {}, "linux")).toEqual({ ok: true, body: { harness } });
+    }
   });
 });
 

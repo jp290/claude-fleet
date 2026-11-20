@@ -1057,7 +1057,11 @@ curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H @<(printf x-fleet-self-
   `server/kind-weite.ts`). Was die Öffnerin hat, liest der Server an ihrem Slot ab, nie aus dem Body:
   - **Ohne Schranke** ist nur Claude Code in `bypassPermissions` (die Orchestratorin) oder Codex mit
     `danger-full-access` und `approval: never`. Eine solche Öffnerin öffnet wie die Owner-Tür, der Body bleibt
-    unverändert.
+    unverändert, mit einer Ausnahme: am Mac öffnet sie keinen ungezäunten pi-Sitz (`pi`, `pi-unfenced`,
+    `pi-zai-unfenced`), weil das Modell eines anderen Anbieters dort das ganze Home der Person läse (Richtung, Grenzen:
+    andere Anbieter nur auf dem Workhorse). Die Tür antwortet 409 und nennt `pi-zai` auf dem Workhorse; die Owner-Tür
+    startet ihn weiter. Dasselbe gilt für einen pi-Sitz, den die Person dort öffnete (er öffnet keinen zweiten), und für eine
+    Zeile, deren Karte (`ROLLE`) einen solchen Harness nennt: Ihre Freigabe und der Takt starten ihn am Mac nicht.
   - **Jede andere Öffnerin** öffnet nur ihren eigenen Harness. Fehlt `harness`, ist es ihrer. Ein anderer Harness
     gibt 409, auch ein engerer: Klassifizierer, Sandbox und Freigabe lassen sich nicht gegeneinander aufrechnen.
     Die eine Ausnahme (Owner 2026-10-29): eine Claude-Code-Öffnerin öffnet auch die gezäunten pi-Sitze

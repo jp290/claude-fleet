@@ -26,6 +26,13 @@ const SANDBOX = ["read-only", "workspace-write", "danger-full-access"] as const;
 const APPROVAL = ["on-request", "never"] as const;
 const ENGSTE: CodexPermissions = { sandbox: "read-only", approval: "on-request" };
 
+// the pi seats that run another provider's model with the person's full local access (model-register.ts); on the Mac no
+// seat and no unattended path starts one (server.ts asks it at the tick's row and variant gates, the start plan, the
+// MAIN's release and dispatchTask), only the person's own door
+const UNGEZAEUNT_FREMD: readonly string[] = ["pi", "pi-unfenced", "pi-zai-unfenced"];
+export const fremdUngezaeuntHier = (harness: unknown, platform: string = process.platform): boolean =>
+  platform === "darwin" && typeof harness === "string" && UNGEZAEUNT_FREMD.includes(harness.trim().toLowerCase());
+
 export function ohneSchranke(o: Oeffnerin): boolean {
   if (o.harness === "claude") return o.modus === "bypassPermissions";
   if (o.harness === "codex") return o.permissions?.sandbox === "danger-full-access" && o.permissions.approval === "never";
@@ -47,7 +54,14 @@ const nein = (was: string): { ok: false; error: string } =>
 // Harness und Codex-Schranken eines Bodys (harness, permissions), wie jede Self-Tür ihn bekommt, die einen Spawn wählt: fehlende
 // von der Öffnerin ergänzt, eine weitere abgelehnt. Die Aufgaben-Türen (POST /api/self/tasks, /api/self/tasks/:id/spawn) fragen
 // nur das: eine Lane trägt keine `rechte`.
-export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>): Antwort {
+export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
+  // On the Mac, a seat of another provider without Fleet's fence would read the person's whole home (direction, limits:
+  // other providers' models run only on the Workhorse). Only the person's own door starts one there; no opener does, with
+  // or without a fence, and a pi seat the person opened opens no second one (an absent harness is the opener's own).
+  const ziel = typeof body.harness === "string" && body.harness !== "" ? body.harness : o.harness;
+  // a fenced opener asking for another harness keeps its own refusal below ("is not yours")
+  if (fremdUngezaeuntHier(ziel, platform) && (ohneSchranke(o) || ziel === o.harness))
+    return { ok: false, error: `harness ${ziel} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it — open pi-zai on the Workhorse instead` };
   if (ohneSchranke(o)) return { ok: true, body };
   const gefragt = body.harness === undefined || body.harness === null || body.harness === "" ? o.harness : body.harness;
   if (gefragt !== o.harness) return nein(`harness ${String(gefragt)} is not yours (${o.harness})`);
@@ -70,6 +84,7 @@ export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>): Ant
 // (Owner 2026-10-26: ein Recht, das die Öffnerin nicht hat, gibt sie nicht weiter). Ein Branch-Kind ist eine
 // freie Session ohne Bindung, also generic — sein Rollenbundel bleibt sein eigenes.
 const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek"];
+
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,

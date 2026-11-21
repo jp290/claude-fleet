@@ -80,3 +80,13 @@ describe("harnessOffReason: der DeepSeek-Sitz folgt dem Rechner, nicht einem Sch
     expect(harnessOffReason("pi-unfenced", "", "", "linux")).toBeNull();
   });
 });
+
+// Owner 2026-11-20: Neon läuft am Mac ohne Zaun. agy ist darum auf beiden Rechnern an (am Mac als der eigene agy der Person,
+// den nur ihre Tür öffnet: server/kind-weite.ts), und der Schalter der Maschine schaltet ihn weiter ab.
+describe("harnessOffReason: agy ist auf dem Workhorse und am Mac an", () => {
+  test("ohne Schalter an, mit FLEET_HARNESSES_OFF aus", () => {
+    expect(harnessOffReason("agy", "", "", "linux")).toBeNull();
+    expect(harnessOffReason("agy", "", "", "darwin")).toBeNull();
+    expect(harnessOffReason("agy", "pi-zai,agy", "", "darwin")).toBe("switched off on this machine (FLEET_HARNESSES_OFF)");
+  });
+});

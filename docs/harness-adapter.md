@@ -1301,6 +1301,34 @@ Startflag, `context-packs.ts`).
 - Im Leerlauf sendet er alle 2 s `ESC [?2004h ESC [>4;2m`; reine Modus-Sequenzen zählen darum nicht als Arbeit
   (`titlebytes.ts`), sonst bliebe die Pane „busy“ und bekäme kein Postfach.
 
+### `agy` am Mac: der eigene agy der Person, ohne Zaun (2026-11-20)
+
+Der Owner hat entschieden, dass Neon am Mac ohne Zaun läuft. Am Mac ist `agy` darum derselbe Harness-Name mit eigener Zeile
+(`server/agy-mac.ts`, `server.ts#AGY_MAC_HARNESS`): agy 1.5.13 der Person mit ihrem eigenen Zustand (`~/.gemini`) und
+ihrer Anmeldung im Schlüsselbund. Fleet kopiert kein Token und schreibt nichts in diesen Zustand. Auf Linux bleibt alles
+oben Gesagte.
+
+*Wer ihn öffnet.* Nur die eigene Tür der Person, wie einen ungezäunten pi (`server/kind-weite.ts#fremdUngezaeuntHier`):
+kein Sitz, auch die Orchestratorin nicht, und kein unbeaufsichtigter Weg (keine Lanes, `automatable: false`). Post kommt
+trotzdem an, denn die Postfach-Zustellung fragt den Harness nicht (`POSTFACH_GATE`).
+
+*Was gemessen ist (20.11., eigener tmux-Socket):*
+- Fleets Start: `--add-dir <Ordner>` lässt agy die `GEMINI.md` darin als Regel lesen. agy schneidet jede Regeldatei bei
+  24 000 Bytes ab, Fleets Starts sind oft größer; die Zeile teilt den Start darum an Zeilengrenzen in Teile unter
+  22 000 Bytes, je Teil ein Ordner mit eigenem `--add-dir` (beide Hälften einer 47-KB-Datei kamen an). Die Ordner liegen
+  unter `~/.config/claude-fleet/agy-agent/start/<Hash des Starts>`. Ohne Start bekommt agy keinen Ordner.
+- Vertrauensfrage: `--settings '{"trustedWorkspaces":[<Ordner>]}'` überspringt sie für diese Sitzung; agy speichert das
+  nirgends, die `settings.json` der Person blieb gleich.
+- Fortsetzen: `--continue` nimmt das letzte Gespräch DIESES Arbeitsordners. Darum hat ein Ordner einen agy-Sitz
+  zugleich: die äußere Shell hält eine Sperre auf `agy-agent/locks/<slug>.lock` (perl `flock` auf fd 9, macOS hat kein
+  `flock`), ein zweiter Sitz im selben Ordner startet kein agy und sagt es. Öffnet die Person agy selbst im selben Ordner,
+  setzt ein Neustart des Sitzes ihr letztes Gespräch dort fort.
+- Chat-Eingabe: Einfügen mit Bracketed Paste und Enter wird beantwortet; die Fußzeile `? for shortcuts` ist dieselbe wie
+  auf Linux.
+- `AGY_CLI_HIDE_ACCOUNT_INFO=1` hält die Anmelde-E-Mail aus dem Kopf der Pane, die Board und Handy zeigen.
+- Freigaben: kein `--dangerously-skip-permissions`. agys eigener Auto-Modus bleibt wie im Terminal der Person
+  (gemessen: `curl` und ein `rm` außerhalb des Ordners liefen ohne Frage).
+
 ## Welches Modell läuft — die Rangfolge
 
 Drei Leser für „welches Modell läuft“, EINE Rangfolge, an EINEM Ort in Code benannt

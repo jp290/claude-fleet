@@ -113,6 +113,7 @@ import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from
 import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary } from "./slotstats";
 import { scanTitleOnly } from "./titlebytes";
 import { AGY_FD_CLOSE, agyZustandWorte } from "./server/agy-zustand";
+import { agyMacZeile } from "./server/agy-mac";
 import { buildTrace, type TraceInput, type TraceLiveLane, type TraceRefs } from "./trace-index";
 import { TimelineIndex, timelineStamp, type TimelineReceipt, type TimelineSource } from "./trace-timeline";
 import {
@@ -2205,6 +2206,38 @@ const AGY_HARNESS: Harness = {
   browserProfile: "not-applicable", // agy's own browser tooling is not Fleet's MCP layer
 };
 
+// Adapter #2f — the same agy ON THE MAC, WITHOUT FLEET'S FENCE (owner 2026-11-20: Neon runs on the Mac without a fence). Its
+// line is server/agy-mac.ts: the person's own agy with the person's own state and keychain login, Fleet's start through
+// --add-dir rule folders, the folder trusted for this session only. Same id "agy", so models, start, Fassung and board read
+// it as agy; what differs is policy: only the person's own door starts it (server/kind-weite.ts#fremdUngezaeuntHier), no
+// lane and no unattended work prompt drive it (automatable false), as for pi-unfenced. Mail still arrives: the Postfach
+// gate waives the harness question (POSTFACH_GATE).
+const AGY_START_ROOT = `${AGY_AGENT_DIR}/start`;
+const AGY_MAC_HARNESS: Harness = {
+  ...AGY_HARNESS,
+  spawnCmd: (o) => {
+    const real = realpathLoose(o.cwd);
+    if (!SPAWN_PATH_RE.test(real)) {
+      console.error("agy: working folder outside the spawn charset - agy not started");
+      return `${PATH_EXPORT}printf '%s\\n' '${AGY_CWD_REFUSED}'; exec ${SHELL}`;
+    }
+    return agyMacZeile({ model: o.model ?? AGY_DEFAULT_MODEL, resume: o.resume, realCwd: real, startDatei: o.startDatei ?? null,
+      startRoot: AGY_START_ROOT, lockFile: `${AGY_AGENT_DIR}/locks/${piSessionSlug(real)}.lock`, pathExport: PATH_EXPORT, shell: SHELL,
+      quote: shellSingleQuote });
+  },
+  worker: () => null,
+  comms: ["agy"],
+  automatable: false,
+  allowsLanes: false,
+  singleton: false,
+  note: "Google's agy (Antigravity CLI) on the Mac WITHOUT Fleet's fence: the person's own agy, own state and keychain login, "
+    + "models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); agy's own auto mode decides its "
+    + "permissions; Fleet's start reaches it as GEMINI.md rule folders (--add-dir, cut under agy's 24 KB rule cap); only the person's "
+    + "own door opens it, no lanes, no unattended work prompts (mail arrives); it compacts nothing for Fleet (no context share is read)",
+};
+/** agy on this machine: on the Mac the person's own, unfenced; everywhere else behind the bwrap fence */
+const AGY_HIER: Harness = process.platform === "darwin" ? AGY_MAC_HARNESS : AGY_HARNESS;
+
 // Adapter #3 — the formerly exceptional unfenced Pi. Since the 2026-08-12 full-access decision its
 // ACCESS is identical to normal `pi`; what the separate id still pins down is POLICY, not power:
 // MAIN-only (no lanes), no unattended work prompts, at most one active slot. The one
@@ -2849,7 +2882,7 @@ const CODEX_HARNESS: Harness = {
 // prose and must have a positive answer. Neither moves per slot, and neither should.
 const HARNESS_AUTOMATION = process.env.FLEET_HARNESS_AUTOMATION === "1";
 
-const HARNESSES: readonly Harness[] = [CLAUDE_HARNESS, PI_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, PI_ZAI_UNFENCED_HARNESS, PI_UNFENCED_HARNESS, CONTAINER_HARNESS, CODEX_HARNESS];
+const HARNESSES: readonly Harness[] = [CLAUDE_HARNESS, PI_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HIER, PI_ZAI_UNFENCED_HARNESS, PI_UNFENCED_HARNESS, CONTAINER_HARNESS, CODEX_HARNESS];
 // null/unknown → the default adapter. Unknown ids never reach persistence (the routes reject
 // them), so this fallback is for a hand-edited state file, and it fails toward the safe harness.
 // A FOREIGN HARNESS THAT READS FLEET'S START AS A FILE: the pi family (--append-system-prompt) and agy (GEMINI.md in its own
@@ -25049,10 +25082,13 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
     return { zusatz: textAbschnitt("systemzusatz", "server.ts#piStartDatei (--append-system-prompt)",
       "Fleet hängt seinen Start als Datei an den Systemprompt (--append-system-prompt): den Zweck, die Zeile seiner Server-Rechte und die "
         + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
-  // An agy seat has the same start as its rules file (server.ts#agyPrepare): GEMINI.md in its own state, read into every turn.
+  // An agy seat has the same start as its rules: GEMINI.md in its own state (server.ts#agyPrepare), on the Mac in --add-dir
+  // folders (server/agy-mac.ts); agy reads it into every turn.
   if (!listRole && harness !== null && harnessFamilie(harness) === "agy")
-    return { zusatz: textAbschnitt("systemzusatz", "server.ts#agyPrepare (GEMINI.md)",
-      "Fleet legt seinen Start als GEMINI.md in den eigenen agy-Zustand des Sitzes, den agy als Regeln in jeden Zug liest: den Zweck, die Zeile seiner Server-Rechte und die "
+    return { zusatz: textAbschnitt("systemzusatz", process.platform === "darwin" ? "server/agy-mac.ts (--add-dir, GEMINI.md)" : "server.ts#agyPrepare (GEMINI.md)",
+      (process.platform === "darwin"
+        ? "Fleet legt seinen Start in Teilen unter 24 KB als GEMINI.md in eigene Ordner, die agy mit --add-dir als Regeln in jeden Zug liest: den Zweck, die Zeile seiner Server-Rechte und die "
+        : "Fleet legt seinen Start als GEMINI.md in den eigenen agy-Zustand des Sitzes, den agy als Regeln in jeden Zug liest: den Zweck, die Zeile seiner Server-Rechte und die ")
         + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
   if (!listRole) return { zusatz: unknownAbschnitt("systemzusatz", "Fleet legt nur auf die Claude-Zeile eigene Teile; dieser Harness bekommt keine"), start: null, darf: [] };
   const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
@@ -62581,7 +62617,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { settleLostChecks, armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { settleLostChecks, armeEinrichtenJetzt, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, AGY_MAC_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

@@ -52,7 +52,7 @@ export async function agentMdDerTuer(body: Record<string, unknown> | null, harne
 export const PURPOSE_TITEL = "Purpose";
 // WHICH HARNESSES READ A PURPOSE: Claude Code in its system prompt, every pi adapter in the start block its
 // `--append-system-prompt` carries (server.ts#piStartDatei). A saved profile stays Claude Code's alone.
-// ...and agy in the GEMINI.md of its own state (server.ts#agyPrepare)
+// ...and agy as GEMINI.md rules (in its own state, server.ts#agyPrepare; on the Mac in --add-dir folders, server/agy-mac.ts)
 const purposeHarness = (harness: string): boolean => harness === "claude" || harness.startsWith("pi") || harness === "agy";
 function purposeDerTuer(v: unknown, profil: unknown, harness: string, zweckAutor?: string): { ok: true; agentMd: AgentMd } | { ok: false; error: string } {
   if (profil !== undefined && profil !== null) return { ok: false, error: "purpose and profil are two purposes — send one" };

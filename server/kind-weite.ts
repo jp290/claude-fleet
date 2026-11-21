@@ -26,10 +26,11 @@ const SANDBOX = ["read-only", "workspace-write", "danger-full-access"] as const;
 const APPROVAL = ["on-request", "never"] as const;
 const ENGSTE: CodexPermissions = { sandbox: "read-only", approval: "on-request" };
 
-// the pi seats that run another provider's model with the person's full local access (model-register.ts); on the Mac no
+// the seats that run another provider's model with the person's full local access (model-register.ts): the unfenced pi seats,
+// and Google's agy, which on the Mac is the person's own agy without a fence (server.ts#AGY_MAC_HARNESS); on the Mac no
 // seat and no unattended path starts one (server.ts asks it at the tick's row and variant gates, the start plan, the
 // MAIN's release and dispatchTask), only the person's own door
-const UNGEZAEUNT_FREMD: readonly string[] = ["pi", "pi-unfenced", "pi-zai-unfenced"];
+const UNGEZAEUNT_FREMD: readonly string[] = ["pi", "pi-unfenced", "pi-zai-unfenced", "agy"];
 export const fremdUngezaeuntHier = (harness: unknown, platform: string = process.platform): boolean =>
   platform === "darwin" && typeof harness === "string" && UNGEZAEUNT_FREMD.includes(harness.trim().toLowerCase());
 
@@ -86,13 +87,16 @@ export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>, plat
 // ...and Google's agy, behind the same bwrap fence (server.ts#AGY_HARNESS): agy does not start when the fence fails its self-test
 const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek", "agy"];
 
-export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>): Antwort {
+export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,
   // server.ts#PI_ZAI_FENCE_FAILED / #PI_DEEPSEEK_FENCE_FAILED). Weder pi-zai-unfenced, pi oder pi-unfenced noch ein anderer
   // Harness, und nur auf der Branch-Tür: die Aufgaben-Türen fragen spawnNieWeiter allein.
+  // agy is fenced only where bwrap fences it: on the Mac it is the person's own agy, which no seat opens
+  if (fremdUngezaeuntHier(body.harness, platform))
+    return { ok: false, error: `harness ${String(body.harness)} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it` };
   const gezaeunt = o.harness === "claude" && typeof body.harness === "string" && GEZAEUNTE_PI.includes(body.harness) ? body.harness : null;
-  const gefaltet = spawnNieWeiter(o, gezaeunt ? { ...body, harness: o.harness } : body);
+  const gefaltet = spawnNieWeiter(o, gezaeunt ? { ...body, harness: o.harness } : body, platform);
   const sp: Antwort = gefaltet.ok && gezaeunt ? { ok: true, body: { ...gefaltet.body, harness: gezaeunt } } : gefaltet;
   if (!sp.ok) return sp;
   const childBody = sp.body;

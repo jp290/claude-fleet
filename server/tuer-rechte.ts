@@ -118,6 +118,9 @@ export function wirksameMitRolle(rechte: Rechte | null | undefined, rollen: read
 // auf macOS, bwrap auf Linux); baut er sich nicht, startet kein pi (server.ts#PI_ZAI_FENCE_FAILED). Mängel 342: ihr Startbrief sagte, es gebe keinen.
 // je Harness der Zaun, den die Plattform wirklich baut (pi-deepseek nur bwrap: server.ts#PI_DEEPSEEK_HARNESS)
 const FLEET_LESEZAUN: ReadonlyMap<string, string> = new Map([["pi-zai", "sandbox-exec on macOS, bwrap on Linux"], ["pi-deepseek", "bwrap, on Linux only"], ["agy", "bwrap, on Linux only"]]);
+// agy's fence is bwrap, which the Mac does not have: there agy runs as the person's own, unfenced (server.ts#AGY_MAC_HARNESS)
+const lesezaunHier = (harness: string, platform: string = process.platform): boolean =>
+  FLEET_LESEZAUN.has(harness) && !(harness === "agy" && platform === "darwin");
 
 // Was GET /api/self und der Startbrief lesen: dieselbe Rechnung, getrennt nach Herkunft, damit ein Sitz sieht,
 // was seine Rolle gibt und was der Owner ihm zusätzlich zugesagt hat.
@@ -128,7 +131,7 @@ export function rechteAnsicht(rechte: Rechte | null | undefined, rollen: readonl
   // es nicht doppelt: granted bleibt, was über das Bundel der Rolle hinaus zugesagt wurde.
   const granted = rolle ? zusagen.filter((id) => !bundle.includes(id)) : zusagen;
   const effective = [...new Set([...bundle, ...zusagen])];
-  return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" && !FLEET_LESEZAUN.has(harness) };
+  return { role: rolle?.id ?? (rollen.join("+") || "generic"), bundle, granted, effective, noFence: harness !== "claude" && !lesezaunHier(harness) };
 }
 
 // DIE TÜR, MIT DER EIN SITZ OHNE STEHENDE ROLLE BERICHTET (Schritt 3, Leserprobe 08.11.; Orchestratorin 00000000, 00000000): sein gelieferter
@@ -169,7 +172,7 @@ export function rechteZeilen(rechte: Rechte | null | undefined, rollen: readonly
   // „darf“-Satz wie eine ohne Wahl, und der Startbrief fiele über `rj !== rn` auf keinen Rechte-Block (src/start-brief.ts:182f;
   // main rot am 28.10., „[Zitat entfernt]“). Der Satz ist der, den die Session selbst im Systemprompt liest.
   const schalter = rechte && harness === "claude" && !rechte.nurMarke ? [rechteSatz(rechte)] : [];
-  const fence = FLEET_LESEZAUN.has(harness)
+  const fence = lesezaunHier(harness)
     ? `FLEET'S READ FENCE: Fleet starts ${harness} behind its own read fence (${FLEET_LESEZAUN.get(harness)}), which closes the owner's home except your working folder and ${harness === "agy" ? "your own agy state" : "pi's own state"}; if the fence cannot be built, ${harness === "agy" ? "agy" : "pi"} does not start. Only the server rights above are checked at Fleet's doors.`
     : view.noFence
     ? `FLEET SETS NO HARNESS FENCE for this seat: ${harness} applies its own rules; only the server rights above are checked at Fleet's doors.`

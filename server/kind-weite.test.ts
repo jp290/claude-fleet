@@ -139,6 +139,28 @@ describe("eine Öffnerin ohne Schranke öffnet, was sie heute öffnet", () => {
   });
 });
 
+// Owner 2026-11-20: Neon läuft am Mac ohne Zaun. Dort ist agy der eigene agy der Person (server.ts#AGY_MAC_HARNESS), den nur
+// ihre eigene Tür öffnet, wie einen ungezäunten pi; auf Linux bleibt agy gezäunt und die Ausnahme für Claude-Öffnerinnen steht.
+describe("agy am Mac ist der eigene agy der Person", () => {
+  test("keine Öffnerin öffnet ihn am Mac: nicht die Orchestratorin, nicht eine Claude-Öffnerin über die Zaun-Ausnahme, nicht ein agy-Sitz", () => {
+    for (const o of [ORCH, AUTO, CODEX("danger-full-access", "never")]) {
+      const r = kindNieWeiter(o, { branch: "b", harness: "agy" }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("harness agy runs another provider's model without Fleet's fence");
+      expect(spawnNieWeiter(o, { branch: "b", harness: "agy" }, "darwin").ok).toBe(false);
+    }
+    const agy: Oeffnerin = { harness: "agy", modus: null, permissions: null, rechte: null };
+    for (const body of [{}, { harness: "agy" }]) {
+      expect(spawnNieWeiter(agy, body, "darwin").ok).toBe(false);
+      expect(kindNieWeiter(agy, body, "darwin").ok).toBe(false);
+    }
+  });
+  test("auf Linux öffnet eine Claude-Öffnerin den gezäunten agy wie bisher", () => {
+    const r = kindNieWeiter(AUTO, { branch: "b", harness: "agy" }, "linux");
+    expect(r.ok && r.body.harness).toBe("agy");
+    expect(kindNieWeiter(ORCH, { branch: "b", harness: "agy" }, "linux").ok).toBe(true);
+  });
+});
+
 describe("die Aufgaben-Türen fragen nur Harness und Codex-Schranken (eine Lane trägt keine Rechte)", () => {
   test("eine Claude-Öffnerin in auto: kein Codex, ihr Harness ergänzt, keine Rechte im Body", () => {
     expect(spawnNieWeiter(AUTO, { harness: "codex", permissions: OHNE_SANDBOX }).ok).toBe(false);

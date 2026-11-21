@@ -5,7 +5,7 @@
 // einem Nachlauf, und der Check bleibt rot wie heute.
 //
 // WAS NEU GEFAHREN WIRD: das Rot in der Gesellschaft, in der es rot war, nie allein.
-//   · local      die Unit-Tests genau wie im Lauf (beide Prozesse, dieselben Dateien in derselben Reihenfolge, $RUN/unit-tests.cmd),
+//   · local      die Unit-Tests genau wie im Lauf (dieselbe Queue, dieselben Dateien, $RUN/unit-tests.cmd),
 //                ohne pins, tsc und build. Rot in pins, tsc oder build ist kein Wackler.
 //   · s<k>, a<k>, gate, review  der ganze Job, sein Befehl aus $RUN/<job>.cmd
 // WARUM NICHT KLEINER (Prüfer Klein 6, 9.11.): ein Rot, das von seinen Nachbarn kommt — ein mock.module, process.env, globalThis oder

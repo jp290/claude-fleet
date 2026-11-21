@@ -962,33 +962,49 @@ describe("die Unit-Tests des Checks: fester Satz plus die von package.json „te
     expect(unitTestCommand(tree("bun test ./server", ALL)).cmd).toBe("bun test ./ci ./server");
   });
   // ein falsches `bun`, das seine Dateien mitschreibt und bei einer genannten Datei rot wird
-  const bigTree = (): { dir: string; files: string[]; run: (redFile?: string) => { rc: number; out: string; ran: string[] } } => {
+  const bigTree = (): { dir: string; files: string[]; run: (redFile?: string, before?: string, mkdirFail?: string) => { rc: number; out: string; ran: string[] } } => {
     const files = Array.from({ length: 24 }, (_, i) => `server/t${String(i).padStart(2, "0")}.test.ts`);
     const dir = tree("bun test ./server", [...files, "ci/z_test.ts", "ci/y.spec.ts"]);
     const bin = mkdtempSync(join(tmpdir(), "fake-bun-")); dirs.push(bin);
     writeFileSync(join(bin, "bun"), `#!/bin/sh\nshift\nfor f in "$@"; do echo "$f" >> "$RAN"; if [ "$f" = "$RED" ]; then echo "(fail) $f"; exit 1; fi; done\necho "ok $#"\n`);
     chmodSync(join(bin, "bun"), 0o755);
-    const run = (redFile = ""): { rc: number; out: string; ran: string[] } => {
+    // ein falsches mkdir, das genau den genannten Anspruch verweigert (wie an voller Platte), sonst das echte
+    writeFileSync(join(bin, "mkdir"), `#!/bin/sh\ncase "$1" in *"/unit-claims/$MKDIR_FAIL") [ -n "$MKDIR_FAIL" ] && { echo "mkdir: No space left on device" >&2; exit 1; };; esac\nexec /bin/mkdir "$@"\n`);
+    chmodSync(join(bin, "mkdir"), 0o755);
+    const run = (redFile = "", before = "", mkdirFail = ""): { rc: number; out: string; ran: string[] } => {
       const ranFile = join(bin, `ran-${redFile.length}-${Math.random()}`);
-      const r = Bun.spawnSync(["sh", "-c", unitTestCommand(dir).cmd], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: bin, RAN: ranFile, RED: redFile } });
-      return { rc: r.exitCode, out: r.stdout.toString(), ran: readFileSync(ranFile, "utf8").trim().split("\n") };
+      const r = Bun.spawnSync(["sh", "-c", before + unitTestCommand(dir).cmd], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: bin, RAN: ranFile, RED: redFile, MKDIR_FAIL: mkdirFail } });
+      return { rc: r.exitCode, out: r.stdout.toString(), ran: existsSync(ranFile) ? readFileSync(ranFile, "utf8").trim().split("\n") : [] };
     };
     return { dir, files, run };
   };
-  test("ein großer Baum läuft in zwei Prozessen: jede Datei genau einmal, auch die Muster, die bun sonst noch kennt", () => {
+  test("ein großer Baum läuft in vier Arbeitern aus einer Queue: jede Datei genau einmal, auch die Muster, die bun sonst noch kennt", () => {
     const { files, run } = bigTree();
     const r = run();
     expect(r.rc).toBe(0);
     expect([...r.ran].sort()).toEqual([...files.map((f) => `./${f}`), "./ci/y.spec.ts", "./ci/z_test.ts"].sort());
-    expect(r.out.match(/^ok \d+$/gm)).toEqual(["ok 13", "ok 13"]);
+    // je Datei ein eigener bun-Aufruf, verteilt auf vier Arbeiter: 26 Aufrufe von je einer Datei
+    expect([...r.out.matchAll(/^ok \d+$/gm)].map((m) => m[0])).toEqual(Array.from({ length: 26 }, () => "ok 1"));
   });
-  test("rot in einem der beiden Teile macht den Job rot, und seine fail-Zeile steht im Log", () => {
+  test("rot in einer Datei macht den Job rot, und ihre fail-Zeile steht im Log, ohne die übrigen abzuschneiden", () => {
     const { run } = bigTree();
     for (const red of ["./ci/y.spec.ts", "./ci/z_test.ts"]) {
       const r = run(red);
       expect(r.rc).not.toBe(0);
       expect(r.out).toContain(`(fail) ${red}`);
     }
+  });
+  test("ein rotes pins, tsc oder build vor den Tests macht den Job rot, auch wenn alle Tests grün sind", () => {
+    const { run } = bigTree();
+    const r = run("", "false && ");
+    expect(r.rc).not.toBe(0);
+    expect(r.ran).toEqual([]);
+  });
+  test("eine Datei, deren Anspruch nicht angelegt werden kann, wird nicht still übersprungen: der Job ist rot", () => {
+    const { run } = bigTree();
+    const r = run("", "", "5");
+    expect(r.rc).not.toBe(0);
+    expect(r.out).toContain("25 of 26 test files ran");
   });
   test("ein Pfad ohne Tests im Baum fällt weg, auch wenn er in package.json steht", () => {
     expect(unitTestCommand(tree("bun test ./server ./nowhere ./src", ["server/b.test.ts", "src/helper.ts"])).cmd).toBe("bun test ./server");

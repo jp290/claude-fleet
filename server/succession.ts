@@ -604,6 +604,19 @@ export function actDecision(f: ActFacts): ActDecision {
   if (!f.resting) return no("working");
   return { act: f.choice, reason: "due" };
 }
+// EIN BESCHÄFTIGT GEFUNDENER SITZ IST KEINE HANDLUNG: Fand Fleets eigene Tat den Sitz arbeitend (die Tür der Nachfolge antwortet „busy“,
+// /compact wartet, weil er wieder arbeitet oder im Hintergrund etwas läuft), hat Fleet nichts getan. Der Versuch bleibt nicht stehen, die
+// Pause von `retryMs` beginnt nicht, die Fakten zeigen keine Handlung, und ruht der Sitz wirklich, handelt der nächste Takt. Unter Last
+// hielt die Ruheprobe einen druckenden Sitz für ruhend, die Tür wies zu Recht ab, und der abgewiesene Versuch hielt ihn 15 Minuten fest.
+// Jeder andere Ausgang (getippt, neue Session, eine andere Abweisung, ein Fehler) bleibt die Handlung des Gesprächs.
+export interface ActRun { sessionId: string; at: number; act: "compact" | "succeed"; outcome: string }
+// `refusal`: null when the act happened, else the name of what refused it: the owner door's 409 reason (server.ts#handleOwnerSucceed,
+// „busy“ from ownerSucceedBusy) or the paste guard of /compact („[Zitat entfernt]“ = it works again, „[Zitat entfernt]“ = a background task runs)
+export interface ActResult { outcome: string; refusal: string | null }
+export const BUSY_REFUSALS: readonly string[] = ["busy", "background"];
+export function actAfter(run: ActRun, result: ActResult): ActRun | null {
+  return result.refusal !== null && BUSY_REFUSALS.includes(result.refusal) ? null : { ...run, outcome: result.outcome };
+}
 
 // DAS BUDGET DER HINWEISE je Gespräch: höchstens `max`, `cooldownMs` auseinander. Zwischen Basis und
 // Obergrenze kommt nur der erste; weitere nur, wenn die Handlung fällig ist. Ein neues Gespräch im Slot

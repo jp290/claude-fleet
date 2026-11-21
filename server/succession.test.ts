@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { actDecision, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, istTestinstanz, istUebergabeAngebot, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
+import { actAfter, actDecision, type ActRun, agoText, betweenOrdersLine, betweenOrdersText, CORRECTED_IN_A_PACK, DOOR_LINE, istTestinstanz, istUebergabeAngebot, lineStaysInField, restingHandoverLine, ZWISCHEN_AUFTRAEGEN_PCT, ZWISCHEN_AUFTRAEGEN_MIN_TOKENS, ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES,
   onHandoverBand, orchestratorContextLine, ownSetting, REARM_SPENT, rearmStepOf, settingForSuccessor, successionBriefText, successorSentence, successorSpawnOf,
   thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput, SUCCESSION_TAKEOVER, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, type ActFacts, type HandoverFacts, type LaneNow, type SucceedPreviewFacts,
   type ThresholdChoice, type WarmFacts } from "./succession";
@@ -681,6 +681,29 @@ describe("die Handlung", () => {
     expect(actDecision({ ...base, step: "hint" }).reason).toBe("not-due");
     expect(actDecision({ ...base, actedAt: base.now - 60_000 }).reason).toBe("acted");
     expect(actDecision({ ...base, actedAt: base.now - 15 * 60_000 }).act).toBe("succeed");
+  });
+  // ein roter Test heißt ein Fehler: unter Last hielt die Ruheprobe einen druckenden Sitz für ruhend, die Tür wies „busy“ ab, und dieser
+  // Versuch hielt ihn 15 Minuten fest. Dieselbe Uhr (base.now) für alle Fragen: die Regel hängt an keiner Zeit
+  test("ein Versuch, der den Sitz beschäftigt fand, ist keine Handlung: solange er arbeitet keine, sobald er ruht die Nachfolge, ohne die Pause", () => {
+    const run: ActRun = { sessionId: "s-1", at: base.now, act: "succeed", outcome: "läuft" };
+    const busy = actAfter(run, { outcome: "abgewiesen: busy", refusal: "busy" });
+    expect(busy).toBeNull();
+    const actedAt = busy?.at ?? null;
+    expect(actDecision({ ...base, actedAt, resting: false })).toEqual({ act: null, reason: "working" });
+    expect(actDecision({ ...base, actedAt, resting: true })).toEqual({ act: "succeed", reason: "due" });
+    // /compact, das wartet, weil der Sitz wieder arbeitet oder im Hintergrund etwas läuft, ebenso
+    expect(actAfter({ ...run, act: "compact" }, { outcome: "nicht getippt: the session works again — /compact waits", refusal: "busy" })).toBeNull();
+    expect(actAfter({ ...run, act: "compact" }, { outcome: "nicht getippt: a background task …", refusal: "background" })).toBeNull();
+  });
+  test("jeder andere Ausgang bleibt die Handlung des Gesprächs und hält die Pause", () => {
+    const run: ActRun = { sessionId: "s-1", at: base.now, act: "succeed", outcome: "läuft" };
+    for (const [outcome, refusal] of [["neue Session", null], ["getippt (accepted)", null], ["abgewiesen: setting-changed", "setting-changed"],
+      ["abgewiesen: in-flight", "in-flight"], ["abgewiesen: slot-changing", "slot-changing"], ["abgewiesen: 400", "400"],
+      ["nicht getippt: the session changed before /compact", "cancelled"]] as const) {
+      const kept = actAfter(run, { outcome, refusal });
+      expect(kept).toEqual({ ...run, outcome });
+      expect(actDecision({ ...base, actedAt: kept?.at ?? null, resting: true })).toEqual({ act: null, reason: "acted" });
+    }
   });
 });
 

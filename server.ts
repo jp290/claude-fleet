@@ -297,7 +297,7 @@ import { endLandedBranches, endParkedInstances, heldBy, type BranchEnd, type End
 import { landedIn, tickRounds, type RoundDeps } from "./server/runde";
 import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-blick";
 import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
-import { actDecision, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
+import { actAfter, actDecision, type ActResult, type ActRun, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
   betweenOrdersLine, istTestinstanz, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
@@ -32253,9 +32253,16 @@ async function ladePostfachVersuche(): Promise<void> {
 const MIGRATE_MAX_NUDGES = MAX_NUDGES;
 const hintLedger = new HintLedger(MIGRATE_MAX_NUDGES, MIGRATE_COOLDOWN_MS);
 // WHAT FLEET DID AT THE THRESHOLD of one conversation (K9 S3b): the act, when, and what came of it —
-// process-local like the hint budget; one act per conversation per MIGRATE_COOLDOWN_MS
-interface ThresholdActRun { sessionId: string; at: number; act: "compact" | "succeed"; outcome: string }
+// process-local like the hint budget; one act per conversation per MIGRATE_COOLDOWN_MS. A try that found the seat working is none
+// (server/succession.ts#actAfter): settleThresholdAct takes it out again, and the next tick acts once the seat really rests
+type ThresholdActRun = ActRun;
 const thresholdActs = new Map<number, ThresholdActRun>();
+const settleThresholdAct = (s: Slot, run: ThresholdActRun, result: ActResult, detail: string): void => {
+  audit("threshold_act", s.id, `${detail}: ${result.outcome}`);
+  if (thresholdActs.get(s.id) !== run) return;
+  const kept = actAfter(run, result);
+  if (kept) thresholdActs.set(s.id, kept); else thresholdActs.delete(s.id);
+};
 const thresholdActOf = (s: Slot): ThresholdActRun | null => {
   const run = thresholdActs.get(s.id);
   return run && run.sessionId === s.sessionId ? run : null;
@@ -33223,14 +33230,14 @@ async function tickMigrate(): Promise<void> {
       // the cheap questions first, rest assumed: most seats stop here without a rest probe
       const facts = ruheFacts(s, sessionId, fillPct, usedTokens, threshold, true);
       if (!ruheNachfolge(facts).act) continue;
-      if (!(await ruhtZwischenAuftraegen(s)) || !(await ohneHintergrund(s)) || s.sessionId !== sessionId) continue;
+      if (!(await ruhtZwischenAuftraegen(s)) || await ungeleseneAusgabe(s) || !(await ohneHintergrund(s)) || s.sessionId !== sessionId) continue;
       const decision = ruheNachfolge(ruheFacts(s, sessionId, fillPct, usedTokens, threshold, true));
       if (!decision.act) continue;
       const run: ThresholdActRun = { sessionId, at: Date.now(), act: "succeed", outcome: "läuft" };
       thresholdActs.set(s.id, run);
       const detail = `succeed at rest session=${sessionId} fill=${fillPct}% rest=${RUHE_NACHFOLGE_SEC}s cache=${facts.cache.state}`;
       void succeedAtRest(s, sessionId)
-        .then((outcome) => { run.outcome = outcome; audit("threshold_act", s.id, `${detail}: ${outcome}`); })
+        .then((result) => settleThresholdAct(s, run, result, detail))
         .catch((e: unknown) => {
           run.outcome = `Fehler: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
           logError("restAct", e);
@@ -33238,7 +33245,7 @@ async function tickMigrate(): Promise<void> {
         });
     }
     for (const { s, sessionId, facts } of acts) {
-      const resting = s.sessionId === sessionId && await thresholdResting(s) && await ohneHintergrund(s);
+      const resting = s.sessionId === sessionId && await thresholdResting(s) && !(await ungeleseneAusgabe(s)) && await ohneHintergrund(s);
       const acted = thresholdActOf(s);
       const decision = actDecision({ choice: facts.choice, step: facts.step, resting, hintOn: handoverNudgeOn(s),
         cold: facts.cache === "kalt", atCap: facts.fillPct >= facts.threshold.capPct,
@@ -33249,7 +33256,7 @@ async function tickMigrate(): Promise<void> {
       thresholdActs.set(s.id, run);
       const detail = `${decision.act} session=${sessionId} fill=${facts.fillPct}% base=${facts.threshold.basePct}% cap=${facts.threshold.capPct}% cache=${facts.cache}`;
       void (decision.act === "compact" ? compactAtThreshold(s, sessionId) : succeedAtThreshold(s, sessionId))
-        .then((outcome) => { run.outcome = outcome; audit("threshold_act", s.id, `${detail}: ${outcome}`); })
+        .then((result) => settleThresholdAct(s, run, result, detail))
         .catch((e: unknown) => {
           run.outcome = `Fehler: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
           logError("thresholdAct", e);
@@ -33310,14 +33317,30 @@ async function thresholdResting(s: Slot): Promise<boolean> {
   const live = await liveReader.read(s.id);
   return live.turn !== "working" && live.turn !== "asking" && live.queued.length === 0;
 }
+// FOR FLEET'S OWN ACTS (the succession at the threshold and at rest, /compact), a pane whose bytes Fleet has not read yet does not rest:
+// lastOutput is stamped by the stream reader (poll), and under load it falls behind a printing pane by more than MERGE_IDLE_MS; the bytes
+// are already in the stream file and stamp lastOutput once read. Only unread bytes written within MERGE_IDLE_MS count, by the file's own
+// time: bytes no reader takes (a stream reader that stands) would otherwise keep a resting pane from ever resting. Only the acts ask it:
+// when a hint comes stays as it was.
+async function ungeleseneAusgabe(s: Slot): Promise<boolean> {
+  const occupant = slotStreamOccupant(s);
+  if (!occupant) return false;
+  const st = await stat(occupantStreamPath(occupant)).catch(() => null);
+  return !!st && sameSlotStreamOccupant(s, occupant) && st.size > s.offset && Date.now() - st.mtimeMs < MERGE_IDLE_MS;
+}
 // COMPACT: `/compact` typed bare into the resting session, which stays the same occupant and conversation.
 // Asked again right before the paste: the same conversation, the choice still Compact, still resting.
-async function compactAtThreshold(s: Slot, sessionId: string): Promise<string> {
+async function compactAtThreshold(s: Slot, sessionId: string): Promise<ActResult> {
+  // what refused the paste, named for actAfter: busy and background found the seat working, anything else is the act's outcome
+  let refusal = "cancelled";
   const still = async (current: Slot): Promise<void> => {
     if (current !== s || s.sessionId !== sessionId) throw new DeliveryCancelled("the session changed before /compact");
     if (thresholdChoiceOf(s, sessionKindOf(s)) !== "compact") throw new DeliveryCancelled("the choice at the threshold changed before /compact");
-    if (!(await thresholdResting(s))) throw new DeliveryCancelled("the session works again — /compact waits");
+    refusal = "busy";
+    if (!(await thresholdResting(s)) || await ungeleseneAusgabe(s)) throw new DeliveryCancelled("the session works again — /compact waits");
+    refusal = "background";
     if (!(await ohneHintergrund(s))) throw new DeliveryCancelled("a background task of the session still runs — /compact waits");
+    refusal = "cancelled";
   };
   try {
     const { acceptance } = await sendText(s, "/compact", true, { path: "threshold-compact", beforeSend: still });
@@ -33325,9 +33348,9 @@ async function compactAtThreshold(s: Slot, sessionId: string): Promise<string> {
     s.history = [...s.history, { text: "/compact", ts: at, source: "fleet" as const }].slice(-MAX_HISTORY);
     saveHistory(s);
     logPrompt(s, "/compact", "auto", at, undefined, acceptance);
-    return `getippt (${acceptance})`;
+    return { outcome: `getippt (${acceptance})`, refusal: null };
   } catch (e) {
-    if (e instanceof DeliveryCancelled) return `nicht getippt: ${e.message}`;
+    if (e instanceof DeliveryCancelled) return { outcome: `nicht getippt: ${e.message}`, refusal };
     logPrompt(s, "/compact", "auto", Date.now(), undefined, sendFailureDelivery(e));
     throw e;
   }
@@ -33347,27 +33370,27 @@ const ownAtThreshold = (s: Slot): ThresholdChoice | null =>
   s.handover && s.handover.occupant.openedAt === s.openedAt ? s.handover.atThreshold : null;
 // ...and the act: the owner's door without a turn, as succeedAtThreshold. `stillWanted` asks again with every question of that door, the
 // last time right before the kill: the same conversation, still no choice of the owner, still no warm keeping, and no new prompt since
-async function succeedAtRest(s: Slot, sessionId: string): Promise<string> {
+async function succeedAtRest(s: Slot, sessionId: string): Promise<ActResult> {
   const promptAt = liveReader.tailOf(s.id)?.prompt?.at ?? null;
   const stillWanted = (): string | null => s.sessionId !== sessionId ? "the session changed"
     : ownAtThreshold(s) !== null ? "the owner chose what happens at the threshold"
     : keepCacheOn(s) ? "the session is kept warm now"
     : liveReader.tailOf(s.id)?.angebotAbgelehnt === true ? "the session declined the offer"
     : (liveReader.tailOf(s.id)?.prompt?.at ?? null) !== promptAt || (liveReader.tailOf(s.id)?.open.length ?? 0) > 0 ? "someone wrote to the session" : null;
-  const res = await handleOwnerSucceed(s, stillWanted);
-  if (res.ok) return "neue Session (Ruhe)";
+  return succeedOutcome(await handleOwnerSucceed(s, stillWanted), "neue Session (Ruhe)");
+}
+// the owner door's answer as what came of Fleet's act, its refusal by the door's own name (actAfter reads „[Zitat entfernt]“ as no act)
+async function succeedOutcome(res: Response, done: string): Promise<ActResult> {
+  if (res.ok) return { outcome: done, refusal: null };
   const body = await res.json().catch(() => ({})) as { reason?: string; error?: string };
-  return `abgewiesen: ${body.reason ?? body.error ?? res.status}`.slice(0, 200);
+  return { outcome: `abgewiesen: ${body.reason ?? body.error ?? res.status}`.slice(0, 200), refusal: body.reason ?? String(res.status) };
 }
 // A NEW SESSION: the owner's door without a turn for the predecessor (handleOwnerSucceed), which asks
 // `stillWanted` with every other question, the last time right before the kill
-async function succeedAtThreshold(s: Slot, sessionId: string): Promise<string> {
+async function succeedAtThreshold(s: Slot, sessionId: string): Promise<ActResult> {
   const stillWanted = (): string | null => s.sessionId !== sessionId ? "the session changed"
     : thresholdChoiceOf(s, sessionKindOf(s)) !== "succeed" ? "the choice at the threshold is no longer a new session" : null;
-  const res = await handleOwnerSucceed(s, stillWanted);
-  if (res.ok) return "neue Session";
-  const body = await res.json().catch(() => ({})) as { reason?: string; error?: string };
-  return `abgewiesen: ${body.reason ?? body.error ?? res.status}`.slice(0, 200);
+  return succeedOutcome(await handleOwnerSucceed(s, stillWanted), "neue Session");
 }
 
 // --- THE STAND REMINDER (row b366597f; docs/messungen/2026-10-07-live-worktree-konzept.md §7–§8).

@@ -73,8 +73,12 @@ const selfSucceed = (tok: string, body: unknown): Promise<Response> => fetch(`${
   method: "POST", headers: { "content-type": "application/json", "x-fleet-self-token": tok },
   body: JSON.stringify(body),
 });
-const waitForLabel = async (label: string): Promise<number | null> => {
-  for (let i = 0; i < 60; i++) {
+// by the clock, not by a count of polls: under load one poll of /api/sessions takes longer, and 60 polls ended
+// after ~3 s while the succession (spawn, then the label) was still on its way. That null successor turned
+// this check and the five after it red together (merge checks 21.11., load 1-13), though the succession was 200.
+const waitForLabel = async (label: string, ms = 30_000): Promise<number | null> => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
     const slot = (await sessions()).slots.find((s) => s.cwd && s.label === label)?.id;
     if (slot && (await tmuxOut("has-session", "-t", `s${slot}`)).code === 0) return slot;
     await Bun.sleep(50);

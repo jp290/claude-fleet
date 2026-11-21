@@ -4666,6 +4666,29 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
       legacy.slots[0]!.healReasons["unknown"] === 1 && legacy.slots[0]!.endings["unknown"] === 1
         && legacy.slots[0]!.endings["owner"] === undefined,
       JSON.stringify(legacy.slots[0]));
+    // THE OLD TRAIL (Strang D „Das Lagebild stimmt“): before the open stopped booking, openSlot's own first
+    // spawn stood in the log as self_heal_recreate created:no-session, right behind its slot_open. It is the
+    // start's spawn, not a heal — this reading is what keeps the history before that commit true.
+    const oldTrail = slotStats([
+      ev(T - 3 * h, "slot_open", 1, "/r"),
+      ev(T - 3 * h + 900, "self_heal_recreate", 1, "created:no-session"), // the open's own spawn
+      ev(T - h, "self_heal_recreate", 1, "resumed"),                     // a real heal, later
+      ev(T - h + 1000, "slot_kill", 1, "owner"),
+    ], { now: T });
+    check("slotstats: the old trail's created:no-session right behind its slot_open is a start, not a heal",
+      oldTrail.slots[0]!.opens === 1 && oldTrail.slots[0]!.heals === 1 && oldTrail.slots[0]!.resumed === 1
+        && oldTrail.slots[0]!.healReasons["no-session"] === undefined,
+      JSON.stringify(oldTrail.slots[0]));
+    // ...and the same detail NOT behind an open stays a heal: a pane that died before anything was pinned
+    const lostPin = slotStats([
+      ev(T - 3 * h, "slot_open", 1, "/r"),
+      ev(T - 2 * h, "self_heal_recreate", 1, "resumed"),
+      ev(T - h, "self_heal_recreate", 1, "created:no-session"), // the open is long before: nobody pairs it
+      ev(T - h + 1000, "slot_kill", 1, "owner"),
+    ], { now: T });
+    check("slotstats: a created:no-session heal without the open before it stays a heal",
+      lostPin.slots[0]!.heals === 2 && lostPin.slots[0]!.healReasons["no-session"] === 1,
+      JSON.stringify(lostPin.slots[0]));
     // one of OURS that is unreadable (lifecycle event, torn ts) vs one that was never ours (no
     // event field). Both are dropped, but only the first is damage — and the counters must say which.
     const junk = slotStats([{ ts: "nope", event: "slot_open", slot: 1 }, { ts: T, slot: 1 }], { now: T, malformed: 3 });
@@ -15148,7 +15171,9 @@ export async function runActivityDom(sourceRoot: string, artifacts?: string,
     review: { state: "covered", at: at + 60_000, model: "claude-opus-5-5", scope: "diff", findings: [],
       notes: "the reviewer found nothing to flag in the two files it was given" } }];
   const audit = [{ ts: at + 2000, event: "self_heal_recreate", slot: 9, detail: "created:no-session" },
-    { ts: at + 1000, event: "slot_open", slot: 9, detail: WT }];
+    { ts: at + 1000, event: "slot_open", slot: 9, detail: WT },
+    { ts: at + 3000, event: "handover_hint_delivered", slot: 9, detail: `session=6c1fe2a4-0000-4000-8000-000000000001 fill=37% nudge=1 path=threshold` },
+    { ts: at + 4000, event: "migrate_gave_up", slot: 9, detail: `gave up session=6c1fe2a4-0000-4000-8000-000000000001 fill=41% after its hint` }];
   const commits = { repos: [REPO_FX], repo: REPO_FX, branch: "main",
     commits: [{ hash: SHA.slice(0, 8), ts: at, subject: "fix(activity): the window reads in sans", stat: "2 files changed, 29 insertions(+), 13 deletions(-)" }] };
   const LENS_BODY = "Lesetext in Sans, nur was man kopiert in Mono.\nGemessen: 12 Zeilen im Fenster.";

@@ -630,14 +630,19 @@ export function actAfter(run: ActRun, result: ActResult): ActRun | null {
 // ): ein Hinweis je Gespräch, und keiner in eine kalte
 // Session (`due` mit cache „kalt“), denn der läse den ganzen Kontext neu.
 export const MAX_NUDGES = 1;
-export interface HintAttempt { sessionId: string; nudges: number; lastAt: number; gaveUp: boolean; pct?: number }
+// `gaveUp` heißt: das Budget dieses Gesprächs ist mit seinem einen Hinweis verbraucht (due() fragt nicht
+// wieder). Was das Lagebild „aufgegeben“ nennt, liest es aus `gaveUpAt`: dem Mal des Ticks, der das
+// Gespräch an der Obergrenze fand, nachdem sein Hinweis verklungen war, ohne Übergabe (server.ts#tickMigrate).
+export interface HintAttempt { sessionId: string; nudges: number; lastAt: number; gaveUp: boolean; gaveUpAt?: number; pct?: number }
 export interface HintClaim { slot: number; attempt: HintAttempt }
 export interface HintRow extends HintAttempt { slot: number }
 const hintRowValid = (v: unknown): v is HintRow => {
   const r = v as Partial<HintRow> | null;
   return !!r && typeof r === "object" && Number.isInteger(r.slot) && (r.slot as number) > 0 && typeof r.sessionId === "string" && r.sessionId !== ""
     && Number.isInteger(r.nudges) && (r.nudges as number) >= 0 && typeof r.lastAt === "number" && Number.isFinite(r.lastAt)
-    && typeof r.gaveUp === "boolean" && (r.pct === undefined || (typeof r.pct === "number" && Number.isFinite(r.pct)));
+    && typeof r.gaveUp === "boolean"
+    && (r.gaveUpAt === undefined || (typeof r.gaveUpAt === "number" && Number.isFinite(r.gaveUpAt)))
+    && (r.pct === undefined || (typeof r.pct === "number" && Number.isFinite(r.pct)));
 };
 export class HintLedger {
   private readonly tried = new Map<number, HintAttempt>();
@@ -672,6 +677,13 @@ export class HintLedger {
     if (gaveUp) a.gaveUp = true;
     this.tried.set(c.slot, a);
     return { nudges: a.nudges, gaveUp };
+  }
+  // DER TICK MARKIERT DAS AUFGEBEN (Strang D „Das Lagebild stimmt“): der Maler `gaveUpAt` steht einmal
+  // im Gespräch — jeder weitere Tick liest ihn und bucht nicht erneut, und ein Neustart trägt ihn im
+  // Zustand weiter (snapshot/restore). Ein neues Gespräch im Slot beginnt ohne Mal.
+  markGaveUp(slot: number, sessionId: string, at: number): void {
+    const a = this.of(slot, sessionId);
+    if (a && a.gaveUpAt === undefined) this.tried.set(slot, { ...a, gaveUpAt: at });
   }
   // fehlgeschlagen: nicht gezählt, aber der nächste Versuch wartet den Abstand ab
   failed(c: HintClaim, at: number): void {

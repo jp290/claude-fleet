@@ -177,6 +177,9 @@ export function slotStats(records: SlotEventRecord[], opts: {
     // the currently-open session's start, or null between sessions. An open that PRE-dates the
     // window still anchors — dropping it would turn a long life into a missing one.
     let start: number | null = null;
+    // whether the row before this one was the slot's slot_open: the old-trail reading below pairs
+    // a self_heal_recreate with it. A sequence fact, so it crosses the window edge untouched.
+    let prevWasOpen = false;
 
     for (const e of evs) {
       const inWindow = e.ts >= from;
@@ -193,13 +196,24 @@ export function slotStats(records: SlotEventRecord[], opts: {
         // must never do. It is unmeasurable, so it is excluded and counted, like every other unknown.
         if (start !== null) excluded.openWithoutKill++;
         start = e.ts;
+        prevWasOpen = true;
       } else if (e.event === "self_heal_recreate") {
-        // a heal re-spawns the pane; the SESSION's span continues, so `start` is untouched
-        if (!inWindow) continue;
-        heals++;
         const outcome = healOutcome(e.detail);
+        // THE OLD TRAIL (before the open stopped booking — Strang D „Das Lagebild stimmt“): openSlot's own
+        // first spawn went through the same audit line as a crash rebuild, detail created:no-session, right
+        // behind its slot_open. It is the start's spawn, not a heal — counting it read every normal start
+        // as one (189 "heals" in 7 days, 182 of them exactly these rows). New logs carry no such row; the
+        // reading keeps the history before that commit true. A created:no-session NOT directly after an
+        // open stays a heal: a pane that died before anything was pinned. Rows without the open before
+        // them (heal, kill) drop the pairing, so a later no-session row heals again.
+        const startsOwnSpawn = outcome === "no-session" && prevWasOpen;
+        prevWasOpen = false;
+        // a heal re-spawns the pane; the SESSION's span continues, so `start` is untouched
+        if (!inWindow || startsOwnSpawn) continue;
+        heals++;
         if (outcome === "resumed") resumed++; else bump(healReasons, outcome);
       } else { // slot_kill
+        prevWasOpen = false;
         if (!inWindow) { start = null; continue; }
         bump(endings, ending(e.detail));
         // no open to pair with. Two causes, both unmeasurable: the open rotated off the front of

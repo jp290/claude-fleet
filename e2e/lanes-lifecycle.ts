@@ -2571,9 +2571,9 @@ export async function run(lc: LaneCtx): Promise<void> {
     };
     const outcomes = async (): Promise<{ branch?: string }[]> =>
       ((await (await get("/api/lane-outcomes?limit=1000")).json()) as { outcomes: { branch?: string }[] }).outcomes;
-    // DELTA off a baseline, never an absolute count: opening this lane already wrote a
-    // self_heal_recreate row of its own (ensureSlot audits its FIRST spawn too), and slot ids are
-    // recycled across the suite, so this id legitimately carries older rows.
+    // DELTA off a baseline, never an absolute count: slot ids are recycled across the suite, so
+    // this id legitimately carries older rows (since Strang D an open books no self_heal_recreate
+    // row of its own — a start is not a heal — but its older rows stay).
     let slotAuditError = "";
     const slotAudit = (): string[] => {
       try {

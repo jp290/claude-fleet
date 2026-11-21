@@ -10129,7 +10129,7 @@ function lageFaktenVon(x: Slot): LageFakten {
     warte: { claude: harnessOf(x.harness) === CLAUDE_HARNESS, look, frageSeit: ep && ep.openedAt === x.openedAt ? ep.seit : null,
       vertrauenAt: vertrauen && vertrauen.openedAt === x.openedAt ? vertrauen.at : null },
     mail: unread ? { count: unread.length, oldestAt: unread.length ? Math.min(...unread.map((m) => m.at)) : null, missing: messageRetentionUnknown() } : null,
-    hint: !x.sessionId ? "no-session" : hint ? { nudges: hint.nudges, lastAt: hint.lastAt, gaveUp: hint.gaveUp } : null,
+    hint: !x.sessionId ? "no-session" : hint ? { nudges: hint.nudges, lastAt: hint.lastAt, gaveUp: hint.gaveUpAt !== undefined } : null,
     ctxPct: contextFill(x)?.pct ?? null, cache: { at: cache.at, warm: cache.cache === "warm" }, kosten: kostenReading(x) };
 }
 // der Branch je Sitz, nur für den eigenen Sitz und die, deren Öffner-Recht der Aufrufer hält: NIE git je Aufruf (Prüfung C1-3: zehn Aufrufe der
@@ -12984,7 +12984,11 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           : priorCodexState === "ambiguous" ? "ambiguous" : "pending";
       }
       saveState();
-      audit(cause === "restart" ? "slot_restart" : cause === "wake" ? "slot_wake" : "self_heal_recreate", s.id, healDetail); // classified pre-spawn — see healDetail above
+      // classified pre-spawn — see healDetail above. An open books NO row here: slot_open already stands in the log
+      // (openSlot), and booking the open's own first spawn as a self-heal read every normal start as one (Strang D:
+      // 189 "heals" in 7 days, 182 of them opens' created:no-session rows).
+      if (cause !== "open")
+        audit(cause === "restart" ? "slot_restart" : cause === "wake" ? "slot_wake" : "self_heal_recreate", s.id, healDetail);
       // THE HELD HASH IS THE ONE THAT RUNS (Schritt 3): the Fassung held before this spawn names what its line hands over; one that names
       // another is logged and audited, marked on the slot, and held again, so `anlass=laufend` shows this start. A heal is never refused for it.
       if (!s.worktree) await vergleicheGeliefert(s, cause);
@@ -32487,7 +32491,7 @@ function successionFacts(s: Slot): SuccessionFacts {
     nudges: mine?.nudges ?? 0,
     nudgedAt: mine?.lastAt ? mine.lastAt : null,
     nudgedPct: mine?.lastAt && mine.pct !== undefined ? mine.pct : null,
-    gaveUp: mine?.gaveUp ?? false,
+    gaveUp: mine?.gaveUpAt !== undefined,
     maxNudges: MIGRATE_MAX_NUDGES,
     session: line + 1,
     taken,
@@ -33172,6 +33176,17 @@ async function tickMigrate(): Promise<void> {
     const choice = thresholdChoiceOf(s, threshold.kind);
     const facts: HintFacts = { fillPct: fill.pct, usedTokens: fill.usedTokens, windowTokens: fill.windowTokens, threshold, step,
       cache: cache.state, choice, ...(harnessOf(s.harness).id === "claude" ? {} : { agent: "Pi" }) };
+    // AUFGEGEBEN, ERST WIRKLICH (Strang D „Das Lagebild stimmt“): der eine Hinweis des Gesprächs ist draußen und sein
+    // Abstand vergangen, es steht jetzt an der Obergrenze und hat nicht übergeben (dieselbe Session sitzt noch im
+    // Slot) — erst dieser Tick bucht migrate_gave_up, einmal je Gespräch (hintLedger.markGaveUp). Bisher buchte der
+    // erste Hinweis selbst diesen Namen, und jedes Lagebild las Aufgeben, wo nur gefragt war.
+    const gestellt = hintLedger.of(s.id, s.sessionId);
+    if (gestellt?.gaveUp && gestellt.gaveUpAt === undefined && fill.pct >= threshold.capPct
+      && now - gestellt.lastAt >= MIGRATE_COOLDOWN_MS) {
+      hintLedger.markGaveUp(s.id, s.sessionId, now);
+      audit("migrate_gave_up", s.id, `gave up session=${s.sessionId} fill=${fill.pct}% after its hint`);
+      saveState(); // das Mal reitet im Zustand (hintsGivenForDisk): ein Neustart bucht nicht doppelt
+    }
     // a session the owner switched the hint off for gets none (Slot.handover); its act still comes
     // ...and a seat that already got the between-orders line is not asked a second time at the base (step "hint"); at the due step the hint stays
     if (handoverNudgeOn(s) && hintLedger.due(s.id, s.sessionId, step, now, cache.state) && !(step === "hint" && zwischenZeileErhalten(s)))
@@ -33232,9 +33247,12 @@ async function tickMigrate(): Promise<void> {
         const sentAt = Date.now();
         const counted = hintLedger.delivered(claim, sentAt, facts.fillPct);
         saveState(); // the count rides the state file (hintsGivenForDisk): a restart does not ask this conversation again
-        if (amPause) audit("pause_offer", current.id, `session=${sessionId} fill=${facts.fillPct}%`);
-        if (counted.gaveUp)
-          audit("migrate_gave_up", current.id, `gave up session=${sessionId} after ${counted.nudges} delivered nudges`);
+        // THE ONE HINT, NAMED FOR WHAT HAPPENED (Strang D „Das Lagebild stimmt“): the delivery stands in the log as
+        // a handover hint delivered — the path says which line went out (pause offer, resting line, threshold hint).
+        // migrate_gave_up is NOT booked here any more: it waits for the tick that finds this conversation at the
+        // cap after its hint, without a handover (tickMigrate, hintLedger.markGaveUp).
+        audit("handover_hint_delivered", current.id,
+          `session=${sessionId} fill=${facts.fillPct}% nudge=${counted.nudges}${amPause ? " path=pause" : ruhend ? " path=resting" : " path=threshold"}`);
         current.history = [...current.history, { text, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
         saveHistory(current);
         logPrompt(current, text, "auto", sentAt, undefined, acceptance);

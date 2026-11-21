@@ -180,15 +180,18 @@ describe("der Hinweis an der Basis", () => {
       const self = await srv.call("/api/self", { self: row.token });
       const ctx = self.body.context as { fill: { pct: number } | null; basePct: number | null; capPct: number | null; cache: string; off: string | null };
       expect({ pct: ctx.fill?.pct, basePct: ctx.basePct, capPct: ctx.capPct, cache: ctx.cache, off: ctx.off }).toEqual({ pct: 37, basePct: 35, capPct: 40, cache: "warm", off: null });
-      // ein Hinweis je Gespräch (MAX_NUDGES 1): ist er angekommen, schreibt das Audit „gave up … after 1 delivered nudges“
+      // ein Hinweis je Gespräch (MAX_NUDGES 1): ist er angekommen, steht er im Log als handover_hint_delivered —
+      // und nichts „gibt auf“ (Strang D), solange die Obergrenze nicht erreicht ist
       const audit = join(f.state, "audit.jsonl");
       const hinweis = await warte(() => {
         if (!existsSync(audit)) return null;
         const r = readFileSync(audit, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { event: string; slot?: number; detail?: string })
-          .find((x) => x.event === "migrate_gave_up" && x.slot === row.slot);
+          .find((x) => x.event === "handover_hint_delivered" && x.slot === row.slot);
         return r ? String(r.detail) : null;
       }, 8_000);
-      expect(hinweis).toBe(`gave up session=${row.sessionId} after 1 delivered nudges`);
+      expect(hinweis).toBe(`session=${row.sessionId} fill=37% nudge=1 path=threshold`);
+      // 37 % liegt unter der Obergrenze 40: kein Aufgeben, wo nur gefragt wurde
+      expect(auditZeile(f, row.slot, "migrate_gave_up")).toBeNull();
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 
@@ -204,7 +207,7 @@ describe("der Hinweis an der Basis", () => {
       const ctx = self.body.context as { fill: { pct: number } | null; basePct: number | null; from: string; cache: string; off: string | null };
       expect({ pct: ctx.fill?.pct, basePct: ctx.basePct, from: ctx.from, cache: ctx.cache, off: ctx.off })
         .toEqual({ pct: 30, basePct: 35, from: "env", cache: "warm", off: null });
-      expect(await warte(() => auditZeile(f, row.slot, "migrate_gave_up"), 12_000)).toBe(`gave up session=${row.sessionId} after 1 delivered nudges`);
+      expect(await warte(() => auditZeile(f, row.slot, "handover_hint_delivered"), 12_000)).toBe(`session=${row.sessionId} fill=30% nudge=1 path=resting`);
       const zeile = await warte(() => getippt(f, row.slot)[0] ?? null, 3_000) ?? "";
       expect(zeile).toContain("[fleet] Your context is at 30 %, at or above the between-orders mark of 25 %");
       expect(zeile).toContain("POST /api/self/succeed");
@@ -261,9 +264,9 @@ describe("der Hinweis an der Basis", () => {
       // erst jetzt der Füllstand beider Sitze: 37 %, warm, über der Basis 35 und unter der Obergrenze 40
       gespraech(gehend.cwd, gehend.sessionId, 0.37, 0);
       gespraech(bleibend.cwd, bleibend.sessionId, 0.37, 0);
-      expect(await warte(() => auditZeile(f, 2, "migrate_gave_up"), 12_000)).toBe(`gave up session=${bleibend.sessionId} after 1 delivered nudges`);
+      expect(await warte(() => auditZeile(f, 2, "handover_hint_delivered"), 12_000)).toBe(`session=${bleibend.sessionId} fill=37% nudge=1 path=threshold`);
       await Bun.sleep(1_500);
-      expect({ gehend: auditZeile(f, 1, "migrate_gave_up"), getippt: getippt(f, 1) }).toEqual({ gehend: null, getippt: [] });
+      expect({ gehend: auditZeile(f, 1, "handover_hint_delivered"), getippt: getippt(f, 1) }).toEqual({ gehend: null, getippt: [] });
     } finally { tuer?.destroy(); await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 });
@@ -349,24 +352,24 @@ describe("einmal je Besatzer, auch über einen Neustart von Fleet", () => {
 
   // Die Testpane behält den ersten, unbeobachteten Paste im Terminal, und Fleet tippt in so eine Pane nichts mehr: ein zweiter Hinweis wäre hier
   // auch ohne gespeicherten Stand nicht zu sehen. Gemessen wird darum, was hintLedger.due liest und das Board zeigt: die Zahl der angekommenen
-  // Hinweise dieses Gesprächs, vor und nach dem Neustart.
-  test("der Hinweis an der Basis: angekommen, Neustart: das Gespräch zählt ihn weiter als gegeben", async () => {
+  // Hinweise dieses Gesprächs, vor und nach dem Neustart — und dass das Gespräch ohne Übergabe nicht als „aufgegeben“ steht.
+  test("der Hinweis an der Basis: angekommen, Neustart: das Gespräch zählt ihn weiter, ohne aufgegeben zu haben", async () => {
     const f = fixture();
     const env = { FLEET_MIGRATE_PCT: "35", FLEET_TEST_MIGRATE_TICK_MS: "300" };
     let srv = await serve(f, env);
     try {
       const row = await bauerMitGespraech(srv, f, 0.37, 0);
-      const gegeben = await warte(() => auditZeile(f, row.slot, "migrate_gave_up"), 8_000);
-      expect(gegeben).toBe(`gave up session=${row.sessionId} after 1 delivered nudges`);
+      const gegeben = await warte(() => auditZeile(f, row.slot, "handover_hint_delivered"), 8_000);
+      expect(gegeben).toBe(`session=${row.sessionId} fill=37% nudge=1 path=threshold`);
       const gezaehlt = async () => {
         const b = (await srv.call(`/api/slots/${row.slot}/brief`)).body.succession as { nudges: number; gaveUp: boolean } | undefined;
         return { nudges: b?.nudges, gaveUp: b?.gaveUp };
       };
-      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: true });
+      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: false });
       await srv.stop();
       srv = await serve(f, env);
       expect((persisted(f).slots as Record<string, Row>)[String(row.slot)]!.sessionId).toBe(row.sessionId);
-      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: true });
+      expect(await gezaehlt()).toEqual({ nudges: 1, gaveUp: false });
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 });

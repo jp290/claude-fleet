@@ -586,11 +586,12 @@ for (const s of (await dispSess()).slots) if (s.worktree && !lanesBefore.has(s.i
 }
 
 // --- the heal REASON writer (server.ts ensureSlot → audit self_heal_recreate). Only this harness
-// can tell the two causes apart: under FLEET_CMD=true (the main suite) s.sessionId is never pinned
-// at all, so both branches would answer "no-session" and the check would pass for the wrong reason.
-// Here FLEET_CMD is a real `claude`, so the pin IS written — and the same slot yields
-//   first spawn  → nothing was ever pinned (openSlot sets sessionId=null, then ensureSlot) → no-session
-//   after a kill → a pin exists, its transcript never did (the fake claude writes none) → no-transcript
+// can tell the causes apart: under FLEET_CMD=true (the main suite) s.sessionId is never pinned
+// at all, so both branches would answer "no-session". Here FLEET_CMD is a real `claude`, so the
+// pin IS written — and the same slot yields
+//   first spawn  → NO heal row at all: an open books slot_open (Strang D „Das Lagebild stimmt“:
+//                  booking the spawn as self_heal_recreate created:no-session read every start as a heal)
+//   after a kill → a pin exists, its transcript never did (the pane writes none) → no-transcript
 // which is exactly the pair the classification collapsed when it read s.sessionId AFTER the spawn
 // block reassigned it (b7d449a0). Regression-shaped on purpose: with that bug the FIRST check goes
 // red, because the always-truthy candidate made no-session unreachable. ---
@@ -603,30 +604,37 @@ for (const s of (await dispSess()).slots) if (s.worktree && !lanesBefore.has(s.i
         .map((r) => String(r.detail ?? ""));
     } catch { return []; }
   };
+  const opensOf = (slot: number): number => {
+    try {
+      return readFileSync(`${ROOT}/audit.jsonl`, "utf8").split("\n").filter(Boolean)
+        .map((l) => { try { return JSON.parse(l) as Record<string, unknown>; } catch { return null; } })
+        .filter((r): r is Record<string, unknown> => !!r && r.event === "slot_open" && r.slot === slot).length;
+    } catch { return 0; }
+  };
   // DELTA off a baseline, never an absolute count: the dispatcher branch above spawns lanes into
   // whatever slot is free and kills them again, so this id may legitimately carry earlier rows.
   const HEAL_SLOT = 6;
   const before = healDetails(HEAL_SLOT).length;
+  const opensBefore = opensOf(HEAL_SLOT);
   const hOpen = await post(`/api/slots/${HEAL_SLOT}/open`, { cwd: "~" });
   check("heal-reason: open a fresh slot under a real claude", hOpen.ok,
     JSON.stringify(await hOpen.clone().json().catch(() => null)));
   await Bun.sleep(1500);
   const afterOpen = healDetails(HEAL_SLOT).slice(before);
-  check("heal-reason: a first spawn was never pinned → created:no-session",
-    afterOpen.length === 1 && afterOpen[0] === "created:no-session", JSON.stringify(afterOpen));
-  // kill the pane: the self-heal loop rebuilds it, and NOW a sessionId is pinned while the fake
-  // claude has written no transcript for it
+  check("heal-reason: an open books slot_open and NO self-heal row — a normal start is not a heal (Strang D)",
+    afterOpen.length === 0 && opensOf(HEAL_SLOT) === opensBefore + 1,
+    `heals=${JSON.stringify(afterOpen)} newOpens=${opensOf(HEAL_SLOT) - opensBefore}`);
+  // kill the pane: the self-heal loop rebuilds it, and NOW a sessionId is pinned while the pane
+  // has written no transcript for it
   await tmuxOut("kill-session", "-t", `s${HEAL_SLOT}`);
   let afterHeal: string[] = [];
   for (let i = 0; i < 40; i++) { // the 2s self-heal tick, polled rather than slept-through
     afterHeal = healDetails(HEAL_SLOT).slice(before);
-    if (afterHeal.length >= 2) break;
+    if (afterHeal.length >= 1) break;
     await Bun.sleep(250);
   }
   check("heal-reason: a heal with a pin but no transcript → created:no-transcript",
-    afterHeal.length === 2 && afterHeal[1] === "created:no-transcript", JSON.stringify(afterHeal));
-  check("heal-reason: the two causes are distinguishable, not one collapsed bucket",
-    new Set(afterHeal).size === 2, JSON.stringify(afterHeal));
+    afterHeal.length === 1 && afterHeal[0] === "created:no-transcript", JSON.stringify(afterHeal));
   await tmuxOut("kill-session", "-t", `s${HEAL_SLOT}`);
 }
 

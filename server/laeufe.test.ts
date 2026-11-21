@@ -231,8 +231,10 @@ describe("eine Nachfolge im Lauf über den Server", () => {
     // der Ersatz ist kein Agent: succeed endet als Schuld (500), nachdem die Nachfolgerin schon im Lauf steht (server/succession-rearm.test.ts)
     const QUICK = { FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500" };
     // die Röhre hält erst das Schreiben nach dem Start der Nachfolgerin an, 1,5 s lang, kürzer als die Grenze; die Tür davor (Schließen der
-    // Vorgängerin, Start) ist da schon durch, also bleibt nur das Schreiben der Nachfolge in der Kette hängen (branches.drive.ts, `rohr`)
-    const [rohr, , lauf] = await life(f, [{ rohr: "audit.jsonl", ms: 1500, nach: '"event":"self_heal_recreate"' },
+    // Vorgängerin, Start) ist da schon durch, also bleibt nur das Schreiben der Nachfolge in der Kette hängen (branches.drive.ts, `rohr`).
+    // Der Marker ist die slot_open der Nachfolgerin: ihr Start geht durch openSlot und bucht seit Strang D keine
+    // self_heal_recreate mehr (ein Start ist keine Heilung).
+    const [rohr, , lauf] = await life(f, [{ rohr: "audit.jsonl", ms: 1500, nach: '"event":"slot_open"' },
       { method: "POST", path: "/api/self/succeed", body: { intent: "weiter" }, token: null, self: slot.selfToken }, get(`/api/k15/laeufe/${id}`)], QUICK);
     expect(rohr?.body.gehalten).toBe(true);
     const l = lauf?.body.lauf as { ende: unknown; positionen: { pos: string; slot: number; openedAt: number; folgtAuf?: number }[] };

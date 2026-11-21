@@ -9269,6 +9269,7 @@ const AUDIT_CAT: Record<string, string> = {
   slot_open: "lifecycle", slot_kill: "lifecycle", slot_shelve: "lifecycle", self_heal_recreate: "lifecycle",
   slot_restart: "lifecycle",
   auto_fire: "automation", auto_skip: "automation", autos_quiet: "automation", autos_switch: "automation",
+  handover_hint_delivered: "automation", migrate_gave_up: "automation",
   steward_send: "steward", steward_journal: "steward",
   steward_send_capped: "steward", steward_journal_capped: "steward",
   owner_auth_fail: "security", self_token_missing: "security", self_token_stopped: "security", share_auth_ok: "security", share_create: "security", share_revoke: "security",
@@ -9310,6 +9311,22 @@ function decodeAudit(event: string, detail?: string): string {
       return why === "no-transcript" ? "restarted by the owner — fresh session (its transcript was gone)"
         : why === "no-session" ? "restarted by the owner — fresh session (nothing was pinned)"
         : "restarted by the owner — fresh session";
+    }
+    // THE HANDOVER HINT, NAMED FOR WHAT HAPPENED (Strang D): one row per delivered hint, the path says
+    // which line went out (server/audit-log.ts, the handover_hint_delivered comment). Old logs carry
+    // pause_offer rows instead — left undecoded on purpose, the default keeps their name and raw detail.
+    case "handover_hint_delivered": {
+      const fill = detail?.match(/fill=(\d+)%/)?.[1];
+      const path = detail?.match(/path=(\S+)/)?.[1];
+      const where = path === "pause" ? " · at the pause" : path === "resting" ? " · resting line" : "";
+      return `handover hint delivered${fill ? ` (${fill}% full)` : ""}${where}`;
+    }
+    // FLEET GAVE UP (Strang D): the conversation sat at the cap after its one hint had had its chance, and
+    // never handed over. Rows reading "after 1 delivered nudges" are old-trail: they stood at the hint
+    // itself, which is exactly the false alarm this rename removed.
+    case "migrate_gave_up": {
+      const fill = detail?.match(/fill=(\d+)%/)?.[1];
+      return `gave up on its handover${fill ? ` — still at the cap (${fill}%) after its hint` : " after its hint"}`;
     }
     case "auto_fire": return detail ? `scheduled prompt fired · ${detail}` : "scheduled prompt fired";
     case "auto_skip": return detail ? `scheduled prompt skipped · ${detail}` : "scheduled prompt skipped";

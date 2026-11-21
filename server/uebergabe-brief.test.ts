@@ -460,10 +460,11 @@ describe("wer die Zeile bekam, wird an der Basis nicht noch einmal gefragt", () 
       // 31 %: über der Basis 30, unter der Obergrenze 35. Der Takt läuft alle 300 ms; vier Sekunden ohne Hinweis
       gespraech(a.cwd, sessionId, 0.31);
       await Bun.sleep(4_000);
+      expect(auditZeilen(f, 1, "handover_hint_delivered")).toEqual([]);
       expect(auditZeilen(f, 1, "migrate_gave_up")).toEqual([]);
-      // 36 %: der fällige Schritt. Hier kommt der Hinweis, einmal
+      // 36 %: der fällige Schritt. Hier kommt der Hinweis, einmal (Strang D: er heißt im Log, was geschah)
       gespraech(a.cwd, sessionId, 0.36);
-      expect(await warte(() => auditZeilen(f, 1, "migrate_gave_up")[0] ?? null, 15_000)).toBe(`gave up session=${sessionId} after 1 delivered nudges`);
+      expect(await warte(() => auditZeilen(f, 1, "handover_hint_delivered")[0] ?? null, 15_000)).toBe(`session=${sessionId} fill=36% nudge=1 path=threshold`);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
   test("Gegenprobe: ohne die Zeile (Post vom Owner) kommt der Hinweis an der Basis wie bisher", async () => {
@@ -473,7 +474,7 @@ describe("wer die Zeile bekam, wird an der Basis nicht noch einmal gefragt", () 
       const a = await sitz(srv, f, 1, "a");
       const sessionId = slotRow(f, 1).sessionId!;
       gespraech(a.cwd, sessionId, 0.31);
-      expect(await warte(() => auditZeilen(f, 1, "migrate_gave_up")[0] ?? null, 15_000)).toBe(`gave up session=${sessionId} after 1 delivered nudges`);
+      expect(await warte(() => auditZeilen(f, 1, "handover_hint_delivered")[0] ?? null, 15_000)).toBe(`session=${sessionId} fill=31% nudge=1 path=threshold`);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

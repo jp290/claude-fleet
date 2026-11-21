@@ -7983,9 +7983,12 @@ export async function run(): Promise<void> {
       // second is only ever news about the first. BREAKS IF: the reader prints the raw env instead
       // of the rail's own armed number, or counts a nudge from another conversation.
       // ONE NUDGE per conversation (K16 Runde C, owner 16.10. 19:3x: „[Zitat entfernt]“): the one it was sent is the whole budget
+      // „[Zitat entfernt]“ is nudges === maxNudges; gaveUp no longer means „[Zitat entfernt]“ but "it reached the cap
+      // after its hint without a handover" (Strang D, server.ts#tickMigrate), which depends on the cooldown and is held
+      // in server/lagebild-audit.test.ts, not here.
       check("succession facts: an armed lane reports its own 44 and the one nudge it was sent, with its time — and no further one",
         laneSucc?.thresholdPct === 44 && laneSucc.thresholdOff === null && laneSucc.nudges === 1
-          && laneSucc.nudgedAt !== null && laneSucc.gaveUp === true && laneSucc.maxNudges === 1,
+          && laneSucc.nudgedAt !== null && laneSucc.nudges === laneSucc.maxNudges && laneSucc.maxNudges === 1,
         JSON.stringify(laneSucc));
       // a hand-opened lane holds no queue row, so FLEET_LANE_SUCCEED_MAX (keyed by originId) has
       // nothing to count against it — absence written as the answer it is, never as 0 of 5

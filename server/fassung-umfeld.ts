@@ -239,8 +239,15 @@ const QUELL_ORT: Record<QuellArt, string> = { verwaltet: "set in the managed fil
 
 /** Die Abschnitte für „Darf“ (Hooks und Einstellungen) und „Arbeitet mit“ (Plugins). Nur für Claude; ein anderer Harness liest sie nicht.
  *  `regelnAus`: der Grund, aus dem die Zeile dem Sitz die eigenen Regeln nimmt (server.ts#eigeneRegelnExcludes), sonst null. */
-/** `hooksWeg`: Fleets Zeile lässt die Hooks weg (server/weglassen.ts setzt `disableAllHooks` über --settings), dann läuft keiner, was die Dateien auch sagen (Mangel 150) */
-export function umfeldAbschnitte(u: Umfeld, home: string, cwd: string, regelnAus: string | null = null, hooksWeg = false): { darf: FassungAbschnittEingang[]; arbeitet: FassungAbschnittEingang[] } {
+/** `hooksWeg`: Fleets Zeile lässt die Hooks weg (server/weglassen.ts setzt `disableAllHooks` über --settings), dann läuft keiner, was die Dateien auch sagen (Mangel 150).
+ *  `pluginsWeg`: die Plugins, die Fleets Zeile ausschaltet (weglassen.plugins → `enabledPlugins` false über --settings): sie laden nicht, ihre
+ *  Hooks laufen nicht, und sie stehen als aus da. Ohne solche Plugins bleibt alles, wie die Dateien es sagen.
+ *  `mcpWeg`: Fleets Zeile trägt `--strict-mcp-config` (weglassen.mcpServers, server/kindsitz-schnitt.ts), dann startet keiner dieser Server */
+export function umfeldAbschnitte(u0: Umfeld, home: string, cwd: string, regelnAus: string | null = null, hooksWeg = false, mcpWeg = false,
+  pluginsWeg: readonly string[] = []): { darf: FassungAbschnittEingang[]; arbeitet: FassungAbschnittEingang[] } {
+  const weg = new Set(u0.plugins.filter((p) => p.an && pluginsWeg.includes(p.name)).map((p) => p.name));
+  const u: Umfeld = weg.size ? { ...u0, hooks: u0.hooks.filter((h) => !(h.herkunft.startsWith("plugin:") && weg.has(h.herkunft.slice("plugin:".length)))),
+    plugins: u0.plugins.map((p) => weg.has(p.name) ? { ...p, an: false } : p) } : u0;
   const zeige = (pfad: string): string => zeigePfad(pfad, home, cwd);
   const kaputt = u.quellen.filter((q) => q.fehler);
   const grund = kaputt.length ? kaputt.map((q) => `${zeige(q.pfad)}: ${q.fehler}`).join(" · ") : undefined;
@@ -268,7 +275,8 @@ export function umfeldAbschnitte(u: Umfeld, home: string, cwd: string, regelnAus
     ...an.map((p) => `${p.name}${p.version ? ` ${p.version}` : ""} · on (${QUELL_ORT[p.von]})`
       + (p.bringt ? ` · skills ${p.bringt.skills} · agents ${p.bringt.agenten} · commands ${p.bringt.befehle} · hooks ${p.bringt.hooks}${p.bringt.mcp ? " · MCP" : ""}`
         : " · install not found")),
-    ...[...new Set(ab.map((p) => p.von))].map((von) => `off (${QUELL_ORT[von]}): ${ab.filter((p) => p.von === von).map((p) => p.name).join(", ")}`),
+    ...[...new Set(ab.filter((p) => !weg.has(p.name)).map((p) => p.von))].map((von) => `off (${QUELL_ORT[von]}): ${ab.filter((p) => p.von === von && !weg.has(p.name)).map((p) => p.name).join(", ")}`),
+    ...(weg.size ? [`off on Fleet's start line (weglassen.plugins): ${[...weg].sort().join(", ")}`] : []),
   ].join("\n");
   return {
     darf: [
@@ -277,8 +285,8 @@ export function umfeldAbschnitte(u: Umfeld, home: string, cwd: string, regelnAus
       einstellung(["repo"], "cc-einstellungen", false),
       einstellung(["verwaltet", "owner", "lokal"], "cc-einstellungen-eigene", true),
     ],
-    arbeitet: [eigenesAbschnitt(u.eigenes, regelnAus), ...(u.eigenes.mcpRepo.length ? [textAbschnitt("mcp-repo", ".mcp.json of the repo",
-      u.eigenes.mcpRepo.map((m) => `${m.name} · ${m.was}`).join("\n"), true)] : []),
+    arbeitet: [eigenesAbschnitt(u.eigenes, regelnAus, mcpWeg), ...(u.eigenes.mcpRepo.length ? [textAbschnitt("mcp-repo", ".mcp.json of the repo",
+      u.eigenes.mcpRepo.map((m) => `${m.name} · ${m.was}`).join("\n") + (mcpWeg ? `\n${MCP_WEG}` : ""), true)] : []),
       { ...textAbschnitt("plugins", "enabledPlugins of the settings · plugins/installed_plugins.json", pluginText || "(no plugins)", true),
       eigentum: "owner" }],
   };
@@ -333,15 +341,16 @@ export function warmhaltenAbschnitt(f: WarmFakten): FassungAbschnittEingang {
 
 // DAS ÜBRIGE EIGENE als ein Abschnitt unter „Arbeitet mit“: je Art die Dateien mit Bytes und Kurz-Hash, die MCP-Server mit ihrem Ziel
 const EIGENES_ARTEN = [["agenten", "Agents"], ["skills", "Skills"], ["befehle", "Commands"], ["stile", "Output styles"], ["regeln", "Rules"]] as const;
-function eigenesAbschnitt(e: Eigenes, regelnAus: string | null): FassungAbschnittEingang {
+const MCP_WEG = "(none starts: Fleet's start line carries --strict-mcp-config)";
+function eigenesAbschnitt(e: Eigenes, regelnAus: string | null, mcpWeg = false): FassungAbschnittEingang {
   // ausgeschlossene Regeln erreichen den Sitz nicht: sie zählen 0 und stehen mit dem Grund da, ohne Datei im Hash
   const arten = EIGENES_ARTEN.filter(([k]) => !(regelnAus && k === "regeln"));
   const zeilen = [
     ...EIGENES_ARTEN.map(([k, wort]) => regelnAus && k === "regeln"
       ? `${wort} 0${e[k].length ? ` — excluded: ${e[k].map((d) => d.name).join(", ")}` : ""} (${regelnAus})`
       : `${wort} ${e[k].length}${e[k].length ? `: ${e[k].map((d) => `${d.name}${d.art ? ` (${d.art})` : ""} ${d.bytes} B ${d.sha}`).join(", ")}` : ""}`),
-    `MCP servers from ~/.claude.json ${e.mcp.length}${e.mcp.length ? `: ${e.mcp.map((m) => `${m.name}${m.wo === "ordner" ? " (this folder only)" : ""} · ${m.was}`).join(", ")}` : ""}`,
-    "Connectors of your claude.ai account: in no file, Claude Code fetches them at start",
+    `MCP servers from ~/.claude.json ${e.mcp.length}${e.mcp.length ? `: ${e.mcp.map((m) => `${m.name}${m.wo === "ordner" ? " (this folder only)" : ""} · ${m.was}`).join(", ")}` : ""}${mcpWeg && e.mcp.length ? ` ${MCP_WEG}` : ""}`,
+    mcpWeg ? `Connectors of your claude.ai account: in no file ${MCP_WEG}` : "Connectors of your claude.ai account: in no file, Claude Code fetches them at start",
   ];
   const dateien = arten.flatMap(([k]) => e[k].map((d) => ({ pfad: d.pfad, bytes: d.bytes })));
   return { ...textAbschnitt("claude-eigenes", "~/.claude (agents, skills, commands, output-styles, rules) · ~/.claude.json (mcpServers)",

@@ -76,8 +76,13 @@ describe("Teile aus ~/.claude weglassen", () => {
   test("je Teil sein Weg auf der Zeile", () => {
     const w = { claudeMd: true, rules: true, plugins: ["figma@claude-plugins-official"], agents: ["e2e-runner"], skills: ["audit"], mcp: ["playwright"], hooks: true } as const;
     expect(weglassenStart(w, "/h/.claude")).toEqual({ excludes: ["/h/.claude/CLAUDE.md", "/h/.claude/rules/**"], disallowed: ["Agent(e2e-runner)"],
-      skillOverrides: { audit: "off" }, deny: ["mcp__playwright"], settings: { enabledPlugins: { "figma@claude-plugins-official": false }, disableAllHooks: true } });
-    expect(weglassenStart(null, "/h/.claude")).toEqual({ excludes: [], disallowed: [], skillOverrides: {}, deny: [], settings: {} });
+      skillOverrides: { audit: "off" }, deny: ["mcp__playwright"], strictMcp: false, settings: { enabledPlugins: { "figma@claude-plugins-official": false }, disableAllHooks: true } });
+    expect(weglassenStart(null, "/h/.claude")).toEqual({ excludes: [], disallowed: [], skillOverrides: {}, deny: [], strictMcp: false, settings: {} });
+    expect(weglassenStart({ mcpServers: true }, "/h/.claude").strictMcp).toBe(true);
+    // the child cut's switch: no door takes it, the loader of a saved slot does
+    expect(weglassenDerTuer({ mcpServers: true }).ok).toBe(false);
+    expect(weglassenDerTuer({ mcpServers: true }, true)).toEqual({ ok: true, wahl: { mcpServers: true } });
+    expect(weglassenZeilen({ mcpServers: true })).toEqual(["mcpServers: all (--strict-mcp-config: none starts but a pack's)"]);
     expect(weglassenZeilen(w)).toEqual(["claudeMd: ~/.claude/CLAUDE.md", "rules: ~/.claude/rules/**", "plugins: figma@claude-plugins-official",
       "agents: e2e-runner", "skills: audit", "mcp: playwright (their tools; the server keeps running)", "hooks: all (also the status line and the @ suggestion)"]);
     expect(weglassenZeilen(null)).toEqual([]);

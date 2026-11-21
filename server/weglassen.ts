@@ -14,22 +14,28 @@ import { NAME_RE } from "./eigenes-setup";
 export interface Weglassen {
   readonly claudeMd?: true; readonly rules?: true; readonly plugins?: readonly string[]; readonly agents?: readonly string[];
   readonly skills?: readonly string[]; readonly mcp?: readonly string[]; readonly hooks?: true; readonly dateien?: readonly string[];
+  // jeden MCP-Server (`--strict-mcp-config`): anders als `mcp` startet keiner, und kein Schema steht im Kontext; die Server eines Packs bleiben.
+  // Nur der Kindsitz-Schnitt setzt ihn (server/kindsitz-schnitt.ts); keine Tür nimmt ihn an, nur der Lader des gespeicherten Slots
+  readonly mcpServers?: true;
 }
 const WEGLASSEN_LISTEN = ["plugins", "agents", "skills", "mcp", "dateien"] as const;
 const WEGLASSEN_SCHALTER = ["claudeMd", "rules", "hooks"] as const;
+const GESPEICHERT_SCHALTER = [...WEGLASSEN_SCHALTER, "mcpServers"] as const;
 const PLUGIN_RE = /^[A-Za-z0-9._-]{1,80}@[A-Za-z0-9._-]{1,80}$/;
 // ein absoluter Pfad (oder einer unter ~/), ohne die Zeichen, die `claudeMdExcludes` als Muster liest: ein Pfad meint genau eine Datei
 const DATEI_RE = /^(\/|~\/)[^\0*?[\]{}!]{1,4000}$/;
 
-/** Die Wahl an der Tür: ein Objekt mit nur diesen Schlüsseln; die Schalter sind `true`, die Listen Namen im Zeichensatz. Leer = keine Wahl. */
-export function weglassenDerTuer(v: unknown): { ok: true; wahl: Weglassen | null } | { ok: false; error: string } {
+/** Die Wahl an der Tür: ein Objekt mit nur diesen Schlüsseln; die Schalter sind `true`, die Listen Namen im Zeichensatz. Leer = keine Wahl.
+ *  `gespeichert`: der Wert, den ein Slot gespeichert hat; dann gilt auch der Schalter des Kindsitz-Schnitts (`mcpServers`). */
+export function weglassenDerTuer(v: unknown, gespeichert = false): { ok: true; wahl: Weglassen | null } | { ok: false; error: string } {
   if (v === undefined || v === null) return { ok: true, wahl: null };
   if (typeof v !== "object" || Array.isArray(v)) return { ok: false, error: "weglassen must be an object" };
   const r = v as Record<string, unknown>;
-  const fremd = Object.keys(r).filter((k) => !(WEGLASSEN_LISTEN as readonly string[]).includes(k) && !(WEGLASSEN_SCHALTER as readonly string[]).includes(k));
+  const schalter: readonly string[] = gespeichert ? GESPEICHERT_SCHALTER : WEGLASSEN_SCHALTER;
+  const fremd = Object.keys(r).filter((k) => !(WEGLASSEN_LISTEN as readonly string[]).includes(k) && !schalter.includes(k));
   if (fremd.length) return { ok: false, error: `weglassen knows ${[...WEGLASSEN_SCHALTER, ...WEGLASSEN_LISTEN].join(", ")} — not ${fremd.join(", ")}` };
   const wahl: { -readonly [K in keyof Weglassen]: Weglassen[K] } = {};
-  for (const k of WEGLASSEN_SCHALTER) {
+  for (const k of schalter as readonly (typeof GESPEICHERT_SCHALTER)[number][]) {
     if (r[k] === undefined || r[k] === false) continue;
     if (r[k] !== true) return { ok: false, error: `weglassen.${k} must be true` };
     wahl[k] = true;
@@ -48,12 +54,13 @@ export function weglassenDerTuer(v: unknown): { ok: true; wahl: Weglassen | null
 
 /** Was die Wahl auf die Zeile legt: Pfade für `claudeMdExcludes`, Einträge für `--disallowedTools`, Teile für `--settings`. Rein. */
 export function weglassenStart(w: Weglassen | null, claudeDir: string): { excludes: string[]; disallowed: string[]; skillOverrides: Record<string, "off">;
-  deny: string[]; settings: { enabledPlugins?: Record<string, false>; disableAllHooks?: true } } {
+  deny: string[]; strictMcp: boolean; settings: { enabledPlugins?: Record<string, false>; disableAllHooks?: true } } {
   return {
     excludes: [...(w?.claudeMd ? [`${claudeDir}/CLAUDE.md`] : []), ...(w?.rules ? [`${claudeDir}/rules/**`] : []), ...(w?.dateien ?? [])],
     disallowed: (w?.agents ?? []).map((name) => `Agent(${name})`),
     skillOverrides: Object.fromEntries((w?.skills ?? []).map((name) => [name, "off" as const])),
     deny: (w?.mcp ?? []).map((name) => `mcp__${name}`),
+    strictMcp: w?.mcpServers === true,
     settings: { ...(w?.plugins?.length ? { enabledPlugins: Object.fromEntries(w.plugins.map((p) => [p, false as const])) } : {}),
       ...(w?.hooks ? { disableAllHooks: true as const } : {}) },
   };
@@ -70,6 +77,7 @@ export function weglassenZeilen(w: Weglassen | null, kurz: (pfad: string) => str
     w.agents?.length ? `agents: ${w.agents.join(", ")}` : null,
     w.skills?.length ? `skills: ${w.skills.join(", ")}` : null,
     w.mcp?.length ? `mcp: ${w.mcp.join(", ")} (their tools; the server keeps running)` : null,
+    w.mcpServers ? "mcpServers: all (--strict-mcp-config: none starts but a pack's)" : null,
     w.hooks ? "hooks: all (also the status line and the @ suggestion)" : null,
     w.dateien?.length ? `dateien: ${w.dateien.map(kurz).join(", ")}` : null,
   ].filter((z): z is string => z !== null);

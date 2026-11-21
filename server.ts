@@ -327,6 +327,7 @@ import { gelieferteBytes, type GelieferteBytes } from "./server/geliefert-bytes"
 import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unteragentAusStein, unteragentDateien, unteragentenBlock, unteragentenWahl, unteragentZeile, type Unteragent } from "./server/unteragenten";
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { DROPS_DIR, dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./server/drops";
+import { kindsitzSchnitt, weglassenAlsWahl } from "./server/kindsitz-schnitt";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
 import { AGENTEN_ROUTE, packHashesVon, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
@@ -762,7 +763,9 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // per-server switch on the command line, so this drops EVERY ambient MCP (the figma/github
     // plugins and the claude.ai connectors too); a lane that needs one is a browser lane. Nothing is
     // written to ~/.claude/settings.json — the profile lives on this line only (pinned).
-    const mcp = claudeMcpFlags(browserMcp, packMcp);
+    // ...and every ambient server where the door left them out (weglassen.mcpServers, server/kindsitz-schnitt.ts)
+    const weg = weglassenStart(listRole ? weglassen : null, claudeConfigDir());
+    const mcp = claudeMcpFlags(browserMcp && !weg.strictMcp, packMcp);
     if (mcp.strict) cmd += " --strict-mcp-config";
     // THE PACK'S MCP SERVERS (a Zusatz with `mcp`, context-packs.ts#CONTEXT_PACK_MCP_ANSCHLUSS): right
     // after the strict flag, so a text lane loads exactly these and no ambient one; a browser lane or
@@ -775,8 +778,7 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // and the way back as one appended system-prompt line. null role (the container adapter, a
     // worker) = nothing added, the line of before.
     const cut = listRole && !eigen ? sessionListCut(listRole === "generic" ? "main" : listRole) : null;
-    // ...and what the door left out of the user's ~/.claude (Slot.weglassen, server/eigenes-setup.ts#weglassenStart), beside the cut
-    const weg = weglassenStart(listRole ? weglassen : null, claudeConfigDir());
+    // ...and what the door left out of the user's ~/.claude (Slot.weglassen, server/eigenes-setup.ts#weglassenStart, read above), beside the cut
     const disallowed = [cut?.disallowed, ...weg.disallowed].filter(Boolean).join(",");
     if (disallowed) cmd += ` --disallowedTools ${shellSingleQuote(disallowed)}`;
     // WAS DIESE SESSION DARF (Slot.rechte, server/rechte.ts): ein Satz hinter dem Listenschnitt, die Regeln im --settings unten
@@ -9779,6 +9781,13 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   if (klWeiter.length) return json({ error: `klassifizierer is wider than the opener's own — at the self door only the entries she runs with (not: ${klWeiter.map((x) => `“${x.slice(0, 60)}”`).join(", ")})` }, 409);
   const tw = toolsDerTuer(body.tools);
   if (!tw.ok) return json({ error: tw.error }, 400);
+  // A CLAUDE SEAT A SEAT OPENS IN ITS OWN SETUP starts with what it calls (server/kindsitz-schnitt.ts): the tool list of a building seat, no plugin,
+  // no MCP server, each part only where the opener names nothing for it; a seat the person opens never comes here
+  const schnitt = opener === "self" && harnessOf(ho.harness).id === "claude" && !kindImFleetBaum
+    ? kindsitzSchnitt({ roh: body.weglassen, rohTools: body.tools, weglassen: wg.wahl, tools: tw.wahl, bau: bauTools(),
+      plugins: leseUmfeld({ configDir: claudeConfigDir(), home: CLAUDE_HOME ?? HOME, cwd: resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")),
+        managed: VERWALTETE_EINSTELLUNGEN }).plugins.filter((p) => p.an).map((p) => p.name) })
+    : null;
   // ein Start, der schon eine erste Nachricht bringt (die Rollenkarte der Orchestratorin, die Packs eines Plans), nimmt keine zweite daneben
   if (zi.ziel && !sitzAuftrag && (isOrchestratorLabel(label) || acc || founding))
     return json({ error: `goal and ${isOrchestratorLabel(label) ? "the Orchestratorin's role card" : "the packs of a plan"} would be two first messages — send the goal after the start` }, 400);
@@ -9786,8 +9795,8 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   const oeffnerVorab = opener === "self" && by && by.cwd && by !== s ? openerAus({ ...by, cwd: by.cwd }) : openerOf(req, s);
   const eingang: OeffnungEingang = { cwd: resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), label,
     harness: ho.harness, model: mo.model, effort: eo.effort, rechte: wr.rechte, agentMd, bibliothek: erbe.bibliothek, packMcp,
-    sitz: sd.sitz, notizbuch: sd.notizbuch, schwelle: sw.schwelle, notizbuchWahl: nb.wahl, permissionMode: modus, weglassen: wg.wahl,
-    autoModeEnvironment: um.wahl, klassifizierer: kl.wahl, tools: tw.wahl, agent: ag.tuer.agent, remote: ro.remote, rolleStein, oeffner: oeffnerVorab, selbst: selbstStart };
+    sitz: sd.sitz, notizbuch: sd.notizbuch, schwelle: sw.schwelle, notizbuchWahl: nb.wahl, permissionMode: modus, weglassen: schnitt ? schnitt.weglassen : wg.wahl,
+    autoModeEnvironment: um.wahl, klassifizierer: kl.wahl, tools: schnitt ? schnitt.tools : tw.wahl, agent: ag.tuer.agent, remote: ro.remote, rolleStein, oeffner: oeffnerVorab, selbst: selbstStart };
   // single rule files left out: each one a file this start reads, carried with the loader's path (weglassenDateienDesStarts)
   const wd = await weglassenDateienDesStarts(fassungSlotDerOeffnung(s, eingang));
   guard();
@@ -9805,7 +9814,7 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
     if (sd.notizbuch) await saeSitzNotizbuch(resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), agentMd, sd.notizbuch);
     const opened = await openSlot(s, typeof body.cwd === "string" ? body.cwd : "~", null, mo.model, label, ho.harness, eo.effort, bo.box,
       null, false, co.context, ro.remote, pe.permissions, false, null, undefined, undefined, undefined,
-      packMcp, undefined, wr.rechte, agentMd, null, erbe.bibliothek, typeof body.fassung === "string" ? body.fassung : undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, tw.wahl, ag.tuer.agent, selbstStart, null, rolleStein, null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true), kl.wahl);
+      packMcp, undefined, wr.rechte, agentMd, null, erbe.bibliothek, typeof body.fassung === "string" ? body.fassung : undefined, sd.sitz, sw.schwelle, nb.wahl, modus, wd.wahl, um.wahl, eingang.tools ?? null, ag.tuer.agent, selbstStart, null, rolleStein, null, oeffnerVorab, modusGrenzeVon(oeffnerinModus, fremdeHerkunft, ag.tuer.fragtErst === true), kl.wahl);
     if (opened.superseded || s.cwd !== opened.occupant.cwd || s.openedAt !== opened.occupant.openedAt
       || s.selfToken !== opened.occupant.selfToken) throw new Error("slot occupant changed during owner open");
     modelSupport = opened.modelSupport;
@@ -9888,7 +9897,8 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   // `start` names the packs the spawn wrote into the start itself — its role's, the `bibliothek` choice, the door lines, the project's own — as + lines, read from that spawn
   const startDesKindes = opener === "self" ? { start: s.startWissen?.openedAt === s.openedAt ? [...startZeilen(s.startWissen.knowledge, s.startWissen.rolle),
     ...(s.startWissen.unteragenten ?? []).map(unteragentZeile)] : [] } : {};
-  return json({ ok: true, ...(opener === "self" ? { slot: s.id, openedAt: s.openedAt } : {}), cwd: s.cwd, label: s.label, plan: planBlock, ...startDesKindes, ...(auftrag ? { auftrag: "follows" } : zi.ziel ? { goal: "follows" } : {}), ...(sd.sitz?.ziel ? { goalFromFile: zp.ersetzt ? "replaced" : "used" } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), ...(s.remote ? { remote: true } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, sha256: s.agentMd.sha256 } } : {}),
+  return json({ ok: true, ...(opener === "self" ? { slot: s.id, openedAt: s.openedAt } : {}), cwd: s.cwd, label: s.label, plan: planBlock, ...startDesKindes,
+    ...(schnitt?.satz ? { weggelassen: schnitt.satz } : {}), ...(auftrag ? { auftrag: "follows" } : zi.ziel ? { goal: "follows" } : {}), ...(sd.sitz?.ziel ? { goalFromFile: zp.ersetzt ? "replaced" : "used" } : {}), ...(s.permissions ? { permissions: s.permissions } : {}), ...(s.remote ? { remote: true } : {}), ...(s.rechte ? { rechte: s.rechte } : {}), ...(s.agentMd ? { agentMd: { profil: s.agentMd.profil, titel: s.agentMd.titel, sha256: s.agentMd.sha256 } } : {}),
     ...(s.rolleStein ? { rolle: { id: s.rolleStein.id, name: s.rolleStein.name, address: { kind: "role", role: s.rolleStein.id } } } : {}), ...(roleCard ? { roleCard } : {}),
     ...roleConflictFor(s),
     ...(modelSupport ? { modelSupport } : {}),
@@ -10991,7 +11001,8 @@ function agentWahlenFehler(w: AgentWahlen): string | null {
 // GET /api/slots/:id/fassung trägt sie roh, damit das Setup einer laufenden Session dasselbe Banner zeigt wie das Startfenster
 function slotWahlenVon(s: Slot): SlotWahlen {
   return { harness: s.harness, model: s.model, effort: s.effort, permissionMode: s.permissionMode, rechte: s.rechte, tools: s.tools,
-    weglassen: s.weglassen, bibliothek: s.bibliothek, notizbuchWahl: s.notizbuchWahl, remote: s.remote, autoModeEnvironment: s.autoModeEnvironment, klassifizierer: s.klassifizierer,
+    // ...without the child cut's switch (weglassen.mcpServers): no door takes it, the self door sets it again where the opener names no MCP
+    weglassen: weglassenAlsWahl(s.weglassen), bibliothek: s.bibliothek, notizbuchWahl: s.notizbuchWahl, remote: s.remote, autoModeEnvironment: s.autoModeEnvironment, klassifizierer: s.klassifizierer,
     schwelle: s.handover?.thresholdPct ?? null, agentMd: s.agentMd, sitz: s.sitz, rolle: isOrchestratorLabel(s.label) ? "orchestratorin" : null,
     packMcp: s.packMcp.map((m) => m.name), worktree: !!s.worktree, gebildeteRolle: s.rolleStein?.id ?? null };
 }
@@ -25092,9 +25103,9 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
         + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
   if (!listRole) return { zusatz: unknownAbschnitt("systemzusatz", "Fleet legt nur auf die Claude-Zeile eigene Teile; dieser Harness bekommt keine"), start: null, darf: [] };
   const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
-  const flags = claudeMcpFlags(mcp.browserMcp, mcp.packMcp);
   // what the door left out of ~/.claude, read as agentCmd reads it (weglassenStart, mitWeglassen); paths shown with ~
   const weg = weglassenStart(weglassen, claudeConfigDir());
+  const flags = claudeMcpFlags(mcp.browserMcp && !weg.strictMcp, mcp.packMcp);
   const tilde = (pfad: string): string => pfad.replace(CLAUDE_HOME ?? HOME, "~");
   const weggelassen = weglassenZeilen(weglassen, tildePfad);
   const eigen = eigenesSetup({ claude: true, role: listRole, fleetRepo });
@@ -25321,11 +25332,11 @@ async function fassungArbeitetFrei(s: Slot, receiver: { role: string; slot: numb
 
 // WAS DEN SITZ AUSSER FLEETS ZEILE FORMT (server/fassung-umfeld.ts): die Hooks, Plugins und Claude-Code-Einstellungen, die Claude Code im
 // Ordner des Sitzes liest, denn die Zeile setzt kein --setting-sources (agentCmd). Gelesen, nie ausgeführt.
-const fassungUmfeld = (cwd: string, harness: string, fleetRepo = false, hooksWeg = false): ReturnType<typeof umfeldAbschnitte> => {
+const fassungUmfeld = (cwd: string, harness: string, fleetRepo = false, hooksWeg = false, mcpWeg = false, pluginsWeg: readonly string[] = []): ReturnType<typeof umfeldAbschnitte> => {
   if (harnessFamilie(harness) !== "claude") return umfeldOhneClaude();
   const home = CLAUDE_HOME ?? HOME;
   return umfeldAbschnitte(leseUmfeld({ configDir: claudeConfigDir(), home, cwd,
-    managed: VERWALTETE_EINSTELLUNGEN }), home, cwd, fleetRepo ? EIGENE_REGELN_AUS : null, hooksWeg);
+    managed: VERWALTETE_EINSTELLUNGEN }), home, cwd, fleetRepo ? EIGENE_REGELN_AUS : null, hooksWeg, mcpWeg, pluginsWeg);
 };
 // die eigenen Dateien des Owners unter den Projektregeln (sein ~/.claude/CLAUDE.md und seine Regeln) tragen seine Marke; die Marke einer Datei
 // ist Anzeige. Das Notizbuch unter ~/.claude/projects nicht: es gehört dem Setup und teilt nach seiner eigenen Regel (src/sitz.ts#NOTIZ_TEILBAR).
@@ -25550,7 +25561,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
     ...(jetztF?.aenderung.zweck && !s.selbst?.jetzt.zweck && s.selbst?.laeuft?.zweck
       ? [textAbschnitt("zweck", "Slot.selbst (das laufende Gespräch)", zweckBlock(s.selbst.laeuft.zweck), true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)] : []),
   ];
-  const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null, s.weglassen?.hooks === true);
+  const umfeld = fassungUmfeld(cwd, spawnPick.harness, fleetBaum !== null, s.weglassen?.hooks === true, s.weglassen?.mcpServers === true, s.weglassen?.plugins ?? []);
   const claudeCode = harnessFamilie(spawnPick.harness) === "claude" && s.cwd
     ? claudeCodeStart(rolle === "program-main" ? "main" : rolle === "orchestrator" ? "orchestratorin" : rolle === "lane" ? "lane" : "nur-ordner",
       spawnPick.harness, { repo: cwd, modell: modell ?? DEFAULT_MODEL, modus: { permissionMode: s.permissionMode, fleetRepo: fleetBaum !== null, listRole: spawnRolle } })
@@ -52147,7 +52158,8 @@ if (existsSync(file)) {
         s.notizbuchWahl = nbw.ok && hOf.id === "claude" ? nbw.wahl : null;
         const pmw = permissionModeDerTuer((v as { permissionMode?: unknown }).permissionMode);
         s.permissionMode = pmw.ok && hOf.id === "claude" ? pmw.wahl : null;
-        const wgl = weglassenDerTuer((v as { weglassen?: unknown }).weglassen);
+        // ...with the switch only the child cut sets (weglassen.mcpServers, server/kindsitz-schnitt.ts), which no door takes
+        const wgl = weglassenDerTuer((v as { weglassen?: unknown }).weglassen, true);
         s.weglassen = wgl.ok && hOf.id === "claude" ? wgl.wahl : null;
         s.selbst = slotSelbstGeladen((v as { selbst?: unknown }).selbst);
         const ame = (v as { autoModeEnvironment?: unknown }).autoModeEnvironment;

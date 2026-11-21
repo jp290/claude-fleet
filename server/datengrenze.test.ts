@@ -218,8 +218,8 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
 
   test("der eigene persönliche Pack fehlt im Start des pi-Sitzes und steht im Start des Claude-Sitzes", async () => {
     const f = mitPack();
-    const [claude, pi] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude", bibliothek: [PACK, "fleet-doors"] }),
-      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi", bibliothek: [PACK, "fleet-doors"] }), "save"]);
+    const [claude, pi] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude", bibliothek: [{ id: PACK, way: "start" }, { id: "fleet-doors", way: "start" }] }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi", bibliothek: [{ id: PACK, way: "start" }, { id: "fleet-doors", way: "start" }] }), "save"]);
     expect([claude?.status, pi?.status]).toEqual([200, 200]);
     const [fClaude, fPi] = await life(f, [get("/api/slots/1/fassung?anlass=laufend"), get("/api/slots/2/fassung?anlass=laufend")]);
     const wissen = (a: Answer | undefined): string => ((a?.body.teile as { id: string; abschnitte: { id: string; text: string | null }[] }[] | undefined) ?? [])
@@ -251,7 +251,8 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
       const ids = readdirSync(dir).sort();
       expect([slot, ids.length > 0]).toEqual([slot, true]);
       // Skill-Packs der Bibliothek liegen da, der persönlich markierte (proaktiv-arbeiten) und setting-up-agents (kein Tür-Kern) fehlen
-      expect(ids).toEqual(expect.arrayContaining(["fleet-doors", "your-seat-in-fleet"]));
+      // (your-seat-in-fleet kommt seit Strang 1b nur auf Wahl; sharpen3 gilt in jedem Repo)
+      expect(ids).toEqual(expect.arrayContaining(["fleet-doors", "sharpen3"]));
       expect(ids).not.toContain("setting-up-agents");
       expect(ids).not.toContain("proaktiv-arbeiten");
       for (const id of ids) expect(readFileSync(join(dir, id, "SKILL.md"), "utf8")).toMatch(new RegExp(`^---\\nname: ${id}\\n`));
@@ -271,8 +272,8 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
   test("der persönliche Pack des Registers (working-with-the-owner) kommt nur in den Start des Claude-Sitzes", async () => {
     const f = fixture();
     const ID = "working-with-the-owner";
-    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude", bibliothek: [ID, "fleet-doors"] }),
-      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi", bibliothek: [ID, "fleet-doors"] }), "save"]);
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Claude", bibliothek: [{ id: ID, way: "start" }, { id: "fleet-doors", way: "start" }] }),
+      post("/api/slots/2/open", { cwd: f.repo, label: "pi", harness: "pi", bibliothek: [{ id: ID, way: "start" }, { id: "fleet-doors", way: "start" }] }), "save"]);
     expect(await startOf(1)).toContain(`--- ${ID} `);
     const sPi = await startOf(2);
     expect(sPi).toContain("--- fleet-doors (");
@@ -284,8 +285,8 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
     const [bPi, bClaude] = await life(f, [post("/api/branches", { repo: f.repo, name: "Erbe pi" }),
       post("/api/branches", { repo: f.repo, name: "Erbe claude" }), "save"]);
     expect([bPi?.status, bClaude?.status]).toEqual([201, 201]);
-    await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin Claude", bibliothek: [PACK, "fleet-doors"] }),
-      post("/api/slots/13/open", { cwd: f.repo, label: "Öffnerin pi", harness: "pi", bibliothek: [PACK, "fleet-doors"] }), "save"]);
+    await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin Claude", bibliothek: [{ id: PACK, way: "start" }, { id: "fleet-doors", way: "start" }] }),
+      post("/api/slots/13/open", { cwd: f.repo, label: "Öffnerin pi", harness: "pi", bibliothek: [{ id: PACK, way: "start" }, { id: "fleet-doors", way: "start" }] }), "save"]);
     const [kPi, kClaude] = await life(f, [
       as(f, 13, post("/api/self/branches/open", { branch: String(bPi?.body.branch) })),
       as(f, 12, post("/api/self/branches/open", { branch: String(bClaude?.body.branch) })), "save"]);
@@ -345,8 +346,8 @@ describe("die übrigen Türen", () => {
     const f = fixture();
     schreibEigenenPack(f.state, { id: "privat-probe", useWhen: "Wenn die Probe läuft.", text: "# Privat\n\nDas Konto des Owners endet auf 4711.", personal: true }, "test");
     const [bPi, bClaude] = await life(f, [post("/api/branches", { repo: f.repo, name: "Stein pi" }), post("/api/branches", { repo: f.repo, name: "Stein claude" }), "save"]);
-    await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin Claude", bibliothek: ["fleet-doors"] }),
-      post("/api/slots/13/open", { cwd: f.repo, label: "Öffnerin pi", harness: "pi", bibliothek: ["fleet-doors"] }), "save"]);
+    await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin Claude", bibliothek: [{ id: "fleet-doors", way: "start" }] }),
+      post("/api/slots/13/open", { cwd: f.repo, label: "Öffnerin pi", harness: "pi", bibliothek: [{ id: "fleet-doors", way: "start" }] }), "save"]);
     const st = persisted(f);
     for (const slot of ["12", "13"])
       (st.slots as Record<string, Record<string, unknown>>)[slot]!.selbst = { jetzt: { packs: ["privat-probe"], zweck: null }, naechster: null, neu: [] };
@@ -580,7 +581,7 @@ describe("der Platz der Person und die Marke am Register folgen der EINEN Regel 
     await life(f, [post("/api/slots/2/open", { cwd: f.repo, label: "Aus" }), "save"]);
     const [leih] = await life(f, [as(f, 2, get(`/api/self/context/${ID}`))]);
     expect([leih?.status, JSON.stringify(leih?.body).includes("4711")]).toEqual([200, false]);
-    const [postPlatz] = await life(f, [as(f, 2, post("/api/self/einrichten", { packs: [ID] }))]);
+    const [postPlatz] = await life(f, [as(f, 2, post("/api/self/einrichten", { packs: [{ id: ID, way: "start" }] }))]);
     expect(postPlatz?.status).toBe(200);
     // der Start der Vorgängerin trägt den Platz nicht (Bibliothek aus, der Stein geht an die Nachfolgerin)
     const vor = await startOf(2);

@@ -28,8 +28,9 @@ const ZWECK = "Du bist der Sitz, der Türen prüft, und antwortest aus dem Pack 
 describe("ein pi-Sitz bekommt Zweck und gewählte Packs als Start-Datei", () => {
   test("die Startzeile hängt eine Datei an, die den Zweck und fleet-doors wörtlich trägt", async () => {
     const f = fixture();
+    // der Weg „start“ an der Wahl hält den Pack wörtlich im Start (Strang CE); ohne Weg käme er als Skill (Test der Vorschau unten)
     const [opened, laufend] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, harness: "pi", label: "Türen", purpose: ZWECK,
-      bibliothek: ["fleet-doors"] }), get("/api/slots/1/fassung?anlass=laufend"), "save"]);
+      bibliothek: [{ id: "fleet-doors", way: "start" }] }), get("/api/slots/1/fassung?anlass=laufend"), "save"]);
     expect(opened?.status).toBe(200);
     // die Fassung, aus der der Startbrief seine + Zeilen liest: kein „bekommt keine“, sondern Zweck und Pack
     type Teil = { id: string; abschnitte: { id: string; text: string | null; grund?: string }[] };
@@ -75,7 +76,7 @@ describe("ein pi-Sitz bekommt Zweck und gewählte Packs als Start-Datei", () => 
     expect(recordOf(f, slot).boardBranch).toEqual({ repo: f.repo, branch });
   }, LIFE_DEADLINE_MS * 2);
 
-  test("die Vorschau des Startfensters zeigt für pi Zweck und fleet-doors als Wissen", async () => {
+  test("die Vorschau des Startfensters zeigt für pi Zweck und fleet-doors als Skill-Zeile, wie eine neue Wahl ohne Weg ihn bekommt", async () => {
     const f = fixture();
     const q = new URLSearchParams({ repo: f.repo, role: "nur-ordner", harness: "pi", anlass: "neu", purpose: ZWECK, bibliothek: "fleet-doors" });
     const [vor] = await life(f, [get(`/api/founding-plan?${q.toString()}`)]);
@@ -85,7 +86,10 @@ describe("ein pi-Sitz bekommt Zweck und gewählte Packs als Start-Datei", () => 
     const liest = teile.find((t) => t.id === "liest")?.abschnitte ?? [];
     expect(liest.find((a) => a.id === "systemzusatz")?.text ?? "").not.toContain("bekommt keine");
     expect(liest.find((a) => a.id === "eigenes")?.text ?? "").toContain(ZWECK);
-    expect(liest.filter((a) => a.id === "wissen").map((a) => a.text ?? "").join("\n")).toContain("--- fleet-doors (");
+    // eine neue Wahl ohne Weg kommt als Skill (Strang CE): die Zeile mit ihrem Moment steht im Wissen, der Text nicht
+    const wissen = liest.filter((a) => a.id === "wissen").map((a) => a.text ?? "").join("\n");
+    expect(wissen).toContain("\n- fleet-doors: ");
+    expect(wissen).not.toContain("--- fleet-doors (");
   }, LIFE_DEADLINE_MS * 2);
 
   test("der Plan verspricht Skills jedem pi-Sitz, plain pi wie pi-zai", async () => {

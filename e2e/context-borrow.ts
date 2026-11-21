@@ -177,7 +177,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       // the person's own place (fix-2, D8): its branch never runs for a lane either — the fixture borrows no register id
       PLATZ_DER_PERSON_ID: "working-with-the-owner", platzDerPersonWeitergabeFehlt: () => null,
       // ...and what the seat's own start carries (fix-4, server.ts#startDesSitzes): the lane borrows the register's neutral text, never the person's
-      startDesSitzes: async () => ({ traegt: new Set<string>(), vonSelbst: new Set<string>(), platz: false }),
+      startDesSitzes: async () => ({ traegt: new Set<string>(), vonSelbst: new Set<string>(), platz: false, frueher: new Set<string>() }),
       // the pi fallback in contextBorrowRoute reads Fleet's seat sheet; this fixture has no Fleet library, so it stays
       // on the lane's own catalogue (the fallback catches this and continues, exactly as on a machine without the library)
       harnessFamilie, startAlsDatei, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },

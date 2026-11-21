@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { join } from "node:path";
 import { MAX_AGENTMD_BYTES } from "./agentmd";
 import { merkeAenderung, packText, type Aenderung, type Wer } from "./aenderungen";
+import type { PackWeg } from "./sitz-wissen";
 
 export const EIGENE_PACKS_ORDNER = "eigene-packs";
 // so groß wie ein Purpose an der Owner-Tür (server/agentmd.ts): eine ganze AGENTS.md, die jemand ins Startfenster zieht, passt hinein
@@ -25,6 +26,9 @@ export interface EigenerPack {
   readonly titel: string;
   readonly pfad: string;
   readonly bytes: number;
+  /** der Weg, den eine neue Wahl ohne eigene Angabe für diesen Pack übernimmt (server/sitz-wissen.ts#wegeDerWahl): `way: "start" | "skill"
+   *  im Kopf, geschrieben von POST /api/self/packs. Fehlt er, kommt ein neu gewählter eigener Pack als Skill. */
+  readonly way?: PackWeg;
   /** wer ihn geschrieben hat, etwa „Slot 8“; null bei einer Datei von Hand */
   readonly von: string | null;
   readonly am: number | null;
@@ -89,9 +93,10 @@ export function eigenerPackAus(id: string, roh: string, pfad: string): EigenerPa
   const personal = kopf.personal === true || vorStand || id === PRIVATER_OWNER_PACK_ID;
   const herkunft = herkunftAus(kopf.herkunft);
   const freigegeben = !personal && typeof kopf.freigegeben === "string" && /^[0-9a-f]{16}$/.test(kopf.freigegeben) ? kopf.freigegeben : undefined;
+  const way = kopf.way === "start" || kopf.way === "skill" ? kopf.way as PackWeg : undefined;
   return { id, useWhen: kopf.useWhen, text, titel, pfad, bytes, von: typeof kopf.von === "string" ? kopf.von : null,
     am: typeof kopf.am === "number" ? kopf.am : null, ...(personal ? { personal: true as const } : {}), ...(vorStand ? { vorStand: true as const } : {}),
-    ...(freigegeben ? { freigegeben } : {}), ...(herkunft ? { herkunft } : {}), ...(aenderungAus(kopf.geaendertVon) ? { geaendertVon: aenderungAus(kopf.geaendertVon)! } : {}) };
+    ...(freigegeben ? { freigegeben } : {}), ...(way ? { way } : {}), ...(herkunft ? { herkunft } : {}), ...(aenderungAus(kopf.geaendertVon) ? { geaendertVon: aenderungAus(kopf.geaendertVon)! } : {}) };
 }
 
 /** Alle eigenen Packs, nach Id; eine Datei, die keiner ist, wird übersprungen. */
@@ -108,16 +113,18 @@ export function liesEigenePacks(stateDir: string): EigenerPack[] {
   });
 }
 
-/** DER PACK AN DER TÜR (POST /api/self/packs): genau id, useWhen, text. `register` sind die Ids aus Fleets Register: ein eigener Pack
+/** DER PACK AN DER TÜR (POST /api/self/packs): genau id, useWhen, text, way. `register` sind die Ids aus Fleets Register: ein eigener Pack
  *  schattet keinen von dort. Den privaten Pack des Owners schreibt nur die Orchestratorin (`orchestratorin`): er steht in ihrem Start,
- *  und sie läuft ohne Classifier, also wäre er sonst eine Tür jeder Session in ihren Start (Slot 1, 26.10.). Rein. */
+ *  und sie läuft ohne Classifier, also wäre er sonst eine Tür jeder Session in ihren Start (Slot 1, 26.10.). `way` ist der Weg, den eine
+ *  neue Wahl ohne eigene Angabe für diesen Pack übernimmt (Strang CE); fehlt er, kommt der Pack als Skill. Rein. */
 export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>, orchestratorin = false, fremd: false | "kind" | "datei" = false):
-  { ok: true; pack: { id: string; useWhen: string; text: string; personal?: true } } | { ok: false; error: string; status?: number } {
+  { ok: true; pack: { id: string; useWhen: string; text: string; personal?: true; way?: PackWeg } } | { ok: false; error: string; status?: number } {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
   if (!b) return { ok: false, error: 'expected { "id", "useWhen", "text" }' };
-  const unbekannt = Object.keys(b).filter((k) => !["id", "useWhen", "text", "personal"].includes(k));
-  if (unbekannt.length) return { ok: false, error: `a pack is only text — the door reads id, useWhen, text, personal, not ${unbekannt.join(", ")}` };
+  const unbekannt = Object.keys(b).filter((k) => !["id", "useWhen", "text", "personal", "way"].includes(k));
+  if (unbekannt.length) return { ok: false, error: `a pack is only text — the door reads id, useWhen, text, personal, way, not ${unbekannt.join(", ")}` };
   if (b.personal !== undefined && typeof b.personal !== "boolean") return { ok: false, error: "personal must be true or false" };
+  if (b.way !== undefined && b.way !== "start" && b.way !== "skill") return { ok: false, error: 'way must be "start" (word for word in the start) or "skill" (only its useWhen line, the text on call)' };
   if (b.personal === true && b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin writes it` };
   if (typeof b.id !== "string" || !PACK_ID.test(b.id)) return { ok: false, error: "id must be lowercase letters, digits and hyphens (at most 80)" };
   // DER PLATZ GEHÖRT DEN SITZEN DER PERSON (Prüfung Stück 6, D1): wer ihn zuerst schreibt, ersetzt den neutralen Text im Start aller ihrer Sitze und sperrt ihre eigenen Sitze aus
@@ -130,7 +137,8 @@ export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>,
   if (typeof b.text !== "string" || !titelVon(b.text)) return { ok: false, error: "text must begin with its title line `# …`" };
   const text = b.text.trim();
   if (Buffer.byteLength(text) > EIGENER_PACK_MAX_BYTES) return { ok: false, error: `text is larger than ${EIGENER_PACK_MAX_BYTES / 1000} KB` };
-  return { ok: true, pack: { id: b.id, useWhen: b.useWhen.trim(), text, ...(b.personal === true || b.id === PLATZ_DER_PERSON_ID ? { personal: true as const } : {}) } };
+  return { ok: true, pack: { id: b.id, useWhen: b.useWhen.trim(), text, ...(b.personal === true || b.id === PLATZ_DER_PERSON_ID ? { personal: true as const } : {}),
+    ...(b.way === "start" || b.way === "skill" ? { way: b.way } : {}) } };
 }
 
 /** THE OWNER'S PRIVATE PACK (owner 26.10.: the personal part of working-with-the-owner must not be published). The pack itself lives
@@ -150,7 +158,7 @@ export const packFreigabeHash = (useWhen: string, text: string): string => new B
  *  (ein Pack ohne `personal` reist). `herkunft`: woher der Schreibende kam (Punkt 8). JEDES SCHREIBEN IST EINE ZEILE IM VERLAUF (server/aenderungen.ts,
  *  Richtung Schritt 14), die eigene Überarbeitung eines Sitzes so gut wie das Überschreiben durch einen anderen: `wer` nennt den Schreiber (ohne ihn
  *  steht `von` da), `why` sein Warum, `restores` die Zeile, deren Text davor er zurückbringt. */
-export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen: string; text: string; personal?: boolean }, von: string, am = Date.now(),
+export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen: string; text: string; personal?: boolean; way?: PackWeg }, von: string, am = Date.now(),
   opts: { herkunft?: PackHerkunft; quer?: { slot: number }; wer?: Wer; why?: string | null; restores?: string } = {}):
   { pack: EigenerPack; ersetzt: boolean; zurueckDaheim: boolean; aenderung: Aenderung | null } {
   const { herkunft, quer } = opts;
@@ -173,7 +181,9 @@ export function schreibEigenenPack(stateDir: string, pack: { id: string; useWhen
   const zurueckDaheim = alt !== null && alt.personal !== true && alt.freigegeben !== undefined && alt.freigegeben !== packFreigabeHash(pack.useWhen, pack.text);
   const personal = pack.personal === true || bleibtDaheim || zurueckDaheim;
   const freigegeben = !personal && alt?.freigegeben !== undefined ? `freigegeben: ${JSON.stringify(alt.freigegeben)}\n` : "";
-  const roh = `---\nuseWhen: ${JSON.stringify(pack.useWhen)}\nvon: ${JSON.stringify(von)}\nam: ${am}\npersonal: ${personal ? "true" : "false"}\n${freigegeben}${herkunft && Object.keys(herkunft).length ? `herkunft: ${JSON.stringify(herkunft)}\n` : ""}${geaendert}---\n${pack.text}\n`;
+  // DER WEG BLEIBT BEIM ÜBERSCHREIBEN (wie die Marke, D1): ein Körper ohne `way` behält den Weg des Packs; erst eine neue Angabe dreht ihn
+  const way = pack.way ?? alt?.way;
+  const roh = `---\nuseWhen: ${JSON.stringify(pack.useWhen)}\nvon: ${JSON.stringify(von)}\nam: ${am}\npersonal: ${personal ? "true" : "false"}\n${freigegeben}${way ? `way: ${JSON.stringify(way)}\n` : ""}${herkunft && Object.keys(herkunft).length ? `herkunft: ${JSON.stringify(herkunft)}\n` : ""}${geaendert}---\n${pack.text}\n`;
   const tmp = `${pfad}.${process.pid}.tmp`;
   writeFileSync(tmp, roh, { mode: 0o600 });
   renameSync(tmp, pfad);

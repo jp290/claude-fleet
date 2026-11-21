@@ -604,6 +604,8 @@ export async function checkCodexSpawnFixtures(source: string,
           carriedLinie: null,
           // ...and its choice of Fleet's library (server.ts#seatLibraryOn), claude only — a codex fixture carries none
           carriedBibliothek: null,
+          // ...and the way per chosen pack beside it, read before the kill (Strang 1b) — none without a list
+          carriedWege: {},
           // ...and the door's choices of the own setup (server/eigenes-setup.ts, server/weglassen.ts), claude only — a codex fixture carries none
           carriedNotizbuch: null, carriedPermissionMode: null, carriedWeglassen: null, carriedUmgebung: null, carriedTools: null,
           // ...and the agent it was opened from (server/agenten.ts) — a codex fixture opens from none

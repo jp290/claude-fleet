@@ -5271,7 +5271,7 @@ async function runSessionToolsBound(cwd: string): Promise<void> {
     const bound = await startLine(boundSlot);
     const plain = await startLine(plainSlot);
     check("session tools: a MAIN bound at its spawn starts with the MAIN allowlist on --tools",
-      bound.includes("--tools ") && bound.includes("Bash,Read,Write,Edit,Artifact,ToolSearch,TaskStop,Agent,WebFetch,WebSearch,SendMessage,SendFeedback,Skill,Monitor,PushNotification"),
+      bound.includes("--tools ") && bound.includes("Bash,Read,Write,Edit,ToolSearch,TaskStop,Agent,WebFetch,WebSearch,SendMessage,Skill,Monitor,PushNotification"),
       bound.replace(/FLEET_[A-Z_]*TOKEN=\S+/g, "…").slice(-400) || "no start command");
     // in a repo of its own (slotCwd), so in its own setup (server/eigenes-setup.ts): no list cut either
     check("session tools: a session bound to nothing keeps every tool — no list cut and no --tools in its own repo",
@@ -14970,7 +14970,7 @@ export async function runPackMcpSpawn(argvOf: (target: string) => Promise<string
       `${chose.status} ${rs2?.status ?? "-"} ${compactArgv.slice(-400) || "no claude argv"}`);
     // THE ROLE'S BUILT-IN TOOLS (server.ts#SESSION_TOOLS): an allowlist takes the schemas out, a deny rule does not
     check("session tools: a lane's claude starts with exactly the lane allowlist on --tools, once",
-      restartArgv.includes("--tools Bash,Read,Edit,Write,ToolSearch,Agent,WebFetch,Skill,TaskStop,WebSearch,ScheduleWakeup,Artifact,Monitor,SendFeedback")
+      restartArgv.includes("--tools Bash,Read,Edit,Write,ToolSearch,Agent,WebFetch,Skill,TaskStop,WebSearch,ScheduleWakeup,Monitor")
         && restartArgv.split("--tools ").length === 2,
       restartArgv.slice(-400) || "no claude argv");
     check("session list cut: the lane's start context names the cut and how to load an entry back",
@@ -15050,7 +15050,7 @@ export async function runPackMcpSpawn(argvOf: (target: string) => Promise<string
         && /"autoMemoryDirectory":"[^"]*\/notizbuecher\/orchestratorin"/.test(orchArgv),
       `slot=${orch} ${oo?.status ?? "-"} ${orchArgv.slice(-400) || "no claude argv"}`);
     check("session tools: the Orchestratorin's claude starts with the orchestrator allowlist on --tools, Skill and Workflow in it",
-      orchArgv.includes("--tools Bash,Read,Write,ToolSearch,PushNotification,Agent,Artifact,WebSearch,Edit,WebFetch,TaskStop,Skill,Workflow,AskUserQuestion,ScheduleWakeup"),
+      orchArgv.includes("--tools Bash,Read,Write,ToolSearch,PushNotification,Agent,WebSearch,Edit,WebFetch,TaskStop,Skill,Workflow,AskUserQuestion,ScheduleWakeup"),
       `slot=${orch} ${orchArgv.slice(-400) || "no claude argv"}`);
   } finally {
     for (const slot of opened) await post(`/api/slots/${slot}/kill`, {});

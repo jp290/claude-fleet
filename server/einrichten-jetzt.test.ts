@@ -226,7 +226,7 @@ describe("die Tür an einem echten Server", () => {
     const self = selfToken(f, 1);
     const [pack, gesetzt, vorher, neu, nachher, ansicht, nochmal] = await life(f, [
       als(self, post("/api/self/packs", PACK)),
-      als(self, post("/api/self/einrichten", { packs: [PACK.id], wann: "jetzt" })),
+      als(self, post("/api/self/einrichten", { packs: [{ id: PACK.id, way: "start" }], wann: "jetzt" })),
       get("/api/slots/1/fassung?anlass=laufend"),
       // gewartet auf das Zeichen des Servers, nicht auf das des Ersatzes: der Ersatz schreibt seine Zeile, sobald tmux ihn startet, der Server
       // vermerkt den Spawn (Slot.spawn.frisch, das „nicht wirksam“ löscht) erst, wenn tmux new-session zurückkam; unter Last las die Fassung
@@ -309,7 +309,7 @@ describe("die Fix-Runde an einem echten Server", () => {
       schalter("frage", true);
       expect(await bis(frageSteht, 5_000)).toBe(true);
       expect((await srv.call("/api/self/packs", { body: PACK, self })).status).toBe(200);
-      expect((await srv.call("/api/self/einrichten", { body: { packs: [PACK.id], wann: "jetzt" }, self })).status).toBe(200);
+      expect((await srv.call("/api/self/einrichten", { body: { packs: [{ id: PACK.id, way: "start" }], wann: "jetzt" }, self })).status).toBe(200);
       // weit über Gnadenfrist und Ruhe hinaus: die Pane ist still, aber die Frage steht
       await Bun.sleep(5_000);
       expect(zeilenZahl()).toBe(1);
@@ -328,7 +328,7 @@ describe("die Fix-Runde an einem echten Server", () => {
     try {
       const self = await sitzMitGespraech(f, srv);
       expect((await srv.call("/api/self/packs", { body: PACK, self })).status).toBe(200);
-      expect((await srv.call("/api/self/einrichten", { body: { packs: [PACK.id], purpose: "Arbeite an der Probe.", wann: "jetzt" }, self })).status).toBe(200);
+      expect((await srv.call("/api/self/einrichten", { body: { packs: [{ id: PACK.id, way: "start" }], purpose: "Arbeite an der Probe.", wann: "jetzt" }, self })).status).toBe(200);
       expect(await bis(() => zeilenZahl() === 2, 15_000)).toBe(true);
       // D8: den Zweck schrieb sich die Session selbst, und ihr neuer Start sagt es so
       const zweite = readFileSync(ZEILEN, "utf8").trim().split("\n")[1] ?? "";
@@ -363,7 +363,7 @@ describe("die Fix-Runde an einem echten Server", () => {
       const self = await sitzMitGespraech(f, srv);
       schalter("stumm", true); // die nächste Pane zeigt nie ihren Prompt
       expect((await srv.call("/api/self/packs", { body: PACK, self })).status).toBe(200);
-      expect((await srv.call("/api/self/einrichten", { body: { packs: [PACK.id], wann: "jetzt" }, self })).status).toBe(200);
+      expect((await srv.call("/api/self/einrichten", { body: { packs: [{ id: PACK.id, way: "start" }], wann: "jetzt" }, self })).status).toBe(200);
       const zeilen = () => existsSync(join(f.state, "audit.jsonl")) ? readFileSync(join(f.state, "audit.jsonl"), "utf8").split("\n").filter((z) => z.includes('"einrichten_jetzt"')) : [];
       expect(await bis(() => zeilen().some((z) => z.includes("told the owner")), 20_000)).toBe(true);
       expect(zeilen().some((z) => z.includes('"detail":"restart failed: pane never showed its ready marker'))).toBe(true);
@@ -419,7 +419,7 @@ describe("die Fix-Runde an einem echten Server", () => {
       const kind = selfToken(f, kindSlot);
       schalter("stumm", true);
       expect((await srv.call("/api/self/packs", { body: PACK, self: kind })).status).toBe(200);
-      expect((await srv.call("/api/self/einrichten", { body: { packs: [PACK.id], wann: "jetzt" }, self: kind })).status).toBe(200);
+      expect((await srv.call("/api/self/einrichten", { body: { packs: [{ id: PACK.id, way: "start" }], wann: "jetzt" }, self: kind })).status).toBe(200);
       const audit = () => existsSync(join(f.state, "audit.jsonl")) ? readFileSync(join(f.state, "audit.jsonl"), "utf8") : "";
       expect(await bis(() => audit().includes("told the opener (slot 1)"), 20_000)).toBe(true);
       const zeile = gescheitertZeile((await srv.call("/api/self/messages", { self: oeffnerin })).body, kindSlot);
@@ -443,7 +443,7 @@ describe("die Fix-Runde an einem echten Server", () => {
       schalter("frage", true);
       expect(await bis(frageSteht, 5_000)).toBe(true);
       expect((await eins.call("/api/self/packs", { body: PACK, self })).status).toBe(200);
-      expect((await eins.call("/api/self/einrichten", { body: { packs: [PACK.id], wann: "jetzt" }, self })).status).toBe(200);
+      expect((await eins.call("/api/self/einrichten", { body: { packs: [{ id: PACK.id, way: "start" }], wann: "jetzt" }, self })).status).toBe(200);
       await eins.stop();
       zwei = await serve(f, env);
       const wartend = abschnitte((await zwei.call("/api/slots/1/fassung?anlass=laufend")).body).find((a) => a.text?.includes("KORMORAN"));

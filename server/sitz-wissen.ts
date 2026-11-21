@@ -47,8 +47,18 @@ export const SEAT_TRIGGERS: Readonly<Record<SeatTree, readonly ContextPackTrigge
   foreign: ["seat-start-any-repo", "seat-choice"],
 };
 
+/** DIE PACKS, DIE BIS ZUM 21.11. VON SELBST KAMEN (Strang 1b, Leserzählung einer Woche: kein Sitz las sie), je Baum: seither nur auf Wahl.
+ *  Eine gespeicherte Wahl, die einen nennt, las ihn als Pack des Platzes, mit dem Weg aus SEAT_BOX; darum trägt er als Wahl-Pack
+ *  keinen Weg „start“ (server.ts#readRegisterPacks), und jedes gespeicherte Setup startet mit demselben Hash wie vorher. Im fremden
+ *  Ordner kamen nur die beiden mit `seat-start-any-repo` von selbst; die übrigen waren dort schon Wahl-Packs mit „start“. */
+export const FRUEHER_VON_SELBST: Readonly<Record<SeatTree, ReadonlySet<string>>> = {
+  fleet: new Set(["your-seat-in-fleet", "building-an-agent", "how-fleet-remembers", "no-longer-humans-gentle", "planning-with-the-owner",
+    "operating-a-constellation", "security-review-of-doors", "system-concept"]),
+  foreign: new Set(["your-seat-in-fleet", "building-an-agent"]),
+};
+
 /** Kommt ein Pack in diesem Baum NUR auf Wahl? Er trägt seat-choice und keinen anderen Auslöser dieses Baums: ein Pack mit `seat-start`
- *  UND `seat-choice` (setting-up-agents, system-concept) kommt im Fleet-Repo von selbst und ist im fremden Ordner wählbar. Rein. */
+ *  UND `seat-choice` (setting-up-agents) kommt im Fleet-Repo von selbst und ist im fremden Ordner wählbar. Rein. */
 export const nurAufWahl = (triggers: readonly string[], tree: SeatTree): boolean =>
   triggers.includes("seat-choice") && !SEAT_TRIGGERS[tree].some((t) => t !== "seat-choice" && triggers.includes(t));
 
@@ -96,6 +106,10 @@ export interface SeatPack {
   readonly text: string | null;
   /** nur ein mitgereister Pack (server/sitz-reise.ts): sein Weg aus der Datei; sonst entscheidet SEAT_BOX */
   readonly weg?: "start" | "skill";
+  /** der Weg, den der Pack selbst trägt und den eine neue Wahl ohne eigene Angabe übernimmt: ein eigener Pack aus seinem Kopf
+ *  (`way` in der Datei, server/eigene-packs.ts). Er formt keinen Start von selbst — eigene Packs kommen nur auf Wahl — und bleibt
+ *  von `weg` getrennt, damit eine alte Wahl ohne Karte weiter „start“ liest. */
+  readonly eigenWeg?: "start" | "skill";
   /** ein eigener Pack (server/eigene-packs.ts): seine Quelle ist eine Datei in Fleets Zustand, und er kommt nur, wenn er gewählt ist */
   readonly privat?: true;
   /** ein Pack des Registers mit dem Auslöser seat-choice: er steht im Katalog und kommt nur, wenn er gewählt ist */
@@ -304,6 +318,82 @@ export function seatSkillsVerwaist(names: readonly string[], belegt: readonly { 
 /** DIE WAHL DER BIBLIOTHEK: ganz an, ganz aus, oder nur diese Packs (Slot 16 für den Owner, 24.10.: „[Zitat entfernt]“
  *  ) — die Ids in der Reihenfolge der Tür, je eine einmal. Eine Liste schaltet die Bibliothek an und lässt jeden anderen Pack weg. */
 export type BibliothekWahl = boolean | readonly string[];
+/** DER WEG EINES PACKS IM START: wörtlich („[Zitat entfernt]“) oder als Skill („[Zitat entfernt]“, nur die useWhen-Zeile steht im Kontext). Der Weg steht
+ *  heute an der Wahl, nicht am Pack des Registers — fehlt er an einer NEUEN Wahl, kommt der Pack als Skill (Strang CE, Owner-Freigabe
+ *  21.11.: Sitze bleiben schlicht und ergänzen nur); jede gespeicherte Wahl ohne Angabe bleibt „[Zitat entfernt]“, damit kein Setup still
+ *  anders startet. */
+export type PackWeg = "start" | "skill";
+const PACK_WEG_WERTE: readonly PackWeg[] = ["start", "skill"];
+const packWegGeladen = (v: unknown): PackWeg | null =>
+  typeof v === "string" && (PACK_WEG_WERTE as readonly string[]).includes(v) ? v as PackWeg : null;
+/** Ein Weg je Pack-Id, wie er gespeichert ist oder eine Tür ihn angab; alles andere lädt als {}. Rein. */
+export function wegeGeladen(v: unknown): Record<string, PackWeg> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: Record<string, PackWeg> = {};
+  for (const [id, weg] of Object.entries(v as Record<string, unknown>)) {
+    const w = packWegGeladen(weg);
+    if (!w || !PACK_ID.test(id)) return {};
+    out[id] = w;
+  }
+  return out;
+}
+export interface PackWahlEintraege { readonly ids: readonly string[]; /** nur die Wege, die ein Eintrag ausdrücklich nannte */ readonly genannt: Readonly<Record<string, PackWeg>> }
+/** EIN EINTRAG EINER PACK-WAHL AN EINER TÜR: eine Id, oder { "id", "way" } mit dem Weg dieses Packs in diesem Start (Strang CE).
+ *  Lauter gültige Einträge, je Id eine einmal, höchstens PACKS_MAX; sonst null. Leer = „keine Packs“ (die Tür mappt auf aus). Rein. */
+export function packWahlEintraege(v: unknown): PackWahlEintraege | null {
+  if (!Array.isArray(v) || v.length > PACKS_MAX) return null;
+  const ids: string[] = [];
+  const genannt: Record<string, PackWeg> = {};
+  for (const e of v) {
+    let id: string, weg: PackWeg | null = null;
+    if (typeof e === "string" && PACK_ID.test(e)) id = e;
+    else if (e && typeof e === "object" && !Array.isArray(e)) {
+      const r = e as Record<string, unknown>;
+      const fremd = Object.keys(r).filter((k) => k !== "id" && k !== "way");
+      if (fremd.length || typeof r.id !== "string" || !PACK_ID.test(r.id)) return null;
+      if (r.way !== undefined && (weg = packWegGeladen(r.way)) === null) return null;
+      id = r.id;
+    } else return null;
+    if (ids.includes(id)) return null;
+    ids.push(id);
+    if (weg) genannt[id] = weg;
+  }
+  return { ids, genannt };
+}
+/** DER WEG, DEN EINE NEUE WAHL OHNE ANGABE BEKOMMT (Strang CE): ein Pack, der seinen Weg selbst trägt, kommt als Skill, außer er nennt
+ *  einen eigenen (ein mitgereister aus der Datei, ein eigener aus seinem Kopf, `eigenWeg`); das ist Befund 1, ein gewählter oder eigener Pack
+ *  stand immer wörtlich im Start. Ein Pack ohne eigenen Weg (einer des Platzes, oder einer aus FRUEHER_VON_SELBST) kommt wie an seinem
+ *  Platz (SEAT_BOX): eine Liste, die das Startfenster schickt, wenn die Person einen Stein umlegt, verschiebt sonst nichts. Rein. */
+/** DER WEG, DEN EIN PACK IM START WIRKLICH BEKOMMT, bei der Karte einer gespeicherten Wahl (Slot.bibliothekWege, die Einträge eines
+ *  Agenten): was die Karte nennt, sonst der seines Platzes, wie startZeilen ihn liest (isBox). Rein. */
+export const wegImStart = (k: SeatKnowledge, pack: SeatPack, wege: Readonly<Record<string, PackWeg>> = {}): PackWeg =>
+  wege[pack.id] ?? (isBox(k, pack) ? "start" : "skill");
+/** DIE IDS EINER GESPEICHERTEN PACK-LISTE: eine Liste trägt Ids oder { "id", "way" } (packWahlEintraege), wer nur die Ids braucht, liest sie
+ *  hier; ein Eintrag ohne Id fällt weg. Rein. */
+export const packIdsDerListe = (v: readonly unknown[]): string[] => v.flatMap((e) => typeof e === "string" ? [e]
+  : e && typeof e === "object" && typeof (e as { id?: unknown }).id === "string" ? [(e as { id: string }).id] : []);
+/** DIE LISTE, DIE EINE GESPEICHERTE WAHL MIT IHRER KARTE SCHREIBT: eine Id mit Weg als { "id", "way" }, die übrigen als Id — die Tür liest
+ *  den Weg daraus wieder (packWahlEintraege, genannt gilt auch bei den Ids eines Agenten), so startet ein gespeicherter Sitz wie der laufende. Rein. */
+export const listeMitWegen = (ids: readonly string[], wege: Readonly<Record<string, PackWeg>>): (string | { id: string; way: PackWeg })[] =>
+  ids.map((id) => wege[id] ? { id, way: wege[id]! } : id);
+export function wegEinerNeuenWahl(k: SeatKnowledge, pack: SeatPack): PackWeg {
+  if (pack.mitgereist === true && pack.weg) return pack.weg;
+  if (pack.weg === undefined) return isBox(k, pack) ? "start" : "skill";
+  return pack.eigenWeg ?? "skill";
+}
+/** DER WEG JE GEWÄHLTEN PACK, WIE EINE NEUE WAHL IHN SPEICHERT (Strang CE): was ein Eintrag nannte, sonst für einen Pack, der seinen Weg
+ *  selbst trägt, wegEinerNeuenWahl. Ein Pack ohne eigenen Weg bekommt keinen Eintrag: er folgt weiter seinem Platz, wie jede alte Wahl.
+ *  `neu` false: die Ids eines gespeicherten Agenten, die ihre Tür weiterreicht — nur was ein Eintrag nannte, damit seine Wahl startet,
+ *  wie sie es immer tat. Rein. */
+export function wegeDerWahl(genannt: Readonly<Record<string, PackWeg>>, ids: readonly string[], k: SeatKnowledge, neu = true): Record<string, PackWeg> {
+  const out: Record<string, PackWeg> = {};
+  for (const id of ids) {
+    const pack = k.packs.find((p) => p.id === id);
+    const weg = genannt[id] ?? (neu && pack && (pack.weg !== undefined) ? wegEinerNeuenWahl(k, pack) : undefined);
+    if (weg) out[id] = weg;
+  }
+  return out;
+}
 const PACK_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** Hat diese Id die Form einer Pack-Id (kleine Buchstaben, Ziffern, Bindestrich) — nur so wird sie ein Ordnername unter `skills/`. */
 export const packIdGueltig = (id: unknown): id is string => typeof id === "string" && PACK_ID.test(id);
@@ -319,22 +409,24 @@ export function bibliothekWahlGeladen(v: unknown): BibliothekWahl | null {
   return typeof v === "boolean" ? v : Array.isArray(v) ? packAuswahlVon(v) : null;
 }
 
-/** DIE WAHL AN EINER TÜR: `bibliothek` true | false | [Pack-Ids], oder die Zeile „bibliothek“ eines angenommenen Plans; null heißt,
+/** DIE WAHL AN EINER TÜR: `bibliothek` true | false | [Pack-Ids oder { "id", "way" }], oder die Zeile „bibliothek“ eines angenommenen Plans; null heißt,
  *  die Voreinstellung gilt (an, server.ts#seatLibraryOn). Ein Plan ohne diese Zeile wählt nichts. An der Selbst-Tür kann eine
  *  Session für eine andere nur abschalten, nie die ganze Bibliothek über die Voreinstellung hinaus anschalten (Abnahme 22.10. 2/2):
  *  `true` heißt dort die Voreinstellung. Eine Liste gilt auch dort (F3): sie gibt nur Text aus Fleets Register, den jeder Sitz mit Self-Token ohnehin
  *  über GET /api/self/context ausleiht, und sie schaltet nicht mehr an, sondern wählt aus. Ob jede Id in Fleets Bibliothek steht (und an dieser Tür
- *  keine private ist), prüft der Server am Register (packAuswahlFehlt). */
+ *  keine private ist), prüft der Server am Register (packAuswahlFehlt). `genannt`: die Wege, die ein Eintrag ausdrücklich nannte — der
+ *  Server löst die übrigen Neuwahlen zum Weg des Packs, sonst „skill“ (wegeDerWahl), und speichert die ganze Karte am Sitz. */
 export function bibliothekDerTuer(body: Readonly<Record<string, unknown>>, plan: readonly { readonly id: string; readonly zustand: string }[] | null,
-  tuer: "owner" | "self"): { ok: true; wahl: BibliothekWahl | null } | { ok: false; error: string } {
-  const liste = Array.isArray(body.bibliothek) ? packAuswahlVon(body.bibliothek) : null;
+  tuer: "owner" | "self"): { ok: true; wahl: BibliothekWahl | null; genannt: Readonly<Record<string, PackWeg>> } | { ok: false; error: string } {
+  const liste = Array.isArray(body.bibliothek) ? packWahlEintraege(body.bibliothek) : null;
   if (body.bibliothek !== undefined && typeof body.bibliothek !== "boolean" && liste === null)
-    return { ok: false, error: `bibliothek must be true, false or a list of distinct pack ids (at most ${PACKS_MAX})` };
+    return { ok: false, error: `bibliothek must be true, false or a list of pack ids and { "id", "way" } entries (at most ${PACKS_MAX}, distinct)` };
   if (plan && body.bibliothek !== undefined)
     return { ok: false, error: "bibliothek and plan together are two choices — switch it in the plan as bausteine bibliothek=an|aus" };
   const zeile = plan?.find((row) => row.id === "bibliothek")?.zustand;
-  const wahl = zeile !== undefined ? zeile === "an" : typeof body.bibliothek === "boolean" ? body.bibliothek : liste;
-  return { ok: true, wahl: tuer === "self" && wahl === true ? null : wahl };
+  const wahl = zeile !== undefined ? zeile === "an" : typeof body.bibliothek === "boolean" ? body.bibliothek
+    : liste ? (liste.ids.length ? liste.ids : false) : null;
+  return { ok: true, wahl: tuer === "self" && wahl === true ? null : wahl, genannt: liste?.genannt ?? {} };
 }
 /** Die Ids einer Liste, die Fleets Bibliothek für diesen Sitz nicht hat; leer = alle da. Rein. */
 export function packAuswahlFehlt(wahl: BibliothekWahl | null, k: SeatKnowledge): string[] {
@@ -360,15 +452,19 @@ export const AUTO_MODUS_PACKS: ReadonlySet<string> = new Set(["classifier-in-fle
  *  auch wenn die Liste ihn trägt: das Startfenster schickt die Standardpacks mit. `ohne`: was die Vorgängerin für die Nachfolgerin herausnahm
  *  (Auftrag 5, T5) — es nimmt nur aus dem, was die Bibliothek von selbst gibt; ein Pack aus `dazu` bleibt. `autoren`: wer einen Pack aus `dazu`
  *  gab, wenn nicht die Vorgängerin — ein geerbter Pack nennt die Öffnerin mit Slot; ein Pack, der schon einen Autor trägt, behält ihn.
- *  `autoModus`: läuft der Sitz wirklich im Auto-Modus (server/session-start.ts#autoModeZeile); sonst bleiben `AUTO_MODUS_PACKS` ohne Wahl weg. Rein. */
+ *  `autoModus`: läuft der Sitz wirklich im Auto-Modus (server/session-start.ts#autoModeZeile); sonst bleiben `AUTO_MODUS_PACKS` ohne Wahl weg.
+ *  `wege`: der Weg je Pack, wie die gespeicherte Wahl ihn hält (Slot.bibliothekWege, SelbstStart.wege) — er gilt vor dem Weg des Packs
+ *  (`weg`/`eigenWeg`) und vor SEAT_BOX (isBox liest `weg` zuerst, Befund 1). Eine Karte, die fehlt (jede alte Wahl), ändert nichts. Rein. */
 export function bibliothekGewaehlt(k: SeatKnowledge, wahl: BibliothekWahl | null, dazu: readonly string[] = [], an = true,
-  autoren: Readonly<Record<string, string>> = {}, ohne: readonly string[] = [], autoModus = true): SeatKnowledge {
+  autoren: Readonly<Record<string, string>> = {}, ohne: readonly string[] = [], autoModus = true,
+  wege: Readonly<Record<string, PackWeg>> = {}): SeatKnowledge {
   const ids = Array.isArray(wahl) ? new Set(wahl) : null, extra = new Set(dazu), hinweg = new Set(ohne);
   const da = k.packs.filter((pack) => extra.has(pack.id) || an && !hinweg.has(pack.id)
     && (ids ? ids.has(pack.id) : !pack.privat && !pack.zurWahl && !pack.mitgereist && (autoModus || !AUTO_MODUS_PACKS.has(pack.id))))
-    .map((pack) => extra.has(pack.id) ? { ...pack, autor: pack.autor ?? autoren[pack.id] ?? "your predecessor in this slot" } : pack);
-  const weg = new Set(da.flatMap((pack) => pack.statt ? [pack.statt] : []));
-  return { ...k, packs: da.filter((pack) => !weg.has(pack.id)) };
+    .map((pack) => extra.has(pack.id) ? { ...pack, autor: pack.autor ?? autoren[pack.id] ?? "your predecessor in this slot" } : pack)
+    .map((pack) => wege[pack.id] === undefined || pack.weg === wege[pack.id] ? pack : { ...pack, weg: wege[pack.id] });
+  const stattIds = new Set(da.flatMap((pack) => pack.statt ? [pack.statt] : []));
+  return { ...k, packs: da.filter((pack) => !stattIds.has(pack.id)) };
 }
 
 /** DIE TÜREN DES SELF-TOKENS FÜR JEDEN FREMDEN SITZ: ein Sitz außerhalb von Fleets Repo hält `FLEET_SELF_TOKEN` und

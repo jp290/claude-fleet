@@ -27,7 +27,7 @@ mkdirSync(ARGV);
 writeFileSync(join(BIN, "claude"), `#!/bin/sh\nf="${ARGV}/slot-$FLEET_SELF_SLOT"\npwd > "$f.tmp"\n`
   + `for a in "$@"; do printf '%s\\0' "$a" >> "$f.tmp"; done\nmv "$f.tmp" "$f"\nexec sleep 600\n`, { mode: 0o755 });
 
-interface RegisterPack { id: string; useWhen: string; triggers: string[]; sources: { path: string; anchor: string }[] }
+interface RegisterPack { id: string; useWhen: string; triggers: string[]; personal?: boolean; sources: { path: string; anchor: string }[] }
 const register = JSON.parse(sh(ROOT, "show", "HEAD:.fleet/context-packs.json")) as RegisterPack[];
 const pack = (id: string): RegisterPack => register.find((p) => p.id === id)!;
 const textOf = (id: string): string => pack(id).sources.map((s) =>
@@ -80,7 +80,7 @@ describe("das Wissen, das jeder Ordner wählen kann", () => {
   test("bibliothek: [setting-up-agents] in einem fremden Ordner: der Text steht im Start; ausleihen geht; in Fleets Repo kommt das Pack ohne Wahl als Skill", async () => {
     const f = fixture();
     const fremder = fremd("wahl-ordner");
-    const [offen, unbekannt, imFleet] = await life(f, [post("/api/slots/10/open", { cwd: fremder, bibliothek: ["setting-up-agents", "system-concept"] }),
+    const [offen, unbekannt, imFleet] = await life(f, [post("/api/slots/10/open", { cwd: fremder, bibliothek: [{ id: "setting-up-agents", way: "start" }, { id: "system-concept", way: "start" }] }),
       post("/api/slots/11/open", { cwd: fremder, bibliothek: ["kein-solcher-pack"] }), post("/api/slots/12/open", { cwd: FLEET_WT }), "save"]);
     expect([offen?.status, offen?.body.error]).toEqual([200, undefined]);
     expect(unbekannt?.status).toBe(400);
@@ -89,13 +89,15 @@ describe("das Wissen, das jeder Ordner wählen kann", () => {
     expect(start.appended).toContain(textOf("system-concept"));
     // ausgewählt heißt: diese Packs wörtlich im Start, und bei einem einfachen Start vom Owner nichts sonst (server.ts#tuerenZeile); die Tür-Zeile kommt bei einem Sitz, den eine Session öffnet (unten)
     expect([...skillsIn(start.addDirs).keys()]).toEqual([]);
-    // in Fleets Repo kommen beide ohne Wahl als Skill, wie bisher — seat-choice nimmt sie dort nicht aus der Voreinstellung
+    // in Fleets Repo kommt setting-up-agents ohne Wahl als Skill, wie bisher (seat-start); das Systemkonzept trägt nur noch seat-choice
+    // (Strang E, Befund 3) und kommt dort nur auf Wahl — wie jeder Stein im Fenster, über die Ausleih-Tür immer (unten)
     expect(imFleet?.status).toBe(200);
     const imFleetSkills = skillsIn((await startOf(12)).addDirs);
-    for (const id of ["setting-up-agents", "system-concept"]) expect(imFleetSkills.get(id)?.endsWith(textOf(id))).toBe(true);
-    // ...building-an-agent too, as a skill and not word for word (Handlungsprobe 8.11., docs/packs/proben/building-an-agent.md): the succession
-    // line under its rights names the bodies and the moment, and with it the skill acts as well as the box
-    expect(imFleetSkills.get("building-an-agent")?.endsWith(textOf("building-an-agent"))).toBe(true);
+    expect(imFleetSkills.get("setting-up-agents")?.endsWith(textOf("setting-up-agents"))).toBe(true);
+    expect(imFleetSkills.has("system-concept")).toBe(false);
+    // ...building-an-agent comes only by choice since Strang 1b (no seat read it in a week): neither a skill nor word for word without one;
+    // the succession line under its rights still names the bodies and the moment
+    expect(imFleetSkills.has("building-an-agent")).toBe(false);
     expect((await startOf(12)).appended).not.toContain("--- building-an-agent ");
     expect((await startOf(12)).appended).toContain('POST /api/self/einrichten {"purpose": "<sentences>", "packs": ["<ids>"]}');
     expect((await startOf(12)).appended).toContain("only when your work is at a good point, never in the middle of a request");
@@ -103,6 +105,19 @@ describe("das Wissen, das jeder Ordner wählen kann", () => {
     expect([leih?.status, leih2?.status]).toEqual([200, 200]);
     expect((leih?.body.sources as { content: string }[]).map((s) => s.content).join("\n")).toBe(textOf("setting-up-agents"));
   }, LIFE_DEADLINE_MS * 3);
+
+  // planning-with-the-owner is personal and came by itself until Strang 1b: a seat that read it then borrows it now (Prüferin D4); a seat in a
+  // foreign folder never had it and still gets the refusal; a seat whose list leaves it out does too
+  test("ein persönlicher Pack, der bis Strang 1b von selbst kam, bleibt einem Standardsitz in Fleets Repo ausleihbar, wie vorher", async () => {
+    const f = fixture();
+    expect(pack("planning-with-the-owner").personal).toBe(true);
+    await life(f, [post("/api/slots/13/open", { cwd: FLEET_WT }), post("/api/slots/14/open", { cwd: fremd("persoenlich-ordner"), bibliothek: true }),
+      post("/api/slots/15/open", { cwd: FLEET_WT, bibliothek: ["fleet-doors"] }), "save"]);
+    const [fleet, fremder, liste] = await life(f, [13, 14, 15].map((n) => borrow(tokenOf(f, n), "planning-with-the-owner")));
+    expect(fleet?.status).toBe(200);
+    expect([fremder?.status, fremder?.body.refusal]).toEqual([409, "personal-not-named"]);
+    expect([liste?.status, liste?.body.refusal]).toEqual([409, "personal-not-named"]);
+  }, LIFE_DEADLINE_MS * 2);
 });
 
 
@@ -122,9 +137,10 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
     expect([...skillsIn(s12.addDirs).keys()].sort()).toEqual(["fleet-doors"]);
   }, LIFE_DEADLINE_MS * 2);
   // Prüferin 3c, D1: the probe that moved building-an-agent into the skills gave every condition the succession line; a start without it keeps the box
-  test("ein einfacher Start mit der ganzen Bibliothek an hat keine Nachfolge-Zeile und trägt building-an-agent darum wörtlich", async () => {
+  // ...building-an-agent comes only by choice since Strang 1b; chosen without a way it keeps the way of the box (sitz-wissen.ts#FRUEHER_VON_SELBST)
+  test("ein einfacher Start, der building-an-agent wählt, hat keine Nachfolge-Zeile und trägt ihn darum wörtlich", async () => {
     const f = fixture();
-    const [an] = await life(f, [post("/api/slots/10/open", { cwd: fremd("bibliothek-an"), bibliothek: true }), "save"]);
+    const [an] = await life(f, [post("/api/slots/10/open", { cwd: fremd("bibliothek-an"), bibliothek: ["building-an-agent"] }), "save"]);
     expect(an?.status).toBe(200);
     const s10 = await startOf(10);
     expect(s10.appended).not.toContain("FLEET SUCCESSION:");
@@ -139,8 +155,8 @@ describe("ein Sitz, den eine Session, eine Datei oder ein Agent öffnet, bekommt
     expect(oeffnerin?.status).toBe(200);
     const self = tokenOf(f, 9);
     const [ohne, gewaehlt, liste, aus] = await life(f, [{ ...post("/api/slots/10/open", { cwd: fremder }), self },
-      { ...post("/api/slots/11/open", { cwd: fremder, bibliothek: ["fleet-doors"] }), self },
-      { ...post("/api/slots/12/open", { cwd: fremder, bibliothek: ["setting-up-agents"] }), self }, { ...post("/api/slots/13/open", { cwd: fremder, bibliothek: false }), self },
+      { ...post("/api/slots/11/open", { cwd: fremder, bibliothek: [{ id: "fleet-doors", way: "start" }] }), self },
+      { ...post("/api/slots/12/open", { cwd: fremder, bibliothek: [{ id: "setting-up-agents", way: "start" }] }), self }, { ...post("/api/slots/13/open", { cwd: fremder, bibliothek: false }), self },
       "save"]);
     expect([ohne?.status, gewaehlt?.status, liste?.status, aus?.status]).toEqual([200, 200, 200, 200]);
     const [s10, s11, s12, s13] = [await startOf(10), await startOf(11), await startOf(12), await startOf(13)];
@@ -336,7 +352,7 @@ describe("ein Sitz mit seat.open öffnet ein Kind und gibt ihm genau ein Pack un
     const [privat] = await life(f, [als(self, post("/api/self/packs", { id: "mein-privater-pack", useWhen: "Wenn ich ihn brauche.", text: "# Mein Pack\n\nNur für mich." }))], env);
     expect(privat?.status).toBe(200);
     const [eins, unbekannt, meinPack, voreinstellung] = await life(f, [
-      als(self, post("/api/self/seats/open", { cwd: ordner, model: "claude-sonnet-5-5", effort: "high", bibliothek: ["setting-up-agents"] })),
+      als(self, post("/api/self/seats/open", { cwd: ordner, model: "claude-sonnet-5-5", effort: "high", bibliothek: [{ id: "setting-up-agents", way: "start" }] })),
       als(self, post("/api/self/seats/open", { cwd: ordner, bibliothek: ["kein-solcher-pack"] })),
       als(self, post("/api/self/seats/open", { cwd: ordner, bibliothek: ["mein-privater-pack"] })),
       als(self, post("/api/self/seats/open", { cwd: kind("kind-zwei"), bibliothek: true })), "save"], env);
@@ -404,7 +420,7 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     expect(eltern?.status).toBe(200);
     const self = tokenOf(f, 1);
     const [zwei, ohne, aus] = await life(f, [
-      { ...post("/api/self/seats/open", { cwd: kind("t4-kind"), bibliothek: ["setting-up-agents", "system-concept"] }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-kind"), bibliothek: [{ id: "setting-up-agents", way: "start" }, { id: "system-concept", way: "start" }] }), token: null, self },
       { ...post("/api/self/seats/open", { cwd: kind("t4-kind-ohne") }), token: null, self },
       { ...post("/api/self/seats/open", { cwd: kind("t4-kind-aus"), bibliothek: false }), token: null, self }, "save"], env);
     expect([zwei?.status, zwei?.body.error, ohne?.status, aus?.status]).toEqual([200, undefined, 200, 200]);
@@ -430,7 +446,7 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     expect(rolle?.status).toBe(201);
     const [nur, liste, aus] = await life(f, [
       { ...post("/api/self/seats/open", { cwd: kind("t4-rolle"), role: "leserin" }), token: null, self },
-      { ...post("/api/self/seats/open", { cwd: kind("t4-rolle-liste"), role: "leserin", bibliothek: ["system-concept", "who-it-is-for"] }), token: null, self },
+      { ...post("/api/self/seats/open", { cwd: kind("t4-rolle-liste"), role: "leserin", bibliothek: [{ id: "system-concept", way: "start" }, { id: "who-it-is-for", way: "start" }] }), token: null, self },
       { ...post("/api/self/seats/open", { cwd: kind("t4-rolle-aus"), role: "leserin", bibliothek: false }), token: null, self }, "save"], env);
     expect([nur?.status, nur?.body.error, liste?.status, liste?.body.error, aus?.status, aus?.body.error]).toEqual([200, undefined, 200, undefined, 200, undefined]);
     for (const a of [nur, liste, aus]) {
@@ -454,8 +470,8 @@ describe("seats/open meldet den Start des Kindes neben plan", () => {
     expect([kind?.status, kind?.body.error]).toEqual([200, undefined]);
     const start = kind?.body.start as string[];
     for (const id of ["who-it-is-for", "working-with-the-owner", "working-in-few-calls"]) expect(start).toContain(`+ pack ${id} · in the start`);
-    // ...building-an-agent steht in der Box, kommt auf Claude Code aber als Skill (sitz-wissen.ts#SKILL_AUF_CLAUDE)
-    expect(start).toContain("+ pack building-an-agent · as a skill");
+    // ...building-an-agent kommt seit Strang 1b nur auf Wahl: ohne Wahl steht er in keiner Zeile
+    expect(start.some((z) => z.includes("building-an-agent"))).toBe(false);
     expect(start.some((z) => z.endsWith("· as a skill"))).toBe(true);
     expect([...start].sort()).toEqual(await zeilenAus(Number(kind?.body.slot)));
   }, LIFE_DEADLINE_MS * 4);

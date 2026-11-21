@@ -34,7 +34,7 @@ import { ORCHESTRATOR_PACK_QUELLEN, ORCHESTRATOR_ROLE_PATH, ORCHESTRATOR_START_P
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD } from "./rollenkarten";
 import { RECHT_WAS, ROLLEN_BUENDEL } from "./tuer-rechte";
 import { templateErbittet, VORLAGEN, vorlageDatei } from "./vorlagen";
-import { eigenerText, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
+import { eigenerText, packIdsDerListe, packWahlEintraege, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
 
 export const SETUP_FORMAT = "fleet-setup/1";
 export const SETUP_ROUTE = "/api/setups";
@@ -739,7 +739,9 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
   try { k = await (q.bibliothek?.() ?? wissenAusEigenen(await (q.eigenePacks?.() ?? []))); }
   catch (e) { k = { tree: "fleet", repoRoot: "", head: "", packs: [] }; hinweise.push(`Fleets Bibliothek ist hier nicht lesbar (${e instanceof Error ? e.message : String(e)}); der Agent reist ohne Packs`); }
   const wahl = a.wahlen.bibliothek;
-  const gewaehlt = Array.isArray(wahl) ? new Set(wahl.filter((x): x is string => typeof x === "string")) : null;
+  const gewaehlt = Array.isArray(wahl) ? new Set(packIdsDerListe(wahl)) : null;
+  // ...and the way its entries name (a seat saved with its ways, Strang 1b): the file carries it at the pack, so the import starts like the agent
+  const wege = packWahlEintraege(wahl)?.genannt ?? {};
   const sammler = bausteinSammler();
   const { packs, concepts } = sammler, addPack = sammler.pack, addConcept = sammler.konzept;
   const refs: SetupKnowledgeRef[] = [];
@@ -753,7 +755,7 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
     if (p.text === null) continue;
     if (gewaehlt ? !gewaehlt.has(p.id) : (wahl === false || p.privat || p.zurWahl || p.mitgereist)) continue;
     if (platzFremd(p.id)) continue;
-    refs.push(addPack(alsPack(p)));
+    refs.push(addPack(alsPack(wege[p.id] ? { ...p, weg: wege[p.id] } : p)));
   }
   const weggelassen: string[] = [];
   if (Array.isArray(wahl)) for (const id of gewaehlt ?? []) if (platzFremd(id) || !k.packs.some((p) => p.id === id && p.text !== null)) {
@@ -1478,7 +1480,7 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     if (!body || typeof body.personal !== "boolean" || Object.keys(body).length !== 1) return antwort({ error: "expected { personal: true | false }" }, 400);
     const agent = (await q.agenten()).find((a) => a.id === rest[0] && a.art === "eigen");
     if (!agent) return antwort({ error: `no own agent „${rest[0]}“` }, 404);
-    const liste = Array.isArray(agent.wahlen.bibliothek) ? agent.wahlen.bibliothek : [];
+    const liste = Array.isArray(agent.wahlen.bibliothek) ? packIdsDerListe(agent.wahlen.bibliothek) : [];
     if (!liste.includes(rest[2]!)) return antwort({ error: `„${rest[2]}“ is not one of this agent's packs` }, 404);
     const r = setzePackMarke(q.dir, rest[2]!, body.personal);
     if (r === "privat") return antwort({ error: `„${rest[2]}“ is the owner's private pack and stays home` }, 409);

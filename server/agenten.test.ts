@@ -5,6 +5,7 @@ import type { RechtId } from "../session-rechte";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bibliothekDerTuer } from "./sitz-wissen";
 import {
   abgeleitete, agentAnDerTuer, deckelDerWahl, agentAusDatei, agentDatei, agentenRoute, agentHash, EINGEBAUTE, eigeneAnsicht, eigenerAgent, herkunftSatz, katalog,
   kopie, liesAgenten, ortZugaben, schreibAgenten, wahlenAusSlot, zuletztHier, type AgentAnsicht, type AgentenServer, type WahlFeld,
@@ -278,6 +279,15 @@ describe("einen laufenden Sitz speichern nimmt mit, was der Agent sich selbst ga
     expect(wahlenAusSlot({ ...sitz, bibliothek: ["a"], selbstPacks: ["mein", "a"] }).wahlen.bibliothek).toEqual(["a", "mein"]);
     expect(wahlenAusSlot({ ...sitz, bibliothek: false, selbstPacks: ["mein"] }).wahlen.bibliothek).toEqual(["mein"]);
     expect(wahlenAusSlot(sitz).wahlen.bibliothek).toBeUndefined();
+  });
+  test("der Weg je Pack, mit dem der Sitz startete, reist als { id, way } in der Liste; die Tür liest ihn wieder (Strang 1b, D2)", () => {
+    const w = wahlenAusSlot({ ...sitz, bibliothek: ["a", "b"], selbstPacks: ["mein"], bibliothekWege: { a: "skill", mein: "start" } }).wahlen.bibliothek;
+    expect(w).toEqual([{ id: "a", way: "skill" }, "b", { id: "mein", way: "start" }]);
+    const r = bibliothekDerTuer({ bibliothek: w }, null, "owner");
+    expect(r.ok && r.wahl).toEqual(["a", "b", "mein"]);
+    expect(r.ok && r.genannt).toEqual({ a: "skill", mein: "start" });
+    // ohne Karte bleibt die Liste, wie sie war: lauter Ids
+    expect(wahlenAusSlot({ ...sitz, bibliothek: ["a"], bibliothekWege: {} }).wahlen.bibliothek).toEqual(["a"]);
   });
   test("der Zweck, den er sich gab, wird die Agent-MD; steht schon eine da, kommt er danach, nichts geht verloren", () => {
     expect(wahlenAusSlot({ ...sitz, selbstZweck: "Kurz antworten." }).agentMd).toMatchObject({ titel: "Purpose", text: "Kurz antworten." });

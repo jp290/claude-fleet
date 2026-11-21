@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { AUTO_MODUS_PACKS, SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, seatContextFacts, seatFassungAbschnitte,
-  seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, type SeatKnowledge } from "./sitz-wissen";
+import { AUTO_MODUS_PACKS, FRUEHER_VON_SELBST, listeMitWegen, packIdsDerListe, wegImStart, SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, packWahlEintraege, seatContextFacts, seatFassungAbschnitte,
+  seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, wegeDerWahl, type PackWeg, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
 const { TMP, BIN, fixture, life, cleanup } = branchTestkit();
@@ -93,9 +93,18 @@ const wissenOf = (a: Answer | undefined): Abschnitt[] =>
     .find((t) => t.id === "liest")?.abschnitte.filter((x) => x.id === "wissen") ?? [];
 
 describe("Die Regel: welche Packs zu welchem Sitz kommen, und wie", () => {
-  test("im anderen Repo von selbst nur, was überall gilt, ausgeliehen jeder Pack; im Fleet-Repo dazu Fleets eigene Arbeit und das Systemkonzept", () => {
+  test("im anderen Repo von selbst nur, was überall gilt, ausgeliehen jeder Pack; im Fleet-Repo dazu Fleets eigene Arbeit; die acht ohne Leser nur auf Wahl (Strang 1b)", () => {
     for (const id of ["running-fleet", "testinstanz-abnahme", "setting-up-agents", "system-concept"]) expect(erwartet(false)).not.toContain(id);
-    expect(erwartet(true)).toEqual(expect.arrayContaining([...erwartet(false), "running-fleet", "system-concept"]));
+    expect(erwartet(true)).toEqual(expect.arrayContaining([...erwartet(false), "running-fleet", "testinstanz-abnahme", "setting-up-agents"]));
+    // Strang 1b (Leserzählung einer Woche, Orchestratorin 21.11.): diese acht las kein Sitz; sie kommen nur noch auf Wahl und bleiben über
+    // die Ausleih-Tür und als Stein erreichbar. Im fremden Ordner kamen nur die beiden mit seat-start-any-repo von selbst.
+    expect([...FRUEHER_VON_SELBST.fleet].sort()).toEqual(["building-an-agent", "how-fleet-remembers", "no-longer-humans-gentle", "operating-a-constellation",
+      "planning-with-the-owner", "security-review-of-doors", "system-concept", "your-seat-in-fleet"]);
+    for (const id of FRUEHER_VON_SELBST.fleet) {
+      expect([id, erwartet(true).includes(id)]).toEqual([id, false]);
+      expect([id, pack(id).triggers.includes("seat-choice")]).toEqual([id, true]);
+    }
+    expect([...FRUEHER_VON_SELBST.foreign].sort()).toEqual(["building-an-agent", "your-seat-in-fleet"]);
     // das Systemkonzept ist der ganze Text, als Wissen (runde4 §3)
     expect(pack("system-concept").sources).toEqual([expect.objectContaining({ path: "docs/start/system-concept.md", sorte: "wissen" })]);
     expect(textOf("system-concept")).toBe(atHead("docs/start/system-concept.md"));
@@ -107,10 +116,11 @@ describe("Die Regel: welche Packs zu welchem Sitz kommen, und wie", () => {
   test("was wörtlich im Start steht, erreicht jeden Sitz seines Baums und hat einen Grund: für wen, mit dem Owner, in wenigen Aufrufen, seine Nachfolgerin bauen", () => {
     expect(Object.keys(SEAT_BOX).sort()).toEqual(["building-an-agent", "who-it-is-for", "working-in-few-calls", "working-with-the-owner"]);
     // für wen und mit dem Owner gilt in jedem Repo; wie man hier sucht, nur in Fleets eigenem
-    expect(erwartet(false)).toEqual(expect.arrayContaining(["who-it-is-for", "working-with-the-owner", "building-an-agent"]));
+    expect(erwartet(false)).toEqual(expect.arrayContaining(["who-it-is-for", "working-with-the-owner"]));
     expect(erwartet(false)).not.toContain("working-in-few-calls");
+    // ...building-an-agent kommt seit Strang 1b nur auf Wahl; gewählt behält er den Weg der Box, damit jede gespeicherte Wahl gleich startet
     for (const [id, grund] of Object.entries(SEAT_BOX)) {
-      expect(erwartet(true)).toContain(id);
+      expect([id, erwartet(true).includes(id) || FRUEHER_VON_SELBST.fleet.has(id)]).toEqual([id, true]);
       expect(grund.length).toBeGreaterThan(40);
     }
   });
@@ -171,7 +181,7 @@ describe("Fleets Bibliothek erreicht Sitze ohne stehende Rolle", () => {
     const [planVor, planAus] = await life(f, [plan(other), plan(other, "claude", "bibliothek=aus")]);
     expect(made?.status).toBe(201);
     expect([branch?.status, frei?.status, fleet?.status, ohne?.status]).toEqual([200, 200, 200, 200]);
-    expect(falsch).toMatchObject({ status: 400, body: { error: "bibliothek must be true, false or a list of distinct pack ids (at most 64)" } });
+    expect(falsch).toMatchObject({ status: 400, body: { error: 'bibliothek must be true, false or a list of pack ids and { "id", "way" } entries (at most 64, distinct)' } });
     const b = Number(branch?.body.slot);
 
     // DER START: was jeder Sitz immer braucht, wörtlich; der Rest als Skills aus dem Ordner, den --add-dir nennt —
@@ -399,33 +409,33 @@ describe("Welchen Start-Block die Unterhaltung liest", () => {
 describe("Die Wahl an der Tür und verwaiste Ordner", () => {
   const plan = (zustand?: string) => zustand ? [{ id: "native-agents", zustand: "an" }, { id: "bibliothek", zustand }] : [{ id: "native-agents", zustand: "an" }];
   test("ohne Wahl gilt die Voreinstellung; das Fenster und der Owner wählen an oder aus", () => {
-    expect(bibliothekDerTuer({}, null, "owner")).toEqual({ ok: true, wahl: null });
-    expect(bibliothekDerTuer({ bibliothek: false }, null, "owner")).toEqual({ ok: true, wahl: false });
-    expect(bibliothekDerTuer({ bibliothek: true }, null, "owner")).toEqual({ ok: true, wahl: true });
-    expect(bibliothekDerTuer({}, plan("aus"), "owner")).toEqual({ ok: true, wahl: false });
-    expect(bibliothekDerTuer({}, plan("an"), "owner")).toEqual({ ok: true, wahl: true });
+    expect(bibliothekDerTuer({}, null, "owner")).toEqual({ ok: true, wahl: null, genannt: {} });
+    expect(bibliothekDerTuer({ bibliothek: false }, null, "owner")).toEqual({ ok: true, wahl: false, genannt: {} });
+    expect(bibliothekDerTuer({ bibliothek: true }, null, "owner")).toEqual({ ok: true, wahl: true, genannt: {} });
+    expect(bibliothekDerTuer({}, plan("aus"), "owner")).toEqual({ ok: true, wahl: false, genannt: {} });
+    expect(bibliothekDerTuer({}, plan("an"), "owner")).toEqual({ ok: true, wahl: true, genannt: {} });
   });
   // Abnahme 22.10. 2/2 (c): ein angenommener Plan ohne die Zeile schaltete die Bibliothek aus, auch im Fleet-Repo
   test("ein Plan ohne die Zeile wählt nichts", () => {
-    expect(bibliothekDerTuer({}, plan(), "owner")).toEqual({ ok: true, wahl: null });
+    expect(bibliothekDerTuer({}, plan(), "owner")).toEqual({ ok: true, wahl: null, genannt: {} });
   });
   // Abnahme 22.10. 2/2, Pflicht: eine Session gibt einer anderen nichts über die Voreinstellung hinaus
   test("an der Selbst-Tür nur ausschalten; anschalten heißt dort: die Voreinstellung", () => {
-    expect(bibliothekDerTuer({ bibliothek: true }, null, "self")).toEqual({ ok: true, wahl: null });
-    expect(bibliothekDerTuer({ bibliothek: false }, null, "self")).toEqual({ ok: true, wahl: false });
+    expect(bibliothekDerTuer({ bibliothek: true }, null, "self")).toEqual({ ok: true, wahl: null, genannt: {} });
+    expect(bibliothekDerTuer({ bibliothek: false }, null, "self")).toEqual({ ok: true, wahl: false, genannt: {} });
   });
   test("verweigert: kein Wahrheitswert, oder Plan und Feld zugleich", () => {
-    expect(bibliothekDerTuer({ bibliothek: "ja" }, null, "owner")).toEqual({ ok: false, error: "bibliothek must be true, false or a list of distinct pack ids (at most 64)" });
+    expect(bibliothekDerTuer({ bibliothek: "ja" }, null, "owner")).toEqual({ ok: false, error: 'bibliothek must be true, false or a list of pack ids and { "id", "way" } entries (at most 64, distinct)' });
     expect(bibliothekDerTuer({ bibliothek: ["a", "a"] }, null, "owner").ok).toBe(false);
     expect(bibliothekDerTuer({ bibliothek: ["A b"] }, null, "owner").ok).toBe(false);
     expect(bibliothekDerTuer({ bibliothek: false }, plan("an"), "owner").ok).toBe(false);
   });
   // Slot 16 für den Owner, 24.10.: „[Zitat entfernt]“
   test("eine Liste wählt einzelne Packs: an, nur diese, in der Reihenfolge des Registers; leer ist aus; an der Selbst-Tür ebenso", () => {
-    expect(bibliothekDerTuer({ bibliothek: ["who-it-is-for"] }, null, "owner")).toEqual({ ok: true, wahl: ["who-it-is-for"] });
-    expect(bibliothekDerTuer({ bibliothek: [] }, null, "owner")).toEqual({ ok: true, wahl: false });
+    expect(bibliothekDerTuer({ bibliothek: ["who-it-is-for"] }, null, "owner")).toEqual({ ok: true, wahl: ["who-it-is-for"], genannt: {} });
+    expect(bibliothekDerTuer({ bibliothek: [] }, null, "owner")).toEqual({ ok: true, wahl: false, genannt: {} });
     // ...an der Selbst-Tür gilt sie auch (F3): sie gibt nur Text aus Fleets Register, den jeder Sitz mit Self-Token ohnehin ausleihen kann
-    expect(bibliothekDerTuer({ bibliothek: ["who-it-is-for"] }, null, "self")).toEqual({ ok: true, wahl: ["who-it-is-for"] });
+    expect(bibliothekDerTuer({ bibliothek: ["who-it-is-for"] }, null, "self")).toEqual({ ok: true, wahl: ["who-it-is-for"], genannt: {} });
     const p = (id: string) => ({ id, useWhen: null, sources: [], text: id });
     const k: SeatKnowledge = { tree: "foreign", repoRoot: "/f", head: "h", packs: [p("a"), p("b"), p("c")] };
     expect(bibliothekGewaehlt(k, ["c", "a"]).packs.map((x) => x.id)).toEqual(["a", "c"]);
@@ -482,7 +492,7 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     sh(other, "commit", "-q", "-m", "start");
     const [gewaehlt, weg] = box(false);
     if (!gewaehlt || !weg) throw new Error(`zwei Box-Packs im fremden Repo erwartet: ${box(false).join(", ")}`);
-    const [ok, unbekannt, fassung] = await life(f, [post("/api/slots/10/open", { cwd: other, bibliothek: [gewaehlt] }),
+    const [ok, unbekannt, fassung] = await life(f, [post("/api/slots/10/open", { cwd: other, bibliothek: [{ id: gewaehlt, way: "start" }] }),
       post("/api/slots/11/open", { cwd: other, bibliothek: [gewaehlt, "kein-solcher-pack"] }), get("/api/slots/10/fassung?anlass=laufend")]);
     expect([ok?.status, ok?.body.error]).toEqual([200, undefined]);
     expect(unbekannt?.status).toBe(400);
@@ -507,14 +517,14 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
   }, LIFE_DEADLINE_MS * 3);
   // EIN PACK ZUR WAHL (Auslöser seat-choice, Feld statt): im fremden Repo stehen beide Fassungen zur Wahl und keine kommt von selbst;
   // im Fleet-Repo kommt die sanfte als Skill (seat-start), und wer die harte wählt, bekommt sie statt der sanften, wörtlich im Start
-  test("sanfte und harte Fassung: im fremden Repo nur auf Wahl, im Fleet-Repo kommt die sanfte als Skill und gewählt ersetzt die harte sie", async () => {
+  test("sanfte und harte Fassung: beide nur auf Wahl (Strang CE), und gewählt ersetzt die harte die sanfte wörtlich im Start", async () => {
     const zurWahl = register.filter((p) => p.triggers.includes("seat-choice"));
     const hart = zurWahl.find((p) => (p as RegisterPack & { statt?: string }).statt);
     if (!hart) throw new Error("kein Pack mit statt im Register");
     const sanft = (hart as RegisterPack & { statt: string }).statt;
     expect(erwartet(false)).not.toContain(sanft);
-    expect(skills(true)).toContain(sanft);
-    expect(pack(sanft).triggers).toEqual(["seat-start", "seat-choice"]);
+    expect(skills(true)).not.toContain(sanft);
+    expect(pack(sanft).triggers).toEqual(["seat-choice"]);
     expect(erwartet(true)).not.toContain(hart.id);
     const f = fixture();
     const other = join(TMP, "wahl-repo");
@@ -527,7 +537,7 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
       get(`/api/founding-plan?repo=${encodeURIComponent(other)}&role=nur-ordner&harness=claude`),
       post("/api/slots/12/open", { cwd: other, bibliothek: true }),
       post("/api/slots/13/open", { cwd: FLEET_WT, bibliothek: true }),
-      post("/api/slots/14/open", { cwd: FLEET_WT, bibliothek: [...erwartet(true), hart.id] }),
+      post("/api/slots/14/open", { cwd: FLEET_WT, bibliothek: [...erwartet(true), { id: hart.id, way: "start" }] }),
     ]);
     const details = (plan?.body.plan as { bausteine: { id: string; details?: { zurWahl?: unknown } }[] } | undefined)
       ?.bausteine.find((z) => z.id === "bibliothek")?.details;
@@ -540,7 +550,8 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
     expect(skillsIn(fremd12.addDirs).has(sanft)).toBe(false);
     expect(fremd12.appended).not.toContain(textOf(sanft));
     expect(fremd12.appended).not.toContain(textOf(hart.id));
-    expect(skillsIn(fleet13.addDirs).has(sanft)).toBe(true);
+    expect(skillsIn(fleet13.addDirs).has(sanft)).toBe(false);
+    expect(fleet13.appended).not.toContain(textOf(sanft));
     expect(fleet13.appended).not.toContain(textOf(hart.id));
     expect(hart14.appended).toContain(textOf(hart.id));
     expect(skillsIn(hart14.addDirs).has(sanft)).toBe(false);
@@ -597,5 +608,89 @@ describe("je Pack: bewiesen oder nicht", () => {
     const gesehen = ids.map((id) => [id, a.find((x) => x.quelle?.includes(`/docs/packs/${id}.md ·`))?.beleg ?? null]);
     expect(gesehen).toEqual(ids.map((id) => [id, existsSync(join(ROOT, "docs/packs/proben", `${id}.md`)) ? "proven" : "unproven"]));
     expect(gesehen.some(([, b]) => b === "unproven") && gesehen.some(([, b]) => b === "proven")).toBe(true);
+  });
+});
+
+// STRANG CE (Befund 1): der Weg eines gewählten oder eigenen Packs ist eine Wahl — `start` (wörtlich) oder `skill` (nur die
+// useWhen-Zeile). Fehlt die Angabe bei einer NEUEN Wahl, kommt der Pack als Skill; jede gespeicherte Wahl ohne Karte liest
+// weiter „start“, damit kein Setup still anders startet. isBox liest `weg` zuerst (server.ts:47308/47350 gab ihn vorher fest vor).
+describe("Der Weg eines gewählten Packs ist eine Wahl (Strang CE)", () => {
+  const p = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, useWhen: `When ${id} matters`, sources: [{ path: `docs/packs/${id}.md`, anchor: `# ${id}` }], text: `# ${id}\nText`, ...extra });
+  // „a“ trägt weg: „start“, wie server.ts es für einen Pack zur Wahl (readRegisterPacks) und einen eigenen festsetzt — so startet jede gespeicherte Wahl
+  const k: SeatKnowledge = { tree: "fleet", repoRoot: "/f", head: "h", packs: [p("a", { weg: "start" as const, zurWahl: true as const }), p("eigen", { privat: true as const, weg: "start" as const, eigenWeg: "start" as const }), p("eigen2", { privat: true as const, weg: "start" as const })] };
+
+  test("eine neue Wahl ohne Angabe kommt als Skill: die useWhen-Zeile steht im Start, der Text nicht", () => {
+    const g = bibliothekGewaehlt(k, ["a"], [], true, {}, [], true, wegeDerWahl({}, ["a"], k));
+    expect(g.packs.find((x) => x.id === "a")!.weg).toBe("skill");
+    const sp = seatPacks(g);
+    expect(sp.box).not.toContain("a");
+    expect(sp.skills).toContain("a");
+    expect(sp.skillListe).toContain("- a: When a matters");
+  });
+  test("die Angabe `start` an der Wahl trägt ihn wörtlich; `skill` dort hält ihn aus dem Start-Block", () => {
+    const g = bibliothekGewaehlt(k, ["a"], [], true, {}, [], true, wegeDerWahl({ a: "start" }, ["a"], k));
+    expect(seatPacks(g).box).toContain("a");
+    const s = bibliothekGewaehlt(k, ["a"], [], true, {}, [], true, wegeDerWahl({ a: "skill" }, ["a"], k));
+    expect(seatPacks(s).box).not.toContain("a");
+    expect(seatPacks(s).skills).toContain("a");
+  });
+  test("ein eigener Pack mit `way` im Kopf gibt einer neuen Wahl ohne Angabe seinen Weg", () => {
+    expect(wegeDerWahl({}, ["eigen"], k)["eigen"]).toBe("start");
+    expect(wegeDerWahl({}, ["eigen2"], k)["eigen2"]).toBe("skill");
+    // die Angabe der Wahl gilt vor dem Kopf des Packs
+    expect(wegeDerWahl({ eigen: "skill" }, ["eigen"], k)["eigen"]).toBe("skill");
+  });
+  test("eine gespeicherte Wahl ohne Karte (jede vor der Wahl) bleibt im Start-Block: derselbe Start wie vorher", () => {
+    const g = bibliothekGewaehlt(k, ["a", "eigen"]);
+    expect(seatPacks(g).box).toEqual(["a", "eigen"]);
+    expect(seatPacks(g).skills).toEqual([]);
+  });
+  test("ein mitgereister Pack gibt einer neuen Wahl ohne Angabe den Weg seiner Datei", () => {
+    const kM = { ...k, packs: [...k.packs, p("mit", { mitgereist: true as const, weg: "start" as const })] };
+    expect(wegeDerWahl({}, ["mit"], kM)["mit"]).toBe("start");
+  });
+  // ...ein Pack, der seinen Weg nicht selbst trägt (einer des Platzes, oder einer, der bis Strang 1b von selbst kam), folgt in einer neuen
+  // Liste seinem Platz: das Startfenster schickt die ganze Liste, wenn die Person einen Stein umlegt, und der Rest startet wie vorher
+  test("ein Pack des Platzes in einer neuen Liste behält den Weg seines Platzes; die Liste eines gespeicherten Agenten bekommt nur, was ein Eintrag nannte", () => {
+    const kP: SeatKnowledge = { ...k, packs: [...k.packs, p("who-it-is-for"), p("sharpen3"), p("building-an-agent", { zurWahl: true as const })] };
+    const liste = ["who-it-is-for", "sharpen3", "building-an-agent", "a"];
+    const neu = wegeDerWahl({}, liste, kP);
+    expect(neu).toEqual({ a: "skill" });
+    const sp = seatPacks(bibliothekGewaehlt(kP, liste, [], true, {}, [], true, neu));
+    expect([...sp.box].sort()).toEqual(["building-an-agent", "who-it-is-for"]);
+    expect([...sp.skills].sort()).toEqual(["a", "sharpen3"]);
+    // dieselbe Liste ohne Karte, wie eine gespeicherte Wahl sie liest: dieselben Packs, nur „a“ wörtlich, wie vor Strang CE
+    const alt = seatPacks(bibliothekGewaehlt(kP, liste));
+    expect([...alt.box].sort()).toEqual(["a", "building-an-agent", "who-it-is-for"]);
+    expect(alt.skills).toEqual(["sharpen3"]);
+    // die Ids eines gespeicherten Agenten: nur was ein Eintrag nannte, sonst nichts — er startet, wie er es immer tat
+    expect(wegeDerWahl({}, ["a", "eigen", "sharpen3"], kP, false)).toEqual({});
+    expect(wegeDerWahl({ a: "skill" }, ["a"], kP, false)).toEqual({ a: "skill" });
+  });
+  test("eine gespeicherte Liste zeigt den Weg, den die Pane bekommt: was ihr Eintrag nennt, sonst den ihres Platzes (D3)", () => {
+    const kP: SeatKnowledge = { ...k, packs: [...k.packs, p("sharpen3"), p("building-an-agent", { zurWahl: true as const })] };
+    const pk = (id: string) => kP.packs.find((x) => x.id === id)!;
+    expect(["a", "building-an-agent", "sharpen3"].map((id) => wegImStart(kP, pk(id)))).toEqual(["start", "start", "skill"]);
+    expect(wegImStart(kP, pk("a"), { a: "skill" })).toBe("skill");
+    // ...wie die Pane: dieselbe Liste mit Karte
+    const sp = seatPacks(bibliothekGewaehlt(kP, ["a", "building-an-agent", "sharpen3"], [], true, {}, [], true, { a: "skill" }));
+    expect([...sp.skills].sort()).toEqual(["a", "sharpen3"]);
+  });
+  test("eine Liste mit Karte schreibt { id, way } nur für Ids mit Weg, und wer Ids braucht, liest sie daraus", () => {
+    const l = listeMitWegen(["a", "b"], { b: "skill" });
+    expect(l).toEqual(["a", { id: "b", way: "skill" }]);
+    expect(packIdsDerListe(l)).toEqual(["a", "b"]);
+    expect(packIdsDerListe(["a", { way: "start" }, 3])).toEqual(["a"]);
+  });
+  test("die Tür liest Einträge mit und ohne Weg; Doppel und Fremdes weist sie ab", () => {
+    expect(packWahlEintraege(["a", { id: "b", way: "start" }])).toEqual({ ids: ["a", "b"], genannt: { b: "start" } });
+    expect(packWahlEintraege([{ id: "b", way: "anders" }])).toBe(null);
+    expect(packWahlEintraege([{ id: "b", fremd: 1 }])).toBe(null);
+    expect(packWahlEintraege(["a", "a"])).toBe(null);
+    expect(packWahlEintraege([])).toEqual({ ids: [], genannt: {} });
+    const r = bibliothekDerTuer({ bibliothek: ["a", { id: "b", way: "skill" }] }, null, "owner");
+    expect(r.ok && r.wahl).toEqual(["a", "b"]);
+    expect(r.ok && r.genannt).toEqual({ b: "skill" });
   });
 });

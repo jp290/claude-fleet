@@ -79,9 +79,9 @@ describe("die Nachfolge", () => {
   const sie = (bibliothek: BibliothekWahl | null, packs: string[] = ["a", "privat"]) =>
     ({ slot: 9, bibliothek, selbst: { jetzt: { packs, zweck: null, ohne: [] }, naechster: null, neu: [] } as SlotSelbst });
   test("die Ordner-Tür erbt nichts: weder ihre Packs noch ihre Bibliothekswahl; der Body gilt", () => {
-    expect(erbeDerTuer("ordner", sie(["a", "privat"]), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, selbst: null });
-    expect(erbeDerTuer("ordner", sie(false), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, selbst: null });
-    expect(erbeDerTuer("ordner", sie(["a"]), { gegeben: true, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], selbst: null });
+    expect(erbeDerTuer("ordner", sie(["a", "privat"]), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, wege: {}, selbst: null });
+    expect(erbeDerTuer("ordner", sie(false), { gegeben: false, wahl: null }, WISSEN)).toEqual({ bibliothek: null, wege: {}, selbst: null });
+    expect(erbeDerTuer("ordner", sie(["a"]), { gegeben: true, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], wege: {}, selbst: null });
   });
   test("die Branch-Tür erbt weiter: Bibliothekswahl und Packs, ohne die persönlichen; eine eigene Wahl im Body gilt vor ihrer", () => {
     const r = erbeDerTuer("branch", sie(["a", "privat", "b"]), { gegeben: false, wahl: null }, WISSEN);
@@ -92,9 +92,9 @@ describe("die Nachfolge", () => {
     expect(erbeDerTuer("branch", sie(true), { gegeben: false, wahl: null }, WISSEN).bibliothek).toBe(true);
     expect(erbeDerTuer("branch", sie(["a", "privat"]), { gegeben: true, wahl: ["b"] }, WISSEN).bibliothek).toEqual(["b"]);
     // nicht zu lesen: die Liste fällt, die Voreinstellung gilt
-    expect(erbeDerTuer("branch", sie(["a"]), { gegeben: false, wahl: null }, null)).toEqual({ bibliothek: null, selbst: null });
+    expect(erbeDerTuer("branch", sie(["a"]), { gegeben: false, wahl: null }, null)).toEqual({ bibliothek: null, wege: {}, selbst: null });
     // ohne Öffnerin (Owner-Tür) erbt keine Tür
-    expect(erbeDerTuer("branch", null, { gegeben: false, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], selbst: null });
+    expect(erbeDerTuer("branch", null, { gegeben: false, wahl: ["b"] }, WISSEN)).toEqual({ bibliothek: ["b"], wege: {}, selbst: null });
   });
   test("ein geerbter Pack steht im Start des Kindes mit der Öffnerin und ihrem Slot als Autor; was die Vorgängerin gab, bleibt „your predecessor“", () => {
     const kind = erbeDerTuer("branch", sie(null, ["a"]), { gegeben: false, wahl: null }, WISSEN).selbst!;

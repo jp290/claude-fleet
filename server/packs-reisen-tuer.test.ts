@@ -100,7 +100,8 @@ describe("wer einen eigenen Pack überschreiben darf, und die Herkunft überlebt
     const [gespeichert, liste] = await life(f, [post("/api/agenten", { name: "Kurz und mit Pack", vonSlot: 1 }), get("/api/agenten")]);
     const agent = ok(gespeichert).agent;
     expect(agent.agentMd.text).toContain("Antworte in höchstens drei Sätzen.");
-    expect(agent.wahlen.bibliothek).toContain("wie-wir-testen");
+    // ...mit dem Weg, den der Pack im laufenden Sitz hatte: ein eigener Pack kommt neu gewählt als Skill (server/sitz-wissen.ts#listeMitWegen)
+    expect(agent.wahlen.bibliothek).toContainEqual({ id: "wie-wir-testen", way: "skill" });
     expect(ok(gespeichert).mitgenommen).toEqual(["pack wie-wir-testen", "purpose"]);
     expect((ok(liste).agenten as { id: string }[]).some((a) => a.id === agent.id)).toBe(true);
   }, LIFE_DEADLINE_MS * 4);

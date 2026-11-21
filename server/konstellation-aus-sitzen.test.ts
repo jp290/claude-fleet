@@ -83,6 +83,17 @@ describe("setupAusSitzen", () => {
     expect(JSON.stringify(datei)).not.toContain(w.wurzel);
   });
 
+  test("der Weg, den ein Sitz seinem Pack gab, reist als `way` am Pack (Strang 1b, D2); ohne Karte trägt der Pack keinen", () => {
+    const w = welt();
+    const alsSkill = (b: SitzBild): SitzBild => ({ ...b, bibliothekWege: { "shared-pack": "skill" } });
+    const mit = setupAusSitzen({ ...w.eingang, oeffnerin: alsSkill(w.oeffnerin), kinder: [alsSkill(w.bauer), alsSkill(w.pruefer)] });
+    if (typeof mit === "string") throw new Error(mit);
+    expect(mit.datei.packs.map((p) => [p.id, p.way])).toEqual([["shared-pack", "skill"]]);
+    const ohne = setupAusSitzen(w.eingang);
+    if (typeof ohne === "string") throw new Error(ohne);
+    expect(ohne.datei.packs.map((p) => [p.id, p.way])).toEqual([["shared-pack", undefined]]);
+  });
+
   test("der Ordner außerhalb der Wurzel reist ohne Hinweis; ein Ziel und ein Ordner gehören zum Hash, der leere Platz selbst hat keinen Text", () => {
     const w = welt();
     const draussen = setupAusSitzen({ ...w.eingang, kinder: [{ ...w.bauer, cwd: frisch() }, w.pruefer] });

@@ -16,7 +16,7 @@ import { alsPack, bausteinSammler, mitSetupHash, persoenlicherTextInDatei, priva
   type SetupKnowledgeRef, type SetupPack, type SetupRole, type SetupSeat } from "./setup-datei";
 import { gleicheOeffnerin, type Opener } from "./opener";
 import { rolleAusName } from "./selbst-sitze";
-import type { SeatKnowledge } from "./sitz-wissen";
+import type { PackWeg, SeatKnowledge } from "./sitz-wissen";
 import type { StartEintrag } from "./start-historie";
 
 /** Was vom Sitz für die Datei zählt: seine Wahlen, sein Zweck, seine Packs, die gebildete Rolle, sein Ordner und wer ihn öffnete. */
@@ -24,6 +24,8 @@ export interface SitzBild {
   slot: number; openedAt: number; cwd: string; label: string | null;
   harness: string | null; model: string | null; effort: string | null; permissionMode: string | null; rechte: Rechte | null;
   agentMd: { titel: string; text: string } | null; bibliothek: boolean | readonly string[] | null;
+  /** der Weg je gewähltem Pack, mit dem der Sitz startete (Slot.bibliothekWege, Strang 1b): die Datei trägt ihn als `way` am Pack */
+  bibliothekWege?: Readonly<Record<string, PackWeg>>;
   rolleStein: { id: string; name: string; hash: string } | null; openedBy: Opener | null;
 }
 export interface SitzEingang {
@@ -60,11 +62,12 @@ export function ordnerHinweis(cwd: string, root: string): string | null {
 
 const MAX_ZIEL = 8000;
 
-/** Die Packs, die ein Sitz liest: die gewählten, oder ohne Wahl Fleets Bibliothek ohne die eigenen und die zur Wahl — wie setupAusAgent sie wählt. */
-function gelesenePacks(k: SeatKnowledge | null, wahl: boolean | readonly string[] | null): { packs: SetupPack[]; fehlt: string[] } {
+/** Die Packs, die ein Sitz liest: die gewählten, oder ohne Wahl Fleets Bibliothek ohne die eigenen und die zur Wahl — wie setupAusAgent sie wählt; je mit dem Weg, den der Sitz ihm gab. */
+function gelesenePacks(k: SeatKnowledge | null, wahl: boolean | readonly string[] | null, wege: Readonly<Record<string, PackWeg>> = {}): { packs: SetupPack[]; fehlt: string[] } {
   if (!k) return { packs: [], fehlt: Array.isArray(wahl) ? [...wahl] : [] };
   const gewaehlt = Array.isArray(wahl) ? new Set<string>(wahl) : null;
-  const packs = k.packs.filter((p) => p.text !== null && (gewaehlt ? gewaehlt.has(p.id) : !(wahl === false || p.privat || p.zurWahl || p.mitgereist))).map(alsPack);
+  const packs = k.packs.filter((p) => p.text !== null && (gewaehlt ? gewaehlt.has(p.id) : !(wahl === false || p.privat || p.zurWahl || p.mitgereist)))
+    .map((p) => alsPack(wege[p.id] ? { ...p, weg: wege[p.id] } : p));
   return { packs, fehlt: gewaehlt ? [...gewaehlt].filter((id) => !k.packs.some((p) => p.id === id)) : [] };
 }
 
@@ -89,7 +92,7 @@ export function setupAusSitzen(e: SitzEingang): { datei: SetupDatei; hinweise: s
   const ids = alle.map((s, i) => idVon(s, namen[i]!));
   const seats: SetupSeat[] = alle.map((s, i) => {
     const refs: SetupKnowledgeRef[] = [];
-    const gelesen = gelesenePacks(e.wissen, s.bibliothek);
+    const gelesen = gelesenePacks(e.wissen, s.bibliothek, s.bibliothekWege);
     for (const p of gelesen.packs) refs.push(addPack(p));
     for (const id of gelesen.fehlt) hinweise.push(`${namen[i]}: der Pack ${id} steht nicht in Fleets Bibliothek und reist nicht mit`);
     let roleId: string | null = null;

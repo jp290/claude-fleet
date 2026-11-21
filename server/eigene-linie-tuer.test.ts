@@ -24,6 +24,12 @@ function startzeile(f: Fixture, cwd: string): string {
   const datei = /--append-system-prompt-file '([^']+)'/.exec(z)?.[1];
   return datei ? `${z}\n${readFileSync(datei, "utf8")}` : z;
 }
+// ...and a skill in the occupancy's library folder on that line (claude loads <dir>/.claude/skills of every --add-dir)
+function skillDatei(zeile: string, id: string): string {
+  const dir = /--add-dir '([^']*\/sitz-skills\/[^']+)'/.exec(zeile)?.[1];
+  if (!dir) throw new Error(`kein Skill-Ordner auf der Zeile: ${zeile.slice(0, 400)}`);
+  return readFileSync(join(dir, ".claude", "skills", id, "SKILL.md"), "utf8");
+}
 const selfToken = (f: Fixture, slot: number): string => {
   const t = (persisted(f).slots as Record<string, { selfToken?: string }>)[String(slot)]?.selfToken;
   if (!t) throw new Error(`kein Self-Token für Slot ${slot}`);
@@ -43,7 +49,7 @@ const SENTINEL = "LINIE-PROBE-4711";
 describe("die eigene Linie gibt ihren persönlichen Pack weiter", () => {
   test("Slot 1s Fall: ein Claude-Sitz schreibt einen persönlichen Pack, einrichten mit packs und ohne ist 200, die Nachfolgerin trägt ihn als + Zeile mit Autor; eine geteilte Datei nur den leeren Platz", async () => {
     const f = fixture();
-    // die Bibliothek an: building-an-agent steht im Start, ohne darf ihn herausnehmen
+    // die Bibliothek an: who-it-is-for steht im Start, ohne darf ihn herausnehmen (building-an-agent kommt seit Strang 1b nur auf Wahl)
     const [eins] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, bibliothek: true }), "save"]);
     offen(eins);
     const self = selfToken(f, 1);
@@ -51,19 +57,20 @@ describe("die eigene Linie gibt ihren persönlichen Pack weiter", () => {
     expect([geschrieben?.status, (geschrieben?.body.pack as { personal?: boolean })?.personal]).toEqual([200, true]);
     // die Prämisse: die Herkunft am Pack ist die Linie dieses Sitzes, von der Tür geschrieben
     expect(liesEigenePacks(f.state).find((p) => p.id === PACK.id)?.herkunft?.linie).toBe(linieVon(f, 1)!);
-    const [gesetzt] = await life(f, [als(self, post("/api/self/einrichten", { packs: [PACK.id], ohne: ["building-an-agent"] }))]);
+    const [gesetzt] = await life(f, [als(self, post("/api/self/einrichten", { packs: [PACK.id], ohne: ["who-it-is-for"] }))]);
     expect(gesetzt?.status).toBe(200);
-    expect(gesetzt?.body.zeilen).toEqual([`+ Pack ${PACK.id}`, "− Pack building-an-agent"]);
+    expect(gesetzt?.body.zeilen).toEqual([`+ Pack ${PACK.id}`, "− Pack who-it-is-for"]);
     const [nachfolge] = await life(f, [als(self, post("/api/self/succeed", {}))], kurz);
     expect(nachfolge?.status).toBeLessThan(600);
     const zeile = startzeile(f, f.repo);
-    expect(zeile).toContain(`--- ${PACK.id} (`);
-    expect(zeile).toContain("author: your predecessor in this slot");
-    expect(zeile).toContain(SENTINEL);
-    // Info → Setup: der Pack ist eine + Zeile gegen die Vorgängerin
+    // eine neue Wahl ohne Weg: der eigene Pack kommt als Skill (Strang CE), sein Text steht in der Skill-Datei, nicht auf der Zeile
+    expect(zeile).not.toContain(`--- ${PACK.id} (`);
+    expect(zeile).not.toContain(SENTINEL);
+    expect(skillDatei(zeile, PACK.id)).toContain(SENTINEL);
+    // Info → Setup: der Pack ist eine + Zeile unter den Skills gegen die Vorgängerin
     const [fassung] = await life(f, [get("/api/slots/1/fassung?anlass=laufend")]);
     const neu = gegenVorgaengerin(fassung!.body as unknown as Fassung, fassung!.body.vorgaengerin as Fassung, f.repo);
-    expect(neu.find((b) => b.key === `pack:${PACK.id}`)?.zeichen).toBe("+");
+    expect(neu.find((b) => b.key === `skill:${PACK.id}`)?.zeichen).toBe("+");
     // die Marke bleibt: gespeichert und geteilt trägt die Datei den Platz, nie den Text
     expect(liesEigenePacks(f.state).find((p) => p.id === PACK.id)?.personal).toBe(true);
     const [gespeichert] = await life(f, [post("/api/agenten", { name: "Linien Bau", vonSlot: 1 })]);

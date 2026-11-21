@@ -2168,6 +2168,9 @@ interface Slot {
   // (on in Fleet's own repo, off elsewhere). claude only; carried by a generic succession; persisted; cleared on open/kill.
   // A list is „only these packs“ (server/sitz-wissen.ts#BibliothekWahl).
   bibliothek: import("./sitz-wissen").BibliothekWahl | null;
+  // der Weg je gewähltem Pack, wie die Wahl ihn an der Tür auflöste (Strang CE, server/sitz-wissen.ts#wegeDerWahl): {} = jede Wahl ohne
+  // Karte liest „start“, wie sie es immer las. claude and pi only; rides the list it belongs to; persisted; cleared on open/kill.
+  bibliothekWege: { readonly [id: string]: import("./sitz-wissen").PackWeg };
   // the notebook chosen at its opening (door field `notizbuch`, server/notizbuch.ts#notizbuchDerTuer): null = no choice. claude only;
   // carried by a generic succession; persisted; cleared on open/kill.
   notizbuchWahl: import("./notizbuch").NotizbuchWahl | null;

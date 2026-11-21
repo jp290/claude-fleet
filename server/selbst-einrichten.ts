@@ -7,12 +7,15 @@
 // Gesetzt wird am eigenen Slot und für die Nachfolge (`naechster`): ein Neustart derselben Belegung behält ihren Start. Die Nachfolge macht
 // `naechster` zu `jetzt` und hält fest, was neu ist (`neu`); daraus macht das Board sein Zeichen („gave itself N stones“). Rein.
 import { MAX_AGENTMD_BYTES } from "./agentmd";
-import { packAuswahlVon, packVererbbar, type BibliothekWahl, type SeatKnowledge } from "./sitz-wissen";
+import { packAuswahlVon, packVererbbar, packWahlEintraege, wegeGeladen, type BibliothekWahl, type PackWeg, type SeatKnowledge } from "./sitz-wissen";
 import { agentName, unteragentenWahl } from "./unteragenten";
 
 export interface SelbstStart {
   /** Packs zusätzlich zu dem, was die Bibliothek diesem Sitz gibt, in der Reihenfolge der Tür */
   readonly packs: readonly string[];
+  /** ihr Weg je Pack, wo eine Wahl ihn nannte oder als neue Wahl auflöste (Strang CE, server/sitz-wissen.ts#wegeDerWahl):
+   *  „start“ wörtlich, „[Zitat entfernt]“ nur die Zeile. Fehlt die Karte (jede vor der Wahl gespeicherte Einrichtung), liest jeder Pack „[Zitat entfernt]“. */
+  readonly wege?: Readonly<Record<string, PackWeg>>;
   /** der Zweck, den die Vorgängerin geschrieben hat */
   readonly zweck: string | null;
   /** die Rollen, die dieser Start als Subagenten bekommt (server/unteragenten.ts); fehlt = Fleets Voreinstellung (FLEET_UNTERAGENTEN, wo die Bibliothek an ist) */
@@ -45,8 +48,9 @@ export interface SlotSelbst {
 export const ZWECK_MAX_BYTES = MAX_AGENTMD_BYTES;
 const LEER: SelbstStart = { packs: [], zweck: null, ohne: [] };
 const leer = (x: SelbstStart): boolean => !x.packs.length && x.zweck === null && !x.ohne.length && x.unteragenten === undefined;
-const mitWahl = (x: SelbstStart, u: readonly string[] | undefined): SelbstStart =>
-  u === undefined ? { packs: x.packs, zweck: x.zweck, ohne: x.ohne } : { packs: x.packs, zweck: x.zweck, ohne: x.ohne, unteragenten: [...u] };
+const mitWahl = (x: SelbstStart, u: readonly string[] | undefined): SelbstStart => ({
+  packs: x.packs, zweck: x.zweck, ohne: x.ohne, ...(x.wege && Object.keys(x.wege).length ? { wege: x.wege } : {}),
+  ...(u === undefined ? {} : { unteragenten: [...u] }) });
 
 /** Der Block im Systemzusatz. Er sagt, wer ihn schrieb: nicht der Owner, sondern die Vorgängerin, oder die Session selbst in diesem Gespräch
  *  (`vonDir`, nach `wann: "jetzt"`). */
@@ -90,12 +94,14 @@ export function nachfolgeSteineBlock(steine: readonly NachfolgeStein[], weg: rea
     ...weg.map((id) => `− pack ${id} (author: ${NACHFOLGE_AUTOR}, POST /api/self/einrichten ohne)`)].join("\n");
 }
 
-/** DIE TÜR: `purpose` (Text oder null), `packs` und `ohne` (Ids) und `subagents` (Rollen-Ids, null = Fleets Voreinstellung), alle optional; ein
- *  fehlendes Feld bleibt, wie es für die Nachfolgerin steht. Ob jede Id ein Pack ist, den dieser Sitz bekommen kann, prüft der Server
+/** DIE TÜR: `purpose` (Text oder null), `packs` und `ohne` (Ids oder — für `packs` — { "id", "way" }) und `subagents` (Rollen-Ids, null = Fleets Voreinstellung), alle optional; ein
+ *  fehlendes Feld bleibt, wie es für die Nachfolgerin steht. `wege`: der gelöste Weg je Pack der `packs`-Liste — der Server löst ihn vor der Tür gegen das
+ *  Wissen des Sitzes (Angabe gilt, sonst der Weg des Packs, sonst „skill“, server/sitz-wissen.ts#wegeDerWahl) —, damit die gespeicherte Einrichtung ihren
+ *  Start selbst beschreibt, ohne das Wissen noch einmal zu lesen. Ob jede Id ein Pack ist, den dieser Sitz bekommen kann, prüft der Server
  *  (packAuswahlFehlt), für `ohne`, dass der Pack einer ist, den der Sitz von selbst bekam, ebenso, und ob jede Rolle eine ist, die er öffnen
  *  dürfte (rolleSteinDerTuer). `benannt` sind die Ids, die die Öffnerin beim Start ausdrücklich nannte (Slot.bibliothek als Liste): ein solcher
  *  Pack bleibt, und die Tür antwortet 409. */
-export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: readonly string[] = []):
+export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: readonly string[] = [], wege: Readonly<Record<string, PackWeg>> = {}):
   { ok: true; naechster: SelbstStart; jetzt: boolean } | { ok: false; error: string; status?: number } {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
   const fremd = b ? Object.keys(b).filter((k) => k !== "purpose" && k !== "packs" && k !== "ohne" && k !== "subagents" && k !== "wann") : [];
@@ -113,10 +119,15 @@ export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: 
     else zweck = b.purpose.trim();
   }
   let packs = bisher.packs;
+  let startWege: Readonly<Record<string, PackWeg>> = bisher.wege ?? {};
   if ("packs" in b) {
-    const liste = Array.isArray(b.packs) ? packAuswahlVon(b.packs) : null;
-    if (liste === null) return { ok: false, error: "packs must be a list of distinct pack ids" };
-    packs = liste === false ? [] : liste;
+    const liste = Array.isArray(b.packs) ? packWahlEintraege(b.packs) : null;
+    if (liste === null) return { ok: false, error: "packs must be a list of distinct pack ids and { \"id\", \"way\" } entries" };
+    packs = liste.ids;
+    // die Wege der neuen Liste: der Server löst sie vor der Tür (Angabe gilt, sonst der Pack, sonst „skill“) und gibt sie hier ganz an —
+    // Karten zu Ids, die nicht mehr gewählt sind, fallen mit ihnen; eine Angabe im Eintrag gilt, wo der Aufrufer sie nicht schon löste
+    startWege = { ...liste.genannt, ...Object.fromEntries(Object.entries(wege).filter(([id]) => liste.ids.includes(id))) };
+    startWege = Object.fromEntries(Object.entries(startWege).filter(([id]) => packs.includes(id)));
   }
   let unteragenten = bisher.unteragenten;
   if ("subagents" in b) {
@@ -138,7 +149,7 @@ export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: 
   // D4 (fix-1): dieselbe Id fährt oder bleibt heraus, nicht beides — im selben Body wie gegen den Stand, der es schon gibt
   const doppelt = ohne.filter((id) => packs.includes(id));
   if (doppelt.length) return { ok: false, status: 409, error: `pack ${doppelt.join(", ")} is named in packs and ohne — it either rides or stays out, not both` };
-  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck, ohne: [...ohne] }, unteragenten), jetzt };
+  return { ok: true, naechster: mitWahl({ packs: [...packs], zweck, ohne: [...ohne], ...(Object.keys(startWege).length ? { wege: startWege } : {}) }, unteragenten), jetzt };
 }
 
 /** Der Slot nach der Tür: `naechster` steht, solange er sich von `jetzt` unterscheidet; null, wenn nichts mehr gesetzt ist. */
@@ -165,7 +176,8 @@ export function mitJetzt(s: SlotSelbst | null, start: SelbstStart, am: number, a
 /** Der Start, den das laufende Gespräch liest: bei einem ausstehenden Neustart `laeuft`, sonst `jetzt`. Rein. */
 export const laufenderStart = (s: SlotSelbst | null, ausstehend: boolean): SelbstStart => (ausstehend ? s?.laeuft : undefined) ?? s?.jetzt ?? LEER;
 const gleicherStart = (a: SelbstStart, b: SelbstStart): boolean => a.zweck === b.zweck && a.packs.join("\n") === b.packs.join("\n") && a.ohne.join("\n") === b.ohne.join("\n")
-  && (a.unteragenten === undefined) === (b.unteragenten === undefined) && (a.unteragenten ?? []).join("\n") === (b.unteragenten ?? []).join("\n");
+  && (a.unteragenten === undefined) === (b.unteragenten === undefined) && (a.unteragenten ?? []).join("\n") === (b.unteragenten ?? []).join("\n")
+  && JSON.stringify(a.wege ?? {}) === JSON.stringify(b.wege ?? {});
 
 /** DIE SUBAGENTEN, DIE EINE ÖFFNERIN IHREM KIND NENNT (seats/open und branches/open, Feld `subagents`): sie stehen in seinem jetzigen Start
  *  neben dem, was es erbte. Rein. */
@@ -185,21 +197,26 @@ export function selbstGeerbt(s: SlotSelbst | null, slot: number, k: SeatKnowledg
   const packs = k ? alle.filter((id) => packVererbbar(id, k)) : [];
   if (!packs.length) return null;
   const von = `the session in slot ${slot}`;
-  return { jetzt: { packs, zweck: null, ohne: [] }, naechster: null, neu: [], geerbt: Object.fromEntries(packs.map((id) => [id, von])) };
+  // der Weg reist mit (Strang CE): der Pack kommt beim Kind so, wie die Öffnerin ihn wählte — soweit er von ihr stammt (`jetzt`); was nur
+  // für ihre Nachfolgerin stand (`naechster`), trägt seine Karte dort und ist hier nicht dabei
+  const wege = Object.fromEntries(Object.entries(s?.jetzt.wege ?? {}).filter(([id]) => packs.includes(id)));
+  return { jetzt: { packs, zweck: null, ohne: [], ...(Object.keys(wege).length ? { wege } : {}) }, naechster: null, neu: [], geerbt: Object.fromEntries(packs.map((id) => [id, von])) };
 }
 
 /** WAS EIN KIND VON SEINER ÖFFNERIN ERBT, je Tür (Auftrag Erbe nur am Branch, Owner 5.11.): Die Ordner-Tür erbt nichts, weder Packs noch
  *  Bibliothekswahl; sie startet mit dem, was der Body ihm gibt. Die Branch-Tür erbt ihre Bibliothekswahl (eine eigene im Body gilt vor ihr)
  *  und ihre Packs — beides ohne persönliche Packs, so wie die Tür sie in `bibliothek` abweist. Rein. */
-export function erbeDerTuer(tuer: "ordner" | "branch", oeffnerin: { slot: number; bibliothek: BibliothekWahl | null | undefined; selbst: SlotSelbst | null } | null,
-  eigene: { gegeben: boolean; wahl: BibliothekWahl | null }, k: SeatKnowledge | null): { bibliothek: BibliothekWahl | null; selbst: SlotSelbst | null } {
-  if (tuer === "ordner" || !oeffnerin) return { bibliothek: eigene.wahl, selbst: null };
+export function erbeDerTuer(tuer: "ordner" | "branch", oeffnerin: { slot: number; bibliothek: BibliothekWahl | null | undefined; wege?: Readonly<Record<string, PackWeg>>; selbst: SlotSelbst | null } | null,
+  eigene: { gegeben: boolean; wahl: BibliothekWahl | null }, k: SeatKnowledge | null): { bibliothek: BibliothekWahl | null; wege: Readonly<Record<string, PackWeg>>; selbst: SlotSelbst | null } {
+  if (tuer === "ordner" || !oeffnerin) return { bibliothek: eigene.wahl, wege: {}, selbst: null };
   const bisher = oeffnerin.bibliothek ?? null;
   const bibliothek = eigene.gegeben ? eigene.wahl
     : !Array.isArray(bisher) ? bisher
     : !k ? null
     : ((rest) => rest.length ? rest : false)(bisher.filter((id) => packVererbbar(id, k)));
-  return { bibliothek, selbst: selbstGeerbt(oeffnerin.selbst, oeffnerin.slot, k) };
+  // die Karte reist mit der Liste, soweit sie weiterführt: eine eigene im Body hat keine, ein wörtliches `true`/`false` auch nicht
+  const wege = eigene.gegeben || !Array.isArray(bibliothek) ? {} : Object.fromEntries(Object.entries(oeffnerin.wege ?? {}).filter(([id]) => bibliothek.includes(id)));
+  return { bibliothek, wege, selbst: selbstGeerbt(oeffnerin.selbst, oeffnerin.slot, k) };
 }
 
 /** WAS DIE NACHFOLGERIN TRÄGT: der nächste Start wird ihr jetziger, `neu` nennt, was sie gegenüber der Vorgängerin mehr hat, und `weg`, was die
@@ -258,7 +275,9 @@ export function slotSelbstGeladen(raw: unknown): SlotSelbst | null {
     const ohne = !o || o.ohne === undefined ? [] : Array.isArray(o.ohne) ? packAuswahlVon(o.ohne) : null;
     if (!o || packs === null || ohne === null || !(o.zweck === null || typeof o.zweck === "string")) return null;
     const u = o.unteragenten === undefined ? null : unteragentenWahl(o.unteragenten);
-    return mitWahl({ packs: packs || [], zweck: o.zweck as string | null, ohne: ohne || [] }, u?.ok ? u.wahl : undefined);
+    const ids = packs || [];
+    const wege = Object.fromEntries(Object.entries(wegeGeladen(o.wege)).filter(([id]) => ids.includes(id)));
+    return mitWahl({ packs: ids, zweck: o.zweck as string | null, ohne: ohne || [], ...(Object.keys(wege).length ? { wege } : {}) }, u?.ok ? u.wahl : undefined);
   };
   const jetzt = r ? start(r.jetzt) : null;
   if (!r || !jetzt) return null;

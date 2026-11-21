@@ -259,7 +259,7 @@
     "reason": "Puts what it learned where the next agent finds it.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["orchestrator-start", "seat-start"],
+    "triggers": ["orchestrator-start", "seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "how-fleet-remembers.text", "path": "docs/packs/how-fleet-remembers.md", "anchor": "# How Fleet remembers", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "box" } }
@@ -339,7 +339,7 @@
     "reason": "When it hands work to other agents, it asks them for proof.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start", "seat-choice"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "no-longer-humans-gentle.text", "path": "docs/packs/no-longer-humans-gentle.md", "anchor": "# Don't forget: you're no longer working with humans (gentle)", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -380,7 +380,7 @@
     "reason": "Works as a seat in Fleet: its deliveries, its pass, other seats, its handover and its land.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "your-seat-in-fleet.text", "path": "docs/packs/your-seat-in-fleet.md", "anchor": "# Your seat in Fleet", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -420,7 +420,7 @@
     "reason": "Helps you improve how this agent works, round by round.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start-any-repo"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "building-an-agent.text", "path": "docs/packs/building-an-agent.md", "anchor": "# Building an agent", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -487,7 +487,7 @@
     "reason": "Turns what bothers you about a system into a diagnosis or a plan, without building it.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start",  "seat-choice"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       {"id": "planning-with-the-owner.text", "path": "docs/packs/planning-with-the-owner.md", "anchor": "# Planning with the owner", "sorte": "anleitung", "positions": {"lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe"}}
@@ -508,7 +508,7 @@
     "reason": "Decides where a request goes: itself, a running seat or a new one, and judges what comes back.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start",  "seat-choice"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       {"id": "operating-a-constellation.text", "path": "docs/packs/operating-a-constellation.md", "anchor": "# Operating a constellation", "sorte": "anleitung", "positions": {"lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe"}}
@@ -642,10 +642,7 @@
     "reason": "Checks Fleet's doors, tokens and rights for what someone could make the server do.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": [
-      "seat-start",
-      "seat-choice"
-    ],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       {
@@ -943,7 +940,7 @@
     "reason": "Knows what Fleet is and where it is going.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start", "seat-choice"],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "system-concept.text", "path": "docs/start/system-concept.md", "anchor": "# Claude Fleet", "sorte": "wissen", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }

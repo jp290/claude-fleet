@@ -94,6 +94,14 @@ describe("selbst geschriebene Packs reisen (Stück 5, Punkt 1)", () => {
   const EIGEN = "A sentence the agent wrote for how this project names its tests.";
   const mitEigenem = (extra: { personal?: true }): SeatKnowledge => ({ ...SEAT, packs: [...SEAT.packs, { id: "how-we-name-tests", useWhen: "Read this when you name a test.",
     sources: [{ path: "/state/eigene-packs/how-we-name-tests.md", anchor: "# How we name tests" }], text: `# How we name tests\n\n${EIGEN}`, weg: "start" as const, privat: true as const, ...extra }] });
+  test("der Weg, den ein Eintrag des Agenten nennt, reist am Pack; ohne Eintrag der des Packs (Strang 1b, Prüferin Runde 2)", async () => {
+    const d = await setupAusAgent(agent({ bibliothek: [{ id: "shared-pack", way: "skill" }, { id: "how-we-name-tests", way: "skill" }] }), { bibliothek: () => mitEigenem({}) });
+    if (typeof d === "string") throw new Error(d);
+    expect(d.datei.packs.map((x) => [x.id, x.way])).toEqual([["shared-pack", "skill"], ["how-we-name-tests", "skill"]]);
+    const alt = await setupAusAgent(agent({ bibliothek: ["shared-pack", "how-we-name-tests"] }), { bibliothek: () => mitEigenem({}) });
+    if (typeof alt === "string") throw new Error(alt);
+    expect(alt.datei.packs.map((x) => [x.id, x.way])).toEqual([["shared-pack", undefined], ["how-we-name-tests", "start"]]);
+  });
   test("ein eigener Pack reist mit Text und Hash; die Datei besteht ihre Prüfung", async () => {
     const d = await setupAusAgent(agent({ bibliothek: ["shared-pack", "how-we-name-tests"] }), { bibliothek: () => mitEigenem({}) });
     if (typeof d === "string") throw new Error(d);

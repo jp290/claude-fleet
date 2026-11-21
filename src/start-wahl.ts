@@ -193,6 +193,9 @@ const STD_HARNESS = "claude";
 // the harness as a choice: the standard adapter is no choice at all
 const harnessWahl = (w: Wahl): string | null => !w.harness || w.harness === STD_HARNESS ? null : w.harness;
 const STUFE_IDS: readonly string[] = STUFEN.map((s) => s.id);
+const packIds = (v: unknown): string[] | null => Array.isArray(v)
+  && v.every((x) => typeof x === "string" || !!x && typeof x === "object" && typeof (x as { id?: unknown }).id === "string")
+  ? v.map((x) => typeof x === "string" ? x : (x as { id: string }).id) : null;
 const texte = (v: unknown): string[] | null => Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v] as string[] : null;
 export function wahlAus(wahlen: Record<string, unknown>): { wahl: Wahl; fremd: string[] } {
   const w = normal(), fremd: string[] = [];
@@ -208,7 +211,8 @@ export function wahlAus(wahlen: Record<string, unknown>): { wahl: Wahl; fremd: s
     else if (k === "bibliothek" && v === true) w.bibliothek = true;
     else if (k === "bibliothek" && v === false) w.packs = [];
     // a list: exactly these packs, as it was saved (an agent saved with its packs came back as foreign, held whole, until 25.10.)
-    else if (k === "bibliothek" && texte(v)) w.packs = texte(v);
+    // ...whose entries are ids or { id, way } (the way the seat it was saved from had, server/sitz-wissen.ts#listeMitWegen)
+    else if (k === "bibliothek" && packIds(v)) w.packs = packIds(v);
     else if (k === "schwelle" && typeof v === "number") w.schwelle = v;
     else if (k === "notizbuch" && v === "aus") w.gedaechtnis = false;
     else if (k === "notizbuch" && v === "branch") w.notizbuch = true;

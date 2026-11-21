@@ -542,11 +542,11 @@ export function anatomieFrage(gruppe: AnatomieGruppeId, teil: { readonly name: s
   return zeilenFrage(gruppe === "werkzeuge" ? "werkzeuge" : gruppe === "mcp" ? "mcp" : "listen");
 }
 // THE MEASURED START OF EACH SPAWN ROLE: input tokens of the first answer (input + cache_creation +
-// cache_read) of an interactive claude pane in an EMPTY scratch folder, private tmux socket, started
-// with the role's own line from server.ts#agentCmd at d266a070 (--dangerously-skip-permissions,
-// --model 'claude-opus-5-5[1m]', --effort high, the role's list cut, --tools where the role has a list,
-// --strict-mcp-config and autoMemoryEnabled:false for the lane), prompt "ok". Everything in it is
-// Claude Code's or the owner's global file — no repo, no rulebook, no session file, no brief.
+// cache_read) of an interactive claude pane in an EMPTY scratch folder (trusted through server/claude-vertrauen.ts, forgotten after),
+// private tmux socket, `claude --model claude-haiku-5-5 --effort low --permission-mode auto --strict-mcp-config`, --tools where the
+// role has a list, prompt "ok" (Strang 1b, 21.11.; owner correction wegwerf-tests-billig: start probes on Haiku 5.5 low). Everything in
+// it is Claude Code's or the owner's global setup — no repo, no rulebook, no session file, no brief. Measured the same way with the lists
+// before Strang 1b: lane 38 280, main 36 610, orchestrator 40 163 — Artifact and SendFeedback cost each role about 14 000 tokens.
 // `werkzeuge` is the list it ran with (null = no --tools): the route compares it with SESSION_TOOLS
 // and calls the number stale when they differ, rather than carrying a number for a list it never saw.
 export interface ClaudeCodeMessung {
@@ -557,16 +557,16 @@ export interface ClaudeCodeMessung {
   readonly werkzeuge: readonly string[] | null;
 }
 export const CLAUDE_CODE_MESSUNG: Readonly<Record<ClaudeCodeRolle, ClaudeCodeMessung>> = {
-  lane: { tokens: 31_134, am: "2026-10-11T22:10Z", claude: "2.1.296", modell: "claude-opus-5-5[1m]",
+  lane: { tokens: 23_991, am: "2026-11-21T14:05Z", claude: "2.1.330", modell: "claude-haiku-5-5",
     werkzeuge: ["Bash", "Read", "Edit", "Write", "ToolSearch", "Agent", "WebFetch", "Skill", "TaskStop", "WebSearch",
-      "ScheduleWakeup", "Artifact", "Monitor", "SendFeedback"] },
-  main: { tokens: 33_596, am: "2026-10-11T22:10Z", claude: "2.1.296", modell: "claude-opus-5-5[1m]",
-    werkzeuge: ["Bash", "Read", "Write", "Edit", "Artifact", "ToolSearch", "TaskStop", "Agent", "WebFetch", "WebSearch",
-      "SendMessage", "SendFeedback", "Skill", "Monitor", "PushNotification"] },
-  orchestrator: { tokens: 36_985, am: "2026-10-11T22:10Z", claude: "2.1.296", modell: "claude-opus-5-5[1m]",
-    werkzeuge: ["Bash", "Read", "Write", "ToolSearch", "PushNotification", "Agent", "Artifact", "WebSearch", "Edit",
+      "ScheduleWakeup", "Monitor"] },
+  main: { tokens: 22_320, am: "2026-11-21T14:05Z", claude: "2.1.330", modell: "claude-haiku-5-5",
+    werkzeuge: ["Bash", "Read", "Write", "Edit", "ToolSearch", "TaskStop", "Agent", "WebFetch", "WebSearch",
+      "SendMessage", "Skill", "Monitor", "PushNotification"] },
+  orchestrator: { tokens: 27_823, am: "2026-11-21T14:05Z", claude: "2.1.330", modell: "claude-haiku-5-5",
+    werkzeuge: ["Bash", "Read", "Write", "ToolSearch", "PushNotification", "Agent", "WebSearch", "Edit",
       "WebFetch", "TaskStop", "Skill", "Workflow", "AskUserQuestion", "ScheduleWakeup"] },
-  generic: { tokens: 40_251, am: "2026-10-11T22:12Z", claude: "2.1.296", modell: "claude-opus-5-5[1m]", werkzeuge: null },
+  generic: { tokens: 43_776, am: "2026-11-21T14:05Z", claude: "2.1.330", modell: "claude-haiku-5-5", werkzeuge: null },
 };
 // WHEN THE FIXED MEASUREMENT HOLDS: the tool list it was taken with is the role's today, and the Claude Code it was measured on is the one the seats
 // run, as the newest session measured here names it (`jetzt`; null = none measured, nothing to compare). Mangel 141: the table of 11.10. (2.1.296)

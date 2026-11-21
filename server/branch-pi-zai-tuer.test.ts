@@ -130,12 +130,14 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
       const startDatei = pi![flag + 1]!;
       expect(startDatei.startsWith(agentDir)).toBe(true);
       const start = readFileSync(startDatei, "utf8");
-      // der Rest der Wahl kommt an (die Grenze nimmt nur den persönlichen Pack) ...
-      expect(start).toContain("--- fleet-doors (");
-      // ... der Text des persönlichen Packs nirgends: nicht in der Startdatei, in keiner Skill-Datei, in keiner Datei des Agent-Verzeichnisses
+      // der Rest der Wahl kommt an (die Grenze nimmt nur den persönlichen Pack): neu gewählt als Skill im skills/ des Agent-Verzeichnisses (Strang 1b) ...
+      for (const id of ["fleet-doors", "sharpen3"]) expect(existsSync(join(agentDir, "skills", id, "SKILL.md"))).toBe(true);
+      // ... der Text des persönlichen Packs nirgends: nicht in der Zeile, nicht in der Startdatei, in keinem Skill, in keiner Datei des
+      // Agent-Verzeichnisses (die gezäunte Zeile gibt kein --skill; ihre Skills liegen nur in skills/ des Agent-Verzeichnisses)
+      expect(pi!.join("\0")).not.toContain(GEHEIM);
       expect(start).not.toContain(GEHEIM);
       expect(start).not.toContain(`--- ${PACK} `);
-      expect(existsSync(join(agentDir, "skills", "sharpen3", "SKILL.md"))).toBe(true);
+      expect(existsSync(join(agentDir, "skills", PACK))).toBe(false);
       for (const datei of alleDateien(agentDir)) expect(readFileSync(datei, "utf8")).not.toContain(GEHEIM);
     }
     // die Fassung des deepseek-Kindes nennt ihn gar nicht: er wird nicht vererbt, also lässt die Grenze auch nichts weg
@@ -152,9 +154,14 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
       const wert = args[args.indexOf(flag) + 1];
       return args.includes(flag) && wert ? [wert.startsWith("/") && existsSync(wert) ? readFileSync(wert, "utf8") : wert] : [];
     }).join("\n\n");
+    expect(args.join("\0")).not.toContain(GEHEIM);
     expect(claudeStart).not.toContain(GEHEIM);
     expect(claudeStart).not.toContain(`--- ${PACK} `);
-    // ... der Rest ihrer Wahl kommt an, sonst zeigte dieses Nein nichts
-    expect(claudeStart).toContain("--- fleet-doors (");
+    // ... auch in keinem Ordner, den Claude Code mit --add-dir liest (Skills, Unteragenten, Ablage) ...
+    const zusatzOrdner = args.flatMap((a, i) => a === "--add-dir" && args[i + 1] ? [args[i + 1]!] : []).filter((d) => existsSync(d));
+    for (const datei of zusatzOrdner.flatMap(alleDateien)) expect(readFileSync(datei, "utf8")).not.toContain(GEHEIM);
+    // ... der Rest ihrer Wahl kommt an, neu gewählt als Skill im Ordner der Belegung, sonst zeigte dieses Nein nichts
+    expect(zusatzOrdner.filter((d) => existsSync(join(d, ".claude", "skills", "fleet-doors", "SKILL.md")))).toHaveLength(1);
+    expect(zusatzOrdner.some((d) => existsSync(join(d, ".claude", "skills", PACK)))).toBe(false);
   }, 120_000);
 });

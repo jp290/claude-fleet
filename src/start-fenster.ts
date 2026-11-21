@@ -112,16 +112,17 @@ const fassungVon = (a: Answer | null | undefined): Fassung | null => (a as unkno
 // ...and Fleet's packs to choose (trigger seat-choice, `zurWahl`): in the library, never by themselves, `statt` the variant one takes the place of
 interface KatalogPack { id: string; titel: string; useWhen: string | null; bytes: number; weg: "start" | "skill"; konzept: boolean; werkzeug?: boolean; satz?: string | null;
   statt?: string; stattTitel?: string; gruppe?: ContextPackGroup; grund?: string }
-interface EigenerPack { id: string; titel: string; useWhen: string; bytes: number }
+interface EigenerPack { id: string; titel: string; useWhen: string; bytes: number; way?: "start" | "skill" }
 function bibliothekVon(a: Answer | null | undefined): { standard: string[]; katalog: KatalogPack[]; eigene: EigenerPack[] } {
   const d = (id: string) => a?.plan.bausteine.find((b) => b.id === id)?.details as { packs?: unknown; katalog?: unknown; eigene?: unknown; zurWahl?: unknown } | undefined;
   const ids = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   const liste = <T extends { id: string }>(v: unknown): T[] => Array.isArray(v) ? (v as T[]).filter((x) => x && typeof x.id === "string") : [];
   const katalog = liste<KatalogPack>(d("bibliothek")?.katalog);
-  const zurWahl = liste<EigenerPack & { statt?: string; stattTitel?: string }>(d("bibliothek")?.zurWahl).filter((x) => !katalog.some((k) => k.id === x.id))
-    .map((x): KatalogPack => ({ ...x, weg: "start", konzept: false }));
+  const zurWahl = liste<EigenerPack & { weg?: "start" | "skill"; statt?: string; stattTitel?: string }>(d("bibliothek")?.zurWahl).filter((x) => !katalog.some((k) => k.id === x.id))
+    // der Weg eines Steins ist der, den eine neue Wahl ohne Angabe löst — der des Packs, sonst „skill“ (Strang CE, server.ts#zurWahl)
+    .map((x): KatalogPack => ({ ...x, weg: x.weg ?? "skill", konzept: false }));
   return { standard: [...ids(d("bibliothek")?.packs), ...ids(d("bibliothek-skills")?.packs)], katalog: [...katalog, ...zurWahl],
-    eigene: liste<EigenerPack>(d("bibliothek")?.eigene) };
+    eigene: liste<EigenerPack & { way?: "start" | "skill" }>(d("bibliothek")?.eigene) };
 }
 // WHY A PACK IS IN THE AGENT, in one line: its register's reason, else its moment (a pack sessions wrote has only that)
 const grundVon = (pk: KatalogPack | EigenerPack): string => ("grund" in pk && pk.grund ? pk.grund : pk.useWhen) ?? "";
@@ -132,9 +133,9 @@ const ortPacks = (s: St): string[] => {
 };
 // THE PACKS IT GETS NOW (src/start-wahl.ts#packsAktiv)
 const aktivePacks = (s: St): string[] => { const b = bibliothekVon(s.sitz.letzte?.n); return packsAktiv(s.sitz.wahl, ortPacks(s), b.standard, b.katalog); };
-const packVon = (s: St, id: string): (KatalogPack | (EigenerPack & { weg: "start"; konzept: false })) | undefined => {
+const packVon = (s: St, id: string): (KatalogPack | (EigenerPack & { weg: "start" | "skill"; konzept: false })) | undefined => {
   const { katalog, eigene } = bibliothekVon(s.sitz.letzte?.n), e = eigene.find((x) => x.id === id);
-  return katalog.find((x) => x.id === id) ?? (e && { ...e, weg: "start", konzept: false });
+  return katalog.find((x) => x.id === id) ?? (e && { ...e, weg: e.way ?? "skill", konzept: false });
 };
 // the place's packs and a pack's title, for what differs from normal (src/start-wahl.ts#abweichungen)
 // (a variant by its stone's name and its own word, as the left shows it)
@@ -1141,8 +1142,16 @@ function kacheln(s: St, fj: Fassung, fn: Fassung | null): Map<string, Kachel> {
       }
       koerper.append(seg, ...(VARIANTE_SATZ[id] ? [el("span", "", VARIANTE_SATZ[id])] : []));
     }
+    // DER WEG, SO WIE DIE PANE IHN BEKOMMT (Strang CE): von selbst an, liest der Pack den Weg seines Platzes; gewählt (ein Griff
+    // im Fenster), den eigenen — der Stein trägt ihn, ein Pack des Platzes ohne eigenen kommt dann als Skill. Aus: kein Weg.
+    const wegOf = (pid: string): "start" | "skill" | null => {
+      if (!an.includes(pid)) return null;
+      const kat = katalog.find((x) => x.id === pid);
+      return ort.includes(pid) ? kat?.weg ?? "start" : kat?.weg ?? pk?.weg ?? "skill";
+    };
+    const wegWort = wegOf(id) === "skill" ? " · as a skill" : wegOf(id) === "start" ? " · in the start" : "";
     K.set(`pack:${id}`, { id: `pack:${id}`, name, icon: "info", stein: true, leise: !aktiv, wert: null, koerper,
-      satz: !pk ? "Not in this library." : grundVon(pk), grund: !pk ? "Not in this library." : grundVon(pk) || undefined,
+      satz: !pk ? "Not in this library." : grundVon(pk), grund: !pk ? "Not in this library." : [grundVon(pk), wegWort.trim()].filter(Boolean).join(" · ") || undefined,
       war: neben(aktiv !== ueblich, aktiv && ueblich ? `normally ${variantWort(s, ueblich)}` : aktiv ? "normally off" : "normally on"),
       schalter: { an: !!aktiv, wort: name, tu: gehalten || (!pk && !aktiv) ? undefined : () => aktiv ? stellePacks(s, an.filter((x) => !alle.includes(x))) : schaltePack(s, id) } });
   }

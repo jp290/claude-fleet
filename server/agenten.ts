@@ -23,6 +23,7 @@ import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
 import { kanon, type Fassung } from "./fassung";
 import { weiterAlsManual } from "./eigenes-setup";
 import { klassifiziererDerTuer } from "./klassifizierer";
+import { listeMitWegen, packIdsDerListe, type PackWeg } from "./sitz-wissen";
 
 export const AGENTEN_DATEI = "agenten.json";
 export const AGENTEN_ROUTE = "/api/agenten";
@@ -301,7 +302,7 @@ export function eigenerAgent(eingang: unknown, pruefe: WahlenPruefung, vergeben:
   }
   const { sitzRechte: _sitzRechte, packHashes: roh, mit: mitRoh, ...marken } = herkunft; // die Rechte der Speichernden gelten nur hier, sie gehören nicht zum Agenten
   // ein Hash gilt nur für eine Kennung, die die Liste dieses Agenten wirklich wählt
-  const liste = Array.isArray(wahlen.bibliothek) ? wahlen.bibliothek : [];
+  const liste = Array.isArray(wahlen.bibliothek) ? packIdsDerListe(wahlen.bibliothek) : [];
   const hashes = packHashesAus(roh) ?? {};
   const packHashes = Object.fromEntries(Object.entries(hashes).filter(([k]) => liste.includes(k)));
   const mit = mitVon(mitRoh ?? {});
@@ -512,6 +513,9 @@ export function agentAnDerTuer(body: Record<string, unknown>, liste: readonly Ag
 export interface SlotWahlen {
   readonly harness: string | null; readonly model: string | null; readonly effort: string | null; readonly permissionMode: string | null;
   readonly rechte: unknown; readonly tools: readonly string[] | null; readonly weglassen: unknown; readonly bibliothek: boolean | readonly string[] | null;
+  /** der Weg je gewähltem Pack, mit dem der Sitz startete (Slot.bibliothekWege und die seiner eigenen Packs, Strang CE): die gespeicherte
+   *  Liste schreibt ihn als { "id", "way" }, damit der Agent startet wie der Sitz */
+  readonly bibliothekWege?: Readonly<Record<string, PackWeg>>;
   readonly notizbuchWahl: string | null; readonly remote: boolean; readonly autoModeEnvironment: boolean | null; readonly schwelle: number | null;
   /** die Einträge für den Klassifizierer, mit denen der Slot startete (Slot.klassifizierer); speichert eine Session, fallen sie weg (eigenerAgent) */
   readonly klassifizierer?: readonly string[] | null;
@@ -530,12 +534,13 @@ export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel
   // Bei einer Bibliothek ohne Liste ist die Liste die Voreinstellung (`standardPacks`) und die eigenen dazu, damit der gespeicherte Agent dasselbe liest.
   const selbstPacks = s.selbstPacks ?? [];
   const mitgenommen: string[] = [];
-  let bibliothek: boolean | readonly string[] | null = s.bibliothek;
+  let bibliothek: boolean | readonly (string | { id: string; way: PackWeg })[] | null = s.bibliothek;
   if (selbstPacks.length && !s.sitz) {
     const basis = Array.isArray(s.bibliothek) ? s.bibliothek : s.bibliothek === false ? [] : (s.standardPacks ?? []);
     bibliothek = [...new Set([...basis, ...selbstPacks])];
     mitgenommen.push(...selbstPacks.map((id) => `pack ${id}`));
   }
+  if (Array.isArray(bibliothek) && s.bibliothekWege && Object.keys(s.bibliothekWege).length) bibliothek = listeMitWegen(packIdsDerListe(bibliothek), s.bibliothekWege);
   const wahlen = wahlenSauber({ harness: s.harness, model: s.model, effort: s.effort, permissionMode: s.permissionMode, rechte: (s.rechte as { nurMarke?: true } | null)?.nurMarke ? null : s.rechte,
     tools: s.tools, weglassen: s.weglassen, bibliothek, notizbuch: s.notizbuchWahl, remote: s.remote || null,
     autoModeEnvironment: s.autoModeEnvironment, schwelle: s.schwelle, klassifizierer: s.klassifizierer?.length ? [...s.klassifizierer] : null,

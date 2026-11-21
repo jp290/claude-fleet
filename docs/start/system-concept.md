@@ -122,8 +122,8 @@ That is the base. It stays small on purpose, so anyone can understand it in a fe
 
 Fleet is a local dashboard that runs agent sessions side by side, each in its own terminal. A reachable Fleet is code
 execution as your user, because every session is a shell. A seat without a role in a folder outside Fleet's repo
-starts your agent as you would start it by hand, plus what you switch on. Models from other providers run on a
-separate machine; whether a harness runs inside a fence differs by harness. In a git repo, a session can work on its
+starts your agent as you would start it by hand, plus what you switch on. Models from providers other than
+Anthropic and Google run on a separate machine; whether a harness runs inside a fence differs by harness. In a git repo, a session can work on its
 own branch. A test instance runs a copy of Fleet on its own port, state and terminals, so a change can be tried before
 it lands.
 

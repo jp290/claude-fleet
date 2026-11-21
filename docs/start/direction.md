@@ -145,7 +145,7 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
 
 - GLM-5.3 Flash does real building work on the workhorse; when it isn't available, a seat takes what makes sense for
   the work. Money beyond its plan needs the owner's word. Report the cost of every run.
-- Models from other providers run only on the workhorse and read trees without personal data.
+- Models from providers other than Anthropic and Google run only on the workhorse and read trees without personal data.
 - A fix that changes what the person sees: one picture where his taste decides, otherwise land.
 - The parts that rest (queue, cards, MAIN) stay as they are; their rows are fixed only where a step needs it.
 - Checking follows the owner's checker rules (the orchestrator's pack `working-with-this-owner`, Checkers): one full

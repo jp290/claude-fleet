@@ -8362,6 +8362,17 @@ export async function run(): Promise<void> {
           bound: l.openedAt === holdBinding?.openedAt && l.sessionId === holdBinding?.sessionId,
         })) });
       const holdFixtureName = "unattended-send fixture: both failed hint paths are observed once for the bound occupant before cooldown";
+      // THE BUDGET IS THE SERVER'S OWN CHAIN, not a guess. The fast hint (tickFastProgramInbox) waits for
+      // REPORT_DECISION_IDLE_MS of pane quiet, and then for the pane's input chain: both hints are typed
+      // into ONE pane, so the second send starts only when the first has ended. A held send always sits
+      // out its whole acceptance window (the stand-in never empties) and then its rollback read, each
+      // ACCEPT_WAIT_MS times the load factor (server.ts#acceptWaitMs, at most 5). A flat 10 s was the
+      // weather: on the workhorse the fast hint was journalled within 0.7 s of that deadline in all four
+      // kept runs, three of them red. `until` returns on the fact, so the bound costs a green run nothing.
+      const holdAcceptMs = 5 * Math.max(200, Number(process.env.FLEET_ACCEPT_WAIT_MS ?? 3000) | 0);
+      const holdSendBoundMs = 150 + 3 * holdAcceptMs + 1000; // settle, arrival, acceptance, rollback read, probes
+      const holdBudgetMs = Math.max(500, Number(process.env.FLEET_REPORT_DECISION_IDLE_MS ?? 3000) | 0)
+        + 2 * holdSendBoundMs;
       let holdFixtureError: unknown = null;
       try {
         await until(async () => {
@@ -8388,7 +8399,7 @@ export async function run(): Promise<void> {
           else holdFixtureReason = counts.fast === 1 && counts.general === 1 && counts.total === 2
             ? "both-failed-once" : "waiting-for-both-paths";
           return holdFixtureReason !== "waiting-for-both-paths";
-        }, { timeoutMs: 10_000, stepMs: 100, what: holdFixtureName, last: holdFixtureDetail });
+        }, { timeoutMs: holdBudgetMs, stepMs: 100, what: holdFixtureName, last: holdFixtureDetail });
       } catch (error) {
         holdFixtureReason = error instanceof UntilTimeout ? "missing-path-within-budget" : "fixture-observation-failed";
         holdFixtureError = error;
@@ -8396,41 +8407,45 @@ export async function run(): Promise<void> {
       if (holdFixtureError === null) holdAssertState();
       const holdFixtureReady = holdFixtureReason === "both-failed-once";
       check(holdFixtureName, holdFixtureReady, holdFixtureDetail());
-      if (holdFixtureError !== null) throw holdFixtureError;
-      if (!holdFixtureReady) throw new Error("unattended-send fixture: failed hint paths were not both bound and observed once");
-      let holdStateAfter = "";
-      let holdComposerBuf = "";
-      let holdPhase = "";
-      // tmux has queued every BSpace when the send returns; the stand-in records each key as it
-      // consumes it. Wait for its final internal state, not an intermediate prefix on a loaded Mac.
-      for (let i = 0; i < 80; i++) {
-        holdStateAfter = holdState && existsSync(holdState) ? readFileSync(holdState, "utf8") : "";
-        holdComposerBuf = holdStateAfter.slice(holdStateAfter.indexOf("\n") + 1);
-        holdPhase = holdStateAfter.split("\n")[0] ?? "";
-        if (holdPhase.startsWith("backspace:") && holdComposerBuf === "") break;
-        await Bun.sleep(50);
+      // A MISS IS THIS ONE FAIL LINE. The checks below read what the two failed attempts left behind,
+      // so without both they do not run, and the unit goes on to its count: a thrown UntilTimeout ended
+      // the whole shard uncounted, and the merge check could not rerun the one flaky check.
+      if (holdFixtureError !== null && !(holdFixtureError instanceof UntilTimeout)) throw holdFixtureError;
+      if (holdFixtureReady) {
+        let holdStateAfter = "";
+        let holdComposerBuf = "";
+        let holdPhase = "";
+        // tmux has queued every BSpace when the send returns; the stand-in records each key as it
+        // consumes it. Wait for its final internal state, not an intermediate prefix on a loaded Mac.
+        for (let i = 0; i < 80; i++) {
+          holdStateAfter = holdState && existsSync(holdState) ? readFileSync(holdState, "utf8") : "";
+          holdComposerBuf = holdStateAfter.slice(holdStateAfter.indexOf("\n") + 1);
+          holdPhase = holdStateAfter.split("\n")[0] ?? "";
+          if (holdPhase.startsWith("backspace:") && holdComposerBuf === "") break;
+          await Bun.sleep(50);
+        }
+        holdAssertState();
+        check("an unattended send whose payload is NOT accepted rolls its own payload back out of the composer",
+          holdLines.length >= 1 && holdPhase.startsWith("backspace:") && holdComposerBuf === "",
+          JSON.stringify({ lines: holdLines.length, phase: holdPhase, residue: holdComposerBuf.slice(0, 120) }));
+        check("…and the prompt journal carries the DELIVERY state of that attempt, named by its failure class",
+          holdLines.length >= 1 && holdLines[0]?.delivery === "SendNotAccepted"
+            && holdLines[0]?.source === "auto",
+          JSON.stringify(holdLines.map((l) => ({ delivery: l.delivery ?? null, source: l.source }))));
+        // …and each FAILED path attempts only once: the general hint spends its cooldown, while the
+        // fast entry keeps its own one-entry stamp. Ten ticks must paste neither one again.
+        await Bun.sleep(250 * 10 + 500);
+        holdAssertState();
+        const holdAfterTicks = await holdPrompts();
+        holdAssertState();
+        check("…and failed fast and general hints are each STAMPED: ten further ticks paste neither one again",
+          holdAfterTicks.filter((l) => l.text.includes("attention-answer")).length === 1
+            && holdAfterTicks.filter((l) => l.text.includes("ungelesene Eintraege")).length === 1
+            && holdAfterTicks.length === 2
+            && holdAfterTicks.every((l) => l.openedAt === holdBinding?.openedAt && l.sessionId === holdBinding?.sessionId
+              && l.delivery === "SendNotAccepted" && l.source === "auto"),
+          `${holdAfterTicks.length} attempt(s): ${JSON.stringify(holdAfterTicks.map((l) => l.delivery ?? null))}`);
       }
-      holdAssertState();
-      check("an unattended send whose payload is NOT accepted rolls its own payload back out of the composer",
-        holdLines.length >= 1 && holdPhase.startsWith("backspace:") && holdComposerBuf === "",
-        JSON.stringify({ lines: holdLines.length, phase: holdPhase, residue: holdComposerBuf.slice(0, 120) }));
-      check("…and the prompt journal carries the DELIVERY state of that attempt, named by its failure class",
-        holdLines.length >= 1 && holdLines[0]?.delivery === "SendNotAccepted"
-          && holdLines[0]?.source === "auto",
-        JSON.stringify(holdLines.map((l) => ({ delivery: l.delivery ?? null, source: l.source }))));
-      // …and each FAILED path attempts only once: the general hint spends its cooldown, while the
-      // fast entry keeps its own one-entry stamp. Ten ticks must paste neither one again.
-      await Bun.sleep(250 * 10 + 500);
-      holdAssertState();
-      const holdAfterTicks = await holdPrompts();
-      holdAssertState();
-      check("…and failed fast and general hints are each STAMPED: ten further ticks paste neither one again",
-        holdAfterTicks.filter((l) => l.text.includes("attention-answer")).length === 1
-          && holdAfterTicks.filter((l) => l.text.includes("ungelesene Eintraege")).length === 1
-          && holdAfterTicks.length === 2
-          && holdAfterTicks.every((l) => l.openedAt === holdBinding?.openedAt && l.sessionId === holdBinding?.sessionId
-            && l.delivery === "SendNotAccepted" && l.source === "auto"),
-        `${holdAfterTicks.length} attempt(s): ${JSON.stringify(holdAfterTicks.map((l) => l.delivery ?? null))}`);
 
     } finally {
       try {

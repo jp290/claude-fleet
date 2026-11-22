@@ -114,6 +114,7 @@ import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary
 import { scanTitleOnly } from "./titlebytes";
 import { AGY_FD_CLOSE, agyZustandWorte } from "./server/agy-zustand";
 import { agyMacZeile } from "./server/agy-mac";
+import { fleetSelbstEintrag, fleetSelbstMcpConfig } from "./server/selbst-mcp";
 import { buildTrace, type TraceInput, type TraceLiveLane, type TraceRefs } from "./trace-index";
 import { TimelineIndex, timelineStamp, type TimelineReceipt, type TimelineSource } from "./trace-timeline";
 import {
@@ -636,9 +637,17 @@ function slotCmd(sessionId: string | null, resume: boolean, model: string | null
 // `browserMcp` false = a text lane (Slot.browser): claude starts with NO ambient MCP server.
 // DIE MCP-FLAGS EINER CLAUDE-ZEILE, an einer Stelle: das strikte Flag, wenn keine Browser-MCP läuft, danach die Server der Packs (claudeMcpConfigFlag).
 // agentCmd hängt sie an die Zeile, und die Fassung (fassungFleetStart) nennt dieselben Flags als Text: beide lesen sie hier, keine zweite Ableitung.
-function claudeMcpFlags(browserMcp: boolean, packMcp: readonly ContextPackMcpServer[]): { strict: boolean; config: string | null } {
-  return { strict: !browserMcp, config: packMcp.length ? claudeMcpConfigFlag(packMcp) : null };
+function claudeMcpFlags(browserMcp: boolean, packMcp: readonly ContextPackMcpServer[], selbst: ContextPackMcpServer | null = null):
+  { strict: boolean; config: string | null } {
+  const servers = selbst ? [...packMcp, selbst] : packMcp;
+  return { strict: !browserMcp, config: servers.length ? claudeMcpConfigFlag(servers) : null };
 }
+
+/** Der fleet-self MCP-Server-Eintrag (server/selbst-mcp.ts) aus einer stored Wahl: er kommt nur, wenn die Öffnerin ihn
+ *  wählt (`weglassen.selbstMcp: true`) — die Liste `mcp` heißt „verbiete die Werkzeuge dieser Server", sie schaltet nichts
+ *  ein (Prüfer zu fleet-self als MCP). Dieselbe Ableitung an Zeile und Fassung, wie bei den Packs der Gründung. */
+const selbstMcpEintrag = (weglassen: Weglassen | null): ReturnType<typeof fleetSelbstEintrag> =>
+  fleetSelbstEintrag(weglassen, { command: process.execPath, file: `${import.meta.dir}/server/selbst-mcp.ts`, beimStart: false });
 // WHAT A SEAT IN ITS OWN SETUP KEEPS OF THE START ASPECTS: compaction off only where Fleet itself hands over at the cap (a choice at
 // the seat, server/succession.ts#autoCompactOff), and a test instance's real-seat deny rules (sitzRechte); never the auto-mode environment
 // ...and the classifier's environment only where the door chose it (Slot.autoModeEnvironment)
@@ -768,8 +777,10 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // plugins and the claude.ai connectors too); a lane that needs one is a browser lane. Nothing is
     // written to ~/.claude/settings.json — the profile lives on this line only (pinned).
     // ...and every ambient server where the door left them out (weglassen.mcpServers, server/kindsitz-schnitt.ts)
+    // ...and the fleet-self MCP server (server/selbst-mcp.ts), only when the opener chooses it (weglassen.selbstMcp: true), beside the packs
+    const selbstMcp = selbstMcpEintrag(weglassen);
     const weg = weglassenStart(listRole ? weglassen : null, claudeConfigDir());
-    const mcp = claudeMcpFlags(browserMcp && !weg.strictMcp, packMcp);
+    const mcp = claudeMcpFlags(browserMcp && !weg.strictMcp, packMcp, selbstMcp);
     if (mcp.strict) cmd += " --strict-mcp-config";
     // THE PACK'S MCP SERVERS (a Zusatz with `mcp`, context-packs.ts#CONTEXT_PACK_MCP_ANSCHLUSS): right
     // after the strict flag, so a text lane loads exactly these and no ambient one; a browser lane or
@@ -2136,11 +2147,25 @@ const AGY_COMMS = PI_ZAI_BWRAP ? ["agy", "bwrap"] : ["agy"];
 function agyStateDir(cwd: string): string {
   return `${AGY_AGENT_DIR}/sessions/${piSessionSlug(realpathLoose(cwd))}`;
 }
-/** the outer shell's words that make that state ready (server/agy-zustand.ts) */
-function agyPrepare(cwd: string, startDatei: string | null): string {
+/** the seat's own copy of the fleet-self MCP config, in the state agy reads as its HOME inside the fence */
+function agyMcpDatei(cwd: string): string { return `${agyStateDir(cwd)}/.gemini/config/mcp_config.json`; }
+/** the outer shell's words that make that state ready (server/agy-zustand.ts), with the fleet-self MCP server for every
+ *  seat the kindsitz cut does not strip (server/selbst-mcp.ts#fleetSelbstEintrag: beimStart für den, der nie eine MCP-Wahl
+ *  traf; `weglassen.selbstMcp: true` wählt ihn, die Liste `mcp` mit `fleet-self` nimmt ihn heraus) */
+function agyPrepare(cwd: string, startDatei: string | null, weglassen: Weglassen | null): string {
   const slug = piSessionSlug(realpathLoose(cwd));
+  const eintrag = fleetSelbstEintrag(weglassen, { command: process.execPath, file: `${import.meta.dir}/server/selbst-mcp.ts`, beimStart: true });
+  const json = eintrag ? fleetSelbstMcpConfig(eintrag) : null;
+  const mcp = { file: agyMcpDatei(cwd), json };
+  if (json !== null && /['\n]/.test(json)) {
+    console.error("agy: the fleet-self MCP config carries a character the start line cannot carry - the seat starts without it");
+    return agyZustandWorte({ stateDir: agyStateDir(cwd), lockFile: `${AGY_AGENT_DIR}/locks/${slug}.lock`, tokenFile: AGY_TOKEN_FILE,
+      realCwd: realpathLoose(cwd), startDatei, quote: shellSingleQuote, shell: SHELL, mcp: { file: mcp.file, json: null },
+      busy: "agy: another agy seat runs in this folder and holds its state - agy not started. This pane is a plain shell.",
+      failed: "agy: could not prepare the seat agy state - agy not started. This pane is a plain shell." });
+  }
   return agyZustandWorte({ stateDir: agyStateDir(cwd), lockFile: `${AGY_AGENT_DIR}/locks/${slug}.lock`, tokenFile: AGY_TOKEN_FILE,
-    realCwd: realpathLoose(cwd), startDatei, quote: shellSingleQuote, shell: SHELL,
+    realCwd: realpathLoose(cwd), startDatei, quote: shellSingleQuote, shell: SHELL, mcp,
     busy: "agy: another agy seat runs in this folder and holds its state - agy not started. This pane is a plain shell.",
     failed: "agy: could not prepare the seat agy state - agy not started. This pane is a plain shell." });
 }
@@ -2169,7 +2194,7 @@ const AGY_HARNESS: Harness = {
     // the state is prepared once the fence stands, and only by the one seat holding the folder's lock
     return piFencedBwrapLine({ prefix: "agy", agentDir: AGY_AGENT_DIR, keyFile: AGY_TOKEN_FILE, keyEnv: null,
       fenceFailed: AGY_FENCE_FAILED, home: agyStateDir(real), agentEnv: false,
-      prepare: agyPrepare(real, o.startDatei ?? null), release: AGY_FD_CLOSE }, guard, { ...o, cwd: real }, cmd);
+      prepare: agyPrepare(real, o.startDatei ?? null, o.weglassen ?? null), release: AGY_FD_CLOSE }, guard, { ...o, cwd: real }, cmd);
   },
   // no Claude transcript for a worker's answer, and no tool profile
   worker: () => null,
@@ -2720,6 +2745,16 @@ const CODEX_HARNESS: Harness = {
     // that constant is a claude model id and Codex has never heard of it.
     if (o.model) cmd += ` --model '${o.model}'`;
     if (o.effort) cmd += ` -c model_reasoning_effort='${o.effort}'`;
+    // DER FLEET-SELBST-MCP-SERVER (server/selbst-mcp.ts) on -c overrides, only when the opener chooses it
+    // (weglassen.selbstMcp: true, server/selbst-mcp.ts#fleetSelbstEintrag); the values are paths, never the token — the
+    // server reads the pane's environment, as every harness does. Measured against the installed CLI: -c takes dotted
+    // paths parsed as TOML. CODEX FILTERS THE ENVIRONMENT of its MCP servers (Prüfer; belegt an dieser Installation:
+    // mcp_servers.<name>.env_vars ist bekannt und will eine Sequenz, `codex mcp get` zeigt die Namen maskiert) — so the
+    // NAMES ride the same -c overrides, never the values.
+    const selbstMcp = selbstMcpEintrag(o.weglassen ?? null);
+    if (selbstMcp) cmd += ` -c ${shellSingleQuote(`mcp_servers.${selbstMcp.name}.command=${JSON.stringify(selbstMcp.command)}`)}`
+      + ` -c ${shellSingleQuote(`mcp_servers.${selbstMcp.name}.args=${JSON.stringify(selbstMcp.args)}`)}`
+      + ` -c ${shellSingleQuote(`mcp_servers.${selbstMcp.name}.env_vars=${JSON.stringify(["FLEET_SELF_TOKEN", "FLEET_SELF_URL"])}`)}`;
     if (o.webSearch) cmd += " --search";
     if (o.projectDocMaxBytes) cmd += ` -c project_doc_max_bytes=${o.projectDocMaxBytes}`;
     // the slot's context budget (Slot.context), fresh AND resume form. Both numbers are integers judged
@@ -25147,7 +25182,7 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
   const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
   // what the door left out of ~/.claude, read as agentCmd reads it (weglassenStart, mitWeglassen); paths shown with ~
   const weg = weglassenStart(weglassen, claudeConfigDir());
-  const flags = claudeMcpFlags(mcp.browserMcp && !weg.strictMcp, mcp.packMcp);
+  const flags = claudeMcpFlags(mcp.browserMcp && !weg.strictMcp, mcp.packMcp, selbstMcpEintrag(weglassen));
   const tilde = (pfad: string): string => pfad.replace(CLAUDE_HOME ?? HOME, "~");
   const weggelassen = weglassenZeilen(weglassen, tildePfad);
   const eigen = eigenesSetup({ claude: true, role: listRole, fleetRepo });

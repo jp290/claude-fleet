@@ -23,6 +23,7 @@ import { appendFileSync, chmodSync, existsSync, lstatSync, symlinkSync, mkdirSyn
 import { codexPermissionsFrom } from "../server/types";
 import { freshSuccessionAppendix, FRESH_TAIL_MAX } from "../server/brief-platz";
 import { nachfolgeGespraechDaheim } from "../server/datengrenze";
+import { fleetSelbstEintrag } from "../server/selbst-mcp";
 import { piZaiFenceProfile } from "../server/pi-zai-fence";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -832,7 +833,7 @@ function packMcpChecks(check: ContextPlanCheck): void {
   const claudeBranch = acCode.slice(acCode.indexOf("if (claude) {"), acCode.indexOf("else if (HARNESS_MODEL_FLAG"));
   // the flags come from claudeMcpFlags, which the Fassung (fassungFleetStart) reads too: the line and the text it shows share ONE derivation
   // (server/start-fassung.test.ts holds the two equal); claudeMcpConfigFlag itself is called once in the source, below
-  const mcpFlagsLines = 'const mcp = claudeMcpFlags(browserMcp && !weg.strictMcp, packMcp);\n    if (mcp.strict) cmd += " --strict-mcp-config";\n    if (mcp.config) cmd += ` ${mcp.config}`;';
+  const mcpFlagsLines = 'const mcp = claudeMcpFlags(browserMcp && !weg.strictMcp, packMcp, selbstMcp);\n    if (mcp.strict) cmd += " --strict-mcp-config";\n    if (mcp.config) cmd += ` ${mcp.config}`;';
   check("pack mcp: agentCmd appends the pack's flag from claudeMcpFlags right after --strict-mcp-config, once, on the claude branch",
     claudeBranch.replace(/\n\s*\n/g, "\n").includes(mcpFlagsLines) && (acCode.match(/claudeMcpFlags\(/g) ?? []).length === 1
       && (acCode.match(/claudeMcpConfigFlag/g) ?? []).length === 0, `branch=${claudeBranch.length}b`);
@@ -1970,7 +1971,8 @@ async function laneSessionFilesChecks(check: ContextPlanCheck): Promise<void> {
   const codexEnd = source.indexOf("\n  },", codexStart);
   const arrow = source.slice(codexStart + "  spawnCmd: ".length, codexEnd + 4);
   const codexDeps = { codexPermissionsFrom, realpathSync, shellSingleQuote: (s: string) => `'${s.replaceAll("'", "'\\''")}'`,
-    CODEX_TEXT_LANE_MCP: "text-mcp", PATH_EXPORT: "", SHELL: "/bin/sh" };
+    CODEX_TEXT_LANE_MCP: "text-mcp", PATH_EXPORT: "", SHELL: "/bin/sh",
+    selbstMcpEintrag: (w: { mcpServers?: true; mcp?: readonly string[] } | null) => fleetSelbstEintrag(w, { command: "/usr/bin/bun", file: "/fleet/server/selbst-mcp.ts", beimStart: false }) };
   const spawnCodex = new Function(...Object.keys(codexDeps), `return (${arrow});`)(...Object.values(codexDeps)) as
     (opts: Record<string, unknown>) => string;
   const repo = realpathSync(mkdtempSync(join(tmpdir(), "lane-agents-files-")));

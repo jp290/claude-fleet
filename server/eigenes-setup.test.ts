@@ -87,6 +87,14 @@ describe("Teile aus ~/.claude weglassen", () => {
       "agents: e2e-runner", "skills: audit", "mcp: playwright (their tools; the server keeps running)", "hooks: all (also the status line and the @ suggestion)"]);
     expect(weglassenZeilen(null)).toEqual([]);
   });
+  test("die eigene Wahl des fleet-self-Servers: ein Schalter an der Tür, gespeichert wie die anderen", () => {
+    expect(weglassenDerTuer({ selbstMcp: true })).toEqual({ ok: true, wahl: { selbstMcp: true } });
+    expect(weglassenDerTuer({ selbstMcp: true }, true)).toEqual({ ok: true, wahl: { selbstMcp: true } });
+    expect(weglassenDerTuer({ selbstMcp: "ja" }).ok).toBe(false);
+    // die Liste mcp heißt verbieten, sie wählt nichts: sie speichert sich ohne selbstMcp, und beide zusammen bleiben zusammen
+    expect(weglassenDerTuer({ mcp: ["playwright"] })).toEqual({ ok: true, wahl: { mcp: ["playwright"] } });
+    expect(weglassenDerTuer({ mcp: ["playwright"], selbstMcp: true })).toEqual({ ok: true, wahl: { mcp: ["playwright"], selbstMcp: true } });
+  });
 });
 
 describe("der Listenschnitt aus der lokalen Bindung", () => {

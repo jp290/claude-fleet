@@ -26,7 +26,7 @@ export function kindsitzSchnitt(o: { roh: unknown; rohTools: unknown; weglassen:
   const teile = [
     werkzeuge ? `every built-in tool but ${werkzeuge.join(", ")} (\`tools\` names the list)` : null,
     plugins ? `the plugins ${plugins.join(", ")} (\`weglassen.plugins: []\` keeps them)` : null,
-    mcp ? "every MCP server but those of the packs you chose (`weglassen.mcp: []` keeps them)" : null,
+    mcp ? `every MCP server but those of the packs you chose (\`weglassen.mcp: []\` keeps them; \`weglassen.selbstMcp: true\` adds Fleet's own self-doors server, \`fleet-self\` in the \`mcp\` list denies its tools)` : null,
   ].filter((t): t is string => t !== null);
   return { weglassen: Object.keys(weglassen).length ? weglassen : null, tools: werkzeuge ?? o.tools,
     satz: teile.length ? `Left out because you named nothing else for these parts: ${teile.join("; ")}.` : null };

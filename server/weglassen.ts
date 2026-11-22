@@ -17,9 +17,14 @@ export interface Weglassen {
   // jeden MCP-Server (`--strict-mcp-config`): anders als `mcp` startet keiner, und kein Schema steht im Kontext; die Server eines Packs bleiben.
   // Nur der Kindsitz-Schnitt setzt ihn (server/kindsitz-schnitt.ts); keine Tür nimmt ihn an, nur der Lader des gespeicherten Slots
   readonly mcpServers?: true;
+  // DEN FLEET-SELBST-MCP-SERVER WÄHLEN (server/selbst-mcp.ts): die eine Wahl der Öffnerin, die ihn an Claude- und Codex-
+  // (und agy-)Sitze bringt. Die Liste `mcp` heißt „verbiete die Werkzeuge dieser Server", sie schaltet nichts ein; der
+  // Server startet hier nur, wenn die Öffnerin genau ihn wählt — eine gespeicherte Verbotsliste ändert ihren StartHash
+  // dadurch nie (Prüfer zu fleet-self als MCP).
+  readonly selbstMcp?: true;
 }
 const WEGLASSEN_LISTEN = ["plugins", "agents", "skills", "mcp", "dateien"] as const;
-const WEGLASSEN_SCHALTER = ["claudeMd", "rules", "hooks"] as const;
+const WEGLASSEN_SCHALTER = ["claudeMd", "rules", "hooks", "selbstMcp"] as const;
 const GESPEICHERT_SCHALTER = [...WEGLASSEN_SCHALTER, "mcpServers"] as const;
 const PLUGIN_RE = /^[A-Za-z0-9._-]{1,80}@[A-Za-z0-9._-]{1,80}$/;
 // ein absoluter Pfad (oder einer unter ~/), ohne die Zeichen, die `claudeMdExcludes` als Muster liest: ein Pfad meint genau eine Datei

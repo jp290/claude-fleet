@@ -836,6 +836,8 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       // ...nor is it the Orchestratorin: no role card follows its spawn (server.ts#spawnZeile, the card's bytes beside the line)
       const isOrchestratorLabel = () => false;
       const modelOf=()=>({ok:true}),modelsForHarness=()=>[],codexSpawnSupport=async()=>null;
+      // ...and no fleet-self MCP server: this fixture carries no Wahl, so the entry never rides (server/selbst-mcp.ts)
+      const selbstMcpEintrag = () => null;
       const fleetCheckoutForSpawn=()=>false;
       // what the line hands over and its comparison with the held Fassung (server.ts#geliefertVon, #vergleicheGeliefert): a codex fixture holds none
       const geliefertVon=()=>({hash:"0".repeat(64),zeile:"0".repeat(64),start:null,skills:"0".repeat(64)}),vergleicheGeliefert=async()=>{}; // (halteStart and fassungTestHaken: the openSlot stubs below)

@@ -20,12 +20,20 @@
 //     `colorScheme`, so the first-run picker does not either. Written on every start. It is agy's file IN THE SEAT'S OWN STATE
 //     (HOME inside the fence), never the person's ~/.gemini and never a Claude settings file (e2e/pins.ts names this exception).
 //   - cache/onboarding.json: the first-run flags, written once (without them the colour picker opens before any composer).
+//   - config/mcp_config.json: the fleet-self MCP server (server/selbst-mcp.ts, measured at `agy mcp add`), when the caller
+//     hands a json; no json (the kindsitz cut, or a line the start cannot carry) takes the file away, so a cut successor does
+//     not start with a predecessor's server. The paths in it are all the value; the token rides the seat's environment.
+//     TAKING IT AWAY FOLLOWS NO LINK (Prüfer zu fleet-self als MCP): a seat may plant `.gemini/config` as a link to a folder
+//     of the person — the rm runs in the UNFENCED outer shell, so it first takes a link at the config component itself (the
+//     link, never its target, like fleet_agy_dir) and only then the file inside a real directory. `rm -f` never follows a
+//     symlink at the last component; the traversal risk is the directory, and it is removed first.
 //   - GEMINI.md: Fleet's start file (purpose, packs, rights) as agy's global rules file, read into every turn. No start file:
 //     the old one goes (rm takes a link itself, never its target).
 export const AGY_FD_CLOSE = "9>&-";
 
 export function agyZustandWorte(o: { stateDir: string; lockFile: string; tokenFile: string; realCwd: string; startDatei: string | null;
-  quote: (v: string) => string; busy: string; failed: string; shell: string }): string {
+  quote: (v: string) => string; busy: string; failed: string; shell: string;
+  mcp: { file: string; json: string | null } }): string {
   const g = `${o.stateDir}/.gemini`, a = `${g}/antigravity-cli`, c = `${a}/cache`, tok = `${a}/antigravity-oauth-token`;
   const settingsFile = `${g}/antigravity-cli/settings.json`;
   const settings = JSON.stringify({ colorScheme: "dark", trustedWorkspaces: [o.realCwd] });
@@ -41,5 +49,7 @@ export function agyZustandWorte(o: { stateDir: string; lockFile: string; tokenFi
     + `&& { { [ ! -L '${tok}' ] && [ -s '${tok}' ] && [ ! '${o.tokenFile}' -nt '${tok}' ]; } || (umask 077; fleet_agy_put '${tok}' < '${o.tokenFile}'); } `
     + `&& printf '%s\\n' '${settings}' | fleet_agy_put '${settingsFile}' `
     + `&& { { [ -f '${c}/onboarding.json' ] && [ ! -L '${c}/onboarding.json' ]; } || printf '%s\\n' '${onboarding}' | fleet_agy_put '${c}/onboarding.json'; } `
+    + `&& ${o.mcp.json !== null ? `fleet_agy_dir '${g}/config' && (umask 077; printf '%s\\n' '${o.mcp.json}' | fleet_agy_put '${o.mcp.file}')`
+        : `{ [ ! -L '${g}/config' ] || rm -f '${g}/config'; } && rm -f '${o.mcp.file}'`} `
     + `&& ${o.startDatei ? `fleet_agy_put '${g}/GEMINI.md' < ${o.quote(o.startDatei)}` : `rm -f '${g}/GEMINI.md'`}; } || ${stop(o.failed)}; `;
 }

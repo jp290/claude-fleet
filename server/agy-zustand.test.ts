@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { agyZustandWorte } from "./agy-zustand";
+import { fleetSelbstMcpConfig } from "./selbst-mcp";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-zustand-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -28,9 +29,10 @@ function welt() {
   writeFileSync(join(person, ".gemini/GEMINI.md"), "HIS OWN RULES");
   const start = join(w, "start.md");
   writeFileSync(start, "FLEET START");
-  const run = (o: { busy?: boolean; startDatei?: string | null } = {}) => {
+  const run = (o: { busy?: boolean; startDatei?: string | null; mcpJson?: string | null } = {}) => {
     const words = agyZustandWorte({ stateDir: state, lockFile: join(w, "agent/locks/--w--.lock"), tokenFile: token, realCwd: cwd,
-      startDatei: o.startDatei === undefined ? start : o.startDatei, quote: (v) => `'${v}'`, busy: "BUSY-LINE", failed: "FAILED-LINE", shell: "true" });
+      startDatei: o.startDatei === undefined ? start : o.startDatei, quote: (v) => `'${v}'`, busy: "BUSY-LINE", failed: "FAILED-LINE", shell: "true",
+      mcp: { file: join(state, ".gemini/config/mcp_config.json"), json: o.mcpJson ?? null } });
     const r = spawnSync("/bin/sh", ["-c", `${words}echo PREPARED`], { encoding: "utf8",
       env: { PATH: `${bin}:/usr/bin:/bin`, ...(o.busy ? { FLEET_TEST_LOCK_BUSY: "1" } : {}) } });
     return r.stdout;
@@ -96,5 +98,53 @@ describe("agy: the state the seat could have shaped", () => {
     const x = welt();
     expect(x.run({ busy: true })).toBe("BUSY-LINE\n");
     expect(existsSync(join(x.state, ".gemini"))).toBe(false);
+  });
+
+  test("the fleet-self MCP server lands in the seat's own config; the paths are its only values", () => {
+    const x = welt();
+    const json = fleetSelbstMcpConfig({ name: "fleet-self", command: "/usr/bin/bun", args: ["/fleet/server/selbst-mcp.ts"] });
+    expect(x.run({ mcpJson: json })).toBe("PREPARED\n");
+    const file = join(x.state, ".gemini/config/mcp_config.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ mcpServers: { "fleet-self": { command: "/usr/bin/bun", args: ["/fleet/server/selbst-mcp.ts"], disabled: false } } });
+    expect(statSync(file).mode & 0o077).toBe(0);
+    expect(readFileSync(file, "utf8").includes("TOKEN-OF-THE-PERSON")).toBe(false);
+  });
+
+  test("a planted link in place of the config is replaced by a plain file, his file stays; no json takes the config away", () => {
+    const x = welt();
+    const file = join(x.state, ".gemini/config/mcp_config.json");
+    const theirs = join(x.w, "his-mcp.json");
+    writeFileSync(theirs, "HIS OWN SERVERS");
+    const json = fleetSelbstMcpConfig({ name: "fleet-self", command: "/usr/bin/bun", args: ["/fleet/server/selbst-mcp.ts"] });
+    expect(x.run({ mcpJson: json })).toBe("PREPARED\n");
+    rmSync(file);
+    symlinkSync(theirs, file);
+    expect(x.run({ mcpJson: json })).toBe("PREPARED\n");
+    expect(readFileSync(theirs, "utf8")).toBe("HIS OWN SERVERS");
+    expect(lstatSync(file).isSymbolicLink()).toBe(false);
+    expect(x.run({ mcpJson: null })).toBe("PREPARED\n");
+    expect(existsSync(file)).toBe(false);
+    expect(readFileSync(theirs, "utf8")).toBe("HIS OWN SERVERS");
+  });
+
+  test("the seat plants .gemini/config as a link to HIS folder: the cut's rm takes the link, never his file (Prüfer)", () => {
+    const x = welt();
+    mkdirSync(join(x.state, ".gemini"));
+    const theirsDir = join(x.w, "his-config");
+    mkdirSync(theirsDir);
+    const hisFile = join(theirsDir, "mcp_config.json");
+    writeFileSync(hisFile, "HIS OWN SERVERS");
+    symlinkSync(theirsDir, join(x.state, ".gemini/config"));
+    expect(x.run({ mcpJson: null })).toBe("PREPARED\n");
+    expect(readFileSync(hisFile, "utf8")).toBe("HIS OWN SERVERS");
+    expect(existsSync(join(x.state, ".gemini/config"))).toBe(false); // the link went, no config dir was made for a cut seat
+    expect(existsSync(join(x.state, ".gemini/config/mcp_config.json"))).toBe(false);
+    // the writing branch stays safe over the same plant: the link goes, his folder keeps its file
+    symlinkSync(theirsDir, join(x.state, ".gemini/config"));
+    const json = fleetSelbstMcpConfig({ name: "fleet-self", command: "/usr/bin/bun", args: ["/fleet/server/selbst-mcp.ts"] });
+    expect(x.run({ mcpJson: json })).toBe("PREPARED\n");
+    expect(readFileSync(hisFile, "utf8")).toBe("HIS OWN SERVERS");
+    expect(lstatSync(join(x.state, ".gemini/config")).isSymbolicLink()).toBe(false);
+    expect(JSON.parse(readFileSync(join(x.state, ".gemini/config/mcp_config.json"), "utf8")).mcpServers["fleet-self"].command).toBe("/usr/bin/bun");
   });
 });

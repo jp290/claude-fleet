@@ -461,6 +461,15 @@ if (skip)
   console.log(`skip-units: [${SHARD_UNITS.filter((u) => skip.has(u.unit)).map((u) => u.unit).join(" ")}]`
     + " not run (FLEET_E2E_SKIP_UNITS) — their checks are unmeasured in this run, not passed");
 
+// A SHARD THE PLAN LEAVES WITHOUT A UNIT says so from the head of its log, and the trail then does not
+// demand rows from checks that never existed (e2e/trail.ts#run). Not a PASS/FAIL/SKIP line: it names a
+// shard, not a check. Only the plan's emptiness counts — a shard that holds units and wrote no trail
+// is still a red.
+const emptyShard = shard && myUnits!.size === 0 ? `${shard.k}/${shard.n}` : undefined;
+if (emptyShard)
+  console.log(`shard ${emptyShard}: EMPTY — the plan leaves it no unit, so no unit check runs here and the three trail checks`
+    + " that read earlier checks' rows (durable trail, phases sum, phases not vacuous) are not run — unmeasured, not passed");
+
 const unitMs = new Map<string, number>();
 const moduleMs = new Map<string, number>();
 let completed = false;
@@ -498,7 +507,7 @@ for (const step of steps) {
 
 // --- the run's own per-check trail. Last on purpose: it compares its row count against every
 // check the suite has recorded, so it must see all of them.
-await trail.run();
+await trail.run({ emptyShard });
 completed = true;
 } finally {
   // A late section may still throw, but it must not erase the checks that already ran. Printing in

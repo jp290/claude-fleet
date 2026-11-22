@@ -47,12 +47,18 @@ const readRows = (): TrailRow[] => {
   }
 };
 
-export async function run(): Promise<void> {
+// `emptyShard` ("k/n") is passed by the runner only when the PLAN left this shard no unit
+// (fleet-e2e.ts: a FLEET_E2E_SKIP_UNITS list shorter than the shard count). Nothing ran before this
+// module, so the three checks that read the rows of EARLIER checks have nothing to read; they are
+// not run — and not printed as PASS — instead of failing by construction. A shard that did run units
+// never gets this argument, so its missing or empty trail is still red. (docs/e2e-trail.md)
+export async function run(opts: { emptyShard?: string } = {}): Promise<void> {
   // snapshot both counters BEFORE this module's first check(), so they are comparable
   const rows = readRows();
   const seen = results.length;
+  const empty = opts.emptyShard !== undefined;
 
-  check("trail: the run wrote a durable per-check trail", rows.length > 0, `file=${trailFile} rows=${rows.length}`);
+  if (!empty) check("trail: the run wrote a durable per-check trail", rows.length > 0, `file=${trailFile} rows=${rows.length}`);
   // the choke point is the contract: one check() call ⇒ exactly one row, no call site opted out
   check("trail: one row per check() call — trail rows match the suite's result count",
     rows.length === seen, `rows=${rows.length} results=${seen}`);
@@ -76,7 +82,7 @@ export async function run(): Promise<void> {
     return parts.some((n) => typeof n !== "number" || n < 0)
       || parts.reduce((s, n) => s + n, 0) !== r.msSincePrev;
   });
-  check(PHASES_ON
+  if (!empty) check(PHASES_ON
     ? "trail: every row carries phases (boot/tmux/http/sleep/rest) that sum to its msSincePrev"
     : "trail: FLEET_E2E_PHASES=0 writes no phases field on any row",
   rows.length > 0 && badPhases.length === 0,
@@ -100,7 +106,7 @@ export async function run(): Promise<void> {
   const booking = phaseClock.booking();
   const unmeasured = PHASES_ON ? WANT.filter((ph) => booking[ph] === 0) : [];
   const missing = WANT.filter((ph) => booking[ph] > 0 && !booked.includes(ph));
-  check(unmeasured.length === 0
+  if (!empty) check(unmeasured.length === 0
     ? "trail: phases is not vacuous — tmux, http and sleep each booked time in this run"
     : `trail: phases is not vacuous for the phases this run could book (UNMEASURED, no outermost call: ${unmeasured.join(",")})`,
   !PHASES_ON || missing.length === 0,

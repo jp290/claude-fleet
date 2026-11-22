@@ -208,13 +208,16 @@ async function nimmPfad(s: St, roh: string): Promise<void> {
     // stand over newer text and pull the cursor back (Zeile 243). Compared with the raw input, not the resolved path.
     const f = feldVon(s);
     if (f && !feldUnveraendert(f.value, roh)) return;
-    // where the cursor is NOW, before the render: a person who clicked elsewhere meanwhile keeps it there (Zeile 243)
+    // where the cursor is NOW, before the render: in the field, on the Add beside it (the press that sent the path; a click focuses the
+    // button) or nowhere, it comes back; a person who clicked elsewhere meanwhile keeps it there (Zeile 243)
     const vorher = document.activeElement;
+    const amFeld = !vorher || vorher === document.body || (!!f?.form && vorher.closest("form") === f.form);
     a.meldung = t;
     render();
     feldZeigen(s);
+    if (!amFeld) return;
     // the person is about to correct the line: the cursor is in the field again, at the end of what stands there
-    if (f && document.activeElement !== f && (vorher === f || vorher === null || vorher === document.body)) {
+    if (f && document.activeElement !== f) {
       f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length);
     }
   };

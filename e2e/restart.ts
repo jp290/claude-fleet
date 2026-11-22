@@ -177,8 +177,10 @@ export async function boundRestartReadiness(): Promise<void> {
     if (opened?.cwd !== ROOT || !Number.isFinite(opened.openedAt) || opened.openedAt <= 0)
       throw new BoundAgentError("probe-start", `slot=${empty.id}; occupant=unbound`);
     own = { slot: empty.id, openedAt: opened.openedAt, pane: "" };
+    let seen: Record<string, unknown> = {};
     const bound = await until(async () => {
       const row = (await external()).slots.find((s) => s.id === empty.id);
+      seen = { slot: empty.id, agent: row?.agent ?? null, cwdIsRoot: row?.cwd === ROOT, sinceOpenMs: Date.now() - (own?.openedAt ?? 0) };
       if (row?.openedAt !== own?.openedAt)
         throw new BoundAgentError("occupant-changed", `slot=${empty.id}; openedAt=${row?.openedAt ?? null}`);
       const exact = await tmuxOut("display-message", "-p", "-t", `=s${empty.id}:`, "#{pane_id}");
@@ -186,9 +188,11 @@ export async function boundRestartReadiness(): Promise<void> {
       return row?.cwd === ROOT && row.agent === "alive" && again?.openedAt === row.openedAt
         && exact.code === 0 && /^%\d+$/.test(exact.out.trim())
         ? { slot: empty.id, openedAt: row.openedAt, pane: exact.out.trim() } : null;
-    }, { timeoutMs: budget * 3 + 1500, what: "bound agent readiness probe-start" });
+    }, { timeoutMs: budget * 3 + 1500, what: "bound agent readiness probe-start", last: () => JSON.stringify(seen) });
     own = bound;
     started = true;
+    // the pass path names the same check as the catch below, so a green rerun of a red probe-start counts
+    check("bound agent readiness: probe-start", true, JSON.stringify(bound));
     const realTmux = Bun.which("tmux");
     if (!realTmux) throw new BoundAgentError("probe-start", "tmux executable absent");
     mkdirSync(probeBin, { recursive: true });
@@ -246,8 +250,12 @@ process.exit(await child.exited);
         outer: { http: after.status, openedAt: final?.openedAt ?? null, agent: final?.agent ?? null,
           pane: /^%\d+$/.test(exact.out.trim()) ? exact.out.trim() : null, paneCode: exact.code } }));
   } catch (error) {
+    // a pane that never shows its agent alive says why on its last lines (a crash, a missing file)
+    const tail = !started && openedSlot !== null && error instanceof UntilTimeout
+      ? (await tmuxOut("capture-pane", "-p", "-t", `=s${openedSlot}:`)).out.split("\n").map((l) => l.trim()).filter(Boolean).slice(-3).join(" | ").slice(0, 300)
+      : "";
     check(`bound agent readiness: ${started ? "real restart observation" : "probe-start"}`, false,
-      error instanceof UntilTimeout ? `${error.what}; ${error.last}`
+      error instanceof UntilTimeout ? `${error.what}; ${error.last}${tail ? `; pane: ${tail}` : ""}`
         : error instanceof BoundAgentError ? `${error.reason}; ${error.actual}` : "external probe failed");
   } finally {
     rmSync(probeLatch, { force: true });

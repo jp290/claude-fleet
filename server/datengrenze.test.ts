@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Sitz } from "../src/sitz";
 import { sitzZumTeilen } from "../src/sitz";
-import { fernpostAbgelehnt, istAnthropic, istDaheim, istGoogle, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinDaheim, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
+import { fernpostAbgelehnt, istAnthropic, istDaheim, istGoogle, traegtPersoenliches, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinDaheim, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
 import { sitzWissen } from "./sitz-reise";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
 import { schreibEigenenPack } from "./eigene-packs";
@@ -21,7 +21,7 @@ afterAll(cleanup);
 const ARGV = join(TMP, "argv");
 mkdirSync(ARGV);
 // die Ersatz-Agenten schreiben ihre Zeile (Ordner, dann jedes Argument mit NUL dahinter) je Slot in eine Datei und warten
-for (const agent of ["claude", "pi"])
+for (const agent of ["claude", "pi", "agy"])
   writeFileSync(join(BIN, agent), `#!/bin/sh\nf="${ARGV}/slot-$FLEET_SELF_SLOT"\npwd > "$f.tmp"\n`
     + `for a in "$@"; do printf '%s\\0' "$a" >> "$f.tmp"; done\nmv "$f.tmp" "$f"\nexec sleep 600\n`, { mode: 0o755 });
 
@@ -75,6 +75,33 @@ describe("welcher Sitz Anthropic ist", () => {
     // die Ablehnung und die Fassungszeile nennen Stein, Marke und Modell
     expect(persoenlichAbgelehnt("pack x", "pi-zai", "glm-5.3")).toBe("personal pack x is not delivered to a non-Anthropic seat: pi-zai/glm-5.3");
     expect(weggelassenZeile("pack x", "pi-zai", "glm-5.3")).toBe("− pack x: personal, not delivered to pi-zai/glm-5.3");
+  });
+});
+
+// DER EMPFÄNGER PERSÖNLICHEN TEXTS (server/datengrenze.ts#traegtPersoenliches): Anthropic, und am Mac agy mit einem Gemini-Modell —
+// die Worte der Person lesen Modelle von Anthropic und von Google, ihre Daten bleiben auf dem Mac
+describe("wer persönlichen Text trägt", () => {
+  test("Claude überall; agy mit einem Gemini-Modell nur am Mac; der gezäunte agy auf Linux, pi, Codex und agy auf einem fremden Modell nie", () => {
+    expect(traegtPersoenliches(null, null, "darwin")).toBe(true);
+    expect(traegtPersoenliches(null, null, "linux")).toBe(true);
+    expect(traegtPersoenliches("agy", null, "darwin")).toBe(true);
+    expect(traegtPersoenliches("agy", "gemini-4-neon-high", "darwin")).toBe(true);
+    expect(traegtPersoenliches("agy", "gemini-4-hydrogen-xhigh", "darwin")).toBe(true);
+    // der gezäunte agy des Workhorse
+    expect(traegtPersoenliches("agy", null, "linux")).toBe(false);
+    expect(traegtPersoenliches("agy", "gemini-4-neon-high", "linux")).toBe(false);
+    // agy bietet auch Modelle anderer Anbieter an: die zählen nicht als Google
+    expect(traegtPersoenliches("agy", "gpt-oss-120b-medium", "darwin")).toBe(false);
+    expect(traegtPersoenliches("agy", "gemini-3.8-flash-high", "darwin")).toBe(false);
+    for (const platform of ["darwin", "linux"]) {
+      expect(traegtPersoenliches("pi-zai", "glm-5.3", platform)).toBe(false);
+      expect(traegtPersoenliches("pi-deepseek", "deepseek-v4-pro", platform)).toBe(false);
+      expect(traegtPersoenliches("pi", null, platform)).toBe(false);
+      expect(traegtPersoenliches("codex", "gpt-6.1-sol", platform)).toBe(false);
+      expect(traegtPersoenliches("ein-neuer-harness", null, platform)).toBe(false);
+    }
+    // Fernpost fragt keinen Sitz: ein markierter Text geht an keine andere Maschine
+    expect(fernpostAbgelehnt(true, "message m", "workhorse")).not.toBeNull();
   });
 });
 
@@ -685,5 +712,80 @@ describe("die eine Regel liest, was der eigene Start trägt (fix-4)", () => {
     expect([postAus?.status, postAus?.body.refusal]).toEqual([409, "personal-not-named"]);
     // der Satz der Absage nennt den Weg, der für diesen Sitz wirklich gilt
     expect(String(aus?.body.error)).toContain("Your start does not carry it");
+  }, LIFE_DEADLINE_MS * 3);
+});
+
+// DER agy-SITZ AM MAC AN DEN TÜREN: er liest den Platz der Person und schreibt Claude-Sitzen ohne Kante, und sie ihm; ein pi-Sitz bleibt an
+// der Grenze. Am Mac ist agy der eigene agy der Person (server.ts#AGY_MAC_HARNESS) und liest Fleets Start aus den --add-dir-Ordnern;
+// auf Linux ist agy gezäunt und bekommt nichts Persönliches (die reine Regel oben).
+const MAC = process.platform === "darwin";
+describe("der agy-Sitz am Mac an den Türen", () => {
+  const ID = "working-with-the-owner";
+  // the borrow runs in the NEXT server life: the restored agy seat keeps the library its open named (loadPersistedState), so a pack
+  // only that choice carries (privat-x, which no default library names) is the proof
+  test.if(MAC)("Start und Ausleihe: der agy-Sitz liest den Platz der Person und seinen genannten persönlichen Pack, auch nach dem Neustart; der pi-Sitz nicht", async () => {
+    const f = fixture();
+    schreibEigenenPack(f.state, { id: ID, useWhen: "Wenn du mit der Person sprichst.", text: "# Working with the owner\n\nDie private Notiz der Person endet auf 4711.", personal: true }, "test");
+    schreibEigenenPack(f.state, { id: "privat-x", useWhen: "Wenn es um das Geheimnis geht.", text: "# Privat\n\nGeheim 5813.", personal: true }, "test");
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "agy", harness: "agy", bibliothek: [{ id: ID, way: "start" }, { id: "privat-x", way: "start" }, { id: "fleet-doors", way: "start" }] }),
+      post("/api/slots/2/open", { cwd: join(f.repo, ".."), label: "pi", harness: "pi", bibliothek: [{ id: ID, way: "start" }, { id: "fleet-doors", way: "start" }] }), "save"]);
+    const agyStart = await skillsOf(1);
+    expect(agyStart).toContain("--- fleet-doors (");
+    expect(agyStart).toContain("4711");
+    expect(agyStart).toContain("5813");
+    expect(await startOf(2)).not.toContain("4711");
+    const [agy, pi, privat] = await life(f, [as(f, 1, get(`/api/self/context/${ID}`)), as(f, 2, get(`/api/self/context/${ID}`)),
+      as(f, 1, get("/api/self/context/privat-x"))]);
+    expect(agy?.status).toBe(200);
+    expect(JSON.stringify(agy?.body)).toContain("4711");
+    expect(privat?.status).toBe(200);
+    expect(JSON.stringify(privat?.body)).toContain("5813");
+    expect([pi?.status, pi?.body.refusal]).toEqual([409, "personal-text"]);
+  }, LIFE_DEADLINE_MS * 2);
+
+  test.if(MAC)("Start: gezaeunter-sitz spricht vom Zaun und fehlt im Start des ungezäunten agy", async () => {
+    const f = fixture();
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "agy", harness: "agy" }), "save"]);
+    const agyStart = await skillsOf(1);
+    // the library line names what the seat gets: proaktiv-arbeiten, which every seat gets as a skill, and not the pack for the fence
+    const bibliothek = agyStart.split("\n").find((z) => z.startsWith("FLEET LIBRARY")) ?? "";
+    expect(bibliothek).toContain("proaktiv-arbeiten");
+    expect(agyStart).not.toContain("gezaeunter-sitz");
+    expect(agyStart).not.toContain("Working inside Fleet's fence");
+    // ...and the borrow door gives the same answer as the start
+    const [leihe] = await life(f, [as(f, 1, get("/api/self/context/gezaeunter-sitz"))]);
+    expect(leihe?.status).not.toBe(200);
+    expect(JSON.stringify(leihe?.body)).not.toContain("Working inside Fleet's fence");
+  }, LIFE_DEADLINE_MS * 2);
+
+  test.if(MAC)("Postfach: agy und Claude schreiben sich ohne Kante, auch Persönliches; an pi geht Persönliches nicht", async () => {
+    const ORCH = 1, CLAUDE = 2, AGY = 3, PI = 4;
+    const f = fixture();
+    for (const d of ["c", "g", "p"]) mkdirSync(join(f.repo, d));
+    const opened = await life(f, [post(`/api/slots/${ORCH}/open`, { cwd: f.repo, label: "🎛 Orchestratorin" }),
+      post(`/api/slots/${CLAUDE}/open`, { cwd: join(f.repo, "c"), label: "Claude" }),
+      post(`/api/slots/${AGY}/open`, { cwd: join(f.repo, "g"), label: "Neon", harness: "agy" }),
+      post(`/api/slots/${PI}/open`, { cwd: join(f.repo, "p"), label: "pi", harness: "pi" })]);
+    expect(opened.map((o) => o.status)).toEqual([200, 200, 200, 200]);
+    // an edge lets agy and pi write each other at all, so the refusal below is the data boundary's, not the pair rule's
+    const [kante] = await life(f, [as(f, ORCH, post("/api/self/kanten", { between: [AGY, PI], why: "Probe der Datengrenze", minutes: 30 }))]);
+    expect(kante?.status).toBe(201);
+    const GEHEIM = "Die Steuernummer des Owners lautet 12/345/67890.";
+    const [anAgy, anClaude, agyAnPi, agyAnPiOffen, agyPost, claudePost] = await life(f, [
+      schreib(f, CLAUDE, AGY, "g1", GEHEIM, true),
+      schreib(f, AGY, CLAUDE, "g2", "Antwort von Neon, persönlich: " + GEHEIM, true),
+      schreib(f, AGY, PI, "g3", GEHEIM, true),
+      schreib(f, AGY, PI, "g4", "Nichts Persönliches."),
+      as(f, AGY, get("/api/self/messages?unread=1")),
+      as(f, CLAUDE, get("/api/self/messages?unread=1"))]);
+    // keine Kante steht, und beide Richtungen gehen durch
+    expect([anAgy?.status, (anAgy?.body.holder as { slot: number } | null)?.slot]).toEqual([200, AGY]);
+    expect([anClaude?.status, (anClaude?.body.holder as { slot: number } | null)?.slot]).toEqual([200, CLAUDE]);
+    expect(texte(agyPost)).toEqual([GEHEIM]);
+    expect(texte(claudePost)).toEqual(["Antwort von Neon, persönlich: " + GEHEIM]);
+    // über die Kante geht Unmarkiertes an pi, Persönliches nicht: die Datengrenze weist ab, und der Text steht nirgends
+    expect(agyAnPiOffen?.status).toBe(200);
+    expect([agyAnPi?.status, agyAnPi?.body.refusal]).toEqual([409, "personal-text"]);
+    expect(JSON.stringify(agyAnPi?.body)).not.toContain("12/345/67890");
   }, LIFE_DEADLINE_MS * 3);
 });

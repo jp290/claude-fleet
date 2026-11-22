@@ -92,7 +92,7 @@ export interface EmpfaengerLage extends GabeSitzLage {
   readonly sitzOhneRolle: boolean;
   /** Claude Code: nur dessen Start liest einen geschenkten Pack */
   readonly claude: boolean;
-  /** Harness und Modell sind Anthropic (server/datengrenze.ts#istAnthropic) */
+  /** Harness und Modell sind Anthropic (server/datengrenze.ts#traegtPersoenliches) */
   readonly anthropic: boolean;
   /** Harness/Modell, wie die Weigerung sie nennt */
   readonly harness: string;

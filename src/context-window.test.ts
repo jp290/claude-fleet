@@ -40,6 +40,14 @@ describe("contextWindowFor reads its denominators from the register", () => {
     expect(contextWindowFor("deepseek-v4-pro")).toBe(1_000_000);
   });
 
+  test("(b2) every Gemini 4 model an agy seat can start has the window agy's own /context shows", () => {
+    const ids = modelsForHarness("agy" as ModelHarness);
+    expect(ids.length).toBe(11);
+    expect(ids.filter((id) => contextWindowFor(id) !== 1_048_576)).toEqual([]);
+    // agy also lists other providers' models; the register names none of them for agy, so none gets a window here
+    expect(contextWindowFor("gemini-3.8-flash-high")).toBeNull();
+  });
+
   test("(c) an id the register does not name keeps no window", () => {
     expect(contextWindowFor("deepseek-9")).toBeNull();
     expect(contextWindowFor("glm-5.2")).toBeNull();

@@ -607,7 +607,7 @@ const CLAUDE_CONTEXT_WINDOWS: Readonly<Record<string, number | undefined>> = {
   // measured — including the ones that package source would let us guess at.
   "claude-bridge/claude-opus-5": CONTEXT_WINDOW_1M,
 };
-// The pi adapters' denominators are the register's, read out of model-register.ts#displayWindow — the
+// The pi and agy adapters' denominators are the register's, read out of model-register.ts#displayWindow — the
 // SAME number the start window shows beside that model, so a row added for a pi harness arrives with
 // its fill and no second table can drift from the first. Written as a filter and not as a list of
 // numbers on purpose: the claim "this model's window is X" lives in the register and here only ever
@@ -615,7 +615,7 @@ const CLAUDE_CONTEXT_WINDOWS: Readonly<Record<string, number | undefined>> = {
 // and the gpt rows below are its USABLE share, not the nominal window the register displays. Claude
 // keeps its own path below, whose suffix and alias rules are not a per-id claim.
 const PI_CONTEXT_WINDOWS: Readonly<Record<string, number>> = Object.fromEntries(
-  MODEL_REGISTER.filter((entry) => entry.harness.startsWith("pi") && entry.displayWindow !== undefined)
+  MODEL_REGISTER.filter((entry) => (entry.harness.startsWith("pi") || entry.harness === "agy") && entry.displayWindow !== undefined)
     .map((entry) => [entry.id, entry.displayWindow!]),
 );
 export function contextWindowFor(model: string | null): number | null {

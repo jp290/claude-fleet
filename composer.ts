@@ -2,7 +2,19 @@
 // `tmux capture-pane -p -e` frame. Pure so the three measured frames (2026-08-22, claude 2.1.240,
 // codex-cli 0.147.0, pi 0.84.0) can be pinned deterministically in the suite; server.ts wires it to
 // the pane. The forms and their evidence are documented at Harness.composer in server.ts.
-export type ComposerForm = { kind: "glyph"; re: RegExp } | { kind: "rules" };
+// A glyph form may add two measured facts of its TUI (agy 1.5.14, docs at server.ts#AGY_HARNESS): `ruled` — the glyph row is the
+// first row inside the last two full-width rules, because the TUI paints the same glyph on a menu row below the composer; and
+// `placeholder` — the hint the TUI paints in an EMPTY field in a colour, not dim, so the field holding only it counts as empty.
+export type ComposerForm = { kind: "glyph"; re: RegExp; ruled?: boolean; placeholder?: RegExp } | { kind: "rules" };
+
+// agy's composer (Google's Antigravity CLI), MEASURED 2026-11-22 (agy 1.5.14, 140×44, `capture-pane -p -e`, the frames pinned in
+// server/composer-agy.test.ts): the glyph `>` and one blank, continuation rows indented two cells, the field closed by a rule. An
+// empty field shows its mode's hint in grey (SGR 90, not dim: "Auto mode: …", "Plan mode: …", "Accept-edits mode: …", each
+// "(shift+tab to cycle)"), or the bare glyph in the default mode and after a turn; the slash menu paints `> /add-dir` BELOW the
+// field, so the field is the first row inside the last two rules. A draft of the person is any other text there. A paste shows
+// whole, one row per line.
+export const AGY_COMPOSER: ComposerForm = { kind: "glyph", re: /^>/, ruled: true,
+  placeholder: /^(?:Auto|Plan|Accept-edits) mode: .* \(shift\+tab to cycle\)$/ };
 
 const SGR_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const RULE_RE = /^─{8,}$/;
@@ -59,15 +71,32 @@ const content = (row: readonly Cell[]): string => {
 // ACP-26 uses rendered() directly so an owner NBSP can never compare equal to Fleet's ordinary space.
 const visible = (raw: string): string => rendered(raw).replace(/\u00a0/g, " ");
 
+// The glyph row of a glyph form: the lowest row the glyph starts, or for a `ruled` form the first row inside the last two
+// rules, and only if the glyph starts it. -1: no composer on this frame.
+function glyphRow(form: ComposerForm & { kind: "glyph" }, plain: readonly string[]): number {
+  if (form.ruled) {
+    const rules: number[] = [];
+    plain.forEach((l, i) => { if (RULE_RE.test(l.trim())) rules.push(i); });
+    if (rules.length < 2) return -1;
+    const [top, bottom] = rules.slice(-2);
+    return top + 1 < bottom && form.re.test(plain[top + 1]) ? top + 1 : -1;
+  }
+  let i = plain.length - 1;
+  while (i >= 0 && !form.re.test(plain[i])) i--;
+  return i;
+}
+// a field whose one row holds exactly the form's placeholder holds nothing
+const ohneHinweis = (form: ComposerForm, rows: string[]): string[] =>
+  form.kind === "glyph" && form.placeholder && rows.length === 1 && form.placeholder.test(rows[0].trim()) ? [""] : rows;
+
 // "" = the composer is on screen and empty · text = its residue · null = no composer on this frame.
 export function composerResidue(form: ComposerForm, frame: string): string | null {
   const raw = frame.split("\n");
   const plain = raw.map((l) => l.replace(SGR_RE, ""));
   if (form.kind === "glyph") {
-    let i = plain.length - 1;
-    while (i >= 0 && !form.re.test(plain[i])) i--;
+    const i = glyphRow(form, plain);
     if (i < 0) return null;
-    return visible(raw[i]).replace(form.re, "").trim();
+    return ohneHinweis(form, [visible(raw[i]).replace(form.re, "").trim()])[0];
   }
   const rules: number[] = [];
   plain.forEach((l, i) => { if (RULE_RE.test(l.trim())) rules.push(i); });
@@ -92,8 +121,7 @@ export function composerBuffer(form: ComposerForm, frame: string): string | null
   if (form.kind === "rules") return composerResidue(form, frame);
   const raw = frame.split("\n");
   const plain = raw.map((l) => l.replace(SGR_RE, ""));
-  let i = plain.length - 1;
-  while (i >= 0 && !form.re.test(plain[i])) i--;
+  const i = glyphRow(form, plain);
   if (i < 0) return null;
   const rows = [visible(raw[i]).replace(form.re, "").trim()];
   for (let j = i + 1; j < raw.length; j++) {
@@ -101,7 +129,7 @@ export function composerBuffer(form: ComposerForm, frame: string): string | null
     if (t === "" || RULE_RE.test(t) || !plain[j].startsWith("  ")) break;
     rows.push(visible(raw[j]).trim());
   }
-  return rows.join("").trim();
+  return ohneHinweis(form, rows).join("").trim();
 }
 
 // The exact-region half of ACP-26. Unlike composerResidue, this reader does NOT trim content:
@@ -122,8 +150,7 @@ export function composerRows(form: ComposerForm, frame: string): string[] | null
     return raw.slice(top + 1, bottom).map(rendered);
   }
 
-  let i = plain.length - 1;
-  while (i >= 0 && !form.re.test(plain[i])) i--;
+  const i = glyphRow(form, plain);
   if (i < 0) return null;
   // The measured glyph forms always own exactly one separator cell (Claude paints NBSP, Codex a
   // normal space). Refusing an unknown rendering is safer than guessing where owner content starts.
@@ -132,7 +159,8 @@ export function composerRows(form: ComposerForm, frame: string): string[] | null
   const row = cells(raw[i]);
   const glyph = [...(form.re.exec(plain[i])?.[0] ?? "")].length;
   const separator = row[glyph]?.ch;
-  if (!(separator === " " || separator === "\u00a0")) return null;
+  // agy paints an empty field as its bare glyph (capture-pane trims the blank after it): nothing after the glyph is no content
+  if (!(separator === " " || separator === "\u00a0" || (separator === undefined && form.ruled))) return null;
   const rows = [content(row.slice(glyph + 1))];
   for (let j = i + 1; j < raw.length; j++) {
     const t = plain[j].trim();
@@ -157,7 +185,7 @@ export function composerRows(form: ComposerForm, frame: string): string[] | null
     if (!row.startsWith("  ")) return null;
     rows.push(row.slice(2));
   }
-  return rows;
+  return ohneHinweis(form, rows);
 }
 
 function paragraphBreak(plain: readonly string[], blank: number): boolean {

@@ -86,6 +86,10 @@ export function spawnNieWeiter(o: Oeffnerin, body: Record<string, unknown>, plat
 // freie Session ohne Bindung, also generic — sein Rollenbundel bleibt sein eigenes.
 // ...and Google's agy, behind the same bwrap fence (server.ts#AGY_HARNESS): agy does not start when the fence fails its self-test
 const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek", "agy"];
+// A PACK FOR THE FENCE: one whose harness list names only fenced harnesses (gezaeunter-sitz: "inside Fleet's fence") speaks of a
+// fence. A seat that runs here without one (fremdUngezaeuntHier: agy on the Mac) does not get it, though its harness id is listed.
+export const nurImZaun = (harnesses: readonly string[] | undefined, harness: string | null, platform: string = process.platform): boolean =>
+  fremdUngezaeuntHier(harness, platform) && Array.isArray(harnesses) && harnesses.length > 0 && harnesses.every((h) => GEZAEUNTE_PI.includes(h));
 
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek

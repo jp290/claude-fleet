@@ -1,7 +1,7 @@
 // Befund F4 der Sicherheitsprüfung: eine Session öffnet über ihre Self-Tür keinen Sitz, der weiter ist als sie selbst
 // (server/kind-weite.ts, docs/self-api.md §branches). Die Gegenprobe am laufenden Server steht in ohne-owner-token.test.ts.
 import { describe, expect, test } from "bun:test";
-import { kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./kind-weite";
+import { kindNieWeiter, nurImZaun, spawnNieWeiter, type Oeffnerin } from "./kind-weite";
 
 const AUTO: Oeffnerin = { harness: "claude", modus: "auto", permissions: null, rechte: null };
 const ORCH: Oeffnerin = { ...AUTO, modus: "bypassPermissions" };
@@ -176,5 +176,19 @@ describe("die Aufgaben-Türen fragen nur Harness und Codex-Schranken (eine Lane 
   });
   test("die Orchestratorin: unverändert", () => {
     expect(spawnNieWeiter(ORCH, { harness: "codex" })).toEqual({ ok: true, body: { harness: "codex" } });
+  });
+});
+
+// gezaeunter-sitz nennt nur gezäunte Harnesses: er spricht vom Zaun und erreicht den agy am Mac nicht, der ohne ihn läuft
+describe("ein Pack für den Zaun", () => {
+  test("nur für einen Sitz, der hier ohne Zaun läuft, und nur, wenn der Pack allein gezäunte Harnesses nennt", () => {
+    const ZAUN = ["pi-zai", "pi-deepseek", "agy"];
+    expect(nurImZaun(ZAUN, "agy", "darwin")).toBe(true);
+    expect(nurImZaun(ZAUN, "agy", "linux")).toBe(false);
+    expect(nurImZaun(ZAUN, "pi-zai", "darwin")).toBe(false);
+    // ein Pack, der auch ungezäunte Harnesses nennt, spricht nicht vom Zaun
+    expect(nurImZaun(["claude", "agy"], "agy", "darwin")).toBe(false);
+    expect(nurImZaun(undefined, "agy", "darwin")).toBe(false);
+    expect(nurImZaun([], "agy", "darwin")).toBe(false);
   });
 });

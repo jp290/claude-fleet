@@ -18,7 +18,7 @@ import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, sh
 import { plannedShardSeconds } from "./server/plan-gewicht";
 import { handRunsIn } from "./server/handlaeufe";
 import { faellig, liesAbnahme, mitAbnahme, ohneAbnahme, schreibAbnahme, vonLebt, vonSitz } from "./server/abnahme-instanz";
-import { fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
+import { nurImZaun, fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
 import { rechteDerTuer, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
 import { laufModus, letzterModusInDatei } from "./server/lauf-modus";
 import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergissFassung } from "./server/start-fassung";
@@ -32,7 +32,7 @@ import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigene
 import { AENDERUNG_ARTEN, aenderungVon, alleAenderungen, bodyAusText, rolleBodyAusText, liesAenderungen, merkeAenderung, notizbuchAbgleich, notizZurueck, packAusText, packText, pruefeRestores, setupText, textVon, whyDerTuer, zeileFuerAnsicht, type Aenderung, type AenderungArt, type DingWahl, type Wer } from "./server/aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { gabeAusText, gabeDerTuer, gabeDing, gabeGehoert, gabeName, gabenFuerLinie, gabeText, gabeVerwehrt, geltendeGaben, nichtDeineGabe, type Gabe, type GabeFremd, type GabeSitz } from "./server/pack-gaben";
-import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
+import { fernpostAbgelehnt, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPersoenliches, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
 import { fassungAufgabeAusSitz, ordnerFehlt, ordnerSatz, ordnerVorschlag, sitzAnsicht, zielAusPosition, zielNachricht } from "./server/position-start";
 import { dateiFuer, geschwister, leererPackPlatzZeile, leererPlatzZeilen, liesNotizbuch, mitSitzWerten, MODUS_RANG, modusAnDerTuer, modusNichtWeiter, modusUnterOeffnerin, modusGrenzeGeladen, modusGrenzeVon, type ModusGrenze, ordnerDerPosition, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzRolleDerDatei, sitzStartGeladen, sitzWissen, type SitzRolleRef, type SitzStart } from "./server/sitz-reise";
@@ -108,7 +108,7 @@ import {
   type ContextPositionVariante,
 } from "./context-packs";
 import { validUseWhen } from "./context-pack-validator";
-import { composerArrival, composerBuffer, composerCollapsedPaste, composerDeliveryResidue, composerHoldsExactly, composerRows,
+import { AGY_COMPOSER, composerArrival, composerBuffer, composerCollapsedPaste, composerDeliveryResidue, composerHoldsExactly, composerRows,
   composerSettledPaste, type ComposerArrival, type ComposerForm } from "./composer";
 import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from "./continuity";
 import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary } from "./slotstats";
@@ -2226,8 +2226,9 @@ const AGY_HARNESS: Harness = {
   comms: AGY_COMMS,
   // MEASURED 2026-11-19 (agy 1.5.12, 140×44, rendered frames): the composer row is `> ` between two full-width rules and
   // the footer line under it begins `? for shortcuts`; the trust question and the first-run color picker never share a
-  // frame with that footer. The composer's idle placeholder ("Auto mode: edits & safe commands auto-approved …") is
-  // painted in a colour, NOT dim, so no composer form is declared: a delivery reads "not-applicable", never a draft.
+  // frame with that footer.
+  // the composer, measured 2026-11-22 on agy 1.5.14: composer.ts#AGY_COMPOSER
+  composer: AGY_COMPOSER,
   readiness: {
     accept: /^\? for shortcuts\b/m,
     blocks: [
@@ -2251,7 +2252,7 @@ const AGY_HARNESS: Harness = {
   note: "Google's agy (Antigravity CLI), models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); "
     + "read fence (bwrap, the one pi-zai uses): home closed except the working folder, its git, PATH tools and the seat's own agy state; "
     + "the person's agy token is copied into that state, the rest of his agy state stays closed; "
-    + "Fleet's start reaches it as GEMINI.md; its chat and context numerator come off the seat's own transcript (no context denominator is read, so the fill stays empty); "
+    + "Fleet's start reaches it as GEMINI.md; its chat and context numerator come off the seat's own transcript, its window is the register's (agy's own /context); "
     + "runs without its own permission prompts "
     + "(the fence is the boundary), cannot update itself behind the fence, and never sees its trust question (the folder is trusted in its own state); "
     + "Linux/Workhorse only",
@@ -2288,7 +2289,7 @@ const AGY_MAC_HARNESS: Harness = {
     + "models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); agy's own auto mode decides its "
     + "permissions; Fleet's start reaches it as GEMINI.md rule folders (--add-dir, cut under agy's 24 KB rule cap); only the person's "
     + "own door opens it, no lanes, no unattended work prompts (mail arrives); its chat and context numerator come off the seat's own "
-    + "transcript in the person's ~/.gemini (read-only), no context denominator is read so the fill stays empty",
+    + "transcript in the person's ~/.gemini (read-only), its window is the register's (agy's own /context)",
 };
 /** agy on this machine: on the Mac the person's own, unfenced; everywhere else behind the bwrap fence */
 const AGY_HIER: Harness = process.platform === "darwin" ? AGY_MAC_HARNESS : AGY_HARNESS;
@@ -4865,7 +4866,7 @@ async function contextCatalogFor(s: Slot, scope: Extract<MemoryScope, { ok: true
 const gabenJetzt = (): Gabe[] => geltendeGaben(alleAenderungen(STATE_DIR), (h) => textVon(STATE_DIR, h));
 function startDazuVon(s: { linie?: string | null; selbst?: SlotSelbst | null; harness: string | null; model: string | null }): { dazu: string[]; autoren: Record<string, string>; wege: Readonly<Record<string, PackWeg>> } {
   const eigene = s.selbst?.jetzt.packs ?? [];
-  const g = s.linie && istAnthropic(s.harness, s.model) && harnessFamilie(s.harness ?? "claude") === "claude" ? gabenFuerLinie(gabenJetzt(), s.linie) : { packs: [], autoren: {} };
+  const g = s.linie && traegtPersoenliches(s.harness, s.model) && harnessFamilie(s.harness ?? "claude") === "claude" ? gabenFuerLinie(gabenJetzt(), s.linie) : { packs: [], autoren: {} };
   return { dazu: [...eigene, ...g.packs.filter((id) => !eigene.includes(id))], wege: s.selbst?.jetzt.wege ?? {},
     autoren: { ...Object.fromEntries(Object.entries(g.autoren).filter(([id]) => !eigene.includes(id))), ...autorenDesStarts(s.selbst) } };
 }
@@ -4876,8 +4877,8 @@ async function startDesSitzes(s: Slot): Promise<StartDesSitzes> {
   const orchestrator = positionRole(s) === "orchestrator";
   const rolle = s.rolleStein ? (roleStein(s.rolleStein.id, STATE_DIR)?.packs ?? []).map((p) => p.id) : [];
   const nichts: StartDesSitzes = { traegt: new Set(rolle), vonSelbst: new Set(), platz: traegtPlatzDerPerson({ harness: s.harness, model: s.model, orchestrator, eigeneWahl: false }), frueher: new Set() };
-  // ...wie ensureSlot: nur ein Sitz ohne stehende Rolle auf Claude Code oder pi bekommt einen Start aus Fleets Bibliothek
-  const h = harnessOf(s.harness), pi = harnessFamilie(h.id) === "pi";
+  // ...wie ensureSlot: nur ein Sitz ohne stehende Rolle auf Claude Code, pi oder agy bekommt einen Start aus Fleets Bibliothek (pi und agy als Datei)
+  const h = harnessOf(s.harness), pi = startAlsDatei(h.id);
   if (orchestrator || !isSeat(s) || !s.cwd || (h.id !== "claude" && !pi)) return nichts;
   const eigen = h.id === "claude" && eigenesSetup({ claude: true, role: "generic", fleetRepo: (await fleetBaumVon(s.cwd)) !== null });
   const { dazu, autoren, wege: dazuWege } = startDazuVon(s), an = seatLibraryOn(s.bibliothek, eigen, !!s.sitz), ohne = s.selbst?.jetzt.ohne ?? [];
@@ -4901,9 +4902,9 @@ function packDerEigenenLinie(s: Slot, id: string): boolean {
 }
 async function persoenlicheAusleiheFehltFuerSitz(s: Slot, id: string, start?: StartDesSitzes): Promise<{ refusal: string; error: string } | null> {
   const orchestrator = positionRole(s) === "orchestrator";
-  if (!orchestrator && istAnthropic(s.harness, s.model) && packDerEigenenLinie(s, id))
+  if (!orchestrator && traegtPersoenliches(s.harness, s.model) && packDerEigenenLinie(s, id))
     return persoenlicheAusleiheFehlt(id, { harness: s.harness, model: s.model, orchestrator, startTraegt: false, eigeneLinie: true });
-  const st = !orchestrator && istAnthropic(s.harness, s.model) ? start ?? await startDesSitzes(s) : null;
+  const st = !orchestrator && traegtPersoenliches(s.harness, s.model) ? start ?? await startDesSitzes(s) : null;
   return persoenlicheAusleiheFehlt(id, { harness: s.harness, model: s.model, orchestrator, startTraegt: !!st && (st.traegt.has(id) || st.frueher.has(id)) });
 }
 // DARF DIESER SITZ DEN PACK SEINER NACHFOLGERIN GEBEN? (einrichten, POST und das GET der Ausleihen) Ein Pack ohne Marke ja; einer mit der Marke
@@ -5001,7 +5002,7 @@ async function contextBorrowRoute(req: Request, url: URL, id: string): Promise<R
     origin = catalog.origins[selected.index]!;
     const pack = selected.pack;
     const persoenlicherRegisterPack = personalIds.has(id) || CONTEXT_PACKS.some((seed) => seed.id === id && (seed as { personal?: true }).personal === true);
-    if (persoenlicherRegisterPack && !istAnthropic(s.harness, s.model)) return refused("personal-text", persoenlichAbgelehnt(`pack ${id}`, s.harness, s.model));
+    if (persoenlicherRegisterPack && !traegtPersoenliches(s.harness, s.model)) return refused("personal-text", persoenlichAbgelehnt(`pack ${id}`, s.harness, s.model));
     // DIE MARKE AM REGISTER (fix-3, D9): die Regel der persönlichen Ausleihe gilt an der Tür für jeden Pack mit der Marke — auch einen
     // des Registers, nicht nur einen eigenen (dort lief sie seit D1, server.ts#persoenlicheAusleiheFehltFuerSitz); das GET der Ausleihen
     // folgt, weil sein Protokoll nur Zeilen mit 200 kennt. Der Platz der Person folgt unterhalb seiner eigenen Regel.
@@ -10402,13 +10403,13 @@ async function verlaufVerwehrt(s: Slot, art: AenderungArt, ding: string, warPers
     // der Platz der Person nach seiner eigenen Regel, wie an der Ausleih-Tür (contextBorrowRoute): ihren Text liest nur ein Start, der ihn trägt;
     // jeder andere Sitz bekommt dort den neutralen Text des Registers, und so auch keine Zeile und keinen Text ihres Verlaufs
     if (ding === PLATZ_DER_PERSON_ID) {
-      if (!istAnthropic(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
+      if (!traegtPersoenliches(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
       return (await startDesSitzes(s)).platz ? null
         : { refusal: "not-the-persons-place", error: "the history of the person's own place is read only by a seat whose start carries the person's text, as the borrow door serves it" };
     }
     const jetzt = liesEigenePacks(STATE_DIR).find((p) => p.id === ding);
     if (!warPersoenlich && jetzt?.personal !== true) return null;
-    if (!istAnthropic(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
+    if (!traegtPersoenliches(s.harness, s.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`history of pack ${ding}`, s.harness, s.model) };
     return await persoenlicheAusleiheFehltFuerSitz(s, ding);
   }
   if (art === "notiz") {
@@ -10685,7 +10686,7 @@ async function selfGabeGeben(s: Slot, openedAt: number, body: unknown, restores?
   const r = slots[g.an - 1];
   const ich = { slot: s.id, linie: s.linie ?? null, name: gabeSitzVon(s).name, orchestrator: positionRole(s) === "orchestrator", fremd: await gabeFremd(s) };
   const empfaenger = r?.cwd ? { slot: r.id, linie: r.linie ?? null, name: gabeSitzVon(r).name, orchestrator: positionRole(r) === "orchestrator", fremd: await gabeFremd(r),
-    sitzOhneRolle: isSeat(r) && !r.worktree, claude: harnessFamilie(r.harness ?? "claude") === "claude", anthropic: istAnthropic(r.harness, r.model),
+    sitzOhneRolle: isSeat(r) && !r.worktree, claude: harnessFamilie(r.harness ?? "claude") === "claude", anthropic: traegtPersoenliches(r.harness, r.model),
     harness: `${r.harness || "claude"}/${r.model || "default"}` } : null;
   const nein = gabeVerwehrt(g.pack, eigen ? { herkunftLinie: eigen.herkunft?.linie ?? null, personal: eigen.personal === true } : null, register, ich, empfaenger, g.an, lebendeLinie);
   if (nein) return json({ refusal: nein.refusal, error: nein.error, ...(nein.an ? { an: nein.an } : {}) }, nein.status);
@@ -10902,7 +10903,7 @@ function unteragentNeuGebildet(id: string): void {
     const ordner = x.cwd ? seatSkillsDir(SEAT_SKILLS_ROOT, x.id, x.openedAt) : null;
     if (!ordner || !existsSync(`${ordner}/.claude/skills/${rolleSkillName(id)}/SKILL.md`)) continue;
     try {
-      const neu = unteragentAusStein(r.stein, r.von, false, !istAnthropic(x.harness, x.model)).agent;
+      const neu = unteragentAusStein(r.stein, r.von, false, !traegtPersoenliches(x.harness, x.model)).agent;
       rolleSkillSchreiben(ordner, neu);
       if (x.startWissen?.openedAt === x.openedAt) x.startWissen = { ...x.startWissen, unteragenten: (x.startWissen.unteragenten ?? []).map((a) => a.id === id ? neu : a) };
     } catch (e) { logError("unteragent:neu-gebildet", e); }
@@ -12818,7 +12819,7 @@ async function agentSteineFuer(agent: AgentBezug | null | undefined, cwd: string
   // in Fleet's own tree the orchestrator start keeps its branch; outside an own agent carries its role and concepts
   if (harnessOf(harness).id === "claude" && (await fleetBaumVon(resolve(expandCwd(cwd)))) !== null) return null;
   const wahl = liesAgenten(STATE_DIR).find((a) => a.id === agent.id)?.wahlen ?? null;
-  const steine = steineFuerAgentWahl(wahl, STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR, process.env.FLEET_KONZEPT_ROOT ?? null, !istAnthropic(harness, model));
+  const steine = steineFuerAgentWahl(wahl, STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR, process.env.FLEET_KONZEPT_ROOT ?? null, !traegtPersoenliches(harness, model));
   return { block: steine.block, role: steine.role !== null, richtung: steine.role ? RICHTUNG_PLATZ : null };
 }
 // DER STEIN EINER GEBILDETEN ROLLE IM START (Slot.rolleStein): Starttext und ROLE-RIGHTS-Zeile aus dem Regal — dieselbe
@@ -13289,7 +13290,7 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   const habits = h.id === "claude" && HABITS_PROMPT_ENABLED && !eigen ? readPresent(HABITS_PROMPT_PATH) : null;
   const habitsText = habits?.ok && habits.bytes?.length ? habits.bytes.toString("utf8") : null;
   // the start file's text, and the file named by it: a dry run names it without writing it
-  const startText = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id), istAnthropic(h.id, s.model)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
+  const startText = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id), traegtPersoenliches(h.id, s.model)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
   const startDatei = startText === null ? null : startDateiDerZeile(startText, fleetStart, pi, h.id, trocken);
   // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
   const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
@@ -13300,7 +13301,7 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   // it carries the orchestrator's whole start, so the start number counts it beside the line (gelieferteBytes `karte`). Once a card was typed
   // into this occupation (her open's, or her succession brief), it counts what was typed: a successor never got the open's card
   const getippt = s.geliefert?.openedAt === occupant.openedAt ? s.geliefert.karte ?? null : null;
-  const karte = getippt !== null ? getippt : isOrchestratorLabel(s.label) ? buildOrchestratorSpawnBrief(readOrchestratorStartParts(occupant.cwd, STATE_DIR, istAnthropic(h.id, s.model)),
+  const karte = getippt !== null ? getippt : isOrchestratorLabel(s.label) ? buildOrchestratorSpawnBrief(readOrchestratorStartParts(occupant.cwd, STATE_DIR, traegtPersoenliches(h.id, s.model)),
     orchestratorStartImSystemprompt(h.id), rolleRechteZeile(s, "orchestrator", h.id)) : null;
   return { occupant, listRole, handoverOn, eigen, bau, seat, zweckStart, startText, habitsImStart, skillFiles, karte,
     /** the spawnCmd input without the conversation's identity (sessionId, resume, snapshotOff): ensureSlot adds it, geliefertVon fixes it */
@@ -17233,7 +17234,7 @@ async function lineageSelfView(s: Slot): Promise<Record<string, unknown> | null>
   if (!l) return null;
   const from = l.record?.from;
   let daheim = false;
-  if (from?.sessionId && !istAnthropic(s.harness, s.model)) {
+  if (from?.sessionId && !traegtPersoenliches(s.harness, s.model)) {
     const start = (await liesHistorie(STATE_DIR, Number.MAX_SAFE_INTEGER).catch(() => [])).find((e) => e.slot === from.slot && e.openedAt === from.openedAt) ?? null;
     daheim = vorgaengerinEntscheid({ successor: { harness: s.harness, model: s.model },
       predecessor: start ? { harness: start.harness, model: start.model } : null }).status === 409;
@@ -18053,7 +18054,7 @@ async function nachfolgeSteineFuer(carried: SlotSelbst | null, cwd: string, harn
         continue;
       }
       // DIE DATENGRENZE AM TEXT (server/datengrenze.ts, Tür 14): ein persönlicher Pack steht für eine Nachfolgerin, die nicht Anthropic ist, als Zeile, nicht als Text
-      if (pack.personal === true && !istAnthropic(harness, model)) { steine.push({ id, text: weggelassenZeile(`pack ${id}`, harness, model) }); continue; }
+      if (pack.personal === true && !traegtPersoenliches(harness, model)) { steine.push({ id, text: weggelassenZeile(`pack ${id}`, harness, model) }); continue; }
       const quelle = pack.sources.map((source) => `${source.path} · ${source.anchor}`).join(" + ");
       steine.push({ id, text: `--- ${id} (${quelle}) ---\n${pack.text}` });
     }
@@ -18115,7 +18116,7 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // DIE ROLLE, IHR START UND IHRE FÜNF PACKS — gelesen aus dem Baum, in dem die Vorgängerin steht.
   // Keine Box und kein Ankerblock mehr: der Start ist genau die acht Dateien.
   // ...and through the data boundary: a successor of another provider reads neither the person's place nor the owner's private pack
-  const orchStart = orchestrator ? readOrchestratorStartParts(predecessor.cwd, STATE_DIR, istAnthropic(harness, spawn.model !== undefined ? spawn.model : s.model)) : null;
+  const orchStart = orchestrator ? readOrchestratorStartParts(predecessor.cwd, STATE_DIR, traegtPersoenliches(harness, spawn.model !== undefined ? spawn.model : s.model)) : null;
   const ritual = orchestrator && orchStart
     ? buildOrchestratorSuccessionBrief(orchStart, draft.lineageId, lineageFacts, carry, orchestratorStartImSystemprompt(harness),
       rolleRechteZeile(s, "orchestrator", harnessOf(harness).id))
@@ -21425,7 +21426,7 @@ const NO_MESSAGE_ADDRESS = "not a principal with an address — this rail answer
 function messageInboundFor(s: Slot, m: Message, mine = messageAddressesFor(s)): boolean {
   // DIE DATENGRENZE AM TEXT (server/datengrenze.ts): ein als persönlich markierter Text ist für einen Sitz, der nicht Anthropic ist,
   // nie eingegangen — nicht für den Tick, nicht für die Ansicht, nicht fürs Lesen, auch wenn der Platz erst nach dem Senden so besetzt wurde
-  if (m.personal === true && !istAnthropic(s.harness, s.model)) return false;
+  if (m.personal === true && !traegtPersoenliches(s.harness, s.model)) return false;
   if (mine.some((a) => sameAddress(a, m.to))) return true;
   const reached = resolveMessageAddress(m.to);
   return reached.ok && reached.escalatedTo === "orchestrator" && reached.holder === s;
@@ -21560,13 +21561,14 @@ function kanteFuer(s: Slot, from: MessageAddress, to: MessageAddress): { live: K
   return { live: lebendeKante(kantenBook, x, y, now), ended: beendeteKante(kantenBook, x, y, now), fremd: kanteEinesFrueheren(kantenBook, x, y, now) };
 }
 // DER ZAUN IST WEG (Owner 30.10.: „[Zitat entfernt]“): zwei Anthropic-Sitze ohne stehende Rolle schreiben sich
-// ohne Kante und ohne Ablauf, die Orchestratorin schreibt jedem solchen Sitz. Was bleibt, ist die Datengrenze am Text (server/datengrenze.ts)
+// ohne Kante und ohne Ablauf, die Orchestratorin schreibt jedem solchen Sitz. Am Mac steht ein agy-Sitz mit einem Gemini-Modell auf
+// derselben Seite (server/datengrenze.ts#traegtPersoenliches): agy und Claude, agy und agy schreiben sich ebenso. Was bleibt, ist die Datengrenze am Text (server/datengrenze.ts)
 // und die alte Regel für alles andere: Lanes, MAINs, pi- und Codex-Sitze.
 function anthropicSitzPaar(a: Slot, orchestratorSends: boolean, to: MessageAddress): boolean {
   if (to.kind !== "session") return false;
   const b = slotFrom(to.slot);
   if (!b?.cwd || b.openedAt !== to.openedAt || b === a) return false;
-  return (orchestratorSends || isSeat(a)) && istAnthropic(a.harness, a.model) && isSeat(b) && istAnthropic(b.harness, b.model);
+  return (orchestratorSends || isSeat(a)) && traegtPersoenliches(a.harness, a.model) && isSeat(b) && traegtPersoenliches(b.harness, b.model);
 }
 // DER VERTRAG (server/postfach-vertrag.ts): die Regeln stehen in der Vorlage „streng“; dieser Satz entsteht aus ihr, nicht daneben.
 const POSTFACH_VORLAGE = VORLAGEN[VORLAGE_STANDARD]!;
@@ -21802,7 +21804,7 @@ async function sendMessageFor(s: Slot, body: Record<string, unknown> | null): Pr
 
   // DIE DATENGRENZE AM TEXT (server/datengrenze.ts): ein markierter Text geht an keinen Sitz, der nicht Anthropic ist. Die Abweisung
   // kommt, bevor die Nachricht in den Ring geschrieben wird: der Text steht nirgends im Postfach des Empfängers.
-  if (personal && resolved.holder && !istAnthropic(resolved.holder.harness, resolved.holder.model))
+  if (personal && resolved.holder && !traegtPersoenliches(resolved.holder.harness, resolved.holder.model))
     return json({ error: persoenlichAbgelehnt(`message ${key}`, resolved.holder.harness, resolved.holder.model), refusal: "personal-text" }, 409);
   const entry = appendMessage(sender.from, to, payload, key, replyTo, personal);
   // the Orchestratorin reads along: the edge keeps the id of every message it let through (GET /api/self/kanten)
@@ -21858,7 +21860,7 @@ async function kantenTuer(s: Slot, req: Request, id: string | null): Promise<Res
   const view = (k: Kante) => ({ id: k.id, between: [k.a.slot, k.b.slot], why: k.why, at: k.at, until: k.until, endedAt: k.endedAt,
     live: kanteLebt(k, now), untilText: uhrzeit(k.endedAt ?? k.until),
     messages: k.messages.map((mid) => messages.entries.find((m) => m.id === mid))
-      .filter((m): m is Message => !!m && !(m.personal === true && !istAnthropic(s.harness, s.model)))
+      .filter((m): m is Message => !!m && !(m.personal === true && !traegtPersoenliches(s.harness, s.model)))
       .map((m) => ({ id: m.id, at: m.at, from: m.from.kind === "session" ? m.from.slot : null,
         to: m.to.kind === "session" ? m.to.slot : null, text: m.payload.text })) });
   if (req.method === "GET") {
@@ -24957,7 +24959,7 @@ function fassungOrchestratorRolle(repoRoot: string): FassungAbschnittEingang[] {
   ];
 }
 
-// `persoenlich`: what the start of this harness and model carries (istAnthropic, as orchestratorStartText and the succession brief read it): a seat
+// `persoenlich`: what the start of this harness and model carries (traegtPersoenliches, as orchestratorStartText and the succession brief read it): a seat
 // of another provider gets neither the person's own text nor the private pack, so her Fassung, her preview and their hash name neither.
 function fassungOrchestratorWissen(repoRoot: string, persoenlich: boolean): FassungAbschnittEingang[] {
   const teile = readOrchestratorStartParts(repoRoot, STATE_DIR, persoenlich);
@@ -25212,7 +25214,7 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
 // der Plan vor dem Start nicht wissen kann (Aufgabe, Übergabe, Empfänger), steht als `unknown` mit
 // Grund da — nie geschätzt. Damit ist es dieselbe Form mit derselben Hash-Funktion (`anlass=neu`).
 async function fassungWissenFuerPlan(rolle: FassungRolle, repoRoot: string, harness: string, modell: string | null, eigen = false): Promise<FassungAbschnittEingang[]> {
-  if (rolle === "orchestrator") return fassungOrchestratorWissen(repoRoot, istAnthropic(harness, modell));
+  if (rolle === "orchestrator") return fassungOrchestratorWissen(repoRoot, traegtPersoenliches(harness, modell));
   if (rolle === "lane")
     return [unknownAbschnitt("wissen", "die Lane hat vor dem Start keinen Worktree — ihr Kontextplan entsteht erst beim Anlegen")];
   if (rolle === "program-main")
@@ -25716,7 +25718,7 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
   // Konzepte und den leeren Richtungsplatz. In Fleets Repo bleibt der Orchestratorin-Start unverändert.
   const agentWahl = s.agent ? liesAgenten(STATE_DIR).find((a) => a.id === s.agent!.id)?.wahlen ?? null : null;
   const steine = agentWahl && fleetBaum === null ? steineFuerAgentWahl(agentWahl, STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR,
-    process.env.FLEET_KONZEPT_ROOT ?? null, !istAnthropic(spawnPick.harness, spawnPick.model)) : null;
+    process.env.FLEET_KONZEPT_ROOT ?? null, !traegtPersoenliches(spawnPick.harness, spawnPick.model)) : null;
   const steinVoll = steine?.role ? roleStein(String(agentWahl?.rolle), STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR) : null;
   // EINE GEBILDETE ROLLE (Slot.rolleStein, server/selbst-sitze.ts) steht wie ein Agenten-Stein unter „Rolle“: Starttext,
   // ROLE-RIGHTS-Zeile — die Rechte selbst kamen als Zusagen dazu und stehen unter „Darf“ wie jede Zusage.
@@ -25751,8 +25753,8 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
       : steine?.block ? [
         ...steine.concepts.filter((c) => (c.text ?? "").trim()).map((c) => textAbschnitt("wissen",
           `server/setup-datei.ts#steineFuerAgentWahl (${c.id})`, startBlockAusSteinen(null, [c]), false)),
-        ...await fassungWissen(s, rolle, cwd, eigen, istAnthropic(spawnPick.harness, spawnPick.model))]
-      : await fassungWissen(s, rolle, cwd, eigen, istAnthropic(spawnPick.harness, spawnPick.model))),
+        ...await fassungWissen(s, rolle, cwd, eigen, traegtPersoenliches(spawnPick.harness, spawnPick.model))]
+      : await fassungWissen(s, rolle, cwd, eigen, traegtPersoenliches(spawnPick.harness, spawnPick.model))),
     ...(steine?.weggelassen.length ? [textAbschnitt("wissen", "server/datengrenze.ts#weggelassenZeile",
       steine.weggelassen.map((id) => weggelassenZeile(`concept ${id}`, spawnPick.harness, spawnPick.model)).join("\n"), false)] : []),
     ...(steine?.nichtGefunden.length ? [textAbschnitt("wissen", "server/setup-datei.ts#steineFuerAgentWahl",
@@ -47565,7 +47567,13 @@ const seatKnowledgeMemo = { head: null as string | null, byKey: new Map<string, 
 async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree, harness: string | null, borrow: boolean,
   facts: Omit<ContextPlanInput, "sourceTree"> = seatContextFacts(tree, harness, borrow)): Promise<{ plan: ContextPlan;
   blobShas: ReadonlyMap<string, string>; blobModes: ReadonlyMap<string, string>; packs: SeatKnowledge["packs"] }> {
-  const { repoPlan: plan, blobShas, blobModes, manifest } = await repoManifestContextPlan(fleetRoot, head, facts);
+  const { repoPlan: geplant, blobShas, blobModes, manifest } = await repoManifestContextPlan(fleetRoot, head, facts);
+  // A PACK FOR FENCED SEATS ONLY (server/kind-weite.ts#nurImZaun) is not this seat's when it runs here without Fleet's fence (agy on the
+  // Mac): the plan leaves it out as harness-unsupported, so its start, the borrow door and the Fassung read the same answer
+  const zaunPacks = new Set((manifest.kind === "packs" ? manifest.packs : []).flatMap((raw) => raw && typeof raw === "object"
+    && typeof (raw as { id?: unknown }).id === "string" && nurImZaun((raw as { harnesses?: string[] }).harnesses, harness) ? [(raw as { id: string }).id] : []));
+  const plan: ContextPlan = zaunPacks.size ? { ...geplant, selected: geplant.selected.filter((pack) => !zaunPacks.has(pack.id)),
+    omitted: [...geplant.omitted, ...geplant.selected.filter((pack) => zaunPacks.has(pack.id)).map((pack) => ({ id: pack.id, why: "harness-unsupported" as const }))] } : geplant;
   // what the plan does not carry: whether a pack only comes chosen (trigger seat-choice), which one it takes the place of,
   // and whether the pack itself carries the personal mark (then its text stays home in a shared file)
   // ...and its group and reason, which the start window shows it under (context-packs.ts#CONTEXT_PACK_GROUPS)
@@ -47940,7 +47948,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   for (const id of skillOrt?.art === "claude" ? unteragentenGewaehlt ?? (an ? FLEET_UNTERAGENTEN : []) : []) {
     const r = rolleSteinDerTuer(id, STATE_DIR);
     if (!r.ok) { weggelassen.push(`− subagent ${id}: ${r.error}`); continue; }
-    const u = unteragentAusStein(r.stein, r.von, r.von === REGAL_ROLLEN_VON, !istAnthropic(harness, model));
+    const u = unteragentAusStein(r.stein, r.von, r.von === REGAL_ROLLEN_VON, !traegtPersoenliches(harness, model));
     unteragenten.push(u.agent);
     weggelassen.push(...u.weggelassen);
   }
@@ -48852,7 +48860,7 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
   });
   // DIE ORCHESTRATORIN SIEHT IHREN ECHTEN START: Richtung, Rolle, Systemkonzept und die fünf Packs,
   // nicht die alte Session-Datei mit der Rollenkarte. Der Plan ist ihre Fassung, kein Nachbau daneben.
-  const planSessionAgents = rolle === "orchestratorin" ? orchestratorPlanSessionAgents(fp.value.repoRoot, istAnthropic(resolveContextHarness(ho.harness), mo.model)) : sessionAgents;
+  const planSessionAgents = rolle === "orchestratorin" ? orchestratorPlanSessionAgents(fp.value.repoRoot, traegtPersoenliches(resolveContextHarness(ho.harness), mo.model)) : sessionAgents;
   const body = {
     repo: fp.value.repoRoot, head: fp.value.head, branch: fp.value.branch,
     mode, harness: resolveContextHarness(ho.harness), plannedAt, selected, omitted, role: rolle, sessionAgents: planSessionAgents,
@@ -50231,7 +50239,7 @@ async function deliverOrchestratorSpawnCard(s: Slot, acc?: AcceptedFoundingPlan)
     return { delivered: false, reason: `delivery held (${gate.gate}${gate.detail ? `: ${gate.detail}` : ""})` };
   const readiness = await waitForFoundingReadiness(s, stillCurrent);
   if (!readiness.ok) return { delivered: false, reason: readiness.reason };
-  const start = readOrchestratorStartParts(s.cwd!, STATE_DIR, istAnthropic(s.harness, s.model));
+  const start = readOrchestratorStartParts(s.cwd!, STATE_DIR, traegtPersoenliches(s.harness, s.model));
   const brief = buildOrchestratorSpawnBrief(start, orchestratorStartImSystemprompt(s.harness), rolleRechteZeile(s, "orchestrator", harnessOf(s.harness).id));
   if (!stillCurrent()) return { delivered: false, reason: "the slot changed before the card was sent" };
   try {
@@ -52438,11 +52446,11 @@ if (existsSync(file)) {
         s.agentMd = agentMdGeladen((v as { agentMd?: unknown }).agentMd, hOf.id);
         // ...and what an imported seat reads (server/sitz-reise.ts)
         s.sitz = sitzStartGeladen((v as { sitz?: unknown }).sitz, hOf.id);
-        // ...and the choice of Fleet's library, only a boolean and only where a start reads it: Claude Code and pi (seatLibraryOn)
+        // ...and the choice of Fleet's library, only where a start reads it: Claude Code, and pi and agy through their start file (seatLibraryOn)
         const bib = bibliothekWahlGeladen((v as { bibliothek?: unknown }).bibliothek);
-        s.bibliothek = hOf.id === "claude" || hOf.id.startsWith("pi") ? bib : null;
+        s.bibliothek = hOf.id === "claude" || startAlsDatei(hOf.id) ? bib : null;
         // ...and the way per chosen pack, resolved when the choice was made (Strang CE); anything else loads as {} — start, wie vorher
-        s.bibliothekWege = hOf.id === "claude" || hOf.id.startsWith("pi") ? wegeGeladen((v as { bibliothekWege?: unknown }).bibliothekWege) : {};
+        s.bibliothekWege = hOf.id === "claude" || startAlsDatei(hOf.id) ? wegeGeladen((v as { bibliothekWege?: unknown }).bibliothekWege) : {};
         // ...and the notebook chosen at its opening: only the two values, only on Claude Code
         const nbw = notizbuchDerTuer((v as { notizbuchWahl?: unknown }).notizbuchWahl);
         s.notizbuchWahl = nbw.ok && hOf.id === "claude" ? nbw.wahl : null;
@@ -54086,6 +54094,7 @@ function harnessDefaultModel(h: Harness): string | null {
   return h === CLAUDE_HARNESS ? DEFAULT_MODEL
     : h === PI_ZAI_HARNESS || h === PI_ZAI_UNFENCED_HARNESS ? PI_ZAI_DEFAULT_MODEL
     : h === PI_DEEPSEEK_HARNESS ? PI_DEEPSEEK_DEFAULT_MODEL
+    : h === AGY_HARNESS || h === AGY_MAC_HARNESS ? AGY_DEFAULT_MODEL
     : null;
 }
 // The model a slot's records name, resolved AT WRITE TIME — a later reader cannot know which

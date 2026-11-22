@@ -7,7 +7,8 @@
 // DIE MARKE STEHT AM WISSEN SELBST (`personal: true` am Pack, am Konzept, an der Richtung, an der Notiz; server/setup-datei.ts, src/sitz.ts)
 // und reist in fleet-setup/1 mit: die Datei trägt sie weiter, den Text nie. Eine Nachricht trägt sie zusätzlich (Body-Feld `personal`).
 //
-// DIE TÜREN, DIE EINEM SITZ TEXT ZUSTELLEN — jede prüft `istAnthropic`; rechts der Test in server/datengrenze.test.ts, der sie hält:
+// DIE TÜREN, DIE EINEM SITZ TEXT ZUSTELLEN — jede prüft `traegtPersoenliches` (Anthropic, und am Mac agy mit einem Gemini-Modell);
+// rechts der Test in server/datengrenze.test.ts, der sie hält:
 //   1. Start und Fassung, Packs       server.ts#seatStartFor → wissenFuerSitz; die Fassung nennt jeden weggelassenen Pack als Zeile
 //                                     „− pack <id>: personal, not delivered to <harness>/<model>“
 //                                       „der eigene persönliche Pack fehlt im Start des pi-Sitzes …“ · „… working-with-the-owner …“
@@ -88,7 +89,14 @@ export function istGoogle(harness: string | null | undefined, model: string | nu
   return modelEntry("agy", id) !== undefined;
 }
 
-// Die Empfängerseite der Grenze: Anthropic und Google stehen auf derselben Seite — ein Sitz dort ist daheim.
+// DER EMPFÄNGER PERSÖNLICHEN TEXTS AN JEDER TÜR (oben 1–18): ein Anthropic-Sitz, und auf dem Mac ein agy-Sitz mit einem Gemini-Modell
+// (istGoogle) — die Worte der Person dürfen Modelle von Anthropic und von Google lesen, und die Daten der Person bleiben auf dem Mac.
+// Ein agy-Sitz auf Linux (der gezäunte agy des Workhorse, server.ts#AGY_HARNESS) bekommt sie darum nicht, ebensowenig pi, Codex, ein
+// agy-Sitz auf einem Modell eines anderen Anbieters (agy bietet auch solche an) oder ein Harness, den wir nicht kennen. Rein.
+export const traegtPersoenliches = (harness: string | null | undefined, model: string | null | undefined,
+  platform: string = process.platform): boolean => istAnthropic(harness, model) || (platform === "darwin" && istGoogle(harness, model));
+
+// Die Empfängerseite der Nachfolge: Anthropic und Google stehen auf derselben Seite — ein Sitz dort ist daheim.
 export const istDaheim = (harness: string | null | undefined, model: string | null | undefined): boolean =>
   istAnthropic(harness, model) || istGoogle(harness, model);
 
@@ -114,7 +122,8 @@ export function nachfolgeGespraechDaheim(predHarness: string | null | undefined,
 
 const sitzName = (harness: string | null | undefined, model: string | null | undefined): string => `${harness || "claude"}/${model || "default"}`;
 
-/** Der Satz der Abweisung (409): welcher Stein (Pack, Konzept, Nachricht), die Marke, und Harness und Modell des Sitzes. */
+/** Der Satz der Abweisung (409): welcher Stein (Pack, Konzept, Nachricht), die Marke, und Harness und Modell des Sitzes. Der Satz bleibt
+ *  „non-Anthropic“, wie ihn Sitze und Tests kennen; am Mac ist ein Gemini-agy-Sitz davon ausgenommen (traegtPersoenliches). */
 export const persoenlichAbgelehnt = (stein: string, harness: string | null | undefined, model: string | null | undefined): string =>
   `personal ${stein} is not delivered to a non-Anthropic seat: ${sitzName(harness, model)}`;
 
@@ -133,7 +142,7 @@ export const weggelassenZeile = (stein: string, harness: string | null | undefin
  *  (`eigeneLinie`, server.ts#packDerEigenenLinie). Rein. */
 export function persoenlicheAusleiheFehlt(id: string, lage: { harness: string | null | undefined; model: string | null | undefined;
   orchestrator: boolean; startTraegt: boolean; eigeneLinie?: boolean }): { refusal: string; error: string } | null {
-  if (!istAnthropic(lage.harness, lage.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`pack ${id}`, lage.harness, lage.model) };
+  if (!traegtPersoenliches(lage.harness, lage.model)) return { refusal: "personal-text", error: persoenlichAbgelehnt(`pack ${id}`, lage.harness, lage.model) };
   if (lage.orchestrator || lage.startTraegt || lage.eigeneLinie === true) return null;
   return { refusal: "personal-not-named", error: `pack ${id} is marked personal and is borrowed only where it makes sense: by the orchestrator, by a seat whose own start carries it (in its start or as a skill) — through its role, the packs it got at open, Fleet's library where it is on, its predecessor's einrichten, or a gift to its line —, or by the line that wrote it (Fleet's record of who wrote the pack names this seat's line). `
     + `Your start does not carry it, and your line did not write it. The person gives it to you by naming pack ${id} at your open (bibliothek), or the line that wrote it gives it to yours (POST /api/self/gaben); no borrow reaches you before.` };
@@ -146,7 +155,7 @@ export function persoenlicheAusleiheFehlt(id: string, lage: { harness: string | 
  *  Start (server.ts#seatStartFor entscheidet es dort, und Ausleih-Tür und Fassung lesen dieselbe Antwort). Rein. */
 export function traegtPlatzDerPerson(lage: { harness: string | null | undefined; model: string | null | undefined;
   orchestrator: boolean; eigeneWahl: boolean }): boolean {
-  return istAnthropic(lage.harness, lage.model) && (lage.orchestrator || lage.eigeneWahl);
+  return traegtPersoenliches(lage.harness, lage.model) && (lage.orchestrator || lage.eigeneWahl);
 }
 
 /** DER PLATZ DER PERSON (fix-2, D8): working-with-the-owner ist der Platz der Person in jedem Start und folgt seiner eigenen Regel, nicht
@@ -157,13 +166,13 @@ export function traegtPlatzDerPerson(lage: { harness: string | null | undefined;
  *  Regel trägt, gibt den neutralen Text weiter, nie den der Person) —, ein Sitz eines anderen Anbiets bekommt personal-text. Rein. */
 export function platzDerPersonWeitergabeFehlt(harness: string | null | undefined, model: string | null | undefined):
   { refusal: string; error: string } | null {
-  return istAnthropic(harness, model) ? null : { refusal: "personal-text", error: persoenlichAbgelehnt("pack working-with-the-owner", harness, model) };
+  return traegtPersoenliches(harness, model) ? null : { refusal: "personal-text", error: persoenlichAbgelehnt("pack working-with-the-owner", harness, model) };
 }
 
-/** Das Wissen eines Sitzes, wie es seine Grenze lässt: für einen Sitz, der nicht Anthropic ist, ohne jeden Pack mit der Marke.
+/** Das Wissen eines Sitzes, wie es seine Grenze lässt: für einen Sitz, der keinen persönlichen Text trägt, ohne jeden Pack mit der Marke.
  *  Rein. */
 export function wissenFuerSitz(k: SeatKnowledge, harness: string | null | undefined, model: string | null | undefined): SeatKnowledge {
-  return istAnthropic(harness, model) ? k : { ...k, packs: k.packs.filter((pack) => pack.personal !== true) };
+  return traegtPersoenliches(harness, model) ? k : { ...k, packs: k.packs.filter((pack) => pack.personal !== true) };
 }
 
 // FERNPOST (Tür 12) — DIE LESART STEHT NUR HIER. Streng (Orchestratorin 31.10.; der Owner entscheidet noch zwischen streng und mild):

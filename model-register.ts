@@ -164,19 +164,21 @@ export const MODEL_REGISTER: readonly ModelEntry[] = [
   // "DeepSeek V4 Pro", both contextWindow 1000000), not this register's guesswork.
   { harness: "pi-deepseek", id: "deepseek-flash", status: "current", displayWindow: 1_000_000 },
   { harness: "pi-deepseek", id: "deepseek-v4-pro", status: "current", displayWindow: 1_000_000 },
-  // Google's agy (Antigravity CLI 1.5.12): the ids `agy models` lists for the Gemini 4 families, effort in the id. No
-  // displayWindow: agy publishes none, and a guessed window is the guess this register refuses.
-  { harness: "agy", id: "gemini-4-neon-low", status: "current" },
-  { harness: "agy", id: "gemini-4-neon-medium", status: "current" },
-  { harness: "agy", id: "gemini-4-neon-high", status: "current" },
-  { harness: "agy", id: "gemini-4-neon-xhigh", status: "current" },
-  { harness: "agy", id: "gemini-4-argon-low", status: "current" },
-  { harness: "agy", id: "gemini-4-argon-medium", status: "current" },
-  { harness: "agy", id: "gemini-4-argon-high", status: "current" },
-  { harness: "agy", id: "gemini-4-hydrogen-low", status: "current" },
-  { harness: "agy", id: "gemini-4-hydrogen-medium", status: "current" },
-  { harness: "agy", id: "gemini-4-hydrogen-high", status: "current" },
-  { harness: "agy", id: "gemini-4-hydrogen-xhigh", status: "current" },
+  // Google's agy (Antigravity CLI 1.5.12): the ids `agy models` lists for the Gemini 4 families, effort in the id.
+  // THE WINDOW, MEASURED 2026-11-22 with agy 1.5.14's own `/context` in a throwaway pane: every one of these eleven ids shows
+  // "0/1.0M tokens" at its start, and after one turn gemini-4-neon-low showed "14.2k/1.0M tokens (1.3%)", free space 98.7 %.
+  // 14.2k of 1,000,000 is 1.42 %, which agy would show as 1.4 %; of 1,048,576 it is 1.35 %, which it showed as 1.3 %.
+  { harness: "agy", id: "gemini-4-neon-low", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-neon-medium", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-neon-high", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-neon-xhigh", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-argon-low", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-argon-medium", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-argon-high", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-hydrogen-low", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-hydrogen-medium", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-hydrogen-high", status: "current", displayWindow: 1_048_576 },
+  { harness: "agy", id: "gemini-4-hydrogen-xhigh", status: "current", displayWindow: 1_048_576 },
   // The plain Pi seats (`pi`, `pi-unfenced`) — owner 27.10.: „[Zitat entfernt]“
   // .
   // The same four ids their start line now really carries (server.ts#PI_SEAT_MODELS), and nothing

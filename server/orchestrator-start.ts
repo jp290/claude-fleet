@@ -123,7 +123,7 @@ function platzDerPerson(stateDir: string | null | undefined): OrchestratorStartD
 
 /** Die Texte einzeln, mit den fehlenden als `null` und ihrem Grund — nie eine leere Zeile. `stateDir` adds the owner's private
  *  pack when it exists there; without it the start is exactly the repo texts (owner 26.10.). */
-/** `persoenlich` false: a seat of another provider than Anthropic (server/datengrenze.ts#istAnthropic) — neither the owner's private pack nor the
+/** `persoenlich` false: a seat of another provider than Anthropic (server/datengrenze.ts#traegtPersoenliches) — neither the owner's private pack nor the
  *  person's own place reaches it; it reads the repo's neutral texts only. */
 export function readOrchestratorStartParts(repoRoot: string, stateDir: string | null = null, persoenlich = true): OrchestratorStartTeile {
   const direction = lese(repoRoot, "direction", ORCHESTRATOR_DIRECTION_PATH);

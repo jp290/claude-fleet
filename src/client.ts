@@ -48,6 +48,7 @@ import { safetySystemNote, type SafetyNote } from "./safety-note";
 import { pendingTakeBack } from "./pending-takeback";
 import { deliveryParts, OWNER_HEADER, type DeliveryPart } from "./delivery-format";
 import { RUECKFRAGE_SATZ, sendFailureMessage, sendFailureToastMs, VERTRAUEN_SATZ } from "./pendingsend";
+import { STEH_SATZ, type StehArt } from "./stehen";
 import { isSlashLine, slashCommand, slashOutput, slashSentence, type SlashCommand, type SlashOutput } from "./slashcommand";
 import { askRisk, onDialogWillOpen } from "./dialog";
 import { openKonstellation, renderKonstellation } from "./konstellation";
@@ -670,6 +671,9 @@ export interface SlotInfo {
   rueckfrage?: string;
   // Claude Code's trust question on this session's screen (server.ts#vertrauenView). ABSENT = none. Answered in the terminal
   vertrauen?: boolean;
+  // why else it stands (server.ts#stehView, src/stehen.ts): an open dialog, the safeguard pause, Fleet's message unsent in its
+  // field, a screen Fleet cannot read; since when. ABSENT = none. Its one sentence is STEH_SATZ
+  steht?: { art: StehArt; seit: number };
   // the board's last model/effort switch and what Claude Code made of it (server.ts#startModelSwitch). ABSENT = none
   modelSwitch?: ModelSwitch;
   // Codex rollout discovery is lazy and can terminally refuse ambiguity/loss. This is a typed
@@ -3262,7 +3266,9 @@ class Pane {
     // this size, and connecting at a stale default (e.g. 80x24) would seed scrollback
     // at the wrong width and force an immediate second reseed once refit() catches up
     if (slot) { this.fit.fit(); this.pinPending = true; this.connect(); }
-    if (!booting) this.focus();
+    // an open window keeps the cursor (maengel 242): a layout change rebuilds the panes — widening past the phone width did —,
+    // and taking the focus here sent the keys typed into the start window's path field to the seat's shell
+    if (!booting && !document.activeElement?.closest(".shellwin")) this.focus();
     // the terminal always lands on its end (it was re-seeded); the chat only on a first open
     this.scrollToEnd(!restored);
     renderSlots(); // focusPane skips no-op renders, but an assignment always changes the sidebar
@@ -6075,6 +6081,7 @@ export function nowSentence(s: SlotInfo | undefined): { text: string; owner: boo
   if (!s?.cwd) return null;
   if (s.rueckfrage) return { text: RUECKFRAGE_SATZ, owner: true };
   if (s.vertrauen) return { text: VERTRAUEN_SATZ, owner: true };
+  if (s.steht) return STEH_SATZ[s.steht.art];
   if (s.awaiting === "owner") return { text: "Waiting for you", owner: true };
   if (s.stalled || s.agent === "no-agent" || s.agent === "no-pane") return { text: "Stuck — the session does not answer", owner: false };
   if (s.awaiting === "main") return { text: "Waiting for its MAIN", owner: false };
@@ -6655,6 +6662,7 @@ function sessionsSheet(): HTMLElement[] {
     const c = s.ctx ?? null;
     read.appendChild(el("span", "mshctx" + (c ? "" : " unknown"), c ? `${Math.round(c.pct)}%` : "?"));
     if (s.rueckfrage || s.vertrauen) read.appendChild(el("span", "mshasks", "Asks"));
+    else if (s.steht) { const w = el("span", "mshasks", "Stands"); w.title = STEH_SATZ[s.steht.art].text; read.appendChild(w); }
     const act = el("span", `act ${state}`);
     act.title = STATE_WORD[state];
     read.appendChild(act);
@@ -7190,7 +7198,7 @@ export function slotState(s: SlotInfo, now: number, awake: boolean): SlotState {
   if (out === "bad") return out;
   // a permission question waits on a person, whatever the output's freshness says (UI-Abnahme 22.10.: the board said
   // „arbeitet“ and showed a green dot while the session stood on it)
-  if (s.rueckfrage || s.vertrauen) return "wait owner";
+  if (s.rueckfrage || s.vertrauen || (s.steht && STEH_SATZ[s.steht.art].owner)) return "wait owner";
   if (!s.awaiting) return out;
   return s.awaiting === "owner" ? "wait owner" : "wait";
 }
@@ -8130,6 +8138,11 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
         const frage = el("span", "frage", "Asks");
         frage.title = s.rueckfrage ? `${RUECKFRAGE_SATZ}\n${s.rueckfrage}` : VERTRAUEN_SATZ;
         r1.appendChild(frage);
+      } else if (s.steht) {
+        // why else it stands, as one word beside the glyph; the sentence in its title (src/stehen.ts)
+        const steht = el("span", "frage", "Stands");
+        steht.title = `${STEH_SATZ[s.steht.art].text}\nsince ${new Date(s.steht.seit).toLocaleTimeString()}`;
+        r1.appendChild(steht);
       }
       const live = el("span", `act ${state}`);
       live.title = STATE_WORD[state] + (s.rueckfrage ? ` — permission question: ${s.rueckfrage}` : "")

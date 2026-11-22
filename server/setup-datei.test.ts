@@ -504,6 +504,16 @@ describe("die Kette ist rein: Import legt den Ursprung ab, Export rechnet sie", 
     expect([state.konstellationen[0].setupHash, state.konstellationen[0].abgeleitetVon, state.konstellationen[0].derivedFromLine])
       .toEqual(["a".repeat(64), "b".repeat(64), ["c".repeat(64)]]);
   });
+  test("…und nicht die Marke einer fremden Datei (Zeile 308)", async () => {
+    const dir = frisch();
+    const put = (k: object) => k15Speicher(new Request("http://x/api/k15/eigenes", { method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fassungen: [], packs: [], profile: [], konstellationen: [k] }) }), dir);
+    const K = { id: "c1", format: 1, fleet: "konstellation", name: "Fremd", version: 1, positionen: [{ id: "a", name: "A" }] };
+    await put({ ...K, fremd: true });
+    await put({ ...K, name: "Fremd neu", version: 2 });
+    const state = JSON.parse(await Bun.file(join(dir, SPEICHER_DATEI)).text());
+    expect([state.konstellationen[0].name, state.konstellationen[0].fremd]).toEqual(["Fremd neu", true]);
+  });
 });
 
 describe("Rollen sind Steine", () => {

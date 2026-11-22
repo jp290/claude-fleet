@@ -22,6 +22,8 @@ tmux-server.tmp
 audit.jsonl
 audit.jsonl.1
 send-names.jsonl
+fleet-getippt.json
+fleet-getippt.json.tmp
 send-names.jsonl.*
 steward-journal.jsonl
 steward-journal.jsonl.1

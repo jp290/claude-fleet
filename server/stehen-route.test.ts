@@ -1,0 +1,181 @@
+// A seat that stands says so, at the real server (server.ts#tickWarteHinweis, src/stehen.ts): the board's row carries one sentence's
+// kind once a stand has held 30 s, and whoever gives the seat its work is told once per stand. The panes are real tmux panes whose
+// stand-in claude paints what the test writes to its file and, while a marker file stands beside it, empties its field on Enter.
+// Claude Code's presence file is written by the test under the kit's HOME, as 2.1.325 writes it. The tick's clock is set (`warte`).
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { postfachFleetNoteKey } from "./postfach-zustellen";
+import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
+import { LEERLAUF } from "./warte-hinweis.fixtures";
+
+const { TMP, BIN, KIT_HOME, fixture, life, cleanup } = branchTestkit();
+afterAll(cleanup);
+const FRAMES = join(TMP, "frames");
+mkdirSync(FRAMES);
+const SESSIONS = join(KIT_HOME, ".claude", "sessions");
+mkdirSync(SESSIONS, { recursive: true });
+writeFileSync(join(BIN, "claude"), `#!/bin/sh
+f="${FRAMES}/$(basename "$PWD")"; last=x
+( while IFS= read -r _; do [ -e "$f.enter" ] && printf '❯ \\n' > "$f"; done ) < /dev/tty &
+while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
+`, { mode: 0o755 });
+// a look at the screen that does not return: while HANG stands, the waiting tick's joined capture sleeps
+const HANG = join(TMP, "hang");
+const TMUX = Bun.which("tmux");
+if (!TMUX) throw new Error("no tmux on PATH");
+writeFileSync(join(BIN, "tmux"), `#!/bin/sh
+case " $* " in *" capture-pane -p -J "*) [ -e "${HANG}" ] && sleep 20;; esac
+exec ${TMUX} "$@"
+`, { mode: 0o755 });
+
+const W = 180_000;
+type Msg = { idempotencyKey: string; to: { kind: string; slot?: number; openedAt?: number }; payload: { text: string } };
+type Row = { id: number; steht?: { art: string; seit: number } };
+const tokenOf = (f: Fixture, slot: number): string => {
+  const t = (persisted(f).slots as Record<string, { selfToken?: string }> | undefined)?.[String(slot)]?.selfToken;
+  if (!t) throw new Error(`no self token for slot ${slot}`);
+  return t;
+};
+const sessionOf = (f: Fixture, slot: number): string => {
+  const id = (persisted(f).slots as Record<string, { sessionId?: string }> | undefined)?.[String(slot)]?.sessionId;
+  if (!id) throw new Error(`no session id for slot ${slot}`);
+  return id;
+};
+const opened = (a: Answer | undefined): { slot: number; frame: string } => {
+  if (a?.status !== 200) throw new Error(`open failed: ${JSON.stringify(a)}`);
+  return { slot: Number(a.body.slot), frame: join(FRAMES, basename(String(a.body.cwd))) };
+};
+const hinweise = (f: Fixture): Msg[] => ((persisted(f).messages as { entries?: Msg[] } | undefined)?.entries ?? [])
+  .filter((m) => m.payload.text.startsWith("[fleet · standing notice]"));
+const geschrieben = (a: Answer | undefined): number => ((a?.body.geschrieben as unknown[] | undefined) ?? [null, null, null]).length;
+const steht = (a: Answer | undefined, slot: number): string | null =>
+  (a?.body.slots as Row[] | undefined)?.find((x) => x.id === slot)?.steht?.art ?? null;
+const zeige = (datei: string, text: string, ms = 1500) => ({ datei, text, ms });
+const praesenz = (f: Fixture, slot: number, status: string, waitingFor?: string): void =>
+  writeFileSync(join(SESSIONS, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: sessionOf(f, slot), cwd: "/x",
+    tmux: `s${slot}:@1.%1`, status, ...(waitingFor ? { waitingFor } : {}), updatedAt: Date.now(), statusUpdatedAt: Date.now() }));
+const audits = (f: Fixture, event: string): string[] => {
+  const file = join(f.state, "audit.jsonl");
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l.includes(`"${event}"`)) : [];
+};
+// a seat opened by a lead seat: the lead is the one told
+async function paar(f: Fixture): Promise<{ L: { slot: number }; S: { slot: number; frame: string } }> {
+  const [, lead] = await life(f, [post("/api/branches", { repo: f.repo, name: "Leitung" }),
+    post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" })]);
+  const L = opened(lead);
+  const [, seat] = await life(f, [post("/api/branches", { repo: f.repo, name: "Sitz" }),
+    { ...post("/api/branches/open", { repo: f.repo, branch: "branch/sitz" }), self: tokenOf(f, L.slot) }]);
+  return { L, S: opened(seat) };
+}
+const SAFEGUARD = ` Session paused\n Claude's safeguards flagged this request.\n\n ❯ 1. Switch to Opus 4.8\n   2. Edit prompt and retry with Opus 5.5\n\n Esc to cancel\n`;
+// what Fleet's book holds for a send a server death cut off (server/getippt.ts): the occupant, when, the hash of what was typed
+const buch = (f: Fixture, slot: number, typed: string, at = Date.now()): void => {
+  const openedAt = (persisted(f).slots as Record<string, { openedAt: number }>)[String(slot)]!.openedAt;
+  writeFileSync(join(f.state, "fleet-getippt.json"), JSON.stringify({ [slot]: { openedAt, at, header: null, text: typed } }));
+};
+const POST = "[fleet-delivery · mailbox message · path=postfach · Slot 9 · next step: read] Bitte prüfe X";
+// wider than a pane row: Claude Code wraps it, continuation rows indented two cells (Prüfer F1)
+const LANG = `${POST} und sag mir bis heute Abend, ob der Test grün ist, und was du dafür gelesen hast, mit Datei und Zeile.`;
+const umbrochen = (text: string, breite = 60): string => {
+  const rows: string[] = [];
+  for (let i = 0; i < text.length; i += breite) rows.push(text.slice(i, i + breite));
+  return `\n${rows.map((z, k) => (k === 0 ? `❯ ${z}` : `  ${z}`)).join("\n")}\n`;
+};
+
+describe("a seat that stands says so", () => {
+  test("the safeguard pause: on the board after 30 s, its opener told once after the waiting time, gone with the dialog", async () => {
+    const f = fixture();
+    const { L, S } = await paar(f);
+    praesenz(f, S.slot, "waiting", "dialog open");
+    const r = await life(f, [
+      zeige(S.frame, SAFEGUARD), { warte: -W }, get("/api/sessions"), { warte: 0 }, { warte: 1000 }, // 0–4
+      zeige(S.frame, LEERLAUF), { warte: 2000 }, get("/api/sessions"),                              // 5–7
+    ]);
+    expect(steht(r[2], S.slot)).toBe("safeguard");
+    expect([geschrieben(r[1]), geschrieben(r[3]), geschrieben(r[4])]).toEqual([0, 1, 0]);
+    // the dialog is gone from the screen but Claude Code still says it waits: a dialog, not the pause any more
+    expect(steht(r[7], S.slot)).toBe(null); // a new episode, 30 s not held yet
+    const m = hinweise(f);
+    expect(m.map((x) => x.to)).toEqual([{ kind: "session", slot: L.slot, openedAt: expect.any(Number) }]);
+    expect(m[0]!.payload.text).toContain(`Slot ${S.slot} (Sitz) has been standing since `);
+    expect(m[0]!.payload.text).toContain('"Session paused" dialog');
+    expect(postfachFleetNoteKey(m[0]!.idempotencyKey)).toBe(true);
+    praesenz(f, S.slot, "idle");
+    const r2 = await life(f, [{ warte: 3 * W }, get("/api/sessions")]);
+    expect(steht(r2[1], S.slot)).toBe(null);
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("Fleet's message unsent in a quiet field: one Enter; when it stays, the board and the opener know at once", async () => {
+    const f = fixture();
+    const { L, S } = await paar(f);
+    praesenz(f, S.slot, "idle");
+    buch(f, S.slot, POST);
+    // 5–9: the pane repaints (the Enter that sent nothing is output too), then goes quiet again: no second Enter, no second notice
+    const r = await life(f, [zeige(S.frame, `\n❯ ${POST}\n`), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions"), { warte: -W + 5000 },
+      { ausgabe: S.slot, vorMs: 0 }, { warte: -W + 10_000 }, { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W + 45_000 }, get("/api/sessions")]);
+    expect([steht(r[3], S.slot), steht(r[9], S.slot)]).toEqual(["composer", "composer"]);
+    expect([2, 4, 6, 8].map((i) => geschrieben(r[i]))).toEqual([1, 0, 0, 0]);
+    expect(audits(f, "fleet_rest_enter").length).toBe(1);
+    expect(audits(f, "fleet_rest_enter")[0]).toContain("still in the field");
+    const m = hinweise(f);
+    expect(m.map((x) => x.to.slot)).toEqual([L.slot]);
+    expect(m[0]!.payload.text).toContain("Pressing Enter in that pane sends it.");
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("Fleet's message the Enter takes: sent, nothing stands, nobody told", async () => {
+    const f = fixture();
+    const { S } = await paar(f);
+    praesenz(f, S.slot, "idle");
+    writeFileSync(`${S.frame}.enter`, "");
+    buch(f, S.slot, LANG);
+    const r = await life(f, [zeige(S.frame, umbrochen(LANG)), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions")]);
+    expect([geschrieben(r[2]), steht(r[3], S.slot)]).toEqual([0, null]);
+    expect(audits(f, "fleet_rest_enter")[0]).toContain("sent");
+    expect(readFileSync(S.frame, "utf8")).toBe("❯ \n");
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("a folded paste: Fleet's after a restart when its book says it typed there, otherwise a text it leaves alone", async () => {
+    const f = fixture();
+    const { S } = await paar(f);
+    praesenz(f, S.slot, "idle");
+    writeFileSync(`${S.frame}.enter`, "");
+    const gefaltet = "\n❯ [Pasted text #1 +40 lines]\n";
+    // no book entry: the text is no one Fleet knows; nothing is pressed (the field would empty), the seat stands
+    const r = await life(f, [zeige(S.frame, gefaltet), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions"), { warte: 0 }]);
+    expect([steht(r[3], S.slot), readFileSync(S.frame, "utf8")]).toEqual(["feld", gefaltet]);
+    expect(audits(f, "fleet_rest_enter")).toEqual([]);
+    expect(geschrieben(r[4])).toBe(1); // told after the waiting time, as the question is
+    expect(hinweise(f)[0]!.payload.text).toContain("In that pane, send the text with Enter or clear it.");
+    // the book says Fleet typed into this occupant and never saw it taken: its Enter goes
+    // a book entry older than ten minutes is no cut-off send any more (Prüfer D1): the person's folded paste stays untouched
+    buch(f, S.slot, "irgendwas", Date.now() - 11 * 60_000);
+    const r1 = await life(f, [zeige(S.frame, gefaltet), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions")]);
+    expect([steht(r1[3], S.slot), readFileSync(S.frame, "utf8")]).toEqual(["feld", gefaltet]);
+    // a Fleet head with the person's words after it, or a delivery pulled back other than typed (Prüfer D2): not pressed either
+    buch(f, S.slot, POST);
+    const mehr = `\n❯ ${POST} und noch ein Satz von mir\n`;
+    const rd = await life(f, [zeige(S.frame, mehr), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions")]);
+    expect([steht(rd[3], S.slot), readFileSync(S.frame, "utf8")]).toEqual(["feld", mehr]);
+    expect(audits(f, "fleet_rest_enter")).toEqual([]);
+    buch(f, S.slot, "irgendwas");
+    const r2 = await life(f, [zeige(S.frame, gefaltet), { ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, get("/api/sessions")]);
+    expect([steht(r2[3], S.slot), readFileSync(S.frame, "utf8")]).toEqual([null, "❯ \n"]);
+    expect(audits(f, "fleet_rest_enter").at(-1)).toContain("sent");
+    expect(JSON.parse(readFileSync(join(f.state, "fleet-getippt.json"), "utf8"))).toEqual({});
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("a look at the screen that does not return: the tick goes on, the seat reads unseen", async () => {
+    const f = fixture();
+    const { S } = await paar(f);
+    rmSync(join(SESSIONS, `${process.pid}.json`), { force: true });
+    writeFileSync(HANG, "");
+    try {
+      const r = await life(f, [{ ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, { warte: -W + 5000 }, get("/api/sessions")]);
+      expect(steht(r[3], S.slot)).toBe("unlesbar");
+      expect(geschrieben(r[2])).toBe(0); // board only: a hung tmux would otherwise send one notice per seat
+      // one row per unseen stretch: the held look returns after 20 s here, and the next one hangs again
+      expect(audits(f, "warte_unlesbar").length).toBeGreaterThanOrEqual(1);
+    } finally { rmSync(HANG, { force: true }); }
+  }, LIFE_DEADLINE_MS * 3);
+});

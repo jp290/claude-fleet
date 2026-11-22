@@ -317,6 +317,10 @@ type AuditEvent =
   | "warte_hinweis"
   // the tick closed the owner's inbox row of such a notice itself: the seat is gone or its pane no longer shows the question (server.ts#schliesseWarteZeilen)
   | "warte_zeile_zu"
+  // the waiting tick's look at a seat's screen did not return within its limit: the seat reads `unlesbar` (src/stehen.ts)
+  | "warte_unlesbar"
+  // a quiet seat's field held a Fleet delivery, and Fleet gave it the one Enter the next send would have (server.ts#fleetRestPruefen)
+  | "fleet_rest_enter"
   // a deliberate answer to a waiting permission question through POST /api/self/rueckfrage, typed or refused (server.ts#beantworteRueckfrage)
   | "rueckfrage_antwort"
   // a ③ verdict for a row that asked for one (server.ts#fileLaneReview): minted, deduplicated or

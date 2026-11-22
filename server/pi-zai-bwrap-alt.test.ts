@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ZAUN_GESCHEITERT_RE } from "../src/stehen";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-bwrap-alt-")));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -56,6 +57,8 @@ describe("ein bwrap ohne Overlay-Unterstützung: das Banner, kein pi", () => {
     expect(out).toContain("bwrap: Unknown option --overlay-src");
     // das Banner nennt den Zaun der Plattform (bwrap), nicht sandbox-exec
     expect(out).toContain("pi was NOT started - its read fence (bwrap) failed its self-test");
+    // ...and the waiting tick reads exactly this pane as a seat standing without its agent (src/stehen.ts, maengel 157)
+    expect(ZAUN_GESCHEITERT_RE.test(out)).toBe(true);
     expect(out).not.toContain("sandbox-exec");
     expect(existsSync(marker)).toBe(false);
 

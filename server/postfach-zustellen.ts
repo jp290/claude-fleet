@@ -55,9 +55,11 @@ export const POSTFACH_FLEET_LABEL = "Fleet";
 
 // Fleet's own notes in the mailbox, the ones that carry no work, by the idempotency key Fleet writes them under: the edge sentences the granter
 // speaks to both ends (server.ts#kantenTuer, `kante:<edge>:<tag>:<slot>`, from the Orchestratorin's role address or the granting seat) and the
-// notice that a seat stands at a question (server.ts#tickWarte, `warte-hinweis:<slot>:<openedAt>:<since>`, from that seat's own address).
-// Neither asks the reader to do an order, so neither brings the between-orders line.
-export const postfachFleetNoteKey = (key: string): boolean => /^kante:[^:]+:[^:]+:\d+$/.test(key) || /^warte-hinweis:\d+:\d+:\d+$/.test(key);
+// notice that a seat stands at a question (server.ts#tickWarte, `warte-hinweis:<slot>:<openedAt>:<since>`, from that seat's own address), and
+// its sibling for every other stand (src/stehen.ts, `steh-hinweis:<slot>:<openedAt>:<kind>:<since>`).
+// None asks the reader to do an order, so none brings the between-orders line.
+export const postfachFleetNoteKey = (key: string): boolean => /^kante:[^:]+:[^:]+:\d+$/.test(key) || /^warte-hinweis:\d+:\d+:\d+$/.test(key)
+  || /^steh-hinweis:\d+:\d+:[a-z]+:\d+$/.test(key);
 
 // Does a typed mailbox text carry a message from ANOTHER SEAT, not only the owner's words and not only Fleet's own notes? The head of the delivery
 // asks it (server.ts#deliveryHeader): the between-orders line belongs to work that comes from a seat. Read with the grammar postfachEntryText

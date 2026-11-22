@@ -270,7 +270,9 @@ import { answeredThePerson, createLiveReader, liegtInDerSchlange, readFrame, rea
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
-import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
+import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
+import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
+import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
@@ -15016,6 +15018,18 @@ async function submitFleetResidue(s: Slot, bound: BoundSlotPane): Promise<string
 // say whether the rest IS the new message; this record can. Not persisted: after a restart no record
 // exists and a rest is submitted as before, which is the direction that never loses a message.
 const unsentFleetPayloads = new Map<number, { openedAt: number; sha256: string }>();
+// ...and the one record that survives a restart (server/getippt.ts): which occupant got a headed paste not yet seen taken.
+// `null` deletes the slot's entry, only for the occupant `openedAt` names when given
+const GETIPPT_FILE = `${STATE_DIR}/fleet-getippt.json`;
+const getippt = getipptLesen(GETIPPT_FILE);
+// a restart takes seconds; an entry older than this is no cut-off send any more (the rest check runs after 60 s of quiet)
+const GETIPPT_FRISCH_MS = 10 * 60_000;
+function getipptBuchen(slot: number, e: Getippt | null, openedAt?: number): void {
+  if (e) getippt.set(slot, e);
+  else if (getippt.has(slot) && (openedAt === undefined || getippt.get(slot)!.openedAt === openedAt)) getippt.delete(slot);
+  else return;
+  getipptSchreiben(GETIPPT_FILE, getippt);
+}
 const payloadSha256 = (composed: string): string => createHash("sha256").update(composed, "utf8").digest("hex");
 // THE TRANSCRIPT IS THE SECOND WITNESS OF A TURN (Red Team 2, B, 2026-10-11): 5 of 6 sends booked
 // "not accepted" were already a user turn in the session's transcript — under load the TUI redraws
@@ -15686,6 +15700,8 @@ async function sendText(s: Slot, given: string, submit: boolean, options: SendTe
       await waitForSendTestLatch(SEND_BEFORE_PASTE_TEST_LATCH, "before-paste", bound, text);
       if (!sameBoundPane(s, bound)) throw new SendRefused("slot changed before paste — nothing typed");
       options.beforePaste?.(s);
+      // booked BEFORE the paste: a server that dies between paste and Enter leaves the record behind (server/getippt.ts)
+      if (header && submit && observes) getipptBuchen(s.id, { openedAt: occupant.openedAt, at: Date.now(), header, text: composed });
       if (options.rollbackOwnPayload) {
         s.quietUntil = Date.now() + OWN_PASTE_QUIET_MS;
         ownPasteQuiet = true;
@@ -15797,6 +15813,10 @@ async function sendText(s: Slot, given: string, submit: boolean, options: SendTe
   // neighbours, so it can neither delay nor fail the send it records.
   try {
     const result = await task;
+    // THE BOOK COVERS ONLY THE GAP A DEATH LEAVES between paste and the send's own end (Prüfer D1): a send that ended, taken or not,
+    // has its own answer (the audit row, unsentFleetPayloads, observeStuckDelivery), and an entry left past it would make any later
+    // folded paste of the person's look like Fleet's
+    getipptBuchen(s.id, null, origin.openedAt);
     if (between && lineStaysInField(pasted, null)) zwischenZeileBuchen(s, options.path);
     // THE FIRST DELIVERIES AS TYPED (maengel 139): header and pasted text, for the Fassung's „aufgabe“; the one point after a paste that went through
     if (pasted > 0 && submit && s.openedAt === origin.openedAt && origin.openedAt) {
@@ -15810,6 +15830,8 @@ async function sendText(s: Slot, given: string, submit: boolean, options: SendTe
       options.inboxId, options.programEventId);
     return result;
   } catch (e) {
+    // a send not taken whose text stays whole in the field keeps its entry: the field is still Fleet's (as unsentFleetPayloads says)
+    if (!(e instanceof SendNotAccepted && (e.rollback === null || e.rollback.startsWith("kept:")))) getipptBuchen(s.id, null, origin.openedAt);
     // typed into the composer although not accepted: the line stands in the field and is submitted with its rest, so it counts as given.
     // NOT when the rollback emptied the field ("cleared"): then nothing of it stayed, the seat never saw the line and gets it with the next delivery
     if (between && lineStaysInField(pasted, e instanceof SendNotAccepted ? e : null)) zwischenZeileBuchen(s, options.path);
@@ -47754,8 +47776,16 @@ async function unteragentenStandardVon(s: Slot): Promise<readonly string[]> {
 // spawn, removed with the occupancy (teardownSlotOccupant), and what no occupancy holds is removed at boot. Not
 // `bibliothek/`: that name is the library's own tracked folder to come, and the state dir is the Fleet checkout by default.
 const SEAT_SKILLS_ROOT = `${STATE_DIR}/sitz-skills`;
-// AT BOOT, after the state is loaded: a library folder no occupancy holds — its end came while no server ran
+// AT BOOT, after the state is loaded: a library folder no occupancy holds — its end came while no server ran. NOT after an
+// unreadable fleet.json (maengel 105): the empty state knows no occupancy, and every running seat lost its skills until its next
+// start; the folders stay until the person has dealt with fleet.json.corrupt (restored the .bak or removed it)
+let stateUnreadableAtBoot = false;
 function reapSeatSkills(): void {
+  // ...and on every later boot while the damaged file stands beside it (Prüfer): the empty state saved since knows no seat either
+  if (stateUnreadableAtBoot || existsSync(`${STATE_FILE}.corrupt`)) {
+    console.log("seat skills kept: fleet.json was unreadable (fleet.json.corrupt stands), so Fleet cannot tell which seats still run");
+    return;
+  }
   if (!existsSync(SEAT_SKILLS_ROOT)) return;
   for (const name of seatSkillsVerwaist(readdirSync(SEAT_SKILLS_ROOT), slots.filter((x) => x.cwd).map((x) => ({ slot: x.id, openedAt: x.openedAt }))))
     seatSkillsRemove(`${SEAT_SKILLS_ROOT}/${name}`);
@@ -52700,9 +52730,11 @@ if (existsSync(file)) {
     // the only good copy. The log line names the recovery file because a fresh token kills every
     // bookmark, share link and lane selfToken at once. Narrativ: server-narrativ-archiv.md#boot-state-restore
     try { renameSync(file, `${file}.corrupt`); } catch { /* fleet.json gone entirely */ }
+    stateUnreadableAtBoot = true;
     console.log(`fleet.json unreadable — starting with empty state and a NEW owner token.`
       + ` The damaged file is kept as ${file}.corrupt; the last state that parsed is ${file}.bak —`
-      + ` stop the server and copy that over ${file} to recover the existing tokens and shares.`);
+      + ` stop the server and copy that over ${file} to recover the existing tokens and shares, then remove ${file}.corrupt`
+      + ` (while it stands, Fleet keeps every seat's skill folders, since it cannot tell which seats still run).`);
   }
 }
 }
@@ -54973,58 +55005,272 @@ function warteMelder(s: Slot): Slot | null {
   const o = deliveryRecipient({ kind: "orchestrator" });
   return o && o !== s ? o : null;
 }
+// WHOM A STANDING SEAT TELLS (warteMelder), as one address: its opener's or the Orchestratorin's own, or — nobody to tell by
+// session (no unique Orchestratorin, or the seat IS her) — the role address all the same, where the message rail escalates it to
+// the owner (resolveMessageAddress): his postfach and his inbox row show it. `grund` says why nobody is told by session, for the
+// sentence the owner reads. A lane has no opener and reports through its hook: no address.
+function warteAdresse(s: Slot): { to: MessageAddress | undefined; anOwner: boolean; grund: "keine" | "mehrere" | "selbst" } {
+  const receiver = warteMelder(s);
+  const anOwner = !receiver && !s.worktree;
+  const wer = orchestratorLabelHolders().length;
+  const grund = wer === 0 ? "keine" as const : wer > 1 ? "mehrere" as const : "selbst" as const;
+  const to: MessageAddress | undefined = receiver ? messageAddressesFor(receiver)[0]
+    : anOwner ? { kind: "role", role: "orchestrator" } : undefined;
+  return { to, anOwner, grund };
+}
+// a full owner inbox holds a notice back instead of dropping it: the episode stays unreported and the next tick asks again
+const warteKannMelden = (a: ReturnType<typeof warteAdresse>): boolean =>
+  !!a.to && !(a.anOwner && ownerInboxDebts() >= FLEET_EVENT_MAX_OPEN_OWNER_INBOX);
+function warteZeileSchreiben(s: Slot, a: ReturnType<typeof warteAdresse>, key: string, text: string, what: string): string {
+  const to = a.to!;
+  const from = messageAddressesFor(s)[0] ?? { kind: "session" as const, slot: s.id, openedAt: s.openedAt };
+  const entry = appendMessage(from, to, { kind: "text", text }, key, null);
+  if (a.anOwner) {
+    mintOwnerMessageEvent(entry, to, s.id);
+    // the Orchestratorin stuck herself holds the role: the rail would hand her own notice back to her pane, so it is
+    // booked read by her — the owner finds it in his postfach and his inbox all the same
+    if (a.grund === "selbst") stampMessageRead(entry, s);
+  }
+  audit("warte_hinweis", s.id, `${entry.id} -> ${addressLabel(to)}${a.anOwner ? " (escalated to owner)" : ""} ${what}`);
+  return entry.id;
+}
+
+// --- A SEAT THAT STANDS SAYS SO (src/stehen.ts; direction step 6). Beside the permission question, the same tick reads why
+// else a Claude seat stands: Claude Code's own presence file (it waits on a question, the safeguard pause or another dialog),
+// a message Fleet typed that stands unsent in its field (maengel 383), and a look at its screen that does not return
+// (maengel 101). The board shows one sentence once a stand has held STEH_BOARD_MS; the opener, the Orchestratorin or the
+// person is told once per stand, through the waiting notice's own address.
+const stehEpisoden = new Map<number, StehEpisode>();
+const stehGesehen = new Map<number, number>();
+function stehView(s: Slot, now: number): { art: StehArt; seit: number } | null {
+  const ep = stehEpisoden.get(s.id);
+  return ep && ep.openedAt === s.openedAt && now - ep.seit >= STEH_BOARD_MS && now - (stehGesehen.get(s.id) ?? 0) <= 3 * WARTE_TICK_MS
+    ? { art: ep.art, seit: ep.seit } : null;
+}
+// where Claude Code writes its presence files: the claude home the seats run under (FLEET_CLAUDE_HOME on a test instance with
+// real seats); FLEET_CLAUDE_SESSIONS_DIR for a test that writes them itself
+const CLAUDE_SESSIONS_DIR = process.env.FLEET_CLAUDE_SESSIONS_DIR
+  || `${process.env.CLAUDE_CONFIG_DIR || `${process.env.FLEET_CLAUDE_HOME || HOME}/.claude`}/sessions`;
+// one listing per tick; a file whose process is gone says nothing (Claude Code leaves it behind when it is killed)
+function praesenzenLesen(): Map<string, Praesenz> {
+  const out = new Map<string, Praesenz>();
+  let names: string[];
+  try { names = readdirSync(CLAUDE_SESSIONS_DIR); } catch { return out; }
+  for (const name of names) {
+    if (!/^\d+\.json$/.test(name)) continue;
+    let p: Praesenz | null;
+    try { p = praesenzAus(readFileSync(`${CLAUDE_SESSIONS_DIR}/${name}`, "utf8")); } catch { continue; }
+    if (!p) continue;
+    try { process.kill(p.pid, 0); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") continue; }
+    const prev = out.get(p.sessionId);
+    if (!prev || p.at > prev.at) out.set(p.sessionId, p);
+  }
+  return out;
+}
+// the slot's own presence: its session id AND its tmux session — a test instance's s5 has the same name, never the same id
+const praesenzVon = (all: Map<string, Praesenz>, s: Slot): Praesenz | null => {
+  const p = s.sessionId ? all.get(s.sessionId) : undefined;
+  return p && (p.tmuxSession === null || p.tmuxSession === sess(s.id)) ? p : null;
+};
+// A LOOK THAT DOES NOT RETURN (maengel 101): tmux() has no time limit on purpose, and a hung capture-pane held warteTickBusy
+// forever — no question mark on the board any more, no notice, and nobody saw it. Here the look gets a limit: past it the tick
+// goes on, the slot is not looked at again until that capture returns, and the slot reads `unlesbar`.
+const WARTE_CAPTURE_FRIST_MS = 10_000;
+const warteCaptureLaeuft = new Map<number, { openedAt: number; seit: number }>();
+const UNLESBAR_MELDUNG_MS = 10 * 60_000;
+let unlesbarGemeldet = 0;
+async function warteCapture(s: Slot): Promise<{ code: number; out: string } | "laeuft"> {
+  if (warteCaptureLaeuft.has(s.id)) return "laeuft";
+  const seit = Date.now();
+  warteCaptureLaeuft.set(s.id, { openedAt: s.openedAt, seit });
+  // -J: a dialog line wider than the pane is one line again, as measured
+  const look = tmux("capture-pane", "-p", "-J", "-t", paneTarget(sess(s.id)))
+    .catch((): { code: number; out: string } => ({ code: 1, out: "" }))
+    .finally(() => { if (warteCaptureLaeuft.get(s.id)?.seit === seit) warteCaptureLaeuft.delete(s.id); });
+  let frist: ReturnType<typeof setTimeout> | undefined;
+  const r = await Promise.race([look, new Promise<"laeuft">((ok) => { frist = setTimeout(() => ok("laeuft"), WARTE_CAPTURE_FRIST_MS); })]);
+  clearTimeout(frist);
+  return r;
+}
+// A MESSAGE FLEET TYPED THAT STANDS UNSENT (maengel 383): measured 15.11., a delivery stood 5½ h in a seat's field and the seat
+// read no mail. A quiet, idle seat whose field holds a Fleet delivery gets the Enter the next send would give it
+// (submitFleetResidue) — once; if the text is still there, it stands, and the seat says so. A delivered prompt Esc put back
+// (deliveredInField) is no rest and stays. Looked at once per FLEET_REST_TAKT_MS, after FLEET_REST_RUHIG_MS of quiet.
+const FLEET_REST_RUHIG_MS = 60_000;
+const FLEET_REST_TAKT_MS = 30_000;
+const fleetRestGeprueft = new Map<number, number>();
+const fleetRestGedrueckt = new Map<number, string>();
+const fleetRestLaeuft = new Set<number>();
+const fleetRestSteht = new Map<number, { openedAt: number; seit: number; art: "composer" | "feld" }>();
+async function fleetRestPruefen(s: Slot, p: Praesenz | null, now: number): Promise<void> {
+  const steht = fleetRestSteht.get(s.id);
+  if (steht && steht.openedAt !== s.openedAt) fleetRestSteht.delete(s.id);
+  // a seat that works or waits has no rest of ours to submit; one that spoke lately is not looked at — but the repaint of an Enter
+  // that sent nothing is output too, so output alone never ends a stand: only an empty or other field does
+  if (p?.status === "busy" || p?.status === "waiting") { fleetRestSteht.delete(s.id); return; }
+  if (s.lastOutput > 0 && now - s.lastOutput < FLEET_REST_RUHIG_MS) return;
+  if (now - (fleetRestGeprueft.get(s.id) ?? 0) < FLEET_REST_TAKT_MS) return;
+  fleetRestGeprueft.set(s.id, now);
+  const composer = harnessOf(s.harness).composer ?? null;
+  const occupant = slotStreamOccupant(s);
+  if (!composer || !occupant || slotTeardownInflight.has(s.id)) return;
+  const target = await existingTmuxTarget(sess(s.id));
+  if (!target || !sameSlotStreamOccupant(s, occupant)) return;
+  const bound: BoundSlotPane = { occupant, paneId: target.paneId, composer, comms: commsFor(s),
+    bootSettleMs: harnessOf(s.harness).bootSettleMs ?? DEFAULT_BOOT_SETTLE_MS };
+  const field = await readComposer(s, bound);
+  if (field === null) return;
+  if (!field) { fleetRestSteht.delete(s.id); return; }
+  // FLEET'S, AND EXACTLY WHAT FLEET TYPED (Prüfer D1, D2): the whole field equal to a payload Fleet recorded for this occupant — a
+  // send that ended unaccepted (unsentFleetPayloads) or one a server death cut off (the book) — or, folded so its words can't be
+  // read, a book entry of this occupant younger than GETIPPT_FRISCH_MS. A head with the person's words after it, a delivery he
+  // pulled back with Up, or any other folded paste: not ours, no Enter — it stands as `feld` and is said, not pressed.
+  // Compared on the EXACT rows (Prüfer F1): the buffer reader trims each wrapped row and loses its space, so a rest wider than the
+  // pane never equalled what was typed; composerHoldsExactly and composerCollapsedPaste read the wrap as the arrival check does.
+  const buch = getippt.get(s.id);
+  const frisch = !!buch && buch.openedAt === s.openedAt && now - buch.at < GETIPPT_FRISCH_MS;
+  const exakt = frisch ? await readExactComposer(s, bound) : null;
+  const zeilen = exakt?.kind === "rows" ? exakt.rows : null;
+  // only folded, its words unreadable: Fleet's only when a server DEATH left the entry (Prüfer G1) — within one life the send's own
+  // end says what the field holds, and a kept rest is matched exactly above
+  const unsers = frisch && ((NUR_GEFALTET_RE.test(field) && buch!.at < SERVER_BOOT_AT) || (zeilen !== null
+    && (composerHoldsExactly(zeilen, buch!.text) || (buch!.header !== null && composerCollapsedPaste(zeilen, buch!.header) !== null))));
+  if (!unsers) {
+    // text whose writer Fleet cannot tell: it is not pressed, but a seat with it stands all the same — mail waits behind it
+    if (!fleetRestSteht.has(s.id)) fleetRestSteht.set(s.id, { openedAt: s.openedAt, seit: now, art: "feld" });
+    return;
+  }
+  // ONE Enter per field and occupant: pressed once already, it stands, and the notice went
+  const sha = payloadSha256(field);
+  if (fleetRestSteht.get(s.id)?.art === "composer") return;
+  if (fleetRestGedrueckt.get(s.id) === `${s.openedAt}:${sha}`) {
+    fleetRestSteht.set(s.id, { openedAt: s.openedAt, seit: now, art: "composer" });
+    return;
+  }
+  // through the input chain like every send, so no keystroke of a send lands between the read and the Enter
+  const task = s.inputChain.then(async (): Promise<string | null | "kein-rest"> => {
+    const again = await readComposer(s, bound);
+    if (again !== field || !sameBoundPane(s, bound)) return "kein-rest";
+    await liveReader.count(s.id);
+    const rows = await readExactComposer(s, bound);
+    if (deliveredInField(rows.kind === "rows" ? rows.rows : null, liveReader.tailOf(s.id)?.last ?? null)) return "kein-rest";
+    const rd = await paneReadiness(s);
+    if (rd?.state === "blocked" || !sameBoundPane(s, bound)) return "kein-rest";
+    fleetRestGedrueckt.set(s.id, `${s.openedAt}:${sha}`);
+    return submitFleetResidue(s, bound);
+  });
+  s.inputChain = task.then(() => {}, () => {});
+  let after: string | null | "kein-rest";
+  try { after = await task; } catch (e) { logError("fleetRestPruefen", e); return; }
+  if (after === "kein-rest" || !sameBoundPane(s, bound)) return;
+  audit("fleet_rest_enter", s.id, `${[...field].length} chars ${after === "" ? "sent" : after === null ? "unobservable" : "still in the field"}`);
+  if (after === "") getipptBuchen(s.id, null, s.openedAt);
+  if (after) fleetRestSteht.set(s.id, { openedAt: s.openedAt, seit: Date.now(), art: "composer" });
+}
+
 // `now` is a parameter for the route test (server/warte-hinweis-route.test.ts); the ids of the notices written
 async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
   if (warteTickBusy) return [];
   warteTickBusy = true;
   const written: string[] = [];
   try {
+    const praesenzen = praesenzenLesen();
     for (const s of slots) {
       // EVERY claude pane, not only a seat with an opener: the board shows the question on any session (rueckfrageView)
-      if (!s.cwd || s.sleeping || harnessOf(s.harness) !== CLAUDE_HARNESS) { warteEpisoden.delete(s.id); continue; }
-      // a pane at the question is quiet (measured on :8997: last output 11 min back); one that spoke within 5 s is not read,
-      // which spares the busy panes their capture — its last look ages out of rueckfrageView on its own
-      if (s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS) continue;
+      if (!s.cwd || s.sleeping || harnessOf(s.harness) !== CLAUDE_HARNESS) {
+        warteEpisoden.delete(s.id); fleetRestSteht.delete(s.id);
+        // A FENCED PI SEAT WHOSE FENCE FAILED (maengel 157): its spawn line starts no pi and prints one line instead, and the door
+        // that opened it had answered 200. Read off the quiet pane like a stand of Claude's, told at once.
+        if (s.cwd && !s.sleeping && /^pi-/.test(harnessOf(s.harness).id) && !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS)) {
+          const cap = await warteCapture(s);
+          if (cap === "laeuft" || cap.code !== 0 || slotFrom(s.id) !== s) continue;
+          const a = warteAdresse(s);
+          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : null, now, 0, warteKannMelden(a));
+          if (steh.episode) stehEpisoden.set(s.id, steh.episode); else stehEpisoden.delete(s.id);
+          stehGesehen.set(s.id, Date.now());
+          if (steh.melden && steh.episode) written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${s.openedAt}:zaun:${steh.episode.seit}`,
+            stehHinweisText({ slot: s.id, label: s.label, art: "zaun", seit: steh.episode.seit, now, anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined }),
+            `stand=zaun since=${steh.episode.seit}`));
+        } else if (!s.cwd || s.sleeping) stehEpisoden.delete(s.id);
+        continue;
+      }
       const openedAt = s.openedAt;
-      // -J: a dialog line wider than the pane is one line again, as measured
-      const cap = await tmux("capture-pane", "-p", "-J", "-t", paneTarget(sess(s.id)));
+      const p = praesenzVon(praesenzen, s);
+      // a pane at the question is quiet (measured on :8997: last output 11 min back); one that spoke within 5 s is not read,
+      // which spares the busy panes their capture — its last look ages out of rueckfrageView on its own. A pane Claude Code
+      // itself says waits is read all the same: a footer that repaints under its dialog is no work (maengel 102 c)
+      const ruhig = !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS);
+      if (!ruhig && p?.status !== "waiting") {
+        // Claude Code says it neither waits nor stands on a dialog; a rest in its field stays a stand until the field is looked at again
+        if (p) { if (!fleetRestSteht.has(s.id)) stehEpisoden.delete(s.id); stehGesehen.set(s.id, Date.now()); }
+        continue;
+      }
+      const cap = await warteCapture(s);
+      if (slotFrom(s.id) !== s || s.openedAt !== openedAt) continue;
+      const a = warteAdresse(s);
+      if (cap === "laeuft") {
+        // the look before this one has not returned: the seat stands unseen, whatever it shows
+        // told like a dialog, after the waiting time — but a hung tmux leaves every seat unseen at once, so at most one such notice
+        // goes out per UNLESBAR_MELDUNG_MS for the whole Fleet, not one per seat
+        const step = stehSchritt(stehEpisoden.get(s.id), openedAt, "unlesbar", now, WARTE_HINWEIS_MS,
+          warteKannMelden(a) && Date.now() - unlesbarGemeldet >= UNLESBAR_MELDUNG_MS);
+        if (step.episode) {
+          if (step.episode.seit === now) audit("warte_unlesbar", s.id, `capture-pane did not return within ${WARTE_CAPTURE_FRIST_MS}ms`);
+          stehEpisoden.set(s.id, { ...step.episode, seit: Math.min(step.episode.seit, warteCaptureLaeuft.get(s.id)?.seit ?? now) });
+          if (step.melden) {
+            unlesbarGemeldet = Date.now();
+            written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${openedAt}:unlesbar:${step.episode.seit}`,
+              stehHinweisText({ slot: s.id, label: s.label, art: "unlesbar", seit: step.episode.seit, now, anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined }),
+              `stand=unlesbar since=${step.episode.seit}`));
+          }
+        }
+        stehGesehen.set(s.id, Date.now());
+        continue;
+      }
       // an unreadable pane is neither a start nor an end of the episode
-      if (cap.code !== 0 || slotFrom(s.id) !== s || s.openedAt !== openedAt) continue;
+      if (cap.code !== 0) continue;
       // the trust question is read on the same capture (vertrauenView); it is no permission question and starts no episode
-      if (CLAUDE_TRUST_DIALOG.re.test(cap.out)) vertrauenGesehen.set(s.id, { openedAt, at: Date.now() });
+      const vertrauen = CLAUDE_TRUST_DIALOG.re.test(cap.out);
+      if (vertrauen) vertrauenGesehen.set(s.id, { openedAt, at: Date.now() });
       else vertrauenGesehen.delete(s.id);
-      const receiver = warteMelder(s);
-      // nobody to tell by session (no unique Orchestratorin, or the seat IS her): the notice goes to the role address all the
-      // same, where the message rail escalates it to the owner (resolveMessageAddress) — his postfach and his inbox row show
-      // it. A full owner inbox holds the notice back instead of dropping it: the episode stays unreported and the next tick asks again.
-      const anOwner = !receiver && !s.worktree;
-      // why nobody is told by session, for the sentence the owner reads: no holder of the role, several, or this seat is the one
-      const wer = orchestratorLabelHolders().length;
-      const grund = wer === 0 ? "keine" as const : wer > 1 ? "mehrere" as const : "selbst" as const;
-      const to: MessageAddress | undefined = receiver ? messageAddressesFor(receiver)[0]
-        : anOwner ? { kind: "role", role: "orchestrator" } : undefined;
-      const step = warteSchritt(warteEpisoden.get(s.id), openedAt, rueckfrageAufSchirm(cap.out), now, WARTE_HINWEIS_MS,
-        !!to && !(anOwner && ownerInboxDebts() >= FLEET_EVENT_MAX_OPEN_OWNER_INBOX));
+      const frage = rueckfrageAufSchirm(cap.out);
+      // the stand beside the question: Claude Code's presence with the screen, then the rest of a delivery in its field
+      // bounded like the look (Prüfer D3): every tmux call and the input chain in it may hang; the slot is not checked again until it returns
+      if (ruhig && !frage && !fleetRestLaeuft.has(s.id)) {
+        fleetRestLaeuft.add(s.id);
+        const pruef = fleetRestPruefen(s, p, Date.now()).catch((e: unknown) => logError("fleetRestPruefen", e)).finally(() => fleetRestLaeuft.delete(s.id));
+        let frist: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([pruef, new Promise<void>((ok) => { frist = setTimeout(ok, WARTE_CAPTURE_FRIST_MS); })]);
+        clearTimeout(frist);
+      }
+      if (slotFrom(s.id) !== s || s.openedAt !== openedAt) continue;
+      const rest = fleetRestSteht.get(s.id);
+      const art: StehArt | null = stehArtAus(p, cap.out, frage !== null, vertrauen) ?? rest?.art ?? null;
+      // Fleet's rest is told as soon as its own Enter failed; a dialog or a foreign text after the question's own time
+      const steh = stehSchritt(stehEpisoden.get(s.id), openedAt, art, rest && art === rest.art ? Math.min(now, rest.seit) : now,
+        art === "composer" ? 0 : WARTE_HINWEIS_MS, warteKannMelden(a));
+      if (steh.episode) stehEpisoden.set(s.id, steh.episode);
+      else stehEpisoden.delete(s.id);
+      stehGesehen.set(s.id, Date.now());
+      if (steh.melden && steh.episode) {
+        const key = `steh-hinweis:${s.id}:${openedAt}:${steh.episode.art}:${steh.episode.seit}`;
+        const text = stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
+          anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined });
+        written.push(warteZeileSchreiben(s, a, key, text, `stand=${steh.episode.art} since=${steh.episode.seit}`));
+      }
+      const { to, anOwner, grund } = a;
+      const step = warteSchritt(warteEpisoden.get(s.id), openedAt, frage, now, WARTE_HINWEIS_MS, warteKannMelden(a));
       if (step.episode) warteEpisoden.set(s.id, step.episode);
       else warteEpisoden.delete(s.id);
       warteGesehen.set(s.id, Date.now());
       if (!step.melden || !step.episode || !to) continue;
-      const from = messageAddressesFor(s)[0] ?? { kind: "session" as const, slot: s.id, openedAt };
       // NO suppression across a restart (Prüfung 30.10.): the question is only „<head> · <question>“ without the command, so every
       // Bash question of a seat reads the same, and an earlier notice would silence every later hang of that seat. A restart
       // may repeat a notice for a question still standing — limited and harmless; a silenced hang is the opposite of the owner's word.
       const key = `warte-hinweis:${s.id}:${openedAt}:${step.episode.seit}`;
       const text = warteHinweisText({ slot: s.id, label: s.label, frage: step.episode.frage, seit: step.episode.seit, now,
         anOwner: anOwner ? grund : undefined });
-      const entry = appendMessage(from, to, { kind: "text", text }, key, null);
-      if (anOwner) {
-        mintOwnerMessageEvent(entry, to, s.id);
-        // the Orchestratorin stuck herself holds the role: the rail would hand her own notice back to her pane, so it is
-        // booked read by her — the owner finds it in his postfach and his inbox all the same
-        if (grund === "selbst") stampMessageRead(entry, s);
-      }
-      audit("warte_hinweis", s.id, `${entry.id} -> ${addressLabel(to)}${anOwner ? " (escalated to owner)" : ""} since=${step.episode.seit}`);
-      written.push(entry.id);
+      written.push(warteZeileSchreiben(s, a, key, text, `since=${step.episode.seit}`));
     }
     if (schliesseWarteZeilen() || written.length) await saveStateNow();
   } finally {
@@ -55041,6 +55287,14 @@ function schliesseWarteZeilen(): boolean {
   for (const e of fleetEvents) {
     if (e.kind !== "message" || e.receiverSlot !== null || e.status !== "inbox") continue;
     const m = messages.entries.find((x) => x.id === e.payload.messageId);
+    // a standing notice (stehHinweisText) goes the same way, when that stand is off this occupant
+    const st = /^steh-hinweis:(\d+):(\d+):([a-z]+):\d+$/.exec(m?.idempotencyKey ?? "");
+    if (m && st) {
+      const s = slotFrom(Number(st[1])), ep = stehEpisoden.get(Number(st[1]));
+      if (!s?.cwd || s.openedAt !== Number(st[2])) zu.set(e.id, "seat gone");
+      else if ((stehGesehen.get(s.id) ?? 0) >= SERVER_BOOT_AT && !(ep && ep.openedAt === s.openedAt && ep.art === st[3])) zu.set(e.id, "stand over");
+      continue;
+    }
     const k = /^warte-hinweis:(\d+):(\d+):\d+$/.exec(m?.idempotencyKey ?? "");
     if (!m || !k) continue;
     const slot = Number(k[1]), occupant = Number(k[2]);
@@ -59018,6 +59272,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             ...(() => { const frage = rueckfrageView(s, Date.now()); return frage ? { rueckfrage: frage } : {}; })(),
             // Claude Code's trust question on screen (vertrauenView); omitted when none
             ...(vertrauenView(s, Date.now()) ? { vertrauen: true } : {}),
+            // why else it stands (src/stehen.ts, stehView): a dialog, the safeguard pause, Fleet's rest in its field, an unreadable screen; omitted when none
+            ...(() => { const st = stehView(s, Date.now()); return st ? { steht: st } : {}; })(),
             // a lane that starts WITH the Playwright MCP; omitted for the default text lane and every non-lane
             ...(s.worktree && s.browser ? { browser: true } : {}),
             ...(s.worktree && s.webSearch ? { webSearch: true } : {}),

@@ -31,6 +31,7 @@ import { fassungKurz } from "./fassung-zeile";
 import { GRUPPE, setupDateien, umfeldZeilen, type SetupDatei, type UmfeldGruppe, type UmfeldTeil, type UmfeldZeile } from "./fassung-umfeld-zeilen";
 import { startSteine, type StartStein } from "./start-steine";
 import { gegenVorgaengerin, type Block as BriefBlock, type Fassung as BriefFassung } from "./start-brief";
+import { STEH_SATZ } from "./stehen";
 
 // WHAT THIS INSTANCE IS (ranke-notiz R11, card 2026-10-06): the instance.source of the sessions
 // poll — set only on an instance testinstanz.sh started, never on the live fleet. Null there, and
@@ -2008,6 +2009,13 @@ function sessionSection(c: BoardCtx): HTMLElement {
   if (s.vertrauen) {
     const w = el("div", "bwait owner", "Claude Code asks whether you trust this folder");
     w.title = "Answer it in the terminal (1 = yes, trust). A goal Fleet holds for this session follows once it is answered.";
+    idsec.appendChild(w);
+  }
+  // why else it stands (server.ts#stehView): one sentence, in the colour of who acts
+  if (s.steht) {
+    const satz = STEH_SATZ[s.steht.art];
+    const w = el("div", `bwait ${satz.owner ? "owner" : "main"}`, satz.text);
+    w.title = `Since ${new Date(s.steht.seit).toLocaleTimeString()}. Fleet types nothing more there.`;
     idsec.appendChild(w);
   }
   if (s.awaiting) {

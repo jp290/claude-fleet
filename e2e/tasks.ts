@@ -2483,7 +2483,8 @@ export async function run(ctx: Ctx): Promise<void> {
       class Occupied extends Refused {
         constructor(readonly chars: number) { super(`composer occupied (${chars} chars) — nothing typed`); }
       }
-      class NotAccepted extends Error {}
+      // the shape of server.ts#SendNotAccepted: `rollback` is always present (null when none was tried)
+      class NotAccepted extends Error { constructor(m?: string, readonly rollback: string | null = null) { super(m); } }
       const occupant = { slot: 1, openedAt: 1, selfToken: "test" };
       const deps = {
         PASTE_MAX_BYTES: 100_000, storePaneInboxText: (_s: unknown, text: string) => text,
@@ -2521,6 +2522,8 @@ export async function run(ctx: Ctx): Promise<void> {
         // Mangel 62: the transcript's newest prompt and the field's exact rows, for the delivered-prompt question
         liveReader: { count: async () => null, tailOf: () => (plan.last ? { last: plan.last } : null) },
         readExactComposer: async () => (plan.field ? { kind: "rows", rows: plan.field } : { kind: "unobservable" }), deliveredInField,
+        // the typed-paste book (server/getippt.ts) at module scope of the cut: kept in memory, never written to disk here
+        STATE_DIR: "/nonexistent-fixture-state", getipptLesen: () => new Map(), getipptSchreiben: () => {},
       };
       const bindings = Object.keys(deps).map((name) => `const ${name} = d[${JSON.stringify(name)}];`).join("\n");
       const send = new Function("d", `${bindings}\n${new Bun.Transpiler({ loader: "ts" }).transformSync(source)}\nreturn sendText;`)(deps) as

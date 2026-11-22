@@ -56,15 +56,6 @@
 .k15 .k15link { flex: none; font-size: 12px; color: var(--chat-mute); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--chat-edge); }
 .k15 .k15link:hover { color: var(--chat-ink); }
 .k15 .k15leer { padding: 20px 4px; font-size: 13px; color: var(--chat-faint); }
-.k15 .k15menu { position: absolute; z-index: 8; display: flex; flex-direction: column; min-width: 180px; padding: 4px; background: var(--chat-raised);
-  border: 1px solid var(--chat-edge); border-radius: 10px; box-shadow: 0 12px 32px color-mix(in srgb, var(--chat-void) 70%, transparent); animation: k15in .12s ease-out; }
-.k15 .k15menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; border-radius: 7px;
-  font-size: 13px; color: var(--chat-prose); }
-.k15 .k15menu button:hover { background: var(--c-hover); color: var(--chat-ink); }
-.k15 .k15menu button.on { color: var(--chat-ink); }
-.k15 .k15menu button:disabled { cursor: default; color: var(--chat-faint); }
-.k15 .k15menu button:disabled:hover { background: none; color: var(--chat-faint); }
-.k15 .k15menu svg { width: 14px; height: 14px; }
 .k15 .k15toast { position: absolute; left: 50%; bottom: 84px; z-index: 9; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 10px 14px;
   border-radius: 10px; background: var(--chat-raised); border: 1px solid var(--chat-edge); font-size: 13px; line-height: 1.4; color: var(--chat-ink);
   box-shadow: 0 12px 32px color-mix(in srgb, var(--chat-void) 70%, transparent); animation: k15toast .18s ease-out; }

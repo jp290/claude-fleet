@@ -89,6 +89,8 @@ export async function k15Speicher(req: Request, dir: string): Promise<Response> 
     ...(typeof neu.abgeleitetVon !== "string" && typeof vorher.abgeleitetVon === "string" ? { abgeleitetVon: vorher.abgeleitetVon } : {}),
     ...(!(Array.isArray(neu.derivedFromLine) && neu.derivedFromLine.length) && Array.isArray(vorher.derivedFromLine) && vorher.derivedFromLine.length
       ? { derivedFromLine: vorher.derivedFromLine } : {}),
+    // ...and the mark of a foreign file (maengel 308): a PUT without it would let the seats of a constellation from a foreign file write the person's place
+    ...(neu.fremd !== true && vorher.fremd === true && !("fremd" in neu) ? { fremd: true } : {}),
   });
   const gekettet = liste?.map((k) => {
     const kr = rec(k);

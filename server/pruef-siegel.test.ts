@@ -2,6 +2,7 @@
 // Die Sätze des Owners als git-Fakten: derselbe Baum wird nur einmal geprüft, auch wenn ein Squash-Land einen neuen Commit daraus macht;
 // ein geänderter Baum läuft neu; ein rotes Siegel erfüllt nichts; ein Urteil reist nie; die zweite Maschine liest „[Zitat entfernt]“.
 import { afterAll, describe, expect, test } from "bun:test";
+import { SHARD_UNITS } from "../e2e/ctx";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -190,15 +191,17 @@ describe("Deckung", () => {
       await schreibeSiegel(dir, siegel((await baumVon(dir, "HEAD"))!, { units: ["core"], lauf: name }), "wh");
       return planFuer(dir, "HEAD", ["core"]);
     };
-    // nur die Gewichtung (seconds) ändert sich: die Siegel decken weiter
-    expect(echt).toContain('{ unit: "core", seconds: 701,');
-    expect((await plan("ctx-seconds", echt.replace('{ unit: "core", seconds: 701,', '{ unit: "core", seconds: 999,'))).luecke).toEqual([]);
+    // nur die Gewichtung (seconds) ändert sich: die Siegel decken weiter — der Anker kommt aus der
+    // Tabelle selbst, damit das Neu-Messen der Gewichte (S5b) den Pin nicht wieder veralten lässt
+    const coreSek = SHARD_UNITS.find((u) => u.unit === "core")!.seconds;
+    expect(echt).toContain(`{ unit: "core", seconds: ${coreSek},`);
+    expect((await plan("ctx-seconds", echt.replace(`{ unit: "core", seconds: ${coreSek},`, '{ unit: "core", seconds: 999,'))).luecke).toEqual([]);
     // Kommentare und Leerraum sind egal
     expect((await plan("ctx-kommentar", `// ein anderer Kopf\n${echt}\n// und ein Schwanz\n`)).luecke).toEqual([]);
     // eine neue Unit: keine Deckung
     expect((await plan("ctx-neue-unit", echt.replace('{ unit: "pure",', '{ unit: "neue-unit", seconds: 1, modules: ["x"] },\n  { unit: "pure",'))).gedeckt).toEqual([]);
     // eine Unit ist jetzt plattformgebunden: die Regel hat sich geändert, keine Deckung
-    expect((await plan("ctx-gebunden", echt.replace('{ unit: "core", seconds: 701,', '{ unit: "core", plattformGebunden: true, seconds: 701,'))).gedeckt).toEqual([]);
+    expect((await plan("ctx-gebunden", echt.replace(`{ unit: "core", seconds: ${coreSek},`, `{ unit: "core", plattformGebunden: true, seconds: ${coreSek},`))).gedeckt).toEqual([]);
     // eine Unit fehlt: die Tabelle ist eine andere
     expect((await plan("ctx-ohne-unit", echt.replace(/\s*\{ unit: "tmux-locale"[^}]*\},/, ""))).gedeckt).toEqual([]);
     // nicht lesbar (kein SHARD_UNITS-Block): es bleibt zu

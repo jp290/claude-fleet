@@ -2,6 +2,8 @@
 // liegen nicht mehr als eine Unit auf einem Shard, der jede Nacht am 60-min-Claim verfiel, sondern
 // als Scheiben auf allen. Jeder andere Lauf schneidet wie vorher.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DOM_MUTANT_SLICES, mutantSlice, SHARD_UNITS, shardPlan, unitsOfRun } from "../e2e/ctx";
 import { planOverLimitNote } from "../server/audit-nacht";
 
@@ -60,6 +62,40 @@ describe("jeder andere Lauf schneidet wie vorher", () => {
     const skip = new Set(["core"]);
     expect(unitsOfRun(true, skip).map((u) => u.unit)).toEqual(expect.arrayContaining(slices));
     expect(unitsOfRun(false, skip).some((u) => u.mutantsOf)).toBe(false);
+  });
+});
+
+describe("die Audit-Shards des Merge-Checks (S5b: Check kürzer)", () => {
+  // Auftrag 2 (S5b): der Runner trägt die Unit-Zugehörigkeit der Schritte selbst (fleet-e2e.ts,
+  // `unit:`/`alsoIn` je Schritt) — kennt die Schritttabelle eine Unit nicht, die die Tabelle hat,
+  // läuft sie nie; kennt nur die Schritttabelle sie, fährt ein Shard Prüfungen, die kein geplanter
+  // Shard tragen soll. Beide Seiten müssen dieselben Units kennen. Die Mutanten-Scheiben stehen
+  // bewusst nur in der Tabelle (nur im Mutanten-Modus, e2e/dom.ts#runMutants).
+  test("die Schritttabelle des Runners und SHARD_UNITS kennen dieselben Units", () => {
+    const source = readFileSync(join(import.meta.dir, "..", "fleet-e2e.ts"), "utf8");
+    const start = source.indexOf("const steps: Step[] = [");
+    expect(start).toBeGreaterThan(0);
+    const steps = source.slice(start, source.indexOf("\n];", start));
+    const named = new Set([
+      ...[...steps.matchAll(/unit: "([\w-]+)"/g)].map((m) => m[1]!),
+      ...[...steps.matchAll(/alsoIn: \[([^\]]*)\]/g)].flatMap((m) => [...m[1]!.matchAll(/"([\w-]+)"/g)].map((x) => x[1]!)),
+    ]);
+    const units = new Set(SHARD_UNITS.filter((u) => !u.mutantsOf).map((u) => u.unit));
+    expect([...units].filter((u) => !named.has(u))).toEqual([]);
+    expect([...named].filter((u) => !units.has(u))).toEqual([]);
+  });
+
+  // S5b: fünf große Units auf vier Shards — ein Shard muss zwei tragen, die leichteste Paarung
+  // (core-tasks + watch) gibt die Untergrenze des längsten Shards. Der Plan trägt die Last so,
+  // dass keiner drüber hinaus zum Ausreißer wird; vor der Neumessung lag der längste um 25 % über
+  // der Mittel-last (1041 gegen ~830 s geplant), seit der Teilung von delivery-class um ~5 %.
+  test("auf vier Audit-Sharden trägt der längste höchstens 5 % mehr als die Mittel-last", () => {
+    const skip = new Set(["dom"]);
+    const plan = shardPlan(4, skip);
+    const per = [0, 0, 0, 0];
+    for (const u of unitsOfRun(false, skip)) per[plan.get(u.unit)! - 1]! += u.seconds;
+    const avg = per.reduce((a, b) => a + b, 0) / 4;
+    expect(Math.max(...per)).toBeLessThanOrEqual(avg * 1.05);
   });
 });
 

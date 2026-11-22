@@ -88,6 +88,20 @@ export interface StewardCtx {
 // never wrong. Order here is irrelevant to execution: the runner keeps its own module order and
 // merely skips units not in the shard.
 //
+// S5b (2026-11-21): that table had drifted — the four audit shards of one merge check measured
+// 1 054/1 082/1 113/1 364 s against ~830 planned seconds each, and `lanes`+`watch` together were
+// the forced long pole. Re-measured on this machine, base 87af1755, one run of the four audit
+// shards beside each other (no merge check on the box), every `shard-unit` line of that run.
+// A SPLIT of `watch` from `delivery-class` was probed and pulled back: MODULE_FIXTURES declares no
+// fixture edge for either and both ran green alone (333 s / 103 s), but the runner carried the
+// unit membership itself — fleet-e2e.ts's step table named both modules `unit: "watch"`. Auftrag 2
+// (21.11.) freed that step table, and it now names `delivery-class` its own unit: table and steps
+// agree, and ci/shard-plan.test.ts holds both sides equal — a unit only one of them knows would
+// run never or twice. The split's own evidence stands: no shared fixture edge, both green alone,
+// and the one coupling through server state — both append rows to the post-land-audit ledger that
+// land-provenance reads as empty — runs through `merge`, which the runner's fixed module order
+// puts AFTER delivery-class and before land-provenance, so the coupling holds in every split.
+//
 // ONE MODULE IN THREE UNITS: self-token. Its only hand-on is ctx.restartSelfTok/restartSelfSlot — a
 // lane it opens and keeps alive. restart.ts reads it inside `core`; programs.ts and
 // tasks.ts read it from outside. So `programs` and `core-tasks` each carry their own self-token run
@@ -141,40 +155,41 @@ export interface ShardUnit { unit: string; seconds: number; modules: readonly st
 export const SHARD_UNITS: readonly ShardUnit[] = [
   { unit: "pure", seconds: 1, modules: ["context-plan", "model-scan", "api-stall", "prompts"] },
   { unit: "context-packs", seconds: 14, modules: ["context-packs"] },
-  { unit: "tmux-locale", seconds: 2, modules: ["tmux-locale"] },
+  { unit: "tmux-locale", seconds: 3, modules: ["tmux-locale"] },
   { unit: "bytes", seconds: 2, modules: ["bytes"] },
-  { unit: "auth", seconds: 1, modules: ["auth", "dirs-pins"] },
-  { unit: "core", seconds: 701, modules: ["slots", "history", "summary", "transport", "autos", "share",
+  { unit: "auth", seconds: 2, modules: ["auth", "dirs-pins"] },
+  { unit: "core", seconds: 734, modules: ["slots", "history", "summary", "transport", "autos", "share",
     "review", "self-token", "intake", "restart", "steward-core", "steward-outcomes", "security"] },
-  { unit: "core-tasks", seconds: 674, modules: ["self-token", "outcomes", "tasks"] },
-  { unit: "programs", seconds: 653, modules: ["self-token", "programs"] },
-  { unit: "lanes", seconds: 617, modules: ["lanes-basic", "lanes-lifecycle", "merge", "land-provenance"] },
-  { unit: "watch", seconds: 421, modules: ["watch", "delivery-class"] },
+  { unit: "core-tasks", seconds: 618, modules: ["self-token", "outcomes", "tasks"] },
+  { unit: "programs", seconds: 682, modules: ["self-token", "programs"] },
+  { unit: "lanes", seconds: 701, modules: ["lanes-basic", "lanes-lifecycle", "merge", "land-provenance"] },
+  { unit: "watch", seconds: 335, modules: ["watch"] },
+  { unit: "delivery-class", seconds: 105, modules: ["delivery-class"] },
   { unit: "attention", seconds: 25, modules: ["attention"] },
-  { unit: "lane-risk", seconds: 1, modules: ["lane-risk"] },
+  { unit: "lane-risk", seconds: 2, modules: ["lane-risk"] },
   { unit: "explorer", seconds: 1, modules: ["explorer"] },
-  { unit: "drops", seconds: 3, modules: ["drops"] },
+  { unit: "drops", seconds: 2, modules: ["drops"] },
   { unit: "dom", seconds: 1218, modules: ["dom"] },
   { unit: "dom-mutants-1", seconds: 1696, modules: ["dom"], mutantsOf: "dom" },
   { unit: "dom-mutants-2", seconds: 1799, modules: ["dom"], mutantsOf: "dom" },
   { unit: "dom-mutants-3", seconds: 1528, modules: ["dom"], mutantsOf: "dom" },
   { unit: "dom-mutants-4", seconds: 1565, modules: ["dom"], mutantsOf: "dom" },
-  { unit: "ctl", seconds: 54, modules: ["ctl"] },
+  { unit: "ctl", seconds: 60, modules: ["ctl"] },
   { unit: "concurrency", seconds: 5, modules: ["concurrency"] },
-  { unit: "lane-suite", seconds: 43, modules: ["lane-suite"] },
+  { unit: "lane-suite", seconds: 41, modules: ["lane-suite"] },
   { unit: "verify-rules", seconds: 1, modules: ["verify-rules"] },
   { unit: "ref-advance", seconds: 1, modules: ["ref-advance"] },
-  { unit: "land-durability", seconds: 45, modules: ["land-durability"] },
+  { unit: "land-durability", seconds: 53, modules: ["land-durability"] },
   { unit: "sweep", seconds: 0, modules: ["sweep"] },
-  { unit: "verify-queue", seconds: 31, modules: ["verify-queue"] },
-  { unit: "deploy-facts", seconds: 36, modules: ["deploy-facts"] },
+  { unit: "verify-queue", seconds: 30, modules: ["verify-queue"] },
+  { unit: "deploy-facts", seconds: 56, modules: ["deploy-facts"] },
   { unit: "errors", seconds: 5, modules: ["errors"] },
-  { unit: "host-hygiene", seconds: 54, modules: ["host-hygiene"] },
+  { unit: "host-hygiene", seconds: 96, modules: ["host-hygiene"] },
   { unit: "state-snapshot", seconds: 8, modules: ["state-snapshot"] },
   { unit: "trace", seconds: 2, modules: ["trace"] },
-  { unit: "konzepte", seconds: 93, modules: ["konzepte"] },
+  { unit: "konzepte", seconds: 96, modules: ["konzepte"] },
   { unit: "role-address", seconds: 3, modules: ["role-address"] },
-  { unit: "stuck-delivery", seconds: 39, modules: ["stuck-delivery"] },
+  { unit: "stuck-delivery", seconds: 47, modules: ["stuck-delivery"] },
 ];
 
 // `k/n`, 1 ≤ k ≤ n. Anything else is null — the caller decides whether that is "no flag" or an error.

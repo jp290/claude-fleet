@@ -263,7 +263,7 @@ const steps: Step[] = [
   { unit: "watch", lane: true, module: "watch", run: async () => {
     await watch.run();
   } },
-  { unit: "watch", lane: true, module: "delivery-class", run: async () => {
+  { unit: "delivery-class", lane: true, module: "delivery-class", run: async () => {
     await deliveryClass.run();
   } },
   // the owner-facing twin of the clarification edge watch.run() establishes: MAIN→owner attention.

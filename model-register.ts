@@ -57,7 +57,7 @@ const OFF_BY_DEFAULT: Readonly<Record<string, MachineRule>> = {
   },
   "pi-deepseek": { kind: "platform-only", onPlatform: "linux" },
   // Google's agy (Antigravity CLI) has no row here: on the Workhorse it runs behind the same bwrap fence as pi-deepseek, and
-  // on the Mac it runs unfenced as the person's own agy (owner 2026-11-20), which only the person's own door starts
+  // on the Mac it runs unfenced as the person's own agy (owner 2026-11-20), which only the person's own door and a Claude seat in auto or bypass start
   // (server/kind-weite.ts#fremdUngezaeuntHier, server.ts#AGY_MAC_HARNESS).
 };
 export const harnessOffReason = (

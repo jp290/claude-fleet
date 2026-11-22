@@ -33,8 +33,10 @@ Ask in this order and take the first that fits.
   Claude seats and the fenced pi seats (`pi-zai`, and `pi-deepseek` on Linux); any other seat opens only its own
   harness, and another one answers 409. Without a fence (Claude Code in `bypassPermissions`, Codex with
   `danger-full-access` and approval `never`) a seat opens any harness, as the owner's door does, except an unfenced pi
-  seat on the Mac (`pi`, `pi-unfenced`, `pi-zai-unfenced`): there only the person starts one; your rights still cap
-  the child's. What you cannot open, ask the owner for, or the seat that opened you.
+  seat on the Mac (`pi`, `pi-unfenced`, `pi-zai-unfenced`): there only the person starts one. A Claude seat, fenced or
+  not, also brings in an `agy` seat: on the Mac that is the person's own agy in its own auto mode, which changes
+  files without asking and never asks first: only a Claude seat in `auto` or `bypassPermissions` that may change files
+  opens it, without a narrower mode, a position or a stranger's agent; no other seat and no lane does. Your rights still cap the child's. What you cannot open, ask the owner for, or the seat that opened you.
 - **Keep your own context for the overview.** When you have read for a while without an answer to the owner, the work
   belongs in a seat.
 

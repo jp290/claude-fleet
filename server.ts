@@ -18,7 +18,7 @@ import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, sh
 import { plannedShardSeconds } from "./server/plan-gewicht";
 import { handRunsIn } from "./server/handlaeufe";
 import { faellig, liesAbnahme, mitAbnahme, ohneAbnahme, schreibAbnahme, vonLebt, vonSitz } from "./server/abnahme-instanz";
-import { nurImZaun, fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
+import { agyMacOhneEngereWahl, nurImZaun, fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
 import { rechteDerTuer, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
 import { laufModus, letzterModusInDatei } from "./server/lauf-modus";
 import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergissFassung } from "./server/start-fassung";
@@ -2264,7 +2264,7 @@ const AGY_HARNESS: Harness = {
 // Adapter #2f — the same agy ON THE MAC, WITHOUT FLEET'S FENCE (owner 2026-11-20: Neon runs on the Mac without a fence). Its
 // line is server/agy-mac.ts: the person's own agy with the person's own state and keychain login, Fleet's start through
 // --add-dir rule folders, the folder trusted for this session only. Same id "agy", so models, start, Fassung and board read
-// it as agy; what differs is policy: only the person's own door starts it (server/kind-weite.ts#fremdUngezaeuntHier), no
+// it as agy; what differs is policy: only the person's own door or a Claude seat starts it (server/kind-weite.ts#kindNieWeiter), no
 // lane and no unattended work prompt drive it (automatable false), as for pi-unfenced. Mail still arrives: the Postfach
 // gate waives the harness question (POSTFACH_GATE).
 const AGY_START_ROOT = `${AGY_AGENT_DIR}/start`;
@@ -2289,7 +2289,7 @@ const AGY_MAC_HARNESS: Harness = {
   note: "Google's agy (Antigravity CLI) on the Mac WITHOUT Fleet's fence: the person's own agy, own state and keychain login, "
     + "models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); agy's own auto mode decides its "
     + "permissions; Fleet's start reaches it as GEMINI.md rule folders (--add-dir, cut under agy's 24 KB rule cap); only the person's "
-    + "own door opens it, no lanes, no unattended work prompts (mail arrives); its chat and context numerator come off the seat's own "
+    + "own door or a Claude seat opens it, no lanes, no unattended work prompts (mail arrives); its chat and context numerator come off the seat's own "
     + "transcript in the person's ~/.gemini (read-only), its window is the register's (agy's own /context)",
 };
 /** agy on this machine: on the Mac the person's own, unfenced; everywhere else behind the bwrap fence */
@@ -9832,6 +9832,8 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
     return json({ error: "a seat from a position never starts in bypass at the self door — only the owner can choose bypassPermissions for an imported seat, at his own door; open it without permissionMode or with auto" }, 409);
   // ohne Modus im Body gilt der der Position, an der Selbst-Tür nie weiter als der der Öffnerin (server/sitz-reise.ts#modusAnDerTuer)
   const fremdeHerkunft = ag.tuer.fremd === true || await ausFremdemAgenten(body.ausAgent);
+  const agyEnger = opener === "self" ? agyMacOhneEngereWahl(ho.harness, { wahl: pm.wahl, position: sd.modus ?? rolleModus, fremd: fremdeHerkunft || ag.tuer.fragtErst === true, sitz: !!sd.sitz }) : null;
+  if (agyEnger) return json({ error: agyEnger }, 409);
   const kindImFleetBaum = opener === "self" && (await fleetBaumVon(resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")))) !== null;
   guard();
   const oeffnerinModus = opener === "self" && by ? oeffnerinOf(by).modus : undefined;
@@ -11344,6 +11346,8 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   // ohne Modus im Body gilt der der Position, an der Selbst-Tür nie weiter als der der Öffnerin (server/sitz-reise.ts#modusAnDerTuer)
   const oeffnerinModus = opener === "self" && by ? oeffnerinOf(by).modus : undefined;
   const fremdeHerkunft = ag.tuer.fremd === true || await ausFremdemAgenten(body.ausAgent);
+  const agyEnger = opener === "self" ? agyMacOhneEngereWahl(ho.harness, { wahl: pm.wahl, position: sd.modus, fremd: fremdeHerkunft || ag.tuer.fragtErst === true, sitz: !!sd.sitz }) : null;
+  if (agyEnger) return json({ error: agyEnger }, 409);
   const wg = weglassenDerTuer(body.weglassen);
   if (!wg.ok) return json({ error: wg.error }, 400);
   const um = umgebungDerTuer(body.autoModeEnvironment);

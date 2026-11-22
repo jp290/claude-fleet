@@ -28,8 +28,8 @@ const ENGSTE: CodexPermissions = { sandbox: "read-only", approval: "on-request" 
 
 // the seats that run another provider's model with the person's full local access (model-register.ts): the unfenced pi seats,
 // and Google's agy, which on the Mac is the person's own agy without a fence (server.ts#AGY_MAC_HARNESS); on the Mac no
-// seat and no unattended path starts one (server.ts asks it at the tick's row and variant gates, the start plan, the
-// MAIN's release and dispatchTask), only the person's own door
+// unattended path starts one (server.ts asks it at the tick's row and variant gates, the start plan, the MAIN's release
+// and dispatchTask), and no seat does, except a Claude seat bringing in agy (kindNieWeiter); otherwise only the person's own door
 const UNGEZAEUNT_FREMD: readonly string[] = ["pi", "pi-unfenced", "pi-zai-unfenced", "agy"];
 export const fremdUngezaeuntHier = (harness: unknown, platform: string = process.platform): boolean =>
   platform === "darwin" && typeof harness === "string" && UNGEZAEUNT_FREMD.includes(harness.trim().toLowerCase());
@@ -91,14 +91,40 @@ const GEZAEUNTE_PI: readonly string[] = ["pi-zai", "pi-deepseek", "agy"];
 export const nurImZaun = (harnesses: readonly string[] | undefined, harness: string | null, platform: string = process.platform): boolean =>
   fremdUngezaeuntHier(harness, platform) && Array.isArray(harnesses) && harnesses.length > 0 && harnesses.every((h) => GEZAEUNTE_PI.includes(h));
 
+// the Claude modes at least as wide as agy's own auto mode, the one mode agy runs in on the Mac (server/agy-mac.ts#agyMacZeile)
+const AGY_MAC_MODUS_WEIT: readonly string[] = ["auto", "bypassPermissions"];
+// AN AGY SEAT ON THE MAC CANNOT ASK FIRST: at a seat's own door, a start that would narrow the child's mode gets no agy there instead
+// of an agy in auto: a mode below auto in the body, the position or the role, a seat from a position, an agent not from the owner
+// (a stranger's file asks first, server/agenten.ts#agentDerTuer). The person's own door is not asked.
+export function agyMacOhneEngereWahl(harness: unknown, w: { wahl: string | null; position: string | null; fremd: boolean; sitz: boolean },
+  platform: string = process.platform): string | null {
+  if (harness !== "agy" || !fremdUngezaeuntHier(harness, platform)) return null;
+  const enger = [w.wahl, w.position].find((m) => m !== null && !AGY_MAC_MODUS_WEIT.includes(m));
+  if (enger) return `permissionMode ${enger}: agy on this Mac runs only in its own auto mode — open a Claude seat in ${enger} instead`;
+  if (w.fremd || w.sitz) return `a seat from a position or an agent not from the owner brings its own mode, and agy on this Mac runs only in its own auto mode — the person opens it at their own door`;
+  return null;
+}
+
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,
   // server.ts#PI_ZAI_FENCE_FAILED / #PI_DEEPSEEK_FENCE_FAILED). Weder pi-zai-unfenced, pi oder pi-unfenced noch ein anderer
   // Harness, und nur auf der Branch-Tür: die Aufgaben-Türen fragen spawnNieWeiter allein.
-  // agy is fenced only where bwrap fences it: on the Mac it is the person's own agy, which no seat opens
-  if (fremdUngezaeuntHier(body.harness, platform))
-    return { ok: false, error: `harness ${String(body.harness)} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it` };
+  // agy is fenced only where bwrap fences it: on the Mac it is the person's own agy. A Claude seat there brings one in (owner
+  // 2026-11-22, through Mein Agent: a Claude seat on the Mac may bring in an agy seat, for a pair such as Opus
+  // and Neon), in agy's own auto mode (server/agy-mac.ts#agyMacZeile has no way to drop agy's questions) and with no right
+  // the opener lacks (the fence exception below compares them). No other opener and no task door (spawnNieWeiter) starts it.
+  const claudeHoltAgy = o.harness === "claude" && body.harness === "agy";
+  if (fremdUngezaeuntHier(body.harness, platform) && !claudeHoltAgy)
+    return { ok: false, error: `harness ${String(body.harness)} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it${body.harness === "agy" ? ", or a Claude seat" : ""}` };
+  // agy here has one mode, its own auto (edits and safe commands without asking): an opener in a narrower mode, or one whose
+  // rules forbid changing files (agy reads none of Claude Code's four switches, session-rechte.ts#rechteFuerHarness), would
+  // hand on what it lacks
+  if (claudeHoltAgy && fremdUngezaeuntHier(body.harness, platform)) {
+    if (!AGY_MAC_MODUS_WEIT.includes(String(o.modus)))
+      return nein(`harness agy starts in its own auto mode here, wider than yours (${o.modus ?? "none known"})`);
+    if (o.rechte && !befehlAn(o.rechte, "dateien")) return nein("harness agy changes files in its own auto mode, and you may not change files");
+  }
   const gezaeunt = o.harness === "claude" && typeof body.harness === "string" && GEZAEUNTE_PI.includes(body.harness) ? body.harness : null;
   const gefaltet = spawnNieWeiter(o, gezaeunt ? { ...body, harness: o.harness } : body, platform);
   const sp: Antwort = gefaltet.ok && gezaeunt ? { ok: true, body: { ...gefaltet.body, harness: gezaeunt } } : gefaltet;

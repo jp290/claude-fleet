@@ -1,7 +1,7 @@
 // Befund F4 der Sicherheitsprüfung: eine Session öffnet über ihre Self-Tür keinen Sitz, der weiter ist als sie selbst
 // (server/kind-weite.ts, docs/self-api.md §branches). Die Gegenprobe am laufenden Server steht in ohne-owner-token.test.ts.
 import { describe, expect, test } from "bun:test";
-import { kindNieWeiter, nurImZaun, spawnNieWeiter, type Oeffnerin } from "./kind-weite";
+import { agyMacOhneEngereWahl, kindNieWeiter, nurImZaun, spawnNieWeiter, type Oeffnerin } from "./kind-weite";
 
 const AUTO: Oeffnerin = { harness: "claude", modus: "auto", permissions: null, rechte: null };
 const ORCH: Oeffnerin = { ...AUTO, modus: "bypassPermissions" };
@@ -142,16 +142,69 @@ describe("eine Öffnerin ohne Schranke öffnet, was sie heute öffnet", () => {
 // Owner 2026-11-20: Neon läuft am Mac ohne Zaun. Dort ist agy der eigene agy der Person (server.ts#AGY_MAC_HARNESS), den nur
 // ihre eigene Tür öffnet, wie einen ungezäunten pi; auf Linux bleibt agy gezäunt und die Ausnahme für Claude-Öffnerinnen steht.
 describe("agy am Mac ist der eigene agy der Person", () => {
-  test("keine Öffnerin öffnet ihn am Mac: nicht die Orchestratorin, nicht eine Claude-Öffnerin über die Zaun-Ausnahme, nicht ein agy-Sitz", () => {
-    for (const o of [ORCH, AUTO, CODEX("danger-full-access", "never")]) {
-      const r = kindNieWeiter(o, { branch: "b", harness: "agy" }, "darwin");
-      expect(r.ok ? "geöffnet" : r.error).toContain("harness agy runs another provider's model without Fleet's fence");
-      expect(spawnNieWeiter(o, { branch: "b", harness: "agy" }, "darwin").ok).toBe(false);
+  // Owner 2026-11-22 (über Mein Agent): ein Claude-Sitz am Mac holt sich einen agy-Sitz dazu, mit keinem Recht, das er selbst nicht hat
+  test("ein Claude-Sitz öffnet ihn, in auto wie in bypass, und der Body behält agy", () => {
+    for (const o of [AUTO, ORCH]) {
+      const r = kindNieWeiter(o, { branch: "b", goal: "g", harness: "agy" }, "darwin");
+      expect(r.ok && r.body.harness).toBe("agy");
     }
+  });
+  test("ein Claude-Sitz in einem engeren Modus als agys auto öffnet ihn nicht: agy hat am Mac nur seinen eigenen", () => {
+    for (const modus of ["manual", "default", "plan", "acceptEdits", "dontAsk", null]) {
+      const r = kindNieWeiter({ ...AUTO, modus }, { branch: "b", harness: "agy" }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("starts in its own auto mode here, wider than yours");
+      // auf Linux im Zaun wie bisher
+      expect(kindNieWeiter({ ...AUTO, modus }, { branch: "b", harness: "agy" }, "linux").ok).toBe(true);
+    }
+  });
+  test("an der Selbst-Tür kein agy, wo eine engere Wahl gälte: ein Modus unter auto, ein Sitz aus einer Position, ein fremder Agent", () => {
+    const frei = { wahl: null, position: null, fremd: false, sitz: false };
+    expect(agyMacOhneEngereWahl("agy", frei, "darwin")).toBeNull();
+    for (const w of [{ wahl: "auto" }, { wahl: "bypassPermissions" }, { position: "auto" }])
+      expect(agyMacOhneEngereWahl("agy", { ...frei, ...w }, "darwin")).toBeNull();
+    for (const m of ["manual", "default", "plan", "acceptEdits", "dontAsk"]) {
+      expect(agyMacOhneEngereWahl("agy", { ...frei, wahl: m }, "darwin")).toContain(`permissionMode ${m}`);
+      expect(agyMacOhneEngereWahl("agy", { ...frei, position: m }, "darwin")).toContain(`permissionMode ${m}`);
+    }
+    for (const w of [{ fremd: true }, { sitz: true }])
+      expect(agyMacOhneEngereWahl("agy", { ...frei, ...w }, "darwin")).toContain("brings its own mode");
+    // nur agy am Mac: auf Linux und für jeden anderen Harness fragt diese Regel nichts
+    expect(agyMacOhneEngereWahl("agy", { ...frei, wahl: "plan", fremd: true }, "linux")).toBeNull();
+    for (const h of ["claude", "pi-zai", "codex", null])
+      expect(agyMacOhneEngereWahl(h, { ...frei, wahl: "plan", fremd: true, sitz: true }, "darwin")).toBeNull();
+  });
+  test("seine Rechte bleiben gedeckelt: ein agy-Kind bekommt kein Recht, das die Claude-Öffnerin nicht hat", () => {
+    // agy ändert in seinem Auto-Modus Dateien ohne Rückfrage: eine Öffnerin, die das nicht darf, öffnet keinen
+    for (const rechte of [{ stufe: "lesen" as const, an: [], aus: [] }, { stufe: "landen" as const, an: [], aus: ["dateien"] }]) {
+      const r = kindNieWeiter({ ...AUTO, rechte }, { branch: "b", harness: "agy" }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("you may not change files");
+      expect(kindNieWeiter({ ...AUTO, rechte }, { branch: "b", harness: "agy" }, "linux").ok).toBe(true);
+    }
+    const bauen: Oeffnerin = { ...AUTO, rechte: { stufe: "bauen", an: [], aus: [] } };
+    const weiter = kindNieWeiter(bauen, { branch: "b", harness: "agy", rechte: { stufe: "landen", an: [], aus: [] } }, "darwin");
+    expect(weiter.ok ? "geöffnet" : weiter.error).toContain("more than yours");
+    // ohne Angabe erbt es die Zusagen der Öffnerin
+    expect(kindNieWeiter(bauen, { branch: "b", harness: "agy" }, "darwin"))
+      .toEqual({ ok: true, body: { branch: "b", harness: "agy", rechte: bauen.rechte } });
+    // ein Server-Recht, das die Öffnerin nicht hat, gibt auch die Orchestratorin keinem agy-Kind
+    const r = kindNieWeiter(ORCH, { branch: "b", harness: "agy", rechte: { stufe: "bauen", an: [], aus: [], recht: ["fleet.deploy"] } }, "darwin");
+    expect(r.ok ? "geöffnet" : r.error).toContain("fleet.deploy");
+  });
+  test("keine andere Öffnerin öffnet ihn am Mac: nicht Codex ohne Sandbox, nicht ein agy-Sitz, und keine Aufgaben-Tür", () => {
+    const r = kindNieWeiter(CODEX("danger-full-access", "never"), { branch: "b", harness: "agy" }, "darwin");
+    expect(r.ok ? "geöffnet" : r.error).toContain("harness agy runs another provider's model without Fleet's fence");
+    for (const o of [ORCH, AUTO, CODEX("danger-full-access", "never")])
+      expect(spawnNieWeiter(o, { branch: "b", harness: "agy" }, "darwin").ok).toBe(false);
     const agy: Oeffnerin = { harness: "agy", modus: null, permissions: null, rechte: null };
-    for (const body of [{}, { harness: "agy" }]) {
+    for (const body of [{}, { harness: "agy" }, { harness: "claude" }]) {
       expect(spawnNieWeiter(agy, body, "darwin").ok).toBe(false);
       expect(kindNieWeiter(agy, body, "darwin").ok).toBe(false);
+    }
+  });
+  test("die übrigen ungezäunten Sitze am Mac bleiben der Person: kein Claude-Sitz öffnet pi, pi-unfenced oder pi-zai-unfenced", () => {
+    for (const o of [AUTO, ORCH]) for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced", " AGY "]) {
+      const r = kindNieWeiter(o, { branch: "b", harness }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("runs another provider's model without Fleet's fence");
     }
   });
   test("auf Linux öffnet eine Claude-Öffnerin den gezäunten agy wie bisher", () => {

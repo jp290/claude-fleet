@@ -4,7 +4,7 @@
 // Claude Code's presence file is written by the test under the kit's HOME, as 2.1.325 writes it. The tick's clock is set (`warte`).
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { postfachFleetNoteKey } from "./postfach-zustellen";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
 import { LEERLAUF } from "./warte-hinweis.fixtures";
@@ -15,6 +15,18 @@ const FRAMES = join(TMP, "frames");
 mkdirSync(FRAMES);
 const SESSIONS = join(KIT_HOME, ".claude", "sessions");
 mkdirSync(SESSIONS, { recursive: true });
+// pi-zai-unfenced is the reachable pi harness here (the fenced adapters' bwrap stand-in executes nothing, so no pane of
+// theirs ever paints): its pane runs the pi this PATH finds first — this painter, frames from a file named by its slot,
+// with the readiness gauge under the composer rules as pi paints it. The seat's Z.ai key file stays a placeholder, read
+// only by the spawn line's guard, never printed.
+const PI_SCHLUESSEL = join(KIT_HOME, ".config", "claude-fleet", "secrets", "zai-coding-plan.key");
+mkdirSync(dirname(PI_SCHLUESSEL), { recursive: true });
+writeFileSync(PI_SCHLUESSEL, "platzhalter\n");
+writeFileSync(join(BIN, "pi"), `#!/bin/sh
+f="${FRAMES}/pi-$FLEET_SELF_SLOT"; last=x
+while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
+`, { mode: 0o755 });
+const PI_ENTFALTET = "pi-zai-unfenced";
 writeFileSync(join(BIN, "claude"), `#!/bin/sh
 f="${FRAMES}/$(basename "$PWD")"; last=x
 ( while IFS= read -r _; do [ -e "$f.enter" ] && printf '❯ \\n' > "$f"; done ) < /dev/tty &
@@ -30,7 +42,7 @@ exec ${TMUX} "$@"
 `, { mode: 0o755 });
 
 const W = 180_000;
-type Msg = { idempotencyKey: string; to: { kind: string; slot?: number; openedAt?: number }; payload: { text: string } };
+type Msg = { idempotencyKey: string; to: { kind: string; slot?: number; openedAt?: number; role?: string }; payload: { text: string } };
 type Row = { id: number; steht?: { art: string; seit: number } };
 const tokenOf = (f: Fixture, slot: number): string => {
   const t = (persisted(f).slots as Record<string, { selfToken?: string }> | undefined)?.[String(slot)]?.selfToken;
@@ -60,15 +72,32 @@ const audits = (f: Fixture, event: string): string[] => {
   return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l.includes(`"${event}"`)) : [];
 };
 // a seat opened by a lead seat: the lead is the one told
-async function paar(f: Fixture): Promise<{ L: { slot: number }; S: { slot: number; frame: string } }> {
+async function paar(f: Fixture): Promise<{ L: { slot: number }; S: { slot: number; frame: string; cwd: string } }> {
   const [, lead] = await life(f, [post("/api/branches", { repo: f.repo, name: "Leitung" }),
     post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" })]);
   const L = opened(lead);
   const [, seat] = await life(f, [post("/api/branches", { repo: f.repo, name: "Sitz" }),
     { ...post("/api/branches/open", { repo: f.repo, branch: "branch/sitz" }), self: tokenOf(f, L.slot) }]);
-  return { L, S: opened(seat) };
+  const o = opened(seat);
+  return { L, S: { ...o, cwd: String((seat as { body: { cwd?: unknown } }).body.cwd ?? "") } };
 }
 const SAFEGUARD = ` Session paused\n Claude's safeguards flagged this request.\n\n ❯ 1. Switch to Opus 4.8\n   2. Edit prompt and retry with Opus 5.5\n\n Esc to cancel\n`;
+// CLAUDE CODE AT A PROVIDER ERROR IT CANNOT GET PAST. The text is the measured dead round of slot 3
+// (e2e/steward-core.ts, isApiErrorMessage, model "<synthetic>", zero usage); the screen renders that
+// text as the turn's last line above the prompt, the ⏺ shape a quoted assistant line renders (measured
+// 5.11. on 2.1.318). The transcript line is planted where Claude Code writes it (projDir(cwd)).
+const FEHLER_TEXT = "API Error: 529 Overloaded. This is a server-side issue, usually temporary";
+const FUSS = "  ctx [##--------] 5%";
+const FEHLER_FRAME = `⏺ ${FEHLER_TEXT}\n❯ \n\n${FUSS}\n`;
+const ANTWORT_FRAME = `⏺ The retry went through and this reply finished.\n❯ \n\n${FUSS}\n`;
+const fehlerZeile = (ts: string): string => JSON.stringify({ type: "assistant", timestamp: ts, error: "server_error",
+  isApiErrorMessage: true, message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: FEHLER_TEXT }],
+    usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } } });
+const echteZeile = (ts: string, text: string): string => JSON.stringify({ type: "assistant", timestamp: ts,
+  message: { model: "claude-opus-5-5[1m]", role: "assistant", content: [{ type: "text", text }],
+    usage: { input_tokens: 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 4 } } });
+const transkript = (f: Fixture, cwd: string, sessionId: string): string =>
+  join(TMP, "claude-projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
 // what Fleet's book holds for a send a server death cut off (server/getippt.ts): the occupant, when, the hash of what was typed
 const buch = (f: Fixture, slot: number, typed: string, at = Date.now()): void => {
   const openedAt = (persisted(f).slots as Record<string, { openedAt: number }>)[String(slot)]!.openedAt;
@@ -178,4 +207,84 @@ describe("a seat that stands says so", () => {
       expect(audits(f, "warte_unlesbar").length).toBeGreaterThanOrEqual(1);
     } finally { rmSync(HANG, { force: true }); }
   }, LIFE_DEADLINE_MS * 3);
+
+  test("an API error the agent cannot get past: on the board after 30 s, its opener told with the error, gone when the agent goes on", async () => {
+    const f = fixture();
+    const { L, S } = await paar(f);
+    praesenz(f, S.slot, "idle");
+    const datei = transkript(f, S.cwd, sessionOf(f, S.slot));
+    mkdirSync(dirname(datei), { recursive: true });
+    const errTs = new Date(Date.now() - 10 * 60_000).toISOString();
+    const r = await life(f, [
+      zeige(S.frame, FEHLER_FRAME),
+      { datei, text: `${fehlerZeile(errTs)}\n`, ms: 300 },
+      { ausgabe: S.slot, vorMs: 120_000 },
+      { warte: -W }, get("/api/sessions"),                      // 3, 4: the board names the stand
+      { warte: 0 }, { warte: 1000 }, get("/api/sessions"),      // 5, 6, 7: the opener is told once
+      // the agent gets past it: a real reply is the transcript's last round, the pane moved on, the stand is gone
+      { datei, text: `${fehlerZeile(errTs)}\n${echteZeile(new Date(Date.now() - 30_000).toISOString(), "The retry went through and this reply finished.")}\n`, ms: 300 },
+      zeige(S.frame, ANTWORT_FRAME),
+      { ausgabe: S.slot, vorMs: 120_000 },
+      { warte: W + 5000 }, get("/api/sessions"),                // 11, 12
+    ]);
+    expect(steht(r[4], S.slot)).toBe("anbieter");
+    expect([geschrieben(r[3]), geschrieben(r[5]), geschrieben(r[6])]).toEqual([0, 1, 0]);
+    expect(steht(r[7], S.slot)).toBe("anbieter");
+    const m = hinweise(f);
+    expect(m.map((x) => x.to.slot)).toEqual([L.slot]);
+    expect(m[0]!.payload.text).toContain(`Slot ${S.slot} (Sitz) has been standing since `);
+    expect(m[0]!.payload.text).toContain(`which it does not retry by itself: "${FEHLER_TEXT}"`);
+    expect(m[0]!.payload.text).toContain("send it on again or switch the model");
+    // the stand is over: no second notice, nothing on the board — a seat resting without an error rests
+    expect([geschrieben(r[11]), steht(r[12], S.slot)]).toEqual([0, null]);
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("a pane that still works on it (busy presence, the agent's own retry) is no stand", async () => {
+    const f = fixture();
+    const { S } = await paar(f);
+    praesenz(f, S.slot, "busy");
+    const datei = transkript(f, S.cwd, sessionOf(f, S.slot));
+    mkdirSync(dirname(datei), { recursive: true });
+    const errTs = new Date(Date.now() - 10 * 60_000).toISOString();
+    const r = await life(f, [
+      zeige(S.frame, FEHLER_FRAME),
+      { datei, text: `${fehlerZeile(errTs)}\n`, ms: 300 },
+      { ausgabe: S.slot, vorMs: 120_000 },
+      { warte: -W }, get("/api/sessions"),
+      { warte: 0 }, get("/api/sessions"),
+    ]);
+    expect([steht(r[4], S.slot), geschrieben(r[5]), steht(r[6], S.slot)]).toEqual([null, 0, null]);
+    expect(hinweise(f)).toEqual([]);
+  }, LIFE_DEADLINE_MS * 3);
+
+  // other providers' models run only on the Workhorse: the Mac refuses pi-zai-unfenced at the door (harnessOffReason), so this runs on Linux
+  test.skipIf(process.platform === "darwin")("a pi seat on its provider's limit: the pane is the sensor, the board names it with the reset, the opener's path tells", async () => {
+    const f = fixture();
+    const [piOpen] = await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Pi-Sitz", harness: PI_ENTFALTET }), "save"],
+      { FLEET_HARNESSES_ON: PI_ENTFALTET });
+    expect(piOpen?.status).toBe(200);
+    const P = { slot: 12, frame: join(FRAMES, "pi-12") }; // the slot the open above named in its URL
+    const limit = `429 {"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-09-22 18:19:39"}`;
+    const regel = "─".repeat(40);
+    const rahmen = `der Sitz arbeitete\n${limit}\n${regel}\n\n${regel}\n0.0%/1.0M (auto)  glm-5.3 • high\n`;
+    const r = await life(f, [
+      zeige(P.frame, rahmen),
+      { ausgabe: P.slot, vorMs: 120_000 },
+      { warte: -W }, get("/api/sessions"),                      // 2, 3
+      { warte: 0 }, { warte: 1000 }, get("/api/sessions"),      // 4, 5, 6
+      // pi goes on after a resume: newer content under the error, no stand, no second notice
+      zeige(P.frame, `der Sitz arbeitete\n${limit}\nDie Antwort nach dem Resume steht.\n${regel}\n\n${regel}\n0.0%/1.0M (auto)  glm-5.3 • high\n`),
+      { ausgabe: P.slot, vorMs: 120_000 },
+      { warte: W + 5000 }, get("/api/sessions"),                // 8, 9, 10
+    ], { FLEET_HARNESSES_ON: PI_ENTFALTET });
+    expect(steht(r[3], P.slot)).toBe("anbieter");
+    expect([geschrieben(r[2]), geschrieben(r[4]), geschrieben(r[5])]).toEqual([0, 1, 0]);
+    expect(steht(r[6], P.slot)).toBe("anbieter");
+    const m = hinweise(f);
+    expect(m.map((x) => x.to)).toEqual([{ kind: "role", role: "orchestrator" }]); // opened by the owner's door, no opener: the role address
+    expect(m[0]!.payload.text).toContain(`Slot ${P.slot} (Pi-Sitz) has been standing since `);
+    expect(m[0]!.payload.text).toContain("Usage limit reached for 5 hour");
+    expect(m[0]!.payload.text).toContain("the limit resets at");
+    expect([geschrieben(r[9]), steht(r[10], P.slot)]).toEqual([0, null]);
+  }, LIFE_DEADLINE_MS * 4);
 });

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fleetEventFrom, type FleetEvent } from "../server/types";
 import { HARNESS_BLOCK_DETAIL_MAX } from "../lane-signals";
+import { ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE } from "../src/stehen";
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 interface ErrorLine { at: number; text: string; kind: string; resetAt: number | null }
@@ -59,6 +60,8 @@ export async function run(check: Check): Promise<void> {
     const deps = {
       Date: class extends Date { static override now() { return now; } }, Buffer,
       openSync, readSync, closeSync, CTX_TAIL_BYTES: 65536, API_STALL_TEXT_MAX: 300,
+      // the measured Z.ai line shapes moved to src/stehen.ts; the cut region reads them by name
+      ZAI_LIMIT_LINE_RE, ZAI_ERROR_LINE_RE,
       slots, CLAUDE_HARNESS: claude, CODEX_HARNESS: codex, PI_ZAI_HARNESS: pi, harnessOf,
       API_STALL_RESUME_ON: on, RATE_LIMIT_RESUME_ON: rateOn, RATE_LIMIT_TICK_MS: 10_000, HARNESS_BLOCK_DETAIL_MAX,
       createHash, randomBytes, fleetEvents: [] as FleetEvent[], LAND_READY_WATCH_PREFIX: "land-ready:",

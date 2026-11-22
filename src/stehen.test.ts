@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben } from "../server/getippt";
-import { SAFEGUARD_RE, STEH_SATZ, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz } from "./stehen";
+import { SAFEGUARD_RE, STEH_SATZ, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
 
 // the shape 2.1.325 writes (one live file, read 16.11.), cwd and name shortened
 const DATEI = JSON.stringify({ pid: 4242, sessionId: "00000000-aaaa", cwd: "/x", startedAt: 1, kind: "interactive", tmux: "s4:@474.%474",
@@ -46,6 +46,44 @@ describe("stehArtAus", () => {
   });
 });
 
+// A PI PANE AT REST (e2e-isolated.sh fake-pi painted as pi 1.0.2 paints, ACP-25): the composer between two rules, the
+// readiness gauge under them; the frames' error lines are pi's own render of a given-up turn (pi 1.0.2 dist,
+// chunk-ZSBPJAJ2.js) and the measured Z.ai limit of the night of 22.9. (slot 3, server/load.test.ts).
+const REGEL = "─".repeat(40);
+const gauge = "0.0%/1.0M (auto)  glm-5.3 • high";
+const piRahmen = (...oben: string[]): string => `${oben.join("\n")}\n${REGEL}\n\n${REGEL}\n${gauge}\n`;
+const LIMIT = (uhr: string): string =>
+  `429 {"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-09-22 ${uhr}"}`;
+
+describe("anbieterFehlerAus", () => {
+  test("the measured Z.ai limit line is the stand, and its reset reads as UTC+8, Z.ai's own server clock", () => {
+    const f = anbieterFehlerAus(piRahmen("der Sitz arbeitete", LIMIT("18:19:39")));
+    expect(f?.text).toBe(LIMIT("18:19:39"));
+    expect(f?.resetAt).toBe(Date.parse("2026-09-22T10:19:39Z"));
+  });
+  test("pi's given-up forms from its own code: the retry-failed prefix and the message component's Error line", () => {
+    const retry = anbieterFehlerAus(piRahmen(`Error: Retry failed after 4 attempts: ${LIMIT("18:19:39")}`));
+    expect(retry?.resetAt).toBe(Date.parse("2026-09-22T10:19:39Z"));
+    expect(anbieterFehlerAus(piRahmen("Error: 500 Internal Server Error"))?.resetAt).toBeNull();
+    expect(anbieterFehlerAus(piRahmen("Error: Authentication Fails: Insufficient Balance."))).not.toBeNull();
+    expect(anbieterFehlerAus(piRahmen("Error: 401 API key expired"))?.text).toBe("Error: 401 API key expired");
+  });
+  test("pi retrying by itself (its RetryStatusIndicator below the error) is not standing, and neither is a pane that went on", () => {
+    expect(anbieterFehlerAus(piRahmen(LIMIT("18:19:39"), "Retrying (1/4) in 4s... (esc to cancel)"))).toBeNull();
+    expect(anbieterFehlerAus(piRahmen("Error: 500 Internal Server Error", "", "The retry went through and this reply finished."))).toBeNull();
+  });
+  test("a quoted error (a ``` fence, tool output, a dialog box) is not a stand, and neither is a frame this read cannot place", () => {
+    expect(anbieterFehlerAus(piRahmen("```", LIMIT("18:19:39"), "```"))).toBeNull();
+    // a dialog open ABOVE the composer: the error is no longer the turn's visible end
+    expect(anbieterFehlerAus(piRahmen("Error: 500 Internal Server Error", REGEL, " Pick a model", REGEL))).toBeNull();
+    expect(anbieterFehlerAus("nur eine Regel\n" + REGEL + "\n" + gauge + "\n")).toBeNull();
+  });
+  test("a resting pi seat without an error is no stand", () => {
+    expect(anbieterFehlerAus(piRahmen("Die Antwort des Sitzes."))).toBeNull();
+    expect(anbieterFehlerAus(piRahmen())).toBeNull();
+  });
+});
+
 describe("stehSchritt", () => {
   test("told once per stand once it held the notice time; another kind is a new stand", () => {
     let s = stehSchritt(undefined, 7, "dialog", 0, 180_000, true);
@@ -62,6 +100,22 @@ describe("stehSchritt", () => {
     expect(s.melden).toBe(false);
     expect(stehSchritt(s.episode, 7, "composer", 5_000, 0, true)).toEqual({ episode: { openedAt: 7, art: "composer", seit: 0, gemeldet: true }, melden: true });
   });
+  test("a provider stand carries its error's words; the same words are one stand, new words are a new one", () => {
+    const detail = { fehler: LIMIT("18:19:39"), resetAt: Date.parse("2026-09-22T10:19:39Z") };
+    const s = stehSchritt(undefined, 7, "anbieter", 0, 180_000, true, detail);
+    expect([s.melden, s.episode]).toEqual([false, { openedAt: 7, art: "anbieter", seit: 0, gemeldet: false, fehler: detail.fehler, resetAt: detail.resetAt }]);
+    expect(stehSchritt(s.episode, 7, "anbieter", 4 * 60_000, 180_000, true, detail)?.melden).toBe(true);
+    // the same stand seen again: the episode holds
+    const gesehen = s.episode!;
+    expect(stehSchritt({ ...gesehen, gemeldet: true }, 7, "anbieter", 5 * 60_000, 180_000, true, detail).melden).toBe(false);
+    // a new error round on the same seat: a new stand, told once it has held the time again
+    const runde = { ...detail, fehler: "Error: 500 Internal Server Error", resetAt: null };
+    const neu = stehSchritt({ ...gesehen, gemeldet: true }, 7, "anbieter", 6 * 60_000, 180_000, true, runde);
+    expect([neu.melden, neu.episode?.seit, neu.episode?.fehler, neu.episode?.resetAt]).toEqual([false, 6 * 60_000, "Error: 500 Internal Server Error", null]);
+    expect(stehSchritt(neu.episode, 7, "anbieter", 9 * 60_000, 180_000, true, runde).melden).toBe(true);
+    // no other kind ever carries the words
+    expect(stehSchritt(undefined, 7, "zaun", 0, 0, true, detail).episode?.fehler).toBeUndefined();
+  });
 });
 
 describe("the sentences", () => {
@@ -76,6 +130,25 @@ describe("the sentences", () => {
     expect(stehHinweisText({ slot: 3, label: null, art: "composer", seit: 0, now: 0 })).toContain("Pressing Enter in that pane sends it.");
     expect(stehHinweisText({ slot: 3, label: null, art: "dialog", seit: 0, now: 0, anOwner: "No Orchestratorin is live, so this reaches you" }))
       .toContain("No Orchestratorin is live, so this reaches you: Someone has to choose in that pane.");
+  });
+  test("the provider stand's sentence and notice name the error and, when the pane names it, the reset", () => {
+    const resetAt = Date.parse("2026-09-22T10:19:39Z");
+    const fehler = LIMIT("18:19:39");
+    expect(stehSatz({ art: "safeguard" })).toBe(STEH_SATZ.safeguard);
+    const satz = stehSatz({ art: "anbieter", fehler, resetAt });
+    expect(satz.owner).toBe(true);
+    // the card carries a bounded error; the notice below carries the whole line
+    expect(satz.text).toContain("Usage limit reached for 5 hour");
+    expect(satz.text).toContain("resets at 10:19");
+    const lang = `Error: Retry failed after 4 attempts: ${"x".repeat(120)}`;
+    const gekuerzt = stehSatz({ art: "anbieter", fehler: lang }).text;
+    expect(gekuerzt).toContain("…");
+    expect(gekuerzt.length).toBeLessThan(STEH_SATZ.anbieter.text.length + 3 + 74);
+    const hinweis = stehHinweisText({ slot: 3, label: "Prüfer", art: "anbieter", seit: 0, now: 4 * 60_000, fehler, resetAt });
+    expect(hinweis).toContain(`which it does not retry by itself: "${fehler}"`);
+    expect(hinweis).toContain("its pane says the limit resets at 10:19");
+    expect(stehHinweisText({ slot: 3, label: null, art: "anbieter", seit: 0, now: 0 }))
+      .toContain("on its provider's API error, which it does not retry by itself. Fleet types nothing more there.");
   });
 });
 

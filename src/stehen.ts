@@ -27,6 +27,59 @@ export function praesenzAus(text: string): Praesenz | null {
 // beside "Switch to <model>"); not measured on a live pause, which a test must not provoke — unknown wording falls back to "dialog"
 export const SAFEGUARD_RE = /^[ \t]*(?:❯[ \t]*)?\d\.[ \t]+Edit prompt and retry\b/m;
 
+// A PROVIDER ERROR THE AGENT CANNOT GET PAST (maengel 9, direction step 6). pi writes no transcript error mark, so its
+// visible pane is the sensor — the same decision the rate-limit resume made (server.ts#tickRateLimitResume). What a
+// GIVEN-UP turn looks like on a pi pane, from pi 1.0.2's own code (dist/bundle/chunks/chunk-ZSBPJAJ2.js) and the
+// measured night of 22.9. (slot 3, server/load.test.ts):
+//   - the dead message's own line `Error: <provider message>` (AssistantMessageComponent, stopReason "error"),
+//   - `Error: Retry failed after N attempts: <provider message>` (auto_retry_end failure, showError),
+//   - the provider line itself, `429 {"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset
+//     at 2026-09-22 18:19:39"}` — Z.ai writes its own server clock, so the reset parses as UTC+8 (the measurement above;
+//     the pane named 18:19:39 while the host read 12:19 CEST and a successful turn at 11:31:26Z brackets only UTC+8).
+// While pi retries BY ITSELF, its RetryStatusIndicator paints `Retrying (n/m) in Xs...` at the frame's live end — that
+// seat is not standing, and neither is one whose pane went on after the error. The composer sits between two full rules
+// with the readiness gauge under them (measured, e2e-isolated.sh fake-pi painted as pi paints, ACP-25); the turn's
+// visible end is the newest plain line above the opening rule, with nothing but empty lines between — every bordered
+// box above (tool output, a dialog) quotes its content like a ``` fence, so a quoted error is never a stand.
+export interface AnbieterFehler { text: string; resetAt: number | null }
+// the two measured Z.ai forms, moved here from server.ts so this read and the resume's cannot drift
+export const ZAI_LIMIT_LINE_RE = /^(?:(?:Error: Retry failed after \d+ attempts: )?429:?\s+\{"code":"(?:1308|1310)","message":"|)(?:Usage limit reached|Weekly\/Monthly Limit Exhausted)[^\n]*Your limit will reset at (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})/;
+export const ZAI_ERROR_LINE_RE = /^(?:Error: Retry failed after \d+ attempts: )?429:?\s+\{"code":"(?:1308|1310)","message":"/;
+// every other provider failure, in the message component's own `Error: <text>` shape: a status code, or the failure
+// named in words (a usage limit, an overload, an expired or refused login — Z.AI, DeepSeek and the rest name these)
+const PI_FEHLER_RE = /^Error: (?:Retry failed after \d+ attempts: )?(?:\d{3}\b|[^\n"]*(?:rate limit|usage limit|too many requests|overloaded|at capacity|quota|insufficient balance|authentication|unauthori[sz]ed|invalid api key|api key|login expired|credential)[^\n"]*)/i;
+const ANBIETER_TEXT_MAX = 300;
+export function anbieterFehlerAus(schirm: string): AnbieterFehler | null {
+  const lines = schirm.split("\n").map((line) => line.trim());
+  const regeln: number[] = [];
+  for (let i = 0; i < lines.length; i++) if (/^─{3,}$/.test(lines[i])) regeln.push(i);
+  // the composer's pair bounds the live end; an odd count is a frame this read cannot place (a boot, a picker) — no stand
+  if (regeln.length < 2 || regeln.length % 2 !== 0) return null;
+  const rand = regeln[regeln.length - 2];
+  const zitiert = new Set<number>();
+  for (let k = 0; k + 1 < regeln.length; k += 2)
+    for (let i = regeln[k]; i <= regeln[k + 1]; i++) zitiert.add(i);
+  let idx = -1;
+  for (let i = rand - 1; i >= 0; i--) {
+    if (!lines[i] || zitiert.has(i)) continue;
+    idx = i;
+    break;
+  }
+  // the error is the turn's visible end: nothing but empty lines between it and the composer (a Retrying indicator or
+  // any newer box below it means the agent went on or stands on something else)
+  if (idx < 0) return null;
+  for (let i = idx + 1; i < rand; i++) if (lines[i]) return null;
+  const zeile = lines[idx];
+  const limit = ZAI_LIMIT_LINE_RE.exec(zeile);
+  if (limit) {
+    const reset = Date.parse(`${limit[1]}T${limit[2]}+08:00`);
+    return { text: zeile.slice(0, ANBIETER_TEXT_MAX), resetAt: Number.isFinite(reset) ? reset : null };
+  }
+  if (ZAI_ERROR_LINE_RE.test(zeile) || PI_FEHLER_RE.test(zeile))
+    return { text: zeile.slice(0, ANBIETER_TEXT_MAX), resetAt: null };
+  return null;
+}
+
 // WHY A SEAT STANDS, one word each:
 //   frage      Claude Code's permission question, which Fleet could not read off the screen (maengel 102: a narrow pane, a
 //              footer that repaints, a blank line in the dialog) — the question the screen reads has its own path, rueckfrage
@@ -37,7 +90,9 @@ export const SAFEGUARD_RE = /^[ \t]*(?:❯[ \t]*)?\d\.[ \t]+Edit prompt and retr
 //   feld       text Fleet cannot tell as its own stands unsent in its input field of a quiet seat; mail waits behind it
 //   unlesbar   Fleet's look at its screen hangs: nothing above can be seen (maengel 101)
 //   zaun       a fenced pi seat whose read fence could not be built or failed its self-test: its agent never started (maengel 157)
-export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun";
+//   anbieter   the agent gave up on its provider's API error — usage limit, overload, expired login — and sits still (maengel 9:
+//              "API errors never reported"; the night of 22.11., three pi-zai seats stood hours on Z.ai's 429, unseen)
+export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "anbieter";
 // the one line the spawn of a fenced pi seat prints instead of starting pi (server.ts#PI_ZAI_FENCE_FAILED and its siblings)
 export const ZAUN_GESCHEITERT_RE = /^pi-[a-z-]+: pi was NOT started - its read fence\b/m;
 
@@ -52,14 +107,20 @@ export function stehArtAus(p: Praesenz | null, schirm: string | null, frageGeles
   return "dialog";
 }
 
-// ONE EPISODE per stand on one occupant: from the first look until it is gone. Another kind is another episode. The board
+// ONE EPISODE per stand on one occupant: from the first look until it is gone. Another kind is another episode, and a
+// provider stand whose words changed (a new error round on the same seat) is one too. `fehler`/`resetAt` carry the
+// screen's own words for anbieter, so the board's sentence can name the error and the reset the pane named. The board
 // shows it once it has held BOARD_MS; the receiver is told once per episode, once it has held the notice time.
 export const STEH_BOARD_MS = 30_000;
-export interface StehEpisode { openedAt: number; art: StehArt; seit: number; gemeldet: boolean }
+export interface StehEpisode { openedAt: number; art: StehArt; seit: number; gemeldet: boolean; fehler?: string; resetAt?: number | null }
 export function stehSchritt(prev: StehEpisode | undefined, openedAt: number, art: StehArt | null, now: number,
-  meldenMs: number, kannMelden: boolean): { episode: StehEpisode | undefined; melden: boolean } {
+  meldenMs: number, kannMelden: boolean,
+  detail?: { fehler: string; resetAt: number | null }): { episode: StehEpisode | undefined; melden: boolean } {
   if (art === null) return { episode: undefined, melden: false };
-  const ep = prev && prev.openedAt === openedAt && prev.art === art ? prev : { openedAt, art, seit: now, gemeldet: false };
+  const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art
+    && (art !== "anbieter" || (prev.fehler === detail?.fehler && (prev.resetAt ?? null) === (detail?.resetAt ?? null)));
+  const ep = dieselbe ? prev : { openedAt, art, seit: now, gemeldet: false,
+    ...(art === "anbieter" && detail ? { fehler: detail.fehler, resetAt: detail.resetAt } : {}) };
   if (ep.gemeldet || !kannMelden || now - ep.seit < meldenMs) return { episode: ep, melden: false };
   return { episode: { ...ep, gemeldet: true }, melden: true };
 }
@@ -74,7 +135,19 @@ export const STEH_SATZ: Record<StehArt, { text: string; owner: boolean }> = {
   feld: { text: "Unsent text stands in its input field — messages wait until it is sent or cleared", owner: true },
   unlesbar: { text: "Fleet cannot read its screen — it may be standing unseen", owner: false },
   zaun: { text: "Not started — its read fence could not be built, so its agent never ran", owner: false },
+  anbieter: { text: "Stuck on its provider’s API error — it does not go on by itself; retry or switch the model in the terminal", owner: true },
 };
+
+// the sentence the BOARD shows, composed: the one per kind, and for the provider stand the error's own words (bounded,
+// the full text goes into the notice) and the reset its pane named — the sentence that says which error it stands on
+const ANBIETER_SATZ_MAX = 70;
+export function stehSatz(v: { art: StehArt; fehler?: string | null; resetAt?: number | null }): { text: string; owner: boolean } {
+  const satz = STEH_SATZ[v.art];
+  if (v.art !== "anbieter" || !v.fehler) return satz;
+  const zeichen = [...v.fehler];
+  const fehler = zeichen.length > ANBIETER_SATZ_MAX ? zeichen.slice(0, ANBIETER_SATZ_MAX).join("") + "…" : v.fehler;
+  return { text: `${satz.text}: “${fehler}”${v.resetAt ? ` — the pane says it resets at ${uhr(v.resetAt)}` : ""}`, owner: satz.owner };
+}
 
 // what the notice says it stands on, inside "has been standing since … <on>"
 const STEH_WORAUF: Record<StehArt, string> = {
@@ -86,17 +159,25 @@ const STEH_WORAUF: Record<StehArt, string> = {
   feld: "with unsent text in its input field that Fleet cannot tell as its own, so Fleet presses nothing; deliveries to it wait until the field is empty",
   unlesbar: "unseen: Fleet's look at its screen does not return",
   zaun: "without its agent: its read fence could not be built or failed its self-test, so pi was never started; the door that opened it answered 200",
+  anbieter: "on its provider's API error, which it does not retry by itself",
 };
 
 const uhr = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 // `anOwner`: nobody can be told by session (warte-hinweis.ts#WarteGrund), so it reaches the person
-export function stehHinweisText(o: { slot: number; label: string | null; art: StehArt; seit: number; now: number; anOwner?: string }): string {
+export function stehHinweisText(o: { slot: number; label: string | null; art: StehArt; seit: number; now: number; anOwner?: string;
+  fehler?: string | null; resetAt?: number | null }): string {
   const min = Math.floor((o.now - o.seit) / 60_000);
+  const worauf = o.art === "anbieter" && o.fehler
+    ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${uhr(o.resetAt)}` : ""}`
+    : STEH_WORAUF[o.art];
   const kopf = `[fleet · standing notice] Slot ${o.slot}${o.label ? ` (${o.label})` : ""} has been standing since ${uhr(o.seit)} (${min} min) `
-    + `${STEH_WORAUF[o.art]}. Fleet types nothing more there. `;
+    + `${worauf}. Fleet types nothing more there. `;
   const tun = o.art === "composer" ? "Pressing Enter in that pane sends it."
     : o.art === "feld" ? "In that pane, send the text with Enter or clear it."
-    : o.art === "zaun" ? "The seat has to be closed and opened again once its fence can be built; its pane says why." : "Someone has to choose in that pane.";
+    : o.art === "zaun" ? "The seat has to be closed and opened again once its fence can be built; its pane says why."
+    : o.art === "anbieter" ? (o.resetAt ? "Past the named reset, sending it on again in that pane goes through; sooner, switch the model."
+      : "In that pane, send it on again or switch the model.")
+    : "Someone has to choose in that pane.";
   if (o.anOwner) return kopf + `${o.anOwner}: ${tun} This notice comes once per stand.`;
   return kopf + `${tun} If it is not yours to decide, tell the person. This notice comes once per stand.`;
 }

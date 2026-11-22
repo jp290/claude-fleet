@@ -48,7 +48,7 @@ import { safetySystemNote, type SafetyNote } from "./safety-note";
 import { pendingTakeBack } from "./pending-takeback";
 import { deliveryParts, OWNER_HEADER, type DeliveryPart } from "./delivery-format";
 import { RUECKFRAGE_SATZ, sendFailureMessage, sendFailureToastMs, VERTRAUEN_SATZ } from "./pendingsend";
-import { STEH_SATZ, type StehArt } from "./stehen";
+import { STEH_SATZ, stehSatz, type StehArt } from "./stehen";
 import { isSlashLine, slashCommand, slashOutput, slashSentence, type SlashCommand, type SlashOutput } from "./slashcommand";
 import { askRisk, onDialogWillOpen } from "./dialog";
 import { openKonstellation, renderKonstellation } from "./konstellation";
@@ -673,7 +673,7 @@ export interface SlotInfo {
   vertrauen?: boolean;
   // why else it stands (server.ts#stehView, src/stehen.ts): an open dialog, the safeguard pause, Fleet's message unsent in its
   // field, a screen Fleet cannot read; since when. ABSENT = none. Its one sentence is STEH_SATZ
-  steht?: { art: StehArt; seit: number };
+  steht?: { art: StehArt; seit: number; fehler?: string; resetAt?: number | null };
   // the board's last model/effort switch and what Claude Code made of it (server.ts#startModelSwitch). ABSENT = none
   modelSwitch?: ModelSwitch;
   // Codex rollout discovery is lazy and can terminally refuse ambiguity/loss. This is a typed
@@ -6081,7 +6081,7 @@ export function nowSentence(s: SlotInfo | undefined): { text: string; owner: boo
   if (!s?.cwd) return null;
   if (s.rueckfrage) return { text: RUECKFRAGE_SATZ, owner: true };
   if (s.vertrauen) return { text: VERTRAUEN_SATZ, owner: true };
-  if (s.steht) return STEH_SATZ[s.steht.art];
+  if (s.steht) return stehSatz(s.steht);
   if (s.awaiting === "owner") return { text: "Waiting for you", owner: true };
   if (s.stalled || s.agent === "no-agent" || s.agent === "no-pane") return { text: "Stuck — the session does not answer", owner: false };
   if (s.awaiting === "main") return { text: "Waiting for its MAIN", owner: false };
@@ -6662,7 +6662,7 @@ function sessionsSheet(): HTMLElement[] {
     const c = s.ctx ?? null;
     read.appendChild(el("span", "mshctx" + (c ? "" : " unknown"), c ? `${Math.round(c.pct)}%` : "?"));
     if (s.rueckfrage || s.vertrauen) read.appendChild(el("span", "mshasks", "Asks"));
-    else if (s.steht) { const w = el("span", "mshasks", "Stands"); w.title = STEH_SATZ[s.steht.art].text; read.appendChild(w); }
+    else if (s.steht) { const w = el("span", "mshasks", "Stands"); w.title = stehSatz(s.steht).text; read.appendChild(w); }
     const act = el("span", `act ${state}`);
     act.title = STATE_WORD[state];
     read.appendChild(act);
@@ -8141,7 +8141,7 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
       } else if (s.steht) {
         // why else it stands, as one word beside the glyph; the sentence in its title (src/stehen.ts)
         const steht = el("span", "frage", "Stands");
-        steht.title = `${STEH_SATZ[s.steht.art].text}\nsince ${new Date(s.steht.seit).toLocaleTimeString()}`;
+        steht.title = `${stehSatz(s.steht).text}\nsince ${new Date(s.steht.seit).toLocaleTimeString()}`;
         r1.appendChild(steht);
       }
       const live = el("span", `act ${state}`);

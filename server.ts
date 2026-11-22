@@ -272,7 +272,7 @@ import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
-import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
+import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
@@ -54815,8 +54815,9 @@ async function tickApiStallResume(): Promise<void> {
 // fleet/260922090356-1eec): the pane named "reset at 2026-09-22 18:19:39" while the host read
 // 12:19 CEST — and the same session recorded a successful turn at 11:31:26Z, which refutes both
 // the local reading (16:19:39Z) and the UTC reading (18:19:39Z) and brackets only the UTC+8
-// reading (reset 10:19:39Z). So the timestamp is parsed as UTC+8, never as local time.
-const ZAI_LIMIT_LINE_RE = /^(?:(?:Error: Retry failed after \d+ attempts: )?429:?\s+\{"code":"(?:1308|1310)","message":"|)(?:Usage limit reached|Weekly\/Monthly Limit Exhausted)[^\n]*Your limit will reset at (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})/;
+// reading (reset 10:19:39Z). So the timestamp is parsed as UTC+8, never as local time. The line
+// shapes live in src/stehen.ts (ZAI_LIMIT_LINE_RE, ZAI_ERROR_LINE_RE), shared with the stand
+// read that tells the board (anbieterFehlerAus).
 interface RateLimitAttempt { openedAt: number; sessionId: string; tries: number; lastAt: number; lastResetAt: number }
 const rateLimitTried = new Map<number, RateLimitAttempt>();
 // the pane-read API-error fact per pi-zai/codex slot — the FACT half of the tick, served on the polls
@@ -54829,7 +54830,6 @@ function paneLimitFactFor(s: Slot): ApiErrorLine | null {
 }
 
 const CODEX_CAPACITY_LINE_RE = /^(?:■\s+)?Selected model is at capacity\.(?: Please try a different model\.)?$/;
-const ZAI_ERROR_LINE_RE = /^(?:Error: Retry failed after \d+ attempts: )?429:?\s+\{"code":"(?:1308|1310)","message":"/;
 function paneApiError(h: Harness, screen: string, at: number): ApiErrorLine | null {
   const lines = screen.split("\n").map((line) => line.trim());
   const quoted = new Set<number>();
@@ -55090,10 +55090,12 @@ function warteZeileSchreiben(s: Slot, a: ReturnType<typeof warteAdresse>, key: s
 // person is told once per stand, through the waiting notice's own address.
 const stehEpisoden = new Map<number, StehEpisode>();
 const stehGesehen = new Map<number, number>();
-function stehView(s: Slot, now: number): { art: StehArt; seit: number } | null {
+function stehView(s: Slot, now: number): { art: StehArt; seit: number; fehler?: string; resetAt?: number | null } | null {
   const ep = stehEpisoden.get(s.id);
-  return ep && ep.openedAt === s.openedAt && now - ep.seit >= STEH_BOARD_MS && now - (stehGesehen.get(s.id) ?? 0) <= 3 * WARTE_TICK_MS
-    ? { art: ep.art, seit: ep.seit } : null;
+  if (!(ep && ep.openedAt === s.openedAt && now - ep.seit >= STEH_BOARD_MS && now - (stehGesehen.get(s.id) ?? 0) <= 3 * WARTE_TICK_MS)) return null;
+  // the provider stand carries the error's own words and the reset its pane named, for the board's sentence
+  return ep.art === "anbieter" && ep.fehler ? { art: ep.art, seit: ep.seit, fehler: ep.fehler, resetAt: ep.resetAt ?? null }
+    : { art: ep.art, seit: ep.seit };
 }
 // where Claude Code writes its presence files: the claude home the seats run under (FLEET_CLAUDE_HOME on a test instance with
 // real seats); FLEET_CLAUDE_SESSIONS_DIR for a test that writes them itself
@@ -55228,17 +55230,23 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
       if (!s.cwd || s.sleeping || harnessOf(s.harness) !== CLAUDE_HARNESS) {
         warteEpisoden.delete(s.id); fleetRestSteht.delete(s.id);
         // A FENCED PI SEAT WHOSE FENCE FAILED (maengel 157): its spawn line starts no pi and prints one line instead, and the door
-        // that opened it had answered 200. Read off the quiet pane like a stand of Claude's, told at once.
+        // that opened it had answered 200. Read off the quiet pane like a stand of Claude's, told at once. Beside it (maengel 9,
+        // the night of 22.11.): a pi seat whose agent gave up on its provider's API error and sits at its editor — the pane is the
+        // sensor (anbieterFehlerAus), told like the other stands, and the board's sentence names the error and the reset the pane named.
         if (s.cwd && !s.sleeping && /^pi-/.test(harnessOf(s.harness).id) && !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS)) {
           const cap = await warteCapture(s);
           if (cap === "laeuft" || cap.code !== 0 || slotFrom(s.id) !== s) continue;
           const a = warteAdresse(s);
-          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : null, now, 0, warteKannMelden(a));
+          const fehler = anbieterFehlerAus(cap.out);
+          const piArt: StehArt | null = ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : fehler ? "anbieter" : null;
+          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" ? 0 : WARTE_HINWEIS_MS,
+            warteKannMelden(a), fehler ? { fehler: fehler.text, resetAt: fehler.resetAt } : undefined);
           if (steh.episode) stehEpisoden.set(s.id, steh.episode); else stehEpisoden.delete(s.id);
           stehGesehen.set(s.id, Date.now());
-          if (steh.melden && steh.episode) written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${s.openedAt}:zaun:${steh.episode.seit}`,
-            stehHinweisText({ slot: s.id, label: s.label, art: "zaun", seit: steh.episode.seit, now, anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined }),
-            `stand=zaun since=${steh.episode.seit}`));
+          if (steh.melden && steh.episode) written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${s.openedAt}:${steh.episode.art}:${steh.episode.seit}`,
+            stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
+              anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt }),
+            `stand=${steh.episode.art} since=${steh.episode.seit}`));
         } else if (!s.cwd || s.sleeping) stehEpisoden.delete(s.id);
         continue;
       }
@@ -55293,17 +55301,24 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
       }
       if (slotFrom(s.id) !== s || s.openedAt !== openedAt) continue;
       const rest = fleetRestSteht.get(s.id);
-      const art: StehArt | null = stehArtAus(p, cap.out, frage !== null, vertrauen) ?? rest?.art ?? null;
+      // A PROVIDER ERROR THE AGENT CANNOT GET PAST (maengel 9): the transcript's last round is the dead error round
+      // (readClaudeTail: isApiErrorMessage, the newest assistant line alone decides) and the pane sits at the prompt —
+      // idle presence, or the file a claude without one leaves missing. A pane that WORKS is none: busy presence is the
+      // agent's own retry going on, a question or a dialog has its own kinds, and a quiet pane without an error round
+      // rests as before.
+      const anbieter = ruhig && !vertrauen && frage === null && (!p || p.status === "idle") ? contextReading(s).apiError : null;
+      const art: StehArt | null = stehArtAus(p, cap.out, frage !== null, vertrauen) ?? rest?.art ?? (anbieter ? "anbieter" : null);
       // Fleet's rest is told as soon as its own Enter failed; a dialog or a foreign text after the question's own time
       const steh = stehSchritt(stehEpisoden.get(s.id), openedAt, art, rest && art === rest.art ? Math.min(now, rest.seit) : now,
-        art === "composer" ? 0 : WARTE_HINWEIS_MS, warteKannMelden(a));
+        art === "composer" ? 0 : WARTE_HINWEIS_MS, warteKannMelden(a),
+        art === "anbieter" && anbieter ? { fehler: anbieter.text, resetAt: anbieter.resetAt } : undefined);
       if (steh.episode) stehEpisoden.set(s.id, steh.episode);
       else stehEpisoden.delete(s.id);
       stehGesehen.set(s.id, Date.now());
       if (steh.melden && steh.episode) {
         const key = `steh-hinweis:${s.id}:${openedAt}:${steh.episode.art}:${steh.episode.seit}`;
         const text = stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
-          anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined });
+          anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt });
         written.push(warteZeileSchreiben(s, a, key, text, `stand=${steh.episode.art} since=${steh.episode.seit}`));
       }
       const { to, anOwner, grund } = a;

@@ -466,6 +466,18 @@ describe("agy: die Startzeile", () => {
     expect(AGY_HARNESS.spawnCmd({ ...base, model: "gemini-4-argon-low", resume: true })).toContain("agy --model 'gemini-4-argon-low' --dangerously-skip-permissions --continue 9>&-;");
   });
 
+  test("FIX-AUFTRAG 1: ein gepinnter Sitz faehrt beim Neustart --conversation <id>, ein ungebundener --continue, keine UUID nie in der Zeile", async () => {
+    const { AGY_HARNESS } = await load();
+    const gepinnt = "5e8f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+    expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: gepinnt }))
+      .toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --conversation '${gepinnt}' 9>&-;`);
+    expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: null }))
+      .toContain("agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue 9>&-;");
+    // eine id ohne die gemessene UUID-Form (agy --help) kommt nie in eine Zeile, die sie in Anführungszeichen setzt
+    expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: "x'; touch /tmp/pwned" }))
+      .toContain("agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue 9>&-;");
+  });
+
   // Die Ordner-Sperre (server/agy-zustand.ts) haelt nur die aeussere Shell: der Proxy, den die Zeile im Hintergrund
   // startet, darf fd 9 nicht erben, sonst haelt er die Sperre nach dem Ende des Sitzes noch. Gelaufen, nicht gelesen:
   // der Proxy-Start der Zeile wird mit offenem fd 9 ausgefuehrt, an Stelle des Proxys antwortet ein Prozess, ob er fd 9 hat.

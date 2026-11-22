@@ -10,7 +10,7 @@
 // Server, keine Datei): die Zeilen kommen hier synthetisch herein.
 import { describe, expect, test } from "bun:test";
 import { otherSender, splitDeliveryHeader } from "../src/pendingsend";
-import { FILE_LINES, LINE_MAX, PATH_MAX, SIDE_MAX, readPiSession, type TBlock } from "./conversation-read";
+import { FILE_LINES, LINE_MAX, PATH_MAX, SIDE_MAX, readAgyConversation, readPiSession, agyCompactArgs, agyEffortOf, agyUsedTokens, agyUserRequest, type TBlock } from "./conversation-read";
 
 const TS = "2026-10-28T10:00:00.000Z";
 const kopf = JSON.stringify({ type: "session", id: "s0", timestamp: TS });
@@ -114,5 +114,103 @@ describe("der Kopf einer Zustellung bleibt im pi-Zug, und die Chat-Ansicht falte
     expect(body.startsWith("[fleet message] abc")).toBe(true);
     expect(otherSender(roh)).toMatchObject({ who: "fleet" });
     expect(otherSender("[fleet-delivery · owner credential · Slot 14] mach das")).toBeNull();
+  });
+});
+
+// DER AGY-CHAT (Strang „agy-Gespräch lesen"): agy (Antigravity CLI) schreibt sein Gespräch als JSONL in den
+// eigenen Zustand — gemessen 21.11. an zwei echten Sitzen, _material/agy-format.md §B. Hier steht, dass der
+// Leser genau die gemessenen Zeilentypen bildet, die drei Detailfallen nehmen und eine kaputte Zeile übergehen.
+// Rein: die Zeilen kommen hier synthetisch herein (erfundene Zeilen, kein echter agy-Zustand).
+describe("agy-Transkript: die gemessenen Zeilentypen auf TEntry/TBlock", () => {
+  const T0 = "2026-11-21T09:00:00.000Z";
+  const T1 = "2026-11-21T09:00:05.000Z";
+  const userZeile = JSON.stringify({ type: "USER_INPUT", source: "USER_EXPLICIT", step_index: 1, created_at: T0,
+    content: "<USER_REQUEST>tausche die Spalten</USER_REQUEST>\n<ADDITIONAL_METADATA>{\"cwd\":\"/Users/someone/fleet\"}</ADDITIONAL_METADATA>" });
+  const plannerZeile = JSON.stringify({ type: "PLANNER_RESPONSE", source: "MODEL", step_index: 2, created_at: T1,
+    model: "gemini-4-neon-xhigh", input_tokens: 6288, cache_read_tokens: 265095, output_tokens: 4141,
+    thinking: "erst nachsehen",
+    tool_calls: [{ name: "read_file", args: { path: "\"/Users/someone/x.ts\"" } }],
+    content: "ich sehe nach" });
+  const genericZeile = JSON.stringify({ type: "GENERIC", source: "MODEL", step_index: 3, created_at: T1, content: "12 Zeilen" });
+  const checkpointZeile = JSON.stringify({ type: "CHECKPOINT", source: "SYSTEM", step_index: 4, created_at: T1,
+    input_tokens: 100, cache_read_tokens: 200 });
+  const systemZeile = JSON.stringify({ type: "SYSTEM_MESSAGE", source: "SYSTEM", step_index: 5, content: "interner Hinweis" });
+
+  test("USER_INPUT: nur der Text aus der <USER_REQUEST>-Hülle wird die Blase, die Metadaten bleiben draußen", () => {
+    const e = readAgyConversation([userZeile]).entries[0]!;
+    expect(e.role).toBe("user");
+    expect(e.ts).toBe(T0);
+    expect(e.blocks).toEqual([{ t: "text", text: "tausche die Spalten" }]);
+    // ohne Hülle ist das Feld ganze die Frage (ungemessen, aber das Feld ist das eigene Wort)
+    expect(agyUserRequest("nackte Frage")).toBe("nackte Frage");
+  });
+
+  test("PLANNER_RESPONSE: thinking, Werkzeuge (args einmal entpackt) und Text; Modell, Aufwand, Cache, Kontextstand", () => {
+    const read = readAgyConversation([userZeile, plannerZeile]);
+    const e = read.entries[1]!;
+    expect(e.role).toBe("assistant");
+    expect(e.ts).toBe(T1);
+    expect(e.blocks.map((b) => b.t)).toEqual(["thinking", "tool", "text"]);
+    expect(e.blocks[1]).toEqual({ t: "tool", name: "read_file", text: '{"path":"/Users/someone/x.ts"}' });
+    expect(read.model).toBe("gemini-4-neon-xhigh");
+    expect(read.effort).toBe("xhigh");
+    expect(read.cache).toEqual({ at: Date.parse(T1), provider: "google" });
+    // die Fallengröße aus der Messung: input + cache read, beide Zähler EINER Antwort
+    expect(read.usedTokens).toBe(6288 + 265095);
+  });
+
+  test("agyUsedTokens: fehlt, negativ oder nicht endlich ist Abwesenheit, nie 0", () => {
+    expect(agyUsedTokens({ input_tokens: 5 })).toBeNull();
+    expect(agyUsedTokens({ input_tokens: -1, cache_read_tokens: 2 })).toBeNull();
+    expect(agyUsedTokens({ input_tokens: Number.NaN, cache_read_tokens: 2 })).toBeNull();
+    expect(agyUsedTokens({ input_tokens: 1, cache_read_tokens: 2 })).toBe(3);
+  });
+
+  test("GENERIC/MODEL: das eingeklappte Werkzeuggeständnis am Zug, wie readPiSession es trägt", () => {
+    const e = readAgyConversation([userZeile, genericZeile]).entries[1]!;
+    expect(e.role).toBe("assistant");
+    expect(e.blocks).toEqual([{ t: "tool_result", text: "12 Zeilen" }]);
+  });
+
+  test("CHECKPOINT/SYSTEM und SYSTEM_MESSAGE/SYSTEM gehören nicht in die Blasen, zählen aber als Zeilen", () => {
+    const read = readAgyConversation([userZeile, checkpointZeile, systemZeile]);
+    expect(read.entries.map((e) => e.n)).toEqual([1]);
+    expect(read.total).toBe(3);
+  });
+
+  test("ein ungemessenes Paar bleibt Stille; eine kaputte Zeile wird übergangen, die Nummern bleiben absolut", () => {
+    const fremd = JSON.stringify({ type: "PLANNER_RESPONSE", source: "SYSTEM", step_index: 9, created_at: T1, content: "kein Modell" });
+    const kaputt = '{"type": "USER_INPUT", "source": "USER_EXPL';
+    const read = readAgyConversation([userZeile, fremd, kaputt, plannerZeile]);
+    expect(read.entries.map((e) => e.n)).toEqual([1, 4]);
+    expect(read.total).toBe(4);
+  });
+
+  test("eine gerissene LETZTE Zeile gilt als nicht gelesen — der nächste Poll liest sie ganz", () => {
+    const read = readAgyConversation([userZeile, plannerZeile, '{"type": "USER_INPUT",']);
+    expect(read.total).toBe(2);
+  });
+
+  test("der Aufwand reitet an der Modell-Id: die Endung heißt effort", () => {
+    expect(agyEffortOf("gemini-4-neon-high")).toBe("high");
+    expect(agyEffortOf("gemini-4-neon-xhigh")).toBe("xhigh");
+    expect(agyEffortOf("gemini-4-argon-medium")).toBe("medium");
+    expect(agyEffortOf("gemini-4-neon")).toBeNull();
+  });
+
+  test("agyCompactArgs: Werte ohne doppelte Kodierung bleiben unverändert, ein String-args bleibt ganz", () => {
+    expect(agyCompactArgs({ path: "\"/x\"", n: 3, b: true, tief: { a: 1 } })).toBe('{"path":"/x","n":3,"b":true,"tief":{"a":1}}');
+    expect(agyCompactArgs('"hallo"')).toBe('"hallo"');
+    expect(agyCompactArgs(undefined)).toBe("{}");
+  });
+
+  test("ein PLANNER_RESPONSE ohne sichtbaren Inhalt trägt keine Blase, aber Modell, Aufwand und Kontextstand", () => {
+    const stumm = JSON.stringify({ type: "PLANNER_RESPONSE", source: "MODEL", step_index: 7, created_at: T1,
+      model: "gemini-4-neon-high", input_tokens: 10, cache_read_tokens: 20 });
+    const read = readAgyConversation([stumm]);
+    expect(read.entries).toEqual([]);
+    expect(read.model).toBe("gemini-4-neon-high");
+    expect(read.effort).toBe("high");
+    expect(read.usedTokens).toBe(30);
   });
 });

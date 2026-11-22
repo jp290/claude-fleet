@@ -121,6 +121,9 @@ type AuditEvent =
   | "owner_auth_fail"
   | "self_heal_recreate"
   | "codex_bind" | "codex_bind_ambiguous" | "codex_owner_bind" | "codex_resume_lost"
+  // agy's discovery seam bound the seat's own conversation id (server.ts#tickAgyBind,
+  // server/agy-gespraech.ts §A) — detail `conversation=<id>`; ambiguity binds nothing and writes no row
+  | "agy_bind"
   // a claude pane's conversation went on in a new transcript file and the record followed Claude
   // Code's own continued-in link (`from=<id> to=<id>`), or could not follow it without a guess
   // (`from=<id> candidates=<ids> reason=<why>`, once per occupation and session) — server.ts#tickSessionRollover

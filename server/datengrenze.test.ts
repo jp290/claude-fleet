@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { Sitz } from "../src/sitz";
 import { sitzZumTeilen } from "../src/sitz";
-import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinAnthropic, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
+import { fernpostAbgelehnt, istAnthropic, istDaheim, istGoogle, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinDaheim, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
 import { sitzWissen } from "./sitz-reise";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
 import { schreibEigenenPack } from "./eigene-packs";
@@ -78,21 +78,33 @@ describe("welcher Sitz Anthropic ist", () => {
   });
 });
 
-describe("die Senderseite der Nachfolge: eine Vorgängerin zählt als Anthropic nach ihrem Harness, nicht nach ihrem Modell-String", () => {
-  // Prüfung Runde 1, D2: der Empfänger-Test bleibt streng (oben), die Senderseite kehrt die Vorsicht um —
-  // eine Claude-Vorgängerin ist Anthropic, EGAL was ihr Modell-String sagt ("opus[1m]", "default", datierte
+describe("die Senderseite der Nachfolge: eine Vorgängerin zählt daheim nach ihrem Harness, nicht nach ihrem Modell-String", () => {
+  // Prüfung Runde 1, D2; Fix-Auftrag 1: der Empfänger-Test bleibt streng (oben), die Senderseite kehrt die Vorsicht um —
+  // eine Claude- oder agy-Vorgängerin ist daheim, EGAL was ihr Modell-String sagt ("opus[1m]", "default", datierte
   // oder prefix-Ids, Namen, die das Register nie gehört hat); nur ein bekannt-anderer-Anbieter-Harness nein.
-  test("Harness claude/null/leer/unbekannt ja — opus[1m], default, datierte und prefix-Ids eingeschlossen; nur pi/codex nein", () => {
-    expect(vorgaengerinAnthropic("claude")).toBe(true);
-    expect(vorgaengerinAnthropic(null)).toBe(true);
-    expect(vorgaengerinAnthropic("")).toBe(true);
-    expect(vorgaengerinAnthropic("ein-neuer-harness")).toBe(true);   // im Zweifel bleibt das Gespräch daheim
-    expect(vorgaengerinAnthropic("pi")).toBe(false);
-    expect(vorgaengerinAnthropic("pi-zai")).toBe(false);
-    expect(vorgaengerinAnthropic("pi-deepseek")).toBe(false);
-    expect(vorgaengerinAnthropic("codex")).toBe(false);
+  test("Harness claude/agy/null/leer/unbekannt ja — opus[1m], default, datierte und prefix-Ids eingeschlossen; nur pi/codex nein", () => {
+    expect(vorgaengerinDaheim("claude")).toBe(true);
+    expect(vorgaengerinDaheim("agy")).toBe(true);
+    expect(vorgaengerinDaheim(null)).toBe(true);
+    expect(vorgaengerinDaheim("")).toBe(true);
+    expect(vorgaengerinDaheim("ein-neuer-harness")).toBe(true);   // im Zweifel bleibt das Gespräch daheim
+    expect(vorgaengerinDaheim("pi")).toBe(false);
+    expect(vorgaengerinDaheim("pi-zai")).toBe(false);
+    expect(vorgaengerinDaheim("pi-deepseek")).toBe(false);
+    expect(vorgaengerinDaheim("codex")).toBe(false);
   });
-  test("je Paar: Anthropic-Vorgängerin an nicht-Anthropic-Nachfolgerin hält daheim, sonst reist es", () => {
+  test("die Empfängerseite kennt Google: agy ist daheim, ein Modell außerhalb des Registers bleibt fremd, pi/codex streng", () => {
+    expect(istGoogle("agy", null)).toBe(true);                    // der Standard des Harnesses ist eine gemini-4-id
+    expect(istGoogle("agy", "gemini-4-neon-xhigh")).toBe(true);
+    expect(istGoogle("agy", "glm-5.3")).toBe(false);               // ein falscher Name macht den Sitz nicht daheim
+    expect(istGoogle("claude", "gemini-4-neon-xhigh")).toBe(false);
+    expect(istGoogle("pi", null)).toBe(false);
+    expect(istDaheim("claude", null)).toBe(true);
+    expect(istDaheim("agy", "gemini-4-neon-high")).toBe(true);
+    expect(istDaheim("pi-zai", "glm-5.3")).toBe(false);
+    expect(istDaheim("ein-neuer-harness", null)).toBe(false);      // was wir nicht kennen, ist nicht daheim
+  });
+  test("je Paar: daheim-Vorgängerin (Anthropic oder Google) an Nachfolgerin außerhalb beider hält daheim, sonst reist es", () => {
     // die Live-Eingaben der Prüfung: ein Slot, der mit "opus[1m]" lief (Register kennt den Namen nicht)
     expect(nachfolgeGespraechDaheim("claude", "pi", "glm-5.3")).toBe(true);
     expect(nachfolgeGespraechDaheim(null, "pi", "glm-5.3")).toBe(true);
@@ -104,6 +116,16 @@ describe("die Senderseite der Nachfolge: eine Vorgängerin zählt als Anthropic 
     expect(nachfolgeGespraechDaheim("claude", "claude", "claude-opus-5-5[1m]")).toBe(false);
     expect(nachfolgeGespraechDaheim("pi", "pi", "glm-5.3")).toBe(false);
     expect(nachfolgeGespraechDaheim("pi", "claude", null)).toBe(false);
+    // FIX-AUFTRAG 1 — Google auf der Daheim-Seite: ein agy-Gespräch geht an keine fremde Nachfolgerin …
+    expect(nachfolgeGespraechDaheim("agy", "pi-zai", "glm-5.3")).toBe(true);
+    expect(nachfolgeGespraechDaheim("agy", "pi-deepseek", "deepseek-v4-pro")).toBe(true);
+    expect(nachfolgeGespraechDaheim("agy", "codex", "gpt-6.1-sol")).toBe(true);
+    expect(nachfolgeGespraechDaheim("agy", "pi", "glm-5.3")).toBe(true);
+    expect(nachfolgeGespraechDaheim("agy", "ein-neuer-harness", null)).toBe(true); // strenge Empfängerin
+    // … und zwischen Claude und agy reist es in beide Richtungen, auch agy zu agy
+    expect(nachfolgeGespraechDaheim("agy", "claude", null)).toBe(false);
+    expect(nachfolgeGespraechDaheim("claude", "agy", "gemini-4-neon-high")).toBe(false);
+    expect(nachfolgeGespraechDaheim("agy", "agy", "gemini-4-neon-high")).toBe(false);
   });
 });
 

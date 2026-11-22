@@ -18,12 +18,12 @@ writeFileSync(join(bin, "agy"), `#!/bin/sh\n: > '${log}'\nfor a in "$@"; do prin
 chmodSync(join(bin, "agy"), 0o755);
 
 const lockFile = join(root, "locks", "folder.lock");
-const zeile = (o: { startDatei: string | null; resume?: boolean; path?: string; shell?: string }): string =>
-  agyMacZeile({ model: "gemini-4-neon-high", resume: o.resume ?? false, realCwd: "/Users/someone/work folder",
+const zeile = (o: { startDatei: string | null; resume?: boolean; sessionId?: string | null; path?: string; shell?: string }): string =>
+  agyMacZeile({ model: "gemini-4-neon-high", resume: o.resume ?? false, sessionId: o.sessionId ?? null, realCwd: "/Users/someone/work folder",
     startDatei: o.startDatei, startRoot: join(root, "start"), lockFile, pathExport: `PATH='${o.path ?? `${bin}:/usr/bin:/bin`}'; export PATH; `,
     shell: o.shell ?? "true", quote });
 // the pane's shell on this Mac is zsh (tmux's default), on Linux sh: the line runs under both
-function lauf(o: { startDatei: string | null; resume?: boolean; path?: string; shell?: string }): { out: string; args: string[]; hide: string | null } {
+const lauf = (o: { startDatei: string | null; resume?: boolean; sessionId?: string | null; path?: string; shell?: string }): { out: string; args: string[]; hide: string | null } => {
   rmSync(log, { force: true });
   const r = Bun.spawnSync([o.shell ?? "sh", "-c", zeile(o)]);
   expect(r.exitCode).toBe(0);
@@ -64,6 +64,15 @@ describe("agy on the Mac: the pane line", () => {
     expect(readdirSync(join(root, "start", "a".repeat(32)))).toEqual(vorher);
     expect(ordnerNach(args).length).toBe(vorher.length);
     expect(args.at(-1)).toBe("--continue");
+  });
+
+  test("FIX-AUFTRAG 1: a pinned seat restarts into --conversation <id>, an unpinned one into --continue, a non-UUID into --continue", () => {
+    const gepinnt = "5e8f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+    expect(lauf({ startDatei: null, resume: true, sessionId: gepinnt }).args.at(-2)).toBe("--conversation");
+    expect(lauf({ startDatei: null, resume: true, sessionId: gepinnt }).args.at(-1)).toBe(gepinnt);
+    expect(lauf({ startDatei: null, resume: true, sessionId: null }).args.at(-1)).toBe("--continue");
+    // eine id, die keine UUID ist, kommt nie in eine Zeile (sie stünde in Anführungszeichen)
+    expect(lauf({ startDatei: null, resume: true, sessionId: "x'; touch /tmp/pwned" }).args.at(-1)).toBe("--continue");
   });
 
   test("without a start agy gets no rule folder; without agy on PATH, or without the start file, no agy starts and the pane says why", () => {

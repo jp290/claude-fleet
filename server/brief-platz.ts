@@ -55,9 +55,9 @@ const ageText = (ms: number): string => ms < 120_000 ? `${Math.max(0, Math.round
 // DIE SPRACHE DES BRIEFS (Prüfung Runde 2): der Anhang spricht wie der Brief, hinter dem er steht — Englisch hinter dem
 // generischen und dem Program-Brief, Deutsch hinter dem der Orchestratorin (`de`). Getippt wie der ganze Brief: kein
 // Apostroph, kein Shell-Schlüsselwort nach „;“ (server/brief-paste.test.ts tippt jede Variante in eine echte zsh).
-export const SUCCESSION_GRENZ_ZEILE = "--- DATA BOUNDARY: the conversation of your predecessor stays home (Anthropic predecessor, non-Anthropic successor). "
+export const SUCCESSION_GRENZ_ZEILE = "--- DATA BOUNDARY: the conversation of your predecessor stays home (daheim predecessor — Anthropic or Google —, successor outside both). "
   + "No transcript rest and no summary travel with this brief. Everything else in it holds ---";
-export const SUCCESSION_GRENZ_ZEILE_DE = "--- DATENGRENZE: das Gespräch der Vorgängerin bleibt daheim (Anthropic-Vorgängerin, nicht-Anthropic-Nachfolgerin): "
+export const SUCCESSION_GRENZ_ZEILE_DE = "--- DATENGRENZE: das Gespräch der Vorgängerin bleibt daheim (daheim-Vorgängerin — Anthropic oder Google —, Nachfolgerin außerhalb beider): "
   + "kein Transkript-Rest und keine Zusammenfassung reisen mit; alles Übrige in diesem Brief gilt ---";
 interface AnhangWorte {
   owner: string; threshold: string; grenze: string;
@@ -161,8 +161,8 @@ export function freshSuccessionAppendix(standing: StandingHandover | null, tailR
 // kill-pane in Claude Codes Schlange kam, endete mit der Pane und stand in keinem Brief. Das Gespräch überlebt die Pane als Datei: was dort
 // nach dem Kill noch wartet, steht am Ende des Briefs, als Wort, das zuerst beantwortet wird. Es weicht nie dem Transkript-Rest (der wird
 // mit dem Platz dahinter gebaut); passt es nicht ganz, wird es gekürzt und nennt die Datei, in der es ganz steht.
-// AN DER DATENGRENZE (server/datengrenze.ts#nachfolgeGespraechDaheim, Prüfer pruef-2 D1): das Wort steht im Gespräch der Claude-Vorgängerin, und
-// das Gespräch bleibt daheim, wenn die Nachfolgerin nicht Anthropic ist. Dann reisen weder sein Text noch die Datei (ihr Pfad trägt die
+// AN DER DATENGRENZE (server/datengrenze.ts#nachfolgeGespraechDaheim, Prüfer pruef-2 D1; Fix-Auftrag 1: daheim ist Anthropic oder Google): das Wort steht im Gespräch der
+// daheim-Vorgängerin, und das Gespräch bleibt daheim, wenn die Nachfolgerin außerhalb beider steht. Dann reisen weder sein Text noch die Datei (ihr Pfad trägt die
 // Session-Id); die Nachfolgerin liest nur, wie viele Worte warteten, und fragt die Person.
 export const SPAETE_WORTE_MAX = 8_000;
 export function spaeteWorte(worte: readonly { text: string; at: string | null }[], room: number, file: string | null, de = false,
@@ -171,8 +171,8 @@ export function spaeteWorte(worte: readonly { text: string; at: string | null }[
   if (daheim) {
     const n = worte.length;
     return de
-      ? `--- ${n === 1 ? "Ein Wort wartete" : `${n} Worte warteten`} in der Schlange deiner Vorgängerin, nachdem Fleet zuletzt fragte, und sie las es nie: die Pane endete damit. Es bleibt mit ihrem Gespräch daheim (Datengrenze: ein Claude-Gespräch reist nicht zu einem Sitz, der nicht Anthropic ist). Frag die Person zuerst, was sie geschrieben hat. ---`
-      : `--- ${n === 1 ? "One prompt" : `${n} prompts`} waited in your predecessor's queue after Fleet last asked, and it never read ${n === 1 ? "it" : "them"}: the pane ended with ${n === 1 ? "it" : "them"}. ${n === 1 ? "It stays" : "They stay"} home with its conversation (data boundary: a Claude conversation does not travel to a non-Anthropic seat). Ask the person first what they wrote. ---`;
+      ? `--- ${n === 1 ? "Ein Wort wartete" : `${n} Worte warteten`} in der Schlange deiner Vorgängerin, nachdem Fleet zuletzt fragte, und sie las es nie: die Pane endete damit. Es bleibt mit ihrem Gespräch daheim (Datengrenze: das Gespräch eines Anthropic- oder Google-Sitzes reist nicht zu einem Sitz außerhalb beider). Frag die Person zuerst, was sie geschrieben hat. ---`
+      : `--- ${n === 1 ? "One prompt" : `${n} prompts`} waited in your predecessor's queue after Fleet last asked, and it never read ${n === 1 ? "it" : "them"}: the pane ended with ${n === 1 ? "it" : "them"}. ${n === 1 ? "It stays" : "They stay"} home with its conversation (data boundary: the conversation of an Anthropic or Google seat does not travel to a seat outside both). Ask the person first what they wrote. ---`;
   }
   const kopf = de
     ? `--- In die Schlange deiner Vorgängerin getippt, nachdem Fleet zuletzt fragte, und von ihr nie gelesen: die Pane endete damit. Es ist das nächste Wort der Person oder eine Zustellung; beantworte es zuerst. ---`

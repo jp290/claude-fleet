@@ -69,11 +69,10 @@ describe("der Brief einer Nachfolge über den Owner-Knopf bleibt unter der Paste
   });
 });
 
-describe("die Datengrenze hält den Rest daheim (Prüfung Runde 1, D1)", () => {
-  // Anthropic-Vorgängerin, nicht-Anthropic-Nachfolgerin: der Anhang trägt die Übergabe-Zeilen und EINE Grenz-Zeile,
+describe("die Datengrenze hält den Rest daheim (Prüfung Runde 1, D1; Fix-Auftrag 1: daheim ist Anthropic oder Google)", () => {
+  // Daheim-Vorgängerin, Nachfolgerin außerhalb beider: der Anhang trägt die Übergabe-Zeilen und EINE Grenz-Zeile,
   // aber weder Transkript-Rest noch Zusammenfassung — auch wenn der Rufer einen vollen Rest mitbrächte.
-  const GRENZ = "--- DATA BOUNDARY: the conversation of your predecessor stays home (Anthropic predecessor, non-Anthropic successor). "
-    + "No transcript rest and no summary travel with this brief. Everything else in it holds ---";
+  const GRENZ = SUCCESSION_GRENZ_ZEILE;
   test("keepsHome: kein Rest, keine Zusammenfassung, eine Grenz-Zeile; die Übergabe-Zeilen und der Auslöser bleiben", () => {
     const appendix = freshSuccessionAppendix(standing("Was weiter zu tun ist."), tailOf(), 5_000, "program",
       "Zusammenfassung des Gesprächs.", "owner", undefined, true);

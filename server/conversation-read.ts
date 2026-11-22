@@ -68,6 +68,11 @@ export interface ConversationRead {
   // lines the reader could use: a torn LAST line (mid-append) is left out so the next poll re-reads it
   total: number;
   firstTurn?: CodexFirstTurn | null;
+  // agy only: the newest model response's own context level, `input_tokens + cache_read_tokens` —
+  // what the next turn will be holding (measured _material/agy-format.md §B). Codex and pi leave it
+  // out: their numerator is the `context` seam's tail read, not the conversation read. Not served to
+  // the client — the board's fill rides server.ts#contextReading.
+  usedTokens?: number;
 }
 
 // --- native Claude Code questions (row 1e01b4f3) -----------------------------------------------
@@ -494,4 +499,106 @@ export function readPiSession(lines: string[]): ConversationRead {
     }
   });
   return { entries, branch, cache, model, effort, total };
+}
+
+// --- agy transcript ----------------------------------------------------------------------------
+// Google's agy (Antigravity CLI) writes its conversation as JSONL in the seat's own state:
+// `brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl` (fallback
+// `transcript.jsonl`), measured 2026-11-21 at two live seats — _material/agy-format.md §B. The file
+// is LINEAR (no pi-style tree), one step per line, keyed by the pair (type, source). Only the
+// measured pairs are read; every other row — and every unparseable line — is silence, never a
+// guessed bubble. The caller finds the file by IDENTITY (server/agy-gespraech.ts §A), never by mtime.
+//   USER_INPUT / USER_EXPLICIT      → the person's words, out of the <USER_REQUEST> envelope
+//   PLANNER_RESPONSE / MODEL        → thinking, tool calls, text; and the file's model, effort,
+//                                     cache reference and context level (input + cache read)
+//   GENERIC / MODEL                 → a tool result, the collapsed block at the turn
+//   CHECKPOINT / SYSTEM,            → internal markers and notices, not chat: skipped
+//   SYSTEM_MESSAGE / SYSTEM
+
+// `content` arrives wrapped — `<USER_REQUEST>…</USER_REQUEST>\n<ADDITIONAL_METADATA>…` (plus, when
+// it applies, a <USER_SETTINGS_CHANGE>): only the request's own text is the chat bubble, the
+// metadata is ballast every bubble would otherwise carry. No envelope: the field whole.
+export function agyUserRequest(content: string): string {
+  const m = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(content);
+  return (m ? m[1]! : content).trim();
+}
+
+// a tool call's `args` is an object whose VALUES are once-more JSON-encoded strings (measured:
+// `"/Users/…"` as the literal text `"\"/Users/…\""`) — unwrapped exactly ONE level; a value that is
+// not such a string stays verbatim, and a non-object `args` goes through as the text it is.
+export function agyCompactArgs(args: unknown): string {
+  if (typeof args === "string") return args;
+  if (!isObj(args)) return JSON.stringify(args ?? {});
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (typeof v === "string" && v.trimStart().startsWith("\"")) {
+      try { out[k] = JSON.parse(v); continue; } catch { /* not encoded: keep */ }
+    }
+    out[k] = v;
+  }
+  return JSON.stringify(out);
+}
+
+// THE CONTEXT LEVEL of one model response: input + cache read, the two counters a PLANNER_RESPONSE
+// carries (measured: 6288 + 265095 = 271 383 at one live seat). Both off the SAME line — anything
+// missing, negative or non-finite is absence, never 0.
+export function agyUsedTokens(row: Record<string, unknown>): number | null {
+  const input = row.input_tokens, cacheRead = row.cache_read_tokens;
+  if (typeof input !== "number" || typeof cacheRead !== "number"
+    || !Number.isFinite(input) || !Number.isFinite(cacheRead) || input < 0 || cacheRead < 0) return null;
+  return input + cacheRead;
+}
+
+// the reasoning effort rides the model id's suffix (gemini-4-neon-xhigh → xhigh), exactly as the
+// start line passes it (server.ts#AGY_MODEL_RE)
+export function agyEffortOf(model: string): string | null {
+  const m = /-(low|medium|high|xhigh|max)$/.exec(model);
+  return m ? m[1]! : null;
+}
+
+export function readAgyConversation(lines: string[]): ConversationRead {
+  const { rows, total } = parseLines(lines);
+  const entries: TEntry[] = [];
+  let cache: CacheRef | null = null;
+  let model: string | null = null;
+  let effort: string | null = null;
+  let usedTokens: number | null = null;
+  rows.forEach((row, i) => {
+    if (!row) return; // a broken line is skipped; numbering stays absolute
+    const type = str(row.type), source = str(row.source);
+    const ts = str(row.created_at) || null;
+    const n = i + 1;
+    if (type === "USER_INPUT" && source === "USER_EXPLICIT") {
+      const text = agyUserRequest(str(row.content));
+      if (text) entries.push({ n, role: "user", ts, blocks: [{ t: "text", text: trim(text, 20_000) }] });
+      return;
+    }
+    if (type === "PLANNER_RESPONSE" && source === "MODEL") {
+      const blocks: TBlock[] = [];
+      const thinking = str(row.thinking);
+      if (thinking) blocks.push({ t: "thinking", text: trim(thinking, 10_000) });
+      if (Array.isArray(row.tool_calls))
+        for (const call of row.tool_calls as unknown[]) {
+          const c = (call ?? {}) as Record<string, unknown>;
+          blocks.push({ t: "tool", name: str(c.name) || "tool", text: trim(agyCompactArgs(c.args), 600) });
+        }
+      const content = str(row.content);
+      if (content) blocks.push({ t: "text", text: trim(content, 40_000) });
+      if (blocks.length) entries.push({ n, role: "assistant", ts, blocks });
+      const m = str(row.model);
+      if (m) { model = m; effort = agyEffortOf(m); } // the newest named model carries the effort in its id
+      const at = ts ? Date.parse(ts) : NaN;
+      if (Number.isFinite(at)) cache = { at, provider: "google" };
+      const used = agyUsedTokens(row);
+      if (used !== null) usedTokens = used;
+      return;
+    }
+    if (type === "GENERIC" && source === "MODEL") {
+      const content = str(row.content);
+      if (content) entries.push({ n, role: "assistant", ts, blocks: [{ t: "tool_result", text: trim(content, 3000) }] });
+      return;
+    }
+    // CHECKPOINT/SYSTEM, SYSTEM_MESSAGE/SYSTEM and every unmeasured pair stay out of the chat
+  });
+  return { entries, branch: "", cache, model, effort, total, ...(usedTokens !== null ? { usedTokens } : {}) };
 }

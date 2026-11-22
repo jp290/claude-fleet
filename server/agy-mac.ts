@@ -23,6 +23,8 @@
 //   - PERMISSIONS: no --dangerously-skip-permissions. agy's own default mode ("auto: edits & safe commands auto-approved")
 //     stays, as in the person's own terminal; while agy asks, its footer is not `? for shortcuts`, so no delivery pastes into
 //     the question (server.ts#AGY_HARNESS readiness).
+import { agyIdOk } from "./agy-gespraech";
+
 export const AGY_START_TEIL_BYTES = 22_000;
 
 export const AGY_LOCK_DARWIN = `/usr/bin/perl -MFcntl=:flock -e 'open(F, ">&=9") && flock(F, LOCK_EX | LOCK_NB) || exit 1'`;
@@ -51,8 +53,12 @@ export function agyStartTeileWorte(startDatei: string, startRoot: string, quote:
     + `set --; for p in "$fleet_agy_start"/*/; do if [ -f "$p/GEMINI.md" ]; then set -- "$@" --add-dir "\${p%/}"; fi; done; `;
 }
 
-/** the whole pane line of an agy seat on the Mac; realCwd is SPAWN_PATH_RE-safe (the caller refuses any other) */
-export function agyMacZeile(o: { model: string; resume: boolean; realCwd: string; startDatei: string | null; startRoot: string;
+/** the whole pane line of an agy seat on the Mac; realCwd is SPAWN_PATH_RE-safe (the caller refuses any other).
+ *  With a PINNED conversation id (the measured UUID form — anything else never reaches this line, it would
+ *  stand quoted in it) the restart takes `--conversation <id>` — its own conversation, never whatever
+ *  else became the folder's latest (all agy runs share the person's ~/.gemini); nothing pinned stays
+ *  `--continue`, as measured. */
+export function agyMacZeile(o: { model: string; resume: boolean; sessionId?: string | null; realCwd: string; startDatei: string | null; startRoot: string;
   lockFile: string; pathExport: string; shell: string; quote: (v: string) => string }): string {
   const settings = JSON.stringify({ trustedWorkspaces: [o.realCwd] });
   const stop = (line: string): string => `{ printf '%s\\n' '${line}'; exec 9>&-; exec ${o.shell}; }`;
@@ -61,6 +67,7 @@ export function agyMacZeile(o: { model: string; resume: boolean; realCwd: string
   const lock = `{ (umask 077; mkdir -p ${o.quote(lockDir)}) && exec 9>>${o.quote(o.lockFile)}; } || ${stop(LOCK_FAILED)}; `
     + `${AGY_LOCK_DARWIN} || ${stop(BUSY)}; `;
   const start = o.startDatei ? agyStartTeileWorte(o.startDatei, o.startRoot, o.quote, o.shell) : "set --; ";
+  const weiter = o.resume ? (o.sessionId && agyIdOk(o.sessionId) ? ` --conversation '${o.sessionId}'` : " --continue") : "";
   return `${o.pathExport}${guard}${lock}${start}AGY_CLI_HIDE_ACCOUNT_INFO=1 agy --model '${o.model}' --settings '${settings}' "$@"`
-    + `${o.resume ? " --continue" : ""} 9>&-; exec 9>&-; exec ${o.shell}`;
+    + `${weiter} 9>&-; exec 9>&-; exec ${o.shell}`;
 }

@@ -303,8 +303,9 @@ import { actAfter, actDecision, type ActResult, type ActRun, autoCompactOff, cac
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
   betweenOrdersLine, istTestinstanz, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
-import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
+import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, readAgyConversation, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
+import { agyGespraech, agyIdOk, agyTranskriptDatei, readAgyKontext } from "./server/agy-gespraech";
 import { piCacheFact, piLastUsage, type PiUsage } from "./server/pi-cache";
 import { k15Freigabe, k15Speicher } from "./server/k15-speicher";
 import { konstFassungen } from "./server/konst-fassungen";
@@ -2170,6 +2171,13 @@ function agyPrepare(cwd: string, startDatei: string | null, weglassen: Weglassen
     busy: "agy: another agy seat runs in this folder and holds its state - agy not started. This pane is a plain shell.",
     failed: "agy: could not prepare the seat agy state - agy not started. This pane is a plain shell." });
 }
+// THE CONVERSATION, BY IDENTITY: a pinned conversation id names its brain/<id>/… transcript in the seat's own
+// antigravity-cli state (server/agy-gespraech.ts#agyTranskriptDatei, measured _material/agy-format.md). On Linux that
+// state is the fence home (agyStateDir), on the Mac the person's own ~/.gemini (AGY_HIER picks the harness, the same
+// platform check picks the folder). No id, no file: this resolver never falls back to a newest-by-mtime guess.
+const agyCliDir = (cwd: string): string =>
+  process.platform === "darwin" ? `${HOME}/.gemini/antigravity-cli` : `${agyStateDir(cwd)}/.gemini/antigravity-cli`;
+const agyContextFile = (o: { cwd: string; sessionId: string }): string | null => agyTranskriptDatei(agyCliDir(o.cwd), o.sessionId);
 const AGY_HARNESS: Harness = {
   id: "agy",
   spawnCmd: (o) => {
@@ -2183,9 +2191,11 @@ const AGY_HARNESS: Harness = {
       console.error("agy: working folder outside the spawn charset - agy not started");
       return `${PATH_EXPORT}printf '%s\\n' '${AGY_CWD_REFUSED}'; exec ${SHELL}`;
     }
-    // a resumed pane continues the last conversation of ITS state folder, which belongs to this working folder alone;
-    // fd 9 is the outer shell's lock on that state (server/agy-zustand.ts), never agy's
-    const cmd = `agy --model '${model}' --dangerously-skip-permissions${o.resume ? " --continue" : ""} ${AGY_FD_CLOSE}`;
+    // a resumed pane continues ITS OWN conversation when one is pinned (agy takes --conversation <id>, like codex resume);
+    // nothing pinned (nothing was ever discovered) falls back to the folder's latest, as before. fd 9 is the outer
+    // shell's lock on that state (server/agy-zustand.ts), never agy's
+    const weiter = o.resume ? (o.sessionId && agyIdOk(o.sessionId) ? ` --conversation '${o.sessionId}'` : " --continue") : "";
+    const cmd = `agy --model '${model}' --dangerously-skip-permissions${weiter} ${AGY_FD_CLOSE}`;
     const keyError = `agy: missing or empty agy token file: ${AGY_TOKEN_FILE}`;
     const guard = `${PATH_EXPORT}if [ ! -s '${AGY_TOKEN_FILE}' ]; then printf '%s\\n' '${keyError}'; exec ${SHELL}; fi; `;
     if (!piFenceBwrapFor(o)) {
@@ -2199,8 +2209,16 @@ const AGY_HARNESS: Harness = {
   },
   // no Claude transcript for a worker's answer, and no tool profile
   worker: () => null,
-  // agy keeps its conversations as protobuf (.pb) in its own state: Fleet reads no context share and no chat from them
-  context: null,
+  // agy keeps its conversations as JSONL in its own state — measured 2026-11-21 at two live seats (_material/agy-format.md;
+  // the old "protobuf .pb" note was wrong about the transcript). The chat view reads the seat's own
+  // brain/<id>/… transcript through server/conversation-read.ts#readAgyConversation, and the context level (the newest
+  // model response's input + cache read tokens) through server/agy-gespraech.ts#readAgyKontext — the conversation found
+  // BY IDENTITY (§A): the tick binds the conversation id like codex's discovery seam (tickAgyBind), never
+  // newest-by-mtime. An unbound or unnameable conversation stays empty and null, exactly as before. `transcript` stays
+  // FALSE below on purpose: that flag promises a CLAUDE-CODE transcript (worker reads, heal, harvest), not this seam —
+  // the same cut as codex and pi; the board's chat rides supports.chat (transcript || conversation).
+  context: { file: agyContextFile, used: readAgyKontext },
+  conversation: { file: agyContextFile, read: readAgyConversation },
   // agy cannot take a conversation id at a fresh start (only --conversation <id> to resume one)
   pinsSession: false,
   comms: AGY_COMMS,
@@ -2231,7 +2249,8 @@ const AGY_HARNESS: Harness = {
   note: "Google's agy (Antigravity CLI), models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); "
     + "read fence (bwrap, the one pi-zai uses): home closed except the working folder, its git, PATH tools and the seat's own agy state; "
     + "the person's agy token is copied into that state, the rest of his agy state stays closed; "
-    + "Fleet's start reaches it as GEMINI.md; it compacts nothing for Fleet (no context share is read), runs without its own permission prompts "
+    + "Fleet's start reaches it as GEMINI.md; its chat and context numerator come off the seat's own transcript (no context denominator is read, so the fill stays empty); "
+    + "runs without its own permission prompts "
     + "(the fence is the boundary), cannot update itself behind the fence, and never sees its trust question (the folder is trusted in its own state); "
     + "Linux/Workhorse only",
   role: "agent",
@@ -2253,7 +2272,8 @@ const AGY_MAC_HARNESS: Harness = {
       console.error("agy: working folder outside the spawn charset - agy not started");
       return `${PATH_EXPORT}printf '%s\\n' '${AGY_CWD_REFUSED}'; exec ${SHELL}`;
     }
-    return agyMacZeile({ model: o.model ?? AGY_DEFAULT_MODEL, resume: o.resume, realCwd: real, startDatei: o.startDatei ?? null,
+    // die Zeile selbst legt die UUID-Form des Aufrufs an (agyMacZeile, agyIdOk): keine id, keine Zeile mit Anführung
+    return agyMacZeile({ model: o.model ?? AGY_DEFAULT_MODEL, resume: o.resume, sessionId: o.sessionId, realCwd: real, startDatei: o.startDatei ?? null,
       startRoot: AGY_START_ROOT, lockFile: `${AGY_AGENT_DIR}/locks/${piSessionSlug(real)}.lock`, pathExport: PATH_EXPORT, shell: SHELL,
       quote: shellSingleQuote });
   },
@@ -2265,7 +2285,8 @@ const AGY_MAC_HARNESS: Harness = {
   note: "Google's agy (Antigravity CLI) on the Mac WITHOUT Fleet's fence: the person's own agy, own state and keychain login, "
     + "models gemini-4-neon/argon/hydrogen with the effort in the id (default gemini-4-neon-high); agy's own auto mode decides its "
     + "permissions; Fleet's start reaches it as GEMINI.md rule folders (--add-dir, cut under agy's 24 KB rule cap); only the person's "
-    + "own door opens it, no lanes, no unattended work prompts (mail arrives); it compacts nothing for Fleet (no context share is read)",
+    + "own door opens it, no lanes, no unattended work prompts (mail arrives); its chat and context numerator come off the seat's own "
+    + "transcript in the person's ~/.gemini (read-only), no context denominator is read so the fill stays empty",
 };
 /** agy on this machine: on the Mac the person's own, unfenced; everywhere else behind the bwrap fence */
 const AGY_HIER: Harness = process.platform === "darwin" ? AGY_MAC_HARNESS : AGY_HARNESS;
@@ -8066,6 +8087,46 @@ async function tickCodexRecovery(s: Slot): Promise<void> {
   if (dirty) saveState();
 }
 
+// agy's discovery seam, the codex one's small sibling: an agy seat cannot take a conversation id at fresh spawn
+// (only --conversation <id> to resume one), so the tick binds the seat's own conversation by
+// IDENTITY (server/agy-gespraech.ts §A: main conversation of ITS folder, created after the seat opened, exactly one
+// survivor — never newest-by-mtime). On the Mac every agy run shares the person's ~/.gemini, so a candidate must
+// ALSO tie to THIS pane: its presence lock is 0 bytes (measured 22.11.), the LIVE agy holds it open, and lsof -t
+// names the holder — binding takes exactly one holder inside this pane's own process tree
+// (server/agy-gespraech.ts#sitzProzess). On Linux the fence state folder is the seat's alone, §A suffices. Bound
+// once per occupation; an ambiguous window stays null, never a wrong pick, and a seat whose conversation cannot
+// be named keeps the empty view it always had. The retry is throttled in memory only: the bound id itself rides
+// s.sessionId (persisted), so a restart loses only the throttle, not the binding.
+const agyBindTries = new Map<number, { identity: string; next: number }>();
+const AGY_BIND_EVERY_MS = 15_000;
+async function tickAgyBind(s: Slot): Promise<void> {
+  if (harnessOf(s.harness).id !== "agy" || !s.cwd || s.sessionId !== null || slotTeardownInflight.has(s.id)) {
+    agyBindTries.delete(s.id);
+    return;
+  }
+  const occupant = { openedAt: s.openedAt, selfToken: s.selfToken, cwd: s.cwd, sessionId: s.sessionId };
+  const current = () => s.openedAt === occupant.openedAt && s.selfToken === occupant.selfToken
+    && s.cwd === occupant.cwd && s.sessionId === occupant.sessionId && !slotTeardownInflight.has(s.id);
+  const now = Date.now();
+  const identity = `${s.cwd}\0${s.openedAt}\0${s.selfToken}`;
+  const known = agyBindTries.get(s.id);
+  if (known?.identity === identity && now < known.next) return;
+  if (known?.identity !== identity) agyBindTries.delete(s.id);
+  agyBindTries.set(s.id, { identity, next: now + AGY_BIND_EVERY_MS });
+  // the pane's own processes, where the folder cannot prove ownership (the Mac): a pane that vanished binds nothing
+  const baum = process.platform === "darwin" ? await paneBaumPids(sess(s.id)) : null;
+  if (!current()) return;
+  const found = await agyGespraech({ cliDir: agyCliDir(s.cwd), cwd: s.cwd, openedAt: s.openedAt,
+    ...(baum !== null ? { eigeneProzesse: baum } : {}) });
+  if (!found || !current()) return;
+  if (slots.some((o) => o !== s && !!o.cwd && o.sessionId === found.id)) return; // another live slot's: never stolen
+  s.sessionId = found.id;
+  noteSessionIdLearned(s, null);
+  backfillProgramMainSessionId(s); // a bound Program-MAIN learns here, with the pane, as at codex_bind
+  saveState();
+  audit("agy_bind", s.id, `conversation=${found.id}`);
+}
+
 // nudge or a bare-shell dispatch into a pane that died seconds ago.
 const aliveInfo = new Map<number, boolean>();
 // the SAME probe, unreduced: `alive` above answers "may I deliver here", which deliberately folds an
@@ -8176,6 +8237,7 @@ async function tickGit(): Promise<void> {
       if (!s.cwd) { gitInfo.delete(s.id); repoInfo.delete(s.id); aliveInfo.delete(s.id); agentInfo.delete(s.id); paneModelInfo.delete(s.id); gitOpInfo.delete(s.id); laneHunkInfo.delete(s.id); codexFirstTurnCursors.delete(s.id); rolloverCursors.delete(s.id); s.codexFirstTurn = null; continue; }
       const turnOccupant = { openedAt: s.openedAt, selfToken: s.selfToken, cwd: s.cwd };
       await tickCodexRecovery(s);
+      await tickAgyBind(s);
       if (s.openedAt !== turnOccupant.openedAt || s.selfToken !== turnOccupant.selfToken || s.cwd !== turnOccupant.cwd
         || slotTeardownInflight.has(s.id)) continue;
       // liveness is independent of git state — compute it before the git branching so a
@@ -13028,7 +13090,10 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       const jetztEndet = jetztFehlgeschlagen.delete(s.id);
       // record the pin only if the adapter actually PASSED it (pinsSession). A discovered Codex id
       // is preserved across the heal although pinsSession stays false; only openSlot's recycle clears it.
-      s.sessionId = h.pinsSession ? candidate : codex && priorSessionId ? priorSessionId : null;
+      // ...and an agy seat's bound conversation (tickAgyBind) rides on: the respawn passed it as --conversation <id> (resume), so
+      // dropping it here would start the second respawn on a fresh conversation
+      const agyPin = h.id === "agy" && resume && priorSessionId ? priorSessionId : null;
+      s.sessionId = h.pinsSession ? candidate : codex && priorSessionId ? priorSessionId : agyPin;
       noteSessionIdLearned(s, priorSessionId);
       // what this line told Claude Code's own compaction (SlotStartCompact): only the claude adapter's line carries the
       // start aspects (agentCmd), and only when the fleet runs claude itself
@@ -15858,6 +15923,31 @@ async function paneAgentAt(target: string, comms: string[]): Promise<AgentState>
   return "no-agent";
 }
 
+// THE PANE'S WHOLE PROCESS TREE (Fix-Auftrag 1, the Mac tie): paneAgentAt stops at one level, but the seat's agy
+// can sit deeper (behind the fence's bwrap on Linux, behind nothing on the Mac), and the per-conversation presence
+// lock names a PID that must be THIS pane's to bind. Depth-bounded breadth walk over pgrep -P; a vanished process
+// just drops out, a pane without a pid binds nothing (the empty set — strict, never "any pane").
+async function paneBaumPids(target: string): Promise<ReadonlySet<number>> {
+  const exact = target.startsWith("%") ? target : paneTarget(target);
+  const p = await tmux("display-message", "-p", "-t", exact, "#{pane_pid}");
+  const root = Number(p.out);
+  const pids = new Set<number>();
+  if (!root) return pids;
+  pids.add(root);
+  let frontier: string[] = [String(root)];
+  for (let depth = 0; depth < 8 && frontier.length; depth++) {
+    const pg = Bun.spawn(["pgrep", "-P", frontier.join(",")], { stdout: "pipe" });
+    const kids = (await new Response(pg.stdout).text()).split("\n").filter(Boolean);
+    await pg.exited;
+    frontier = [];
+    for (const k of kids) {
+      const pid = Number(k);
+      if (pid && !pids.has(pid)) { pids.add(pid); frontier.push(String(pid)); }
+    }
+  }
+  return pids;
+}
+
 // SCREEN readiness, the layer paneAgentAt cannot see: a Codex block screen keeps the node wrapper
 // alive while a paste is silently eaten, and claude's trust dialog does the same. null = no verdict,
 // today's behaviour — no gate below may fire on it: the harness declares no readiness, or declares
@@ -17113,9 +17203,9 @@ function lineageStateOf(s: Slot): LineageState | null {
 
 // THE READER, served on GET /api/self — the session's OWN line, record body included, because this
 // is the one route whose reader is the occupant the record is addressed to.
-// THE DATA BOUNDARY (Prüfer pruef-2 F3): a predecessor's session id is the file name of its conversation, so a seat that runs no Anthropic
-// model does not read an Anthropic predecessor's id, as GET /api/self/vorgaengerin refuses it. The same verdict (vorgaengerinEntscheid) on the
-// predecessor's start row: a pi seat after a pi seat reads it, and a predecessor whose start is unknown counts as Anthropic.
+// THE DATA BOUNDARY (Prüfer pruef-2 F3): a predecessor's session id is the file name of its conversation, so a seat outside Anthropic and Google does not read a
+// daheim predecessor's id, as GET /api/self/vorgaengerin refuses it. The same verdict (vorgaengerinEntscheid) on the
+// predecessor's start row: a pi seat after a pi seat reads it, and a predecessor whose start is unknown counts as daheim.
 async function lineageSelfView(s: Slot): Promise<Record<string, unknown> | null> {
   const l = lineageStateOf(s);
   if (!l) return null;
@@ -18032,7 +18122,7 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
     return [mitSelbst, appendix, spaet || null].filter((t) => t !== null).join("\n\n");
   };
   let brief = briefMit("");
-  // at the data boundary the late word stays home with the Claude conversation it stands in (server/brief-platz.ts#spaeteWorte)
+  // at the data boundary the late word stays home with the daheim conversation it stands in (server/brief-platz.ts#spaeteWorte)
   const wortDaheim = nachfolgeGespraechDaheim(s.harness, harness, spawn.model);
   const mitWorten = (liegt: QueuedPrompt[], file: string | null): string =>
     briefMit(spaeteWorte(liegt, briefRoom(PASTE_MAX_BYTES, mitSelbst), file, deBrief, wortDaheim));
@@ -18437,8 +18527,8 @@ async function handleOwnerSucceed(s: Slot, stillWanted: (() => string | null) | 
     const standing = liveStandingHandover(s);
     if (standing?.pointer && !(await lineagePointerCommitted(predecessorIdentity.cwd, standing.pointer)))
       return no(ownerSucceedNo(409, "pointer-uncommitted", "the standing handover's pointer no longer names a committed, clean file — the session writes it again; nothing was handed over"));
-    // DIE DATENGRENZE AM BRIEF (Prüfung Runde 1, D1+D2) — auf JEDEM Pfad, der den Brief baut, nicht nur an der
-    // Tür der Nachfolgerin: eine Anthropic-Vorgängerin an eine nicht-Anthropic-Nachfolgerin (je Paar geurteilt,
+    // DIE DATENGRENZE AM BRIEF (Prüfung Runde 1, D1+D2; Fix-Auftrag 1: daheim ist Anthropic oder Google) — auf JEDEM Pfad, der den Brief baut, nicht nur an der
+    // Tür der Nachfolgerin: eine daheim-Vorgängerin an eine Nachfolgerin außerhalb beider (je Paar geurteilt,
     // server/datengrenze.ts#nachfolgeGespraechDaheim) bekommt Transkript-Rest und Zusammenfassung NICHT — sie
     // werden hier nicht einmal gelesen — und der Anhang sagt es in einer Zeile. Eine Schuld, die aus so einem
     // Brief wird, trägt ihn unverändert wieder aus (der resend spielt den gebauten Brief, er baut nicht neu).
@@ -18447,7 +18537,7 @@ async function handleOwnerSucceed(s: Slot, stillWanted: (() => string | null) | 
     // liest der Owner selbst.
     const gespraechDaheim = nachfolgeGespraechDaheim(s.harness, pick ? pick.harness : s.harness, pick ? pick.model : s.model);
     const tail = gespraechDaheim
-      ? { state: "none" as const, reason: "kept home by the data boundary (Anthropic predecessor, non-Anthropic successor)",
+      ? { state: "none" as const, reason: "kept home by the data boundary (daheim predecessor — Anthropic or Google —, successor outside both)",
         source: null, entries: 0, omitted: 0, chars: 0, text: "", parts: [] }
       : await freshTranscriptTail(s, standing?.at ?? null);
     // NO STANDING HANDOVER AT A COLD CACHE (K16 Runde C): the summary worker reads the conversation instead of waking it

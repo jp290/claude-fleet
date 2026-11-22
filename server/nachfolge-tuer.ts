@@ -9,17 +9,17 @@
 // über den Program-Record, sonst über die Linien-Records). Der Sitz einer anderen Linie findet mit demselben
 // Pfad nur ihre eigene — nie die einer fremden.
 //
-// DIE DATENGRENZE (Punkt 5, die stehende Regel des Owners): das Gespräch einer Anthropic-Vorgängerin geht nur
-// an eine Anthropic-Nachfolgerin. Die Tür antwortet nur, wenn die Nachfolgerin Anthropic ist ODER die
-// Vorgängerin es nicht war — je Seite anders geurteilt (Prüfung Runde 1, D2): die NACHFOLGERIN mit dem
-// strengen istAnthropic (server/datengrenze.ts, das Unbekanntes als nicht-Anthropic zählt), die VORGÄNGERIN
-// nach ihrem Harness (vorgaengerinAnthropic dort: claude oder unbekannt/null ist Anthropic, egal was der
-// Modell-String sagt; nur ein bekannt-anderer-Anbieter-Harness zählt als nicht-Anthropic). Sonst weist sie mit
-// einem Satz ab, der beide nennt, in der Form von `persoenlichAbgelehnt` dort. Eine Vorgängerin, die sie nicht
-// benennen kann (kein Record, kein Start-Eintrag, keine Gesprächs-Id), ZÄHLT ALS ANTHROPIC: der Text bleibt
-// daheim — in der Datengrenze steht „im Zweifel bleibt der Text daheim“, hier bedeutet es die Ablehnung. Geht
-// die spätere Suchtür (K14) weiter zurück, gilt die Regel je Gespräch neu: diese Kernfunktion urteilt pro
-// (Vorgängerin, Nachfolgerin)-Paar und merkt sich nichts, also kann eine Suche sie nicht überspringen.
+// DIE DATENGRENZE (Punkt 5, die stehende Regel des Owners; Fix-Auftrag 1: Anthropic und Google auf derselben Seite): das
+// Gespräch einer daheim-Vorgängerin (Anthropic oder Google) geht nur an eine Nachfolgerin auf derselben Seite. Die Tür
+// antwortet nur, wenn die Nachfolgerin daheim ist ODER die Vorgängerin es nicht war — je Seite anders geurteilt
+// (Prüfung Runde 1, D2): die NACHFOLGERIN mit dem strengen istDaheim (server/datengrenze.ts, das Unbekanntes als
+// nicht-daheim zählt), die VORGÄNGERIN nach ihrem Harness (vorgaengerinDaheim dort: claude, agy oder unbekannt/null ist
+// daheim, egal was der Modell-String sagt; nur ein bekannt-anderer-Anbieter-Harness zählt als nicht-daheim). Sonst weist
+// sie mit einem Satz ab, der beide nennt, in der Form von `persoenlichAbgelehnt` dort. Eine Vorgängerin, die sie nicht
+// benennen kann (kein Record, kein Start-Eintrag, keine Gesprächs-Id), ZÄHLT ALS DAHEIM: der Text bleibt daheim — in der
+// Datengrenze steht „im Zweifel bleibt der Text daheim“, hier bedeutet es die Ablehnung. Geht die spätere Suchtür (K14)
+// weiter zurück, gilt die Regel je Gespräch neu: diese Kernfunktion urteilt pro (Vorgängerin, Nachfolgerin)-Paar und
+// merkt sich nichts, also kann eine Suche sie nicht überspringen.
 //
 // WAS „GROSS“ IST (Entscheid dieses Baus, geht in den Bericht): eine Antwort der Vorgängerin, deren TEXT-Blöcke
 // zusammen mindestens VORGAENGERIN_MIN_CHARS Zeichen tragen — eine kurze Stand-Zeile ist keine „große
@@ -37,7 +37,7 @@
 // SECRETS: die Tür weitet den Lesekreis eines Gesprächs — drum grenzt sie eng: eigenes Token, eigene Linie,
 // nur die direkte Vorgängerin, nur TEXT-Antworten an die Person, und die Datengrenze oben. Es gibt keinen
 // Linien- oder Sitz-Parameter, also keinen Weg, an einer fremden Linie zu ziehen.
-import { istAnthropic, vorgaengerinAnthropic } from "./datengrenze";
+import { istDaheim, vorgaengerinDaheim } from "./datengrenze";
 import type { TEntry } from "./conversation-read";
 
 /** Eine große Text-Antwort: mindestens so viele Zeichen in ihren TEXT-Blöcken. */
@@ -66,22 +66,21 @@ const sitzName = (harness: string | null | undefined, model: string | null | und
   `${harness || "claude"}/${model || "default"}`;
 
 /** Der Satz der Abweisung (Punkt 5), in der Form von datengrenze.persoenlichAbgelehnt — er nennt BEIDE:
- *  Vorgängerin (harness/modell, oder die unbenannte, die als Anthropic zählt) und Nachfolgerin. Rein. */
+ *  Vorgängerin (harness/modell, oder die unbenannte, die als daheim zählt) und Nachfolgerin. Rein. */
 export const vorgaengerinAbgelehnt = (pred: { harness: string | null; model: string | null } | null,
   succ: { harness: string | null; model: string | null }): string =>
-  `personal conversation of ${pred ? sitzName(pred.harness, pred.model) : "an unnamed predecessor (counted Anthropic)"}`
-    + ` is not delivered to a non-Anthropic seat: ${sitzName(succ.harness, succ.model)}`;
+  `personal conversation of ${pred ? sitzName(pred.harness, pred.model) : "an unnamed predecessor (counted daheim)"}`
+    + ` is not delivered to a seat outside Anthropic and Google: ${sitzName(succ.harness, succ.model)}`;
 
-/** DIE ENTSCHEIDUNG DER TÜR (Punkt 5). Rein: antworten (200), nichts gefunden (200 mit reason) oder die
- *  Datengrenze weist ab (409 mit einem Satz, der beide nennt). Die Nachfolgerin zählt streng (istAnthropic),
- *  die Vorgängerin nach ihrem Harness (vorgaengerinAnthropic) — eine Vorgängerin, die nicht benannt ist,
- *  zählt als Anthropic: der Text bleibt daheim. */
+/** DIE ENTSCHEIDUNG DER TÜR (Punkt 5; Fix-Auftrag 1: Anthropic und Google auf derselben Seite). Rein: antworten
+ *  (200), nichts gefunden (200 mit reason) oder die Datengrenze weist ab (409 mit einem Satz, der beide nennt).
+ *  Die Nachfolgerin zählt streng (istDaheim), die Vorgängerin nach ihrem Harness (vorgaengerinDaheim) — eine
+ *  Vorgängerin, die nicht benannt ist, zählt als daheim: der Text bleibt daheim. */
 export function vorgaengerinEntscheid(f: { successor: { harness: string | null; model: string | null };
   predecessor: { harness: string | null; model: string | null } | null }):
   { status: 200 | 409; error?: string } {
-  const succAnthropic = istAnthropic(f.successor.harness, f.successor.model);
-  if (succAnthropic) return { status: 200 };
-  const predAnthropic = f.predecessor === null ? true : vorgaengerinAnthropic(f.predecessor.harness);
-  if (!predAnthropic) return { status: 200 };
+  if (istDaheim(f.successor.harness, f.successor.model)) return { status: 200 };
+  const predDaheim = f.predecessor === null ? true : vorgaengerinDaheim(f.predecessor.harness);
+  if (!predDaheim) return { status: 200 };
   return { status: 409, error: vorgaengerinAbgelehnt(f.predecessor, f.successor) };
 }

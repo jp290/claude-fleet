@@ -4,11 +4,15 @@
 // jede Post durch die Selbst-Tür: bei 199 Nachrichten verdrängt der Ring nichts, bei 201 eine, und die genannte Nachricht steht beide Male ganz an
 // der Tür der Nachfolgerin. Dazu über Harnesse (Claude → pi → Claude): der Brief trägt die Übergabe und die genannte Post, nichts vom Gespräch.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit, LIFE_DEADLINE_MS, persisted } from "./branches-testkit";
+import { piSessionSlug } from "./pi-zai-fence";
+import { SUCCESSION_GRENZ_ZEILE } from "./brief-platz";
+import { harnessOffReason } from "../model-register";
 
-const { BIN, PROJECTS, fixture, serve, cleanup } = branchTestkit();
+const { BIN, PROJECTS, KIT_HOME, fixture, serve, cleanup } = branchTestkit();
 const SITZ_ORDNER: string[] = [];
 afterAll(() => { for (const d of SITZ_ORDNER) rmSync(d, { recursive: true, force: true }); cleanup(); });
 // wie server/uebergabe-brief.test.ts: der Ersatz-claude wartet unter einem Namen, den Fleets Lebensprobe für einen Agenten hält
@@ -17,6 +21,17 @@ writeFileSync(join(BIN, "claude"), `#!/bin/sh\necho bereit\nexec "${join(BIN, "c
 // ein Ersatz-pi, wie server/nachfolge-tuer.test.ts: die Pane startet nie einen echten Agenten
 symlinkSync("/bin/bash", join(BIN, "pi-bash"));
 writeFileSync(join(BIN, "pi"), `#!${join(BIN, "pi-bash")}\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
+// Ersatz-agy und Ersatz-codex für die Daheim-Seite bzw. die mit FLEET_HARNESS_RESUME zugelassene Nachfolgerin
+symlinkSync("/bin/bash", join(BIN, "agy-bash"));
+// on the Mac Fleet ties an agy seat to its conversation through the LIVE agy holding presence/<id>.lock open (lsof): the stand-in
+// holds the lock of the fixture's one conversation as soon as the test has written its state, as the real agy does
+// (its sleep runs with fd 9 closed: a child inheriting it would be a second holder, and Fleet binds only on exactly one)
+writeFileSync(join(BIN, "agy"), `#!${join(BIN, "agy-bash")}\nP="$HOME/.gemini/antigravity-cli/presence"\n`
+  + `while :; do if [ -z "$h" ] && [ -d "$P" ]; then exec 9>>"$P/5e8f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b.lock"; h=1; fi; sleep 1 9>&-; done\n`, { mode: 0o755 });
+// Fleet asks lsof for that holder (server/agy-gespraech.ts#lsofHalter) by name; macOS keeps it in /usr/sbin, which the kit's PATH
+// (BIN, git's and tmux's folders, /usr/bin, /bin) does not name, so the kit's BIN carries a link to the real one
+if (process.platform === "darwin") symlinkSync("/usr/sbin/lsof", join(BIN, "lsof"));
+writeFileSync(join(BIN, "codex"),"#!/bin/sh\nwhile :; do sleep 1; done\n", { mode: 0o755 });
 
 const FAST = { FLEET_MIGRATE_PCT: "35", FLEET_INBOX_NUDGE_MS: "1000", FLEET_POSTFACH_FENSTER_SEC: "0", FLEET_POSTFACH_MS: "250" };
 type Server = Awaited<ReturnType<typeof serve>>;
@@ -278,6 +293,95 @@ describe("über Harnesse: Claude → pi → Claude trägt die Übergabe und die 
       const claude = await neuesToken(f, 1, pi);
       expect(slotRow(f, 1)?.harness ?? "claude").toBe("claude");
       expect(await anDerTuer(srv, claude, id1)).toBe(text1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 6);
+});
+
+// FIX-AUFTRAG 1 — DIE DATENGRENZE KENNT GOOGLE: ein agy-Gespräch (daheim) reist an keine Nachfolgerin außerhalb von
+// Anthropic und Google, an Claude aber doch — an der Owner-Tür, im gebauten Brief. Der agy-Sitz eines Fixtures trägt
+// sein erfundenes Gespräch in seinem EIGENEN Zaun-Zustand (FLEET_AGY_AGENT_DIR des Fixtures): Index + Transkript
+// gemäß _material/agy-format.md, KEINE echten agy-Dateien. Der Tick bindet die Gesprächs-id (tickAgyBind), sonst bliebe
+// die Tür leer — der Test wartet auf die Bindung und belegt damit auch sie.
+const AGY_ID = "5e8f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+async function agySitz(srv: Server, f: Fix, slot: number, name: string) {
+  const cwd = join(import.meta.dir, "..", `.uebergabe-deckel-${process.pid}-${SITZ_ORDNER.length}-${name}`);
+  mkdirSync(cwd, { recursive: true });
+  SITZ_ORDNER.push(cwd);
+  // where Fleet reads it (server.ts#agyCliDir): the fence state on Linux, the kit's own HOME on the Mac (the person's ~/.gemini is never touched).
+  // The Mac's is shared by every test of this file: the previous test's state goes BEFORE the pane starts, or the new stand-in
+  // could take its lock in the old presence/ that this removal then deletes under it
+  const cliDir = process.platform === "darwin" ? join(KIT_HOME, ".gemini", "antigravity-cli")
+    : join(f.state, "agy-agent", "sessions", piSessionSlug(realpathSync(cwd)), ".gemini", "antigravity-cli");
+  if (process.platform === "darwin") rmSync(cliDir, { recursive: true, force: true });
+  expect((await srv.call(`/api/slots/${slot}/open`, { body: { cwd, label: name, harness: "agy" } })).status).toBe(200);
+  mkdirSync(cliDir, { recursive: true });
+  const db = new Database(join(cliDir, "conversation_summaries.db"));
+  db.exec("CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, parent_conversation_id TEXT, last_modified_time TEXT, last_user_input_time TEXT)");
+  const real = realpathSync(cwd);
+  db.query("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)")
+    .run(AGY_ID, JSON.stringify([`file://${cwd}`, `file://${real}`]), "", "", "");
+  db.close();
+  const logs = join(cliDir, "brain", AGY_ID, ".system_generated", "logs");
+  mkdirSync(logs, { recursive: true });
+  const geheim = `AGY-GESPRAECH-${name}-6352`;
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  writeFileSync(join(logs, "transcript_full.jsonl"), [
+    JSON.stringify({ type: "USER_INPUT", source: "USER_EXPLICIT", step_index: 1, created_at: at(-2000),
+      content: `<USER_REQUEST>Bitte prüfe ${geheim} im Vertrag.</USER_REQUEST>` }),
+    JSON.stringify({ type: "PLANNER_RESPONSE", source: "MODEL", step_index: 2, created_at: at(-1000),
+      model: "gemini-4-neon-xhigh", input_tokens: 100, cache_read_tokens: 200, content: `Gelesen: ${geheim} steht in Abschnitt 4.` }),
+  ].join("\n") + "\n");
+  mkdirSync(join(cliDir, "presence"), { recursive: true }); // last: the stand-in agy now takes its lock
+  const row = await warte(() => {
+    const r = slotRow(f, slot);
+    return r?.cwd === cwd && r.sessionId && r.selfToken ? { slot, cwd, token: r.selfToken, openedAt: r.openedAt!, sessionId: r.sessionId } : null;
+  }, 40_000);
+  if (!row) throw new Error(`agy-Sitz ${name} hat keine Gesprächs-Id gebunden (tickAgyBind)`);
+  return { ...row, geheim };
+}
+const ZIEL_MODELL: Record<string, string | null> = { "pi-zai": "glm-5.3", "pi-deepseek": "deepseek-v4-pro", codex: "gpt-6.1-sol", claude: null };
+describe("FIX-AUFTRAG 1: agy → fremd trägt nichts vom Gespräch, agy → Claude und Claude → agy tragen es", () => {
+  for (const ziel of ["pi-zai", "pi-deepseek", "codex", "claude"] as const)
+    test(`agy → ${ziel} an der Owner-Tür: ${ziel === "claude" ? "der Brief trägt den Rest des Gesprächs" : "der Brief trägt nichts davon und sagt die Grenze"}`, async () => {
+      const f = fixture();
+      const srv = await serve(f, { FLEET_AGY_AGENT_DIR: join(f.state, "agy-agent"),
+        ...(ziel === "codex" ? { FLEET_HARNESS_RESUME: "codex" } : {}) });
+      try {
+        const a = await agySitz(srv, f, 1, `agy-${ziel}`);
+        const n = await srv.call("/api/slots/1/succeed", { body: { expectedOpenedAt: a.openedAt, harness: ziel, model: ZIEL_MODELL[ziel]!, effort: null } });
+        // a harness this machine never starts (the Mac: pi-deepseek, model-register.ts#harnessOffReason) is refused before any
+        // brief is built: no successor, the agy seat stays, and nothing of its conversation went anywhere
+        const aus = harnessOffReason(ziel, "", "");
+        if (aus) {
+          expect(n.status).toBe(409);
+          expect(String(n.body.error)).toContain(aus);
+          expect(slotRow(f, 1)?.openedAt).toBe(a.openedAt);
+          expect(await briefVon(srv, 1, undefined)).not.toContain(a.geheim);
+          return;
+        }
+        expect(n.status === 200 || (n.status === 500 && !!n.body.debt)).toBe(true);
+        const brief = await briefVon(srv, 1, n.body.debt as string | undefined);
+        if (ziel === "claude") {
+          expect(brief).toContain(a.geheim);
+          expect(brief).not.toContain(SUCCESSION_GRENZ_ZEILE);
+        } else {
+          expect(brief).not.toContain(a.geheim);
+          expect(brief).not.toContain(a.sessionId); // die Gesprächs-Id ist der Name seiner Datei
+          expect(brief).toContain(SUCCESSION_GRENZ_ZEILE);
+        }
+      } finally { await srv.stop(); }
+    }, LIFE_DEADLINE_MS * 6);
+
+  test("claude → agy an der Owner-Tür: der Brief trägt den Rest des Claude-Gesprächs", async () => {
+    const f = fixture();
+    const srv = await serve(f, { FLEET_AGY_AGENT_DIR: join(f.state, "agy-agent") });
+    try {
+      const a = await sitz(srv, f, 1, "claude-zu-agy");
+      const geheim = "CLAUDE-GESPRAECH-ZU-AGY-8817";
+      gespraech(a.cwd, a.sessionId, geheim);
+      const n = await srv.call("/api/slots/1/succeed", { body: { expectedOpenedAt: a.openedAt, harness: "agy", model: null, effort: null } });
+      expect(n.status === 200 || (n.status === 500 && !!n.body.debt)).toBe(true);
+      expect(await briefVon(srv, 1, n.body.debt as string | undefined)).toContain(geheim);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 6);
 });

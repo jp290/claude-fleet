@@ -75,11 +75,23 @@ describe("die Datengrenze der Tür (Punkt 5, istAnthropic)", () => {
   });
   test("der Satz der Abweisung nennt beide in der Form von persoenlichAbgelehnt — ein Satz", () => {
     const satz = vorgaengerinAbgelehnt({ harness: null, model: null }, { harness: "pi", model: "glm-5.3" });
-    expect(satz).toBe("personal conversation of claude/default is not delivered to a non-Anthropic seat: pi/glm-5.3");
+    expect(satz).toBe("personal conversation of claude/default is not delivered to a seat outside Anthropic and Google: pi/glm-5.3");
     expect(satz.split(". ").length).toBe(1);
     const unbenannt = vorgaengerinAbgelehnt(null, { harness: "pi", model: null });
-    expect(unbenannt).toContain("an unnamed predecessor (counted Anthropic)");
+    expect(unbenannt).toContain("an unnamed predecessor (counted daheim)");
     expect(unbenannt).toContain(": pi/default");
+  });
+  test("FIX-AUFTRAG 1 — Google auf der Daheim-Seite: agy-Gespräche reisen nicht zu pi-zai, pi-deepseek oder codex, aber zu Claude und untereinander", () => {
+    for (const fremd of ["pi-zai", "pi-deepseek", "codex", "pi"] as const) {
+      const model = fremd === "pi-zai" ? "glm-5.3" : fremd === "pi-deepseek" ? "deepseek-v4-pro" : fremd === "codex" ? "gpt-6.1-sol" : "glm-5.3";
+      expect(vorgaengerinEntscheid({ successor: { harness: fremd, model }, predecessor: { harness: "agy", model: "gemini-4-neon-xhigh" } }).status).toBe(409);
+    }
+    expect(vorgaengerinEntscheid({ successor: { harness: "claude", model: null }, predecessor: { harness: "agy", model: "gemini-4-neon-xhigh" } }).status).toBe(200);
+    expect(vorgaengerinEntscheid({ successor: { harness: "agy", model: "gemini-4-neon-high" }, predecessor: { harness: "claude", model: null } }).status).toBe(200);
+    expect(vorgaengerinEntscheid({ successor: { harness: "agy", model: "gemini-4-neon-high" }, predecessor: { harness: "agy", model: null } }).status).toBe(200);
+    // und die alte Regel bleibt, je Paar: Claude → GLM weist ab, GLM → Claude und pi → pi antworten
+    expect(vorgaengerinEntscheid({ successor: { harness: "agy", model: "gemini-4-neon-high" }, predecessor: { harness: "pi", model: "glm-5.3" } }).status).toBe(200);
+    expect(vorgaengerinEntscheid({ successor: { harness: "pi", model: "glm-5.3" }, predecessor: { harness: "agy", model: null } }).status).toBe(409);
   });
 });
 

@@ -61,14 +61,14 @@
 //                                       server/aenderungen-tuer.test.ts „… der Export trägt keinen Verlauf“
 // Nicht zugestellt wird an einen Sitz ohne diese Türen nichts: Notizbuch und Auto-Memory liest nur Claude Code (notizbuchFuerStart).
 //
-// Reine Antworten, sonst nichts: ob ein Sitz Anthropic ist, was die Ablehnung und die Fassungszeile sagen, und das Wissen, wie seine
-// Grenze es lässt.
+// Reine Antworten, sonst nichts: ob ein Sitz auf der Daheim-Seite der Grenze steht (Anthropic oder Google), was die Ablehnung und die
+// Fassungszeile sagen, und das Wissen, wie seine Grenze es lässt.
 import { MODEL_ALIASES, MODEL_REGISTER, modelEntry } from "../model-register";
 import type { SeatKnowledge } from "./sitz-wissen";
 
-// Anthropic ist nur, was Fleets Claude-Harness mit einem Claude-Modell fährt: kein Harness-Name (leer = Claude Code) oder
+// DAHEIM (Anthropic) ist nur, was Fleets Claude-Harness mit einem Claude-Modell fährt: kein Harness-Name (leer = Claude Code) oder
 // "claude", und ein Modell, das leer ist (dann gilt Claude Codes Voreinstellung), im Register unter "claude" steht oder dessen Alias
-// auf ein solches zeigt. Alles andere zählt als NICHT Anthropic, auch ein Harness oder Modell, das wir nicht kennen:
+// auf ein solches zeigt. Alles andere zählt als NICHT daheim, auch ein Harness oder Modell, das wir nicht kennen:
 // im Zweifel bleibt der Text daheim.
 export function istAnthropic(harness: string | null | undefined, model: string | null | undefined): boolean {
   if (harness !== null && harness !== undefined && harness !== "" && harness !== "claude") return false;
@@ -77,23 +77,39 @@ export function istAnthropic(harness: string | null | undefined, model: string |
   return modelEntry("claude", id) !== undefined;
 }
 
-// DIE SENDERSEITE DER NACHFOLGE (Prüfung Runde 1, D2): für das GESPRÄCH einer VORGÄNGERIN gilt die umgekehrte
-// Vorsicht. Der Empfänger-Test oben bleibt streng — was wir nicht kennen, ist kein Anthropic, der Text bleibt
-// daheim. Auf der Senderseite zählt eine Vorgängerin als Anthropic, wenn ihr Harness Claude Code ist (oder
-// unbekannt oder null — auch ein Harness-Name, den wir nie gehört haben), EGAL was der Modell-String sagt
-// ("opus[1m]", "default", datierte oder prefix-Ids, Namen, die das Register nie gehört hat). Nur eine
-// Vorgängerin auf einem Harness eines bekannt anderen Anbieters (pi, codex …) zählt als nicht-Anthropic, ihr
-// Gespräch darf dann an eine nicht-Anthropic-Nachfolgerin weitergereicht werden.
-const REGISTER_HARNESSES: ReadonlySet<string> = new Set(MODEL_REGISTER.map((e) => e.harness));
-export function vorgaengerinAnthropic(harness: string | null | undefined): boolean {
-  return harness === null || harness === undefined || harness === "" || harness === "claude" || !REGISTER_HARNESSES.has(harness);
+// DAHEIM (Google), dieselbe Form wie für Anthropic (Regel der Person über die Orchestratorin, Fix-Auftrag 1: ihre Worte dürfen
+// Modelle von Anthropic und von Google lesen, nie ein Modell eines anderen Anbieters): nur der agy-Harness, und ein Modell, das
+// leer ist (dann gilt der eigene Standard des Harnesses, eine gemini-4-id) oder im Register unter "agy" steht. Der Empfänger-Test
+// bleibt streng: was wir nicht kennen, ist nicht daheim, wenn es empfängt.
+export function istGoogle(harness: string | null | undefined, model: string | null | undefined): boolean {
+  if (harness !== "agy") return false;
+  if (model === null || model === undefined || model === "") return true;
+  const id = MODEL_ALIASES[model.trim().toLowerCase()] ?? model;
+  return modelEntry("agy", id) !== undefined;
 }
 
-/** Das Gespräch der Nachfolge je PAAR (Prüfung Runde 1, D1): eine Anthropic-Vorgängerin an eine
- *  nicht-Anthropic-Nachfolgerin — das Gespräch (Transkript-Rest, Zusammenfassung) bleibt daheim. Rein. */
+// Die Empfängerseite der Grenze: Anthropic und Google stehen auf derselben Seite — ein Sitz dort ist daheim.
+export const istDaheim = (harness: string | null | undefined, model: string | null | undefined): boolean =>
+  istAnthropic(harness, model) || istGoogle(harness, model);
+
+// DIE SENDERSEITE DER NACHFOLGE (Prüfung Runde 1, D2; Google seit Fix-Auftrag 1 auf derselben Seite): für das GESPRÄCH einer
+// VORGÄNGERIN gilt die umgekehrte Vorsicht. Der Empfänger-Test oben bleibt streng — was wir nicht kennen, ist nicht daheim, der
+// Text bleibt daheim. Auf der Senderseite zählt eine Vorgängerin als daheim, wenn ihr Harness Claude Code oder agy ist (oder
+// unbekannt oder null — auch ein Harness-Name, den wir nie gehört haben), EGAL was der Modell-String sagt ("opus[1m]",
+// "default", datierte oder prefix-Ids, Namen, die das Register nie gehört hat). Nur eine Vorgängerin auf einem Harness eines
+// bekannt anderen Anbieters (pi, codex …) zählt als nicht-daheim, ihr Gespräch darf dann an eine nicht-daheim-Nachfolgerin
+// weitergereicht werden.
+const REGISTER_HARNESSES: ReadonlySet<string> = new Set(MODEL_REGISTER.map((e) => e.harness));
+export function vorgaengerinDaheim(harness: string | null | undefined): boolean {
+  return harness === null || harness === undefined || harness === "" || harness === "claude" || harness === "agy" || !REGISTER_HARNESSES.has(harness);
+}
+
+/** Das Gespräch der Nachfolge je PAAR (Prüfung Runde 1, D1; Google auf der Daheim-Seite): eine daheim-Vorgängerin (Anthropic
+ *  oder Google) an eine Nachfolgerin außerhalb beider — das Gespräch (Transkript-Rest, Zusammenfassung, der späte Wortlaut)
+ *  bleibt daheim. Rein. */
 export function nachfolgeGespraechDaheim(predHarness: string | null | undefined,
   succHarness: string | null | undefined, succModel: string | null | undefined): boolean {
-  return vorgaengerinAnthropic(predHarness) && !istAnthropic(succHarness, succModel);
+  return vorgaengerinDaheim(predHarness) && !istDaheim(succHarness, succModel);
 }
 
 const sitzName = (harness: string | null | undefined, model: string | null | undefined): string => `${harness || "claude"}/${model || "default"}`;

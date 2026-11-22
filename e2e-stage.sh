@@ -637,6 +637,11 @@ stage_instance() {
     cp "$_st_s/$_st_rel" "$_st_d/$_st_rel" || return 1
   done
   cp -R "$_st_s/public" "$_st_s/package.json" "$_st_s/fleet-sync.sh" "$_st_d/" || return 1
+  # server.ts reads the tool list of a building seat BY PATH (SITZ_WERKZEUGE_PATH, ${import.meta.dir}/.fleet/sitz-werkzeuge.json),
+  # which no import scan sees; a slim start and a child seat's cut read it, and without it every such open logs ENOENT.
+  if [ -f "$_st_s/.fleet/sitz-werkzeuge.json" ]; then
+    mkdir -p "$_st_d/.fleet" && cp "$_st_s/.fleet/sitz-werkzeuge.json" "$_st_d/.fleet/" || return 1
+  fi
   mkdir -p "$_st_d/docs" || return 1
   # An older checkout has no docs/start yet; that must not make the instance fail to stage. The
   # start then names the absent files itself instead of dying here.

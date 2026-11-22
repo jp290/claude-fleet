@@ -85,28 +85,29 @@ export const K15_START_CLAIM = {
   kopieRolle: "the copy of Fleet's own role opens a page whose banner says what its start carries („copy of Orchestrator: starts with its role“ — the role by its name, only what this start's Fassung carries), never the plain „starts as it was saved“ — the doors carry its role (Zeile 191)",
   rechteAnzeige: "the start brief's banner of an agent that was given rights (Builds, save an agent as its own setup, see every seat) shows them after the level in its rights chip („+ Rights: Builds · save an agent as its own setup · see every seat that runs in Fleet“), in words and without an id; an agent given only a level shows „+ Rights: Builds“ and nothing more; the button „Give these rights“ makes the chip stand at once and says it worked in the calm sentence inside the window (role status), not in the red failure notice",
   klGeben: "an imported agent that asks for a classifier entry shows it on its page as „It asks for classifier entries it was not given:“ with the sentence in quotes and the button „Give these entries“; the button changes the agent with the entry in its choices, and the page then holds it as it was saved („Fragt: starts as it was saved“, no Save changes), so no later save of the page writes its choices without the entry",
-  banner: "the repo's agent with nothing changed shows no banner, and the start brief says it starts as claude here by hand, without filter or legend; Succession stands on at the Fassung's mark (40 %) with nothing to switch; Rules „Only this repo's“ brings the amber banner „1 change from your normal Claude Code“ with the chip „− Your rules left out“ and the brief's filter and legend; „Back to normal“ takes the banner away again and leaves nothing in the start brief marked",
+  banner: "the repo's agent with nothing changed shows no banner — starting slim is its normal — and the start brief marks what the slim start leaves out, with its legend; Succession stands on at the Fassung's mark (40 %) with nothing to switch; Rules „Only this repo's“ brings the amber banner „1 change from your normal Claude Code“ with the chip „− Your rules left out“ and the brief's filter and legend; „Back to normal“ takes the banner away again, keeps the slim start and leaves nothing in the start brief marked as a change",
   brief: "with Rules „Only this repo's“ the start brief marks your ~/.claude/CLAUDE.md once as left out (−) and shows none of its lines while closed; a click on its head shows its text as Markdown, its hand-wrapped lines flowing into one paragraph, and „Show its 40 lines“ shows all 40 as − lines (owner 25.10.: one mark at a whole file, no torn lines); and the repo's own AGENTS.md and your ~/AGENTS.md unchanged; the Rule files tile lists your ~/.claude/CLAUDE.md as left out and ~/AGENTS.md as still read at the start",
   ohneCheck: "in a repo without a merge check, the stone Branch & land says on hover that you bring its commits back yourself and promises no land of its own; switched on it says it lands only when you say so, unchecked, and its block says it lands in one commit and without a check, because the repo has no ci/merge-check.ts",
   pfeil: "on a wide screen (1600 px) a click on Rule files opens it with one sentence of what it is, and one line runs from each of its files to that file's part in the start brief, ending there; closed, the lines go; at 1200 px, where the start brief opens over the session, the open block has no line and a link „Show it in the start brief ›“ instead",
-  vorschau: "the start brief reads two previews from GET /api/founding-plan (role nur-ordner, anlass=neu): normal without any choice, and this choice with its fields under the door's names (Rules only → weglassen { claudeMd, rules }) and nothing else",
+  vorschau: "the start brief reads two previews from GET /api/founding-plan (role nur-ordner, anlass=neu): normal without any choice, and this choice with its fields under the door's names beside schlank=true (unchanged only schlank, Rules only → weglassen { claudeMd, rules }) and nothing else",
   harness: "under Who it is the Harness block offers Claude Code as the standard and every other harness GET /api/harnesses says starts here (Codex); choosing Codex makes the zone's title Codex, takes away the blocks only Claude Code reads (Rule files, Skills & tools, Connectors, Asks you, Plan first, Hooks), offers exactly Codex's models and effort levels, reads the preview with harness=codex and, once chosen, the model and effort, names „~ Harness: Codex“ in the banner, and Start sends harness \"codex\" with that model and effort and none of Claude Code's settings",
-  start: "Start sends exactly one POST /api/slots/<free>/open: with Rules only { cwd, fassung, weglassen: { claudeMd, rules } }, with nothing changed { cwd, fassung } — fassung the fassungsHash of the preview that read this choice, and plan { hash, role: \"nur-ordner\" } beside it only when that plan says start.startbar",
-  packs: "under Fleet on top, „What it knows“ shows „Context packs“ with each pack of the library under its group as a stone with a switch and its reason (Who it is for, Testing a build under the group „Things people see“) and „Concepts“ with the concept (System concept), all off in your own setup; Who it is for switched on asks the preview for exactly that pack (bibliothek=who-it-is-for), the start brief adds it with every request as a + part of its own, no group around it, that reads, opened, as its Markdown („Who it is for“ as heading), the banner names „+ Context pack: Who it is for“, and Start sends bibliothek [\"who-it-is-for\"]; switched off again, nothing differs from normal",
-  rechte: "the stone Rights under Fleet on top, switched on, sets „Builds“; „Looks only“ chosen in its block goes into the preview and the start as rechte { stufe: \"lesen\", an: [], aus: [] }, and the start brief shows its rights sentence as a + part with every request, read as text when opened",
-  agent: "a saved agent unchanged reads its preview with agent=<id> and starts with { cwd, fassung, agent } and none of its fields; changed in the window it says „not saved yet“ and reads and starts with its fields spelled out and no agent; „Save as agent…“ on the repo's agent posts /api/agenten { name, wahlen } with the choice and the name as typed, also when the model changed while it was typed; „Delete…“, asked once more, sends DELETE /api/agenten/<id> and goes back to the agents",
+  start: "Start sends exactly one POST /api/slots/<free>/open: with Rules only { cwd, fassung, weglassen: { claudeMd, rules }, schlank: true }, with nothing changed { cwd, fassung, schlank: true } — fassung the fassungsHash of the preview that read this choice, and plan { hash, role: \"nur-ordner\" } beside it only when that plan says start.startbar",
+  schlank: "the repo's agent opens slim and leaves out only dead weight: no Full start tile, Skills & tools counts the 6 schema tools its preview's tool line leaves out, Connectors still lists the person's servers, the preview reads schlank=true and Start sends { cwd, fassung, schlank: true }; a built-in tool switched back on goes into the preview and the start as the door's list plus that tool, the tools that stand by name only kept",
+  packs: "under Fleet on top, „What it knows“ shows „Context packs“ with each pack of the library under its group as a stone with a switch and its reason (Who it is for, Testing a build under the group „Things people see“) and „Concepts“ with the concept (System concept), all off in your own setup; Who it is for switched on asks the preview for exactly that pack (bibliothek=who-it-is-for), the start brief adds it with every request as a + part of its own, no group around it, that reads, opened, as its Markdown („Who it is for“ as heading), the banner names „+ Context pack: Who it is for“, and Start sends bibliothek [\"who-it-is-for\"] beside schlank; switched off again, nothing differs from normal",
+  rechte: "the stone Rights under Fleet on top, switched on, sets „Builds“; „Looks only“ chosen in its block goes into the preview and the start as rechte { stufe: \"lesen\", an: [], aus: [] } beside schlank, and the start brief shows its rights sentence as a + part with every request, read as text when opened",
+  agent: "a saved agent unchanged reads its preview with agent=<id> and starts with { cwd, fassung, agent } and none of its fields; changed in the window it says „not saved yet“ and reads and starts with its fields spelled out and no agent; „Save as agent…“ on the repo's agent posts /api/agenten { name, wahlen } with the choice, its slim start included, and the name as typed, also when the model changed while it was typed; „Delete…“, asked once more, sends DELETE /api/agenten/<id> and goes back to the agents",
   agentLabel: "a saved agent unchanged starts with label: its name, so its slot carries its name",
   agentRolle: "the Orchestratorin opens as your own copy, and that copy starts with { cwd, fassung, agent } and no label of its own: the door gives it the role's label and refuses any other (server/agenten.ts#agentAnDerTuer)",
   druck: "a press is not lost when answers come while the button is held down: on the repo's agent in the start window the answer that comes during the press waits, nothing is drawn anew under the pointer until the release, and the release opens its session",
   ruhig: "a change of Rules and the preview that follows it change only what changed (owner 24.10.: no flicker): the window, its columns, the repo rows, the zones and every tile but Rule files stay the same elements, and nothing changes in the repo column, in another tile or anywhere else; the changes stand in the banner that comes, the Rule files tile and its block, the head with Start, and the start brief, where a block that reads the same afterwards is the same element; nothing that stays is moved (a move inserts it again, and it fades in); a second click on the Rule files tile closes its block, and switching Rights on leaves the other stones the same elements",
   laden: "while the preview of a new choice is read, Start is blocked with „Reading what this session gets …“ and a press sends nothing, and the start brief says „Comparing …“ instead of „Nothing differs“ while the banner already names the change; once read, the brief shows the change and Start carries the fassungsHash of that read",
-  aufgabe: "the stone First task switched on, with a goal typed in two goes, the window redrawn between them, starts with exactly { cwd, fassung, goal } at /api/slots/<free>/open and the goal whole",
-  branchStart: "the stone Branch & land switched on blocks Start until it has a name; with a name typed in two goes, Rights and a first task Start sends POST /api/branches { repo, name, points: [] }, then POST /api/branches/open { repo, branch, goal, rechte, fassung } — fassung the fassungsHash of the branch's preview — and no /open",
+  aufgabe: "the stone First task switched on, with a goal typed in two goes, the window redrawn between them, starts with exactly { cwd, fassung, schlank, goal } at /api/slots/<free>/open and the goal whole",
+  branchStart: "the stone Branch & land switched on blocks Start until it has a name; with a name typed in two goes, Rights and a first task Start sends POST /api/branches { repo, name, points: [] }, then POST /api/branches/open { repo, branch, goal, rechte, schlank, fassung } — fassung the fassungsHash of the branch's preview — and no /open",
   ohneGit: "in a folder without git, and in a repo the branch doors don't take (dirinfo branches:false, no session works there yet), neither Branch & land nor Own notebook stands under Fleet on top, nor is a branch offered in the Workplace block, while the other stones are",
-  connectors: "Connectors shows the MCP servers Fleet measured at a session's start as a choice, each ticked with where it comes from (Gmail · claude.ai, playwright · plugin), and its block says that /mcp turns a server on or off later in the session; unticking Gmail reads the preview with weglassen { mcp: [\"claude_ai_Gmail\"] }, the tile says „1 of 2 servers“, the banner names „− Connectors: 1 left out“, and Start sends weglassen { mcp: [\"claude_ai_Gmail\"] }",
-  plan: "Plan first is a choice of its own beside Asks you (owner 25.10. 19:50): On reads the preview and starts with permissionMode \"plan\", the banner names „+ Plan first“, and Asks you offers its five choices with „No limits“ last and never as what is chosen, without „Only plans“",
-  quick: "⎇+ under a session opens the start window (orchestrator 26.10.: a session on a branch of its own, no lane): on the repo's agent Branch & land is on and blocks Start until it has a name; named, the sentence under Start says it starts from that session's branch, and Start sends POST /api/branches { repo, name, points: [], base: <that branch> }, then POST /api/branches/open with the fassung its preview showed, and never /api/lanes",
-  plus: "the + of a repo opens the start window with that repo chosen; its own agent unchanged starts in the checkout with exactly { cwd, fassung } at /api/slots/<first free>/open, and never /api/lanes",
+  connectors: "Connectors shows the MCP servers Fleet measured at a session's start as a choice, each ticked with where it comes from (Gmail · claude.ai, playwright · plugin), and its block says that /mcp turns a server on or off later in the session; unticking Gmail reads the preview with weglassen { mcp: [\"claude_ai_Gmail\"] }, the tile says „1 of 2 servers“, the banner names „− Connectors: 1 left out“, and Start sends weglassen { mcp: [\"claude_ai_Gmail\"] } beside schlank",
+  plan: "Plan first is a choice of its own beside Asks you (owner 25.10. 19:50): On reads the preview and starts with permissionMode \"plan\" beside schlank, the banner names „+ Plan first“, and Asks you offers its five choices with „No limits“ last and never as what is chosen, without „Only plans“",
+  quick: "⎇+ under a session opens the start window (orchestrator 26.10.: a session on a branch of its own, no lane): on the repo's agent Branch & land is on and blocks Start until it has a name; named, the sentence under Start says it starts from that session's branch, and Start sends POST /api/branches { repo, name, points: [], base: <that branch> }, then POST /api/branches/open with schlank and the fassung its preview showed, and never /api/lanes",
+  plus: "the + of a repo opens the start window with that repo chosen; its own agent unchanged starts slim in the checkout with exactly { cwd, fassung, schlank: true } at /api/slots/<first free>/open, and never /api/lanes",
   unreadable: "a plan that cannot be read (500, network, malformed) blocks the start in the start window with a sentence that says so („The preview is not readable: …“), and nothing is sent",
   ordnerOhneGit: "„Another folder…“ takes a folder without git: Add on its row and Add <folder> in it each pin it (POST /api/pins), and the window then lists it as the chosen place with its badge „no git“, its agents beside it",
   ordnerPfad: "in the folder picker a path typed with ~ and a trailing slash and sent with Enter pins and chooses that folder (POST /api/pins with the folder as the server names it), and the Add beside the field does the same; a path that is no folder says „That is not a folder.“ under the field, pins nothing and leaves the picker open; with a keyboard at hand the cursor is in the field when the picker opens, and a click on a row of the tree does not pull it back",
@@ -123,7 +124,7 @@ export const K15_START_CLAIM = {
   ordnerGewaehltPhone: "on the phone (390 px wide, 600 px high) the folder the person chooses in the picker, typed and sent with Add or by the Add of a row in the tree, with 8 and with 20 folders in the list, stands whole in view when the picker closes",
   leereFlotte: "on a board with no open seat the pane offers „Start your agent“, on top of the terminal where a press reaches it, and a press opens the start window; with a seat open the pane does not",
   zu: "after a successful start from the start window the window closes and the started slot is the one shown",
-  bereit: "the Start of a row in the menu starts at once, without opening the agent's page: plain Claude Code with { cwd, fassung } and no label, a saved agent with { cwd, fassung, agent, label: its name }, the Orchestratorin and a copy of her with { cwd, fassung, agent } and no label, as the door that refuses any other label takes them; the window closes and the started slot is the one shown",
+  bereit: "the Start of a row in the menu starts at once, without opening the agent's page: plain Claude Code with { cwd, fassung, schlank: true } and no label, a saved agent with { cwd, fassung, agent, label: its name }, the Orchestratorin and a copy of her with { cwd, fassung, agent } and no label, as the door that refuses any other label takes them; the window closes and the started slot is the one shown",
   rolleGehalten: "the Start of a row whose role a live seat holds, refused by the door with 409, leaves the window open and shows the door's sentence in its red; the page's Start the same, under Start",
   modusOhneWahl: "with no choice the tile Asks you names the mode the preview names (auto, Before commands, No limits, each „… · your setting“), and an imported agent that would inherit bypass names the mode it really starts in, not as your setting",
   modusImBranch: "with Branch & land on, the tile Asks you names the mode the branch gives, not the checkout's: a checkout in plan, a branch without the file: „On its own · your setting“, also with Manual chosen; the branch stone off again, the checkout's",
@@ -202,8 +203,12 @@ export const K15_START_MUTANTS: readonly K15StartMutant[] = [
     needle: `"New session", () => { if (free) openK15Entwurf({ slot: free.id }); });`, with: `"New session", () => undefined);` },
   { name: "a change never turns the banner amber", claim: C.banner, file: "src/start-fenster.ts",
     needle: "if (!D.length) return null;", with: "return null;" },
+  { name: "a new free session opens full", claim: C.schlank, file: "src/start-fenster.ts",
+    needle: "if (istRepo(a)) wahl.schlank = true;", with: "if (false) wahl.schlank = true;" },
+  { name: "the tools tile counts only the choice's list", claim: C.schlank, file: "src/start-fenster.ts",
+    needle: "const tools = w.tools ?? (w.schlank ? wirkTools(fj) : null);\n  const pl =", with: "const tools = w.tools;\n  const pl =" },
   { name: "„Back to normal“ keeps the choice", claim: C.banner, file: "src/start-fenster.ts",
-    needle: "if (istRepo(z.agent)) { z.wahl = normal(); z.offen = null;", with: "if (istRepo(z.agent)) { z.offen = null;" },
+    needle: "if (istRepo(z.agent)) { z.wahl = { ...normal(), schlank: z.wahl.schlank }; z.offen = null;", with: "if (istRepo(z.agent)) { z.offen = null;" },
   { name: "Succession is offered though the place hands over at its mark", claim: C.banner, file: "src/start-fenster.ts",
     needle: "const mark = uebergabeHinweis(abschnitt(fn ?? fj, \"arbeitet\", \"schwelle\"));", with: "const mark = null;" },
   { name: "a start as usual shows a banner", claim: C.banner, file: "src/start-fenster.ts",
@@ -535,6 +540,8 @@ const REGELN: { pfad: string; eigentum?: string }[] = [{ pfad: `${HOME}/.claude/
 const STUFE_WORT: Record<string, string> = { lesen: "Nur lesen", bauen: "Bauen", landen: "Landen", deployen: "Deployen" };
 // the Fassung the preview door returns with anlass=neu for this query (server/fassung.ts): what the choice leaves out of your ~/.claude,
 // the rights sentence, the guides; a saved agent's choices count as if set (server/agenten.ts), a role reads its card and is no own setup
+// the tool list a slim start gets from its door where the choice names none (server/schlank-am-board.ts#schlankeTools)
+const BAU: readonly string[] = (JSON.parse(readFileSync(resolve(import.meta.dir, "../.fleet/sitz-werkzeuge.json"), "utf8")) as { bau: string[] }).bau;
 const fassungOf = (q: URLSearchParams, o0: Fx & { imBranch?: string | null; gesichert?: boolean }): { teile: { id: string; abschnitte: Record<string, unknown>[] }[] } => {
   const o = { ...o0, modus: q.has("ab") && o0.imBranch ? o0.imBranch : o0.modus };
   // dieselben Zeilen, die /api/agenten listet (agentenZeilen): auch die Fassung zählt die wahlen des gespeicherten
@@ -578,6 +585,8 @@ const fassungOf = (q: URLSearchParams, o0: Fx & { imBranch?: string | null; gesi
       // the mode this start gets (server.ts#modusDerOeffnung): the choice, else what the settings say; an agent from a file inherits no bypass
       ...(w.permissionMode ? [a("modus", w.permissionMode)] : o.modus ? [a("modus", (q.get("agent") === "fremd" && !o.gesichert || q.get("ausAgent") === "fremd") && o.modus === "bypassPermissions" ? "auto" : o.modus)] : []),
       a("mitgegeben", gewaehlt.length ? gewaehlt.map((k) => `${k}: ${w[k]}`).join("\n") : "nichts"),
+      // the tool line as server.ts#fassungFleetStart writes it; the fixture names it only for a slim start, the one start the window reads it for
+      ...(w.schlank === "true" ? [a("werkzeuge", `--tools ${w.tools ?? BAU.join(",")}\n--disallowedTools keine`)] : []),
       ...(weg.claudeMd || weg.rules ? [a("weggelassen", `beim Öffnen weggelassen (weglassen): ${[weg.claudeMd ? "~/.claude/CLAUDE.md" : null, weg.rules ? "~/.claude/rules/**" : null].filter(Boolean).join(" und ")}`)] : []),
       a("hooks-eigene", `PreToolUse · Bash · ${HOME}/.claude/hooks/block-no-verify.sh`)] },
     { id: "arbeitet", abschnitte: [a("plugins", "figma@claude-plugins-official 1.2.0 · an · Skills 3 · MCP"),
@@ -1478,7 +1487,13 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
       // THE START WINDOW (owner 24.10.): it opens from the free place; the repo's agent as it is, Rules „[Zitat entfernt]“ with the start
       // brief, back to normal, Rules only again, Start
       const WEG = { claudeMd: true, rules: true };
-      const nurWeg = (q: Record<string, string>) => Object.keys(q).join() === "weglassen" && canon(JSON.parse(q.weglassen!)) === canon(WEG);
+      // THE REPO'S AGENT STARTS SLIM (src/start-fenster.ts#oeffne): each of its previews reads schlank=true beside its fields; `imSchlank` judges the fields beside it
+      const imSchlank = (pred: (q: Record<string, string>) => boolean) => (q: Record<string, string>) => {
+        const { schlank, ...rest } = q;
+        return schlank === "true" && pred(rest);
+      };
+      const nurSchlank = imSchlank((q) => Object.keys(q).length === 0);
+      const nurWeg = imSchlank((q) => Object.keys(q).join() === "weglassen" && canon(JSON.parse(q.weglassen!)) === canon(WEG));
       const startChecks: boolean[] = [];
       await caseOf("fenster", async () => {
         await fresh();
@@ -1526,13 +1541,13 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await click(`${WIN}?.querySelector('.sfbanner [data-normal="1"]')`); await idle();
         const zurueck = await banner();
         facts.banner = { normal, nachfolge, amber, zurueck };
-        verdicts[C.banner] = normal.art === "none" && normal.nichts && !normal.legende && !nachfolge.schalter && nachfolge.wert === "At 40 %"
+        verdicts[C.banner] = normal.art === "none" && !normal.nichts && normal.legende && !nachfolge.schalter && nachfolge.wert === "At 40 %"
           && amber.art === "dev" && amber.h3 === "1 change from your normal Claude Code" && JSON.stringify(amber.chips) === JSON.stringify(["rules:−Your rules left out"])
-          && !amber.nichts && amber.legende && zurueck.art === "none" && zurueck.nichts && zurueck.markiert === 0 && !zurueck.legende;
+          && !amber.nichts && amber.legende && zurueck.art === "none" && !zurueck.nichts && zurueck.markiert === 0 && zurueck.legende;
         const gelesen = vorschauen();
         facts.vorschau = gelesen;
-        verdicts[C.vorschau] = gelesen.some((q) => Object.keys(q).length === 0) && gelesen.some(nurWeg)
-          && gelesen.every((q) => Object.keys(q).length === 0 || nurWeg(q));
+        verdicts[C.vorschau] = gelesen.some((q) => Object.keys(q).length === 0) && gelesen.some(nurSchlank) && gelesen.some(nurWeg)
+          && gelesen.every((q) => Object.keys(q).length === 0 || nurSchlank(q) || nurWeg(q));
         await block("rules");
         await option("rules:nein");
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
@@ -1540,9 +1555,36 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const s = await sfStart();
         const z = { open: await open(), shown: await shown() };
         facts.startRegeln = { posts: s, expect: h, ...z, started };
-        startChecks.push(h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open` && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: WEG }));
+        startChecks.push(h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open` && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: WEG, schlank: true }));
         facts.zu = { ...z, started };
         verdicts[C.zu] = s.length === 1 && started !== null && !z.open && z.shown === String(started);
+      });
+      // A SLIM START: the repo's agent as it opens, and one built-in tool switched back on
+      await caseOf("schlank", async () => {
+        const lies = () => evaluate<{ full: boolean; skills: string; connectors: string }>(`(() => ({ full: !!${WIN}?.querySelector('.sftile[data-b="full"]'),
+          skills: ${WIN}?.querySelector('.sftile[data-b="skills"] .sfopener')?.firstChild?.textContent ?? '',
+          connectors: ${WIN}?.querySelector('.sftile[data-b="connectors"] .sfopener')?.firstChild?.textContent ?? '' }))()`);
+        await fresh();
+        await fenster();
+        await mitAgent("repo");
+        await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
+        const schlank = await lies();
+        const hS = fassungDerVorschau((q) => Object.keys(q).join() === "schlank" && q.schlank === "true");
+        const s = await sfStart();
+        await fresh();
+        await fenster();
+        await mitAgent("repo");
+        await click(`${WIN}?.querySelector('.sftile[data-b="skills"] .sfopener')`); await idle();
+        await click(`[...(${WIN}?.querySelectorAll('.sfchip') ?? [])].find((b) => b.firstChild?.textContent === 'Artifact')`); await idle();
+        await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
+        const mit = await lies();
+        const TOOLS = [...BAU, "Artifact"];
+        const hM = fassungDerVorschau((q) => Object.keys(q).sort().join() === "schlank,tools" && q.tools === TOOLS.join(","));
+        const m = await sfStart();
+        facts.schlank = { schlank, hS, s, mit, hM, m };
+        verdicts[C.schlank] = !schlank.full && schlank.skills.endsWith(" · 6 out") && /server/.test(schlank.connectors)
+          && hS !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: hS, schlank: true })
+          && mit.skills.endsWith(" · 5 out") && hM !== null && m.length === 1 && canon(m[0]!.body) === canon({ cwd: REPO, fassung: hM, schlank: true, tools: TOOLS });
       });
       // the repo's agent with nothing changed, its plan startable
       await caseOf("start-normal", async () => {
@@ -1550,11 +1592,11 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await fenster();
         await mitAgent("repo");
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
-        const h = fassungDerVorschau((q) => Object.keys(q).length === 0);
+        const h = fassungDerVorschau(nurSchlank);
         const s = await sfStart();
         facts.startNormal = { posts: s, expect: h };
         startChecks.push(h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
-          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, plan: { hash: hashFor("nur-ordner", {}), role: "nur-ordner" } }));
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, schlank: true, plan: { hash: hashFor("nur-ordner", {}), role: "nur-ordner" } }));
         verdicts[C.start] = startChecks.length === 2 && startChecks.every(Boolean);
       });
 
@@ -1611,7 +1653,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const stufe = await evaluate<string>(`${WIN}?.querySelector('select[data-k="rights"]')?.selectedOptions[0]?.textContent ?? ''`);
         await block("rights");
         await option("rights:lesen");
-        const mit = (st: string) => (q: Record<string, string>) => Object.keys(q).join() === "rechte" && canon(JSON.parse(q.rechte!)) === canon({ stufe: st, an: [], aus: [] });
+        const mit = (st: string) => imSchlank((q) => Object.keys(q).join() === "rechte" && canon(JSON.parse(q.rechte!)) === canon({ stufe: st, an: [], aus: [] }));
         const gelesen = { bauen: vorschauen().some(mit("bauen")), lesen: vorschauen().some(mit("lesen")) };
         await briefAuf();
         await click(`${WIN}?.querySelector('.sfbk[data-ob="rechte"] .sfbk-h')`); await idle();
@@ -1629,7 +1671,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         verdicts[C.rechte] = stufe === "Builds" && gelesen.bauen && gelesen.lesen && satz?.zeichen === "+"
           && satz.text.startsWith("FLEET SERVER RIGHTS (checked at Fleet's doors):") && satz.text.includes("seat.open — open a seat")
           && satz.text.includes(stufeSatz)
-          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, rechte: { stufe: "lesen", an: [], aus: [] } });
+          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, rechte: { stufe: "lesen", an: [], aus: [] }, schlank: true });
       });
 
       // EACH CONTEXT PACK A STONE UNDER ITS GROUP (owner 25.10.: „[Zitat entfernt]“; each pack its group and its
@@ -1653,7 +1695,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await schalte("who-it-is-for");
         const wieder = await banner();
         await schalte("who-it-is-for");
-        const nur = (q: Record<string, string>) => Object.keys(q).join() === "bibliothek" && q.bibliothek === "who-it-is-for";
+        const nur = imSchlank((q) => Object.keys(q).join() === "bibliothek" && q.bibliothek === "who-it-is-for");
         const gelesen = vorschauen().some(nur);
         await briefAuf();
         await click(`${WIN}?.querySelector('.sfbk[data-ob="pack:who-it-is-for"] .sfbk-h')`); await idle();
@@ -1675,7 +1717,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           && canon(reihe(vorher, "Concepts")) === canon([{ id: "pack:system-concept", an: "false", grund: "Knows what Fleet is and where it is going." }])
           && an.banner.dev && canon(an.banner.chips) === canon(["+Context pack: Who it is for"])
           && !wieder.dev && wieder.chips.length === 0 && gelesen && teil?.zeichen === "+" && teil.text === "Who it is for" && !teil.gruppe && teil.moment === "With every request"
-          && h !== null && st.length === 1 && canon(st[0]!.body) === canon({ cwd: REPO, fassung: h, bibliothek: ["who-it-is-for"] });
+          && h !== null && st.length === 1 && canon(st[0]!.body) === canon({ cwd: REPO, fassung: h, bibliothek: ["who-it-is-for"], schlank: true });
       });
 
       // CONNECTORS AS A CHOICE (owner 26.10., „[Zitat entfernt]“: the MCP servers at one place): the measured servers ticked, one unticked goes to
@@ -1692,7 +1734,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const vorher = await liste();
         await click(`${WIN}?.querySelector('.sfcheck[data-server="claude_ai_Gmail"]')`); await idle();
         const nachher = await liste(), b = await banner();
-        const MCP = (q: Record<string, string>) => Object.keys(q).join() === "weglassen" && canon(JSON.parse(q.weglassen!)) === canon({ mcp: ["claude_ai_Gmail"] });
+        const MCP = imSchlank((q) => Object.keys(q).join() === "weglassen" && canon(JSON.parse(q.weglassen!)) === canon({ mcp: ["claude_ai_Gmail"] }));
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
         const gelesen = vorschauen().some(MCP), h = fassungDerVorschau(MCP);
         const s = await sfStart();
@@ -1700,7 +1742,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         verdicts[C.connectors] = canon(vorher.server) === canon(["claude_ai_Gmail:true:claude.ai", "plugin_playwright_playwright:true:plugin"]) && vorher.mcp
           && vorher.kachel === "2 servers" && nachher.server[0] === "claude_ai_Gmail:false:claude.ai" && nachher.kachel === "1 of 2 servers"
           && canon(b.chips) === canon(["connectors:−Connectors: 1 left out"]) && gelesen
-          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: { mcp: ["claude_ai_Gmail"] } });
+          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: { mcp: ["claude_ai_Gmail"] }, schlank: true });
       });
 
       // PLAN FIRST, a choice of its own beside Asks you (owner 25.10. 19:50): Asks you offers five with No limits last, none of them chosen (owner 1.11.), Plan first goes as the plan mode
@@ -1713,13 +1755,13 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await evaluate(`(() => { const x = ${WIN}?.querySelector('select[data-k="plan"]'); x.value = 'an'; x.dispatchEvent(new Event('change')); })()`);
         await idle();
         const b = await banner();
-        const PLAN = (q: Record<string, string>) => Object.keys(q).join() === "permissionMode" && q.permissionMode === "plan";
+        const PLAN = imSchlank((q) => Object.keys(q).join() === "permissionMode" && q.permissionMode === "plan");
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
         const gelesen = vorschauen().some(PLAN), h = fassungDerVorschau(PLAN);
         const s = await sfStart();
         facts.plan = { fragt, gewaehlt, banner: b.chips, gelesen, posts: s, expect: h };
         verdicts[C.plan] = canon(fragt) === canon(["", "manual", "acceptEdits", "auto", "dontAsk", "bypassPermissions"]) && gewaehlt === "" && canon(b.chips) === canon(["plan:+Plan first"])
-          && gelesen && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, permissionMode: "plan" });
+          && gelesen && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, permissionMode: "plan", schlank: true });
       });
 
       // the stone Branch & land in a repo without a merge check: its commits on their own branch, no land promised
@@ -1871,7 +1913,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         facts.laden = { kopf, gesendet, zwischen, banner: b.h3, gehalten, nach, posts: s, expect: h };
         verdicts[C.laden] = gehalten > 0 && kopf.disabled === true && kopf.hint === "Reading what this session gets …" && gesendet === 0
           && zwischen.comparing && !zwischen.nichts && b.h3 === "1 change from your normal Claude Code" && !nach.comparing && nach.md
-          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: WEG });
+          && h !== null && s.length === 1 && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, weglassen: WEG, schlank: true });
       });
 
       // „+ First task“: the goal goes to the door with the start
@@ -1885,11 +1927,11 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await weiter(`${WIN}?.querySelector('[data-feld="aufgabe"]')`, "steht rechts.");
         await idle();
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
-        const h = fassungDerVorschau((q) => Object.keys(q).length === 0);
+        const h = fassungDerVorschau(nurSchlank);
         const s = await sfStart();
         facts.aufgabe = { posts: s, expect: h };
         verdicts[C.aufgabe] = h !== null && s.length === 1 && s[0]!.url === `/api/slots/${FREE}/open`
-          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, goal: "Die Uhr steht rechts." });
+          && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, schlank: true, goal: "Die Uhr steht rechts." });
       });
 
       // „+ Branch & land“ from the window: no name, no start; with one, the branch door twice and never the checkout's
@@ -1912,12 +1954,12 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
         // the branch start carries the hash the branch's preview showed, as the open start does (src/start-fenster.ts#los, both doors);
         // that preview is the choice's own read, at its base (urls: ab) with Rights its only field beside it
-        const h = fassungDerVorschau((q) => q.ab === "" && Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "rechte");
+        const h = fassungDerVorschau(imSchlank((q) => q.ab === "" && Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "rechte"));
         const s = await sfStart();
         facts.branchStart = { ohne, sentOhne, posts: s, expect: h };
         verdicts[C.branchStart] = h !== null && ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0 && canon(s) === canon([
           { url: "/api/branches", body: { repo: REPO, name: "Uhr in der Statuszeile", points: [] } },
-          { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", goal: "Die Uhr steht rechts.", rechte: { stufe: "bauen", an: [], aus: [] }, fassung: h } }]);
+          { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", goal: "Die Uhr steht rechts.", rechte: { stufe: "bauen", an: [], aus: [] }, schlank: true, fassung: h } }]);
       });
 
       // a folder without git, and a git repo the branch doors refuse: no branch offered anywhere, the other additions are
@@ -2304,7 +2346,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const gespeichert = posts.filter((x) => x.url === "/api/agenten");
         const name = await evaluate<string>(`${WIN}?.querySelector('.sfhero h2')?.textContent ?? ''`);
         facts.agentSpeichern = { gespeichert, name };
-        agentChecks.push(gespeichert.length === 1 && canon(gespeichert[0]!.body) === canon({ name: "Nur Repo-Regeln", wahlen: { effort: "low", weglassen: WEG } })
+        agentChecks.push(gespeichert.length === 1 && canon(gespeichert[0]!.body) === canon({ name: "Nur Repo-Regeln", wahlen: { effort: "low", weglassen: WEG, schlank: true } })
           && name === "Nur Repo-Regeln");
       });
       await caseOf("agent-loeschen", async () => {
@@ -2361,7 +2403,8 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
           return { posts: starts(), open: await open(), shown: await shown(), started };
         };
         const plain = await start("repo");
-        const hPlain = fassungDerVorschau((q) => Object.keys(q).length === 0);
+        // the repo's agent is a new free session: its row starts slim, as its page opens (src/start-fenster.ts#startDirekt)
+        const hPlain = fassungDerVorschau((q) => Object.keys(q).join() === "schlank" && q.schlank === "true");
         const orch = await start("orchestratorin");
         const hOrch = fassungDerVorschau((q) => q.agent === "orchestratorin");
         const kopie = await start(KOPIE.id, { kopie: true });
@@ -2371,7 +2414,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         facts.bereit = { plain, hPlain, orch, hOrch, kopie, hKopie, gespeichert, hGespeichert };
         const zu = (r: typeof plain) => r.started !== null && !r.open && r.shown === String(r.started);
         verdicts[C.bereit] = hPlain !== null && hOrch !== null && hKopie !== null && zu(plain) && zu(orch) && zu(kopie)
-          && canon(plain.posts.map((x) => x.body)) === canon([{ cwd: REPO, fassung: hPlain }])
+          && canon(plain.posts.map((x) => x.body)) === canon([{ cwd: REPO, fassung: hPlain, schlank: true }])
           && canon(orch.posts.map((x) => x.body)) === canon([{ cwd: REPO, fassung: hOrch, agent: "orchestratorin" }])
           && canon(kopie.posts.map((x) => x.body)) === canon([{ cwd: REPO, fassung: hKopie, agent: KOPIE.id }])
           && hGespeichert !== null && zu(gespeichert) && canon(gespeichert.posts.map((x) => x.body)) === canon([{ cwd: REPO, fassung: hGespeichert, agent: "pruefer", label: AGENTEN.find((x) => x.id === "pruefer")!.name }]);
@@ -2541,13 +2584,13 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
         const mit = await sfKopf();
         // the branch start carries the hash the preview showed — the choice's own read at its base (urls: ab=that session's branch)
-        const h = fassungDerVorschau((q) => Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "" && q.ab === "bau/uhr-alt");
+        const h = fassungDerVorschau(imSchlank((q) => Object.keys(q).filter((k) => !["repo", "role", "anlass", "ab"].includes(k)).join() === "" && q.ab === "bau/uhr-alt"));
         const s = await sfStart();
         facts.quick = { ohne, sentOhne, mit, posts: s, expect: h };
         verdicts[C.quick] = h !== null && ohne.disabled === true && ohne.hint === "Give its branch a name for the board." && sentOhne === 0
           && mit.hint === "On its own branch from bau/uhr-alt; Fleet opens it in a free slot." && canon(s) === canon([
             { url: "/api/branches", body: { repo: REPO, name: "Uhr in der Statuszeile", points: [], base: "bau/uhr-alt" } },
-            { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", fassung: h } }]);
+            { url: "/api/branches/open", body: { repo: REPO, branch: "bau/uhr-in-der-statuszeile", schlank: true, fassung: h } }]);
       });
 
       // 5 · the + in a repo's head of the git structure (K16: the Ranke's Projekte are gone): the start window in that repo
@@ -2561,11 +2604,11 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         const repo = await evaluate<string | null>(`${WIN}?.querySelector('.sfrepo.sel')?.dataset.repo ?? null`);
         await mitAgent("repo");
         await wait(`${SFGO} && !${SFGO}.disabled`, 6000);
-        const h = fassungDerVorschau((q) => Object.keys(q).length === 0);
+        const h = fassungDerVorschau(nurSchlank);
         const s = await sfStart();
         // the first place without a session: slot 1 works, and the fixture's others are free
         facts.plus = { repo, expect: h, posts: s };
-        verdicts[C.plus] = repo === REPO && h !== null && s.length === 1 && s[0]!.url === "/api/slots/2/open" && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h });
+        verdicts[C.plus] = repo === REPO && h !== null && s.length === 1 && s[0]!.url === "/api/slots/2/open" && canon(s[0]!.body) === canon({ cwd: REPO, fassung: h, schlank: true });
       });
 
       // 11 · a plan that cannot be read

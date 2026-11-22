@@ -3,7 +3,7 @@ import "./server/state-env";
 import { nearestRank, validPerfRecord, validFieldRow, PERF_BATCH_MAX, PERF_BODY_MAX, PERF_ROTATE_BYTES, type FieldRow, type PerfRecord } from "./src/protocol";
 import type { Workplaces, WorkplaceRepo, WorkplaceRow, WorkplaceChecks, WorktreeDistance, WorkplaceStand, WorkplaceGitComparison, WorkplaceRemote, DeployGap, DeployLand, FactReason, BranchCheckView, BranchesRepoView, BranchesView, BranchView, CheckRunRow } from "./src/protocol";
 import { renderSessionAgents, contextPartId, contextPackGroup, laneExitLiveBauAct, type SessionAgents, type SessionAgentsInput, type SessionAgentsPart, SESSION_AGENTS_LIMIT } from "./session-agents";
-import { resolveSessionPlan, harnessFamilie, ROLLE_WORT, SESSION_BLOCKS, CLAUDE_CODE_MESSUNG, claudeCodeMessungGilt, CLAUDE_CODE_ZEILEN, FLEET_BYTES_JE_TOKEN, type ClaudeCodeRolle, type PlanOrt, type PlanBytes, type PlanPackInstanz, type SessionPlan, type SessionPlanBaustein, type SessionRole } from "./session-blocks";
+import { resolveSessionPlan, harnessFamilie, ROLLE_WORT, SESSION_BLOCKS, CLAUDE_CODE_MESSUNG, CLAUDE_CODE_MESSUNG_SCHLANK, claudeCodeMessungGilt, CLAUDE_CODE_ZEILEN, FLEET_BYTES_JE_TOKEN, type ClaudeCodeRolle, type PlanOrt, type PlanBytes, type PlanPackInstanz, type SessionPlan, type SessionPlanBaustein, type SessionRole } from "./session-blocks";
 import { modelLabel } from "./src/modelname";
 import { OTHER_SESSION_LEAD } from "./src/agent-message";
 import { sectionAt } from "./context-sections";
@@ -49,7 +49,7 @@ import { VORLAGEN, VORLAGE_STANDARD, erlaubtDurch, regelnSatz, gegenseiten, gege
 import { istRechtId, rechteFuerHarness, RECHT_IDS, RECHTE_STANDARD, type RechtId, type Rechte } from "./session-rechte";
 import { regelnAusBasis, type RegelLeser } from "./server/basis-regeln";
 import { bundelMitRolle, mitZusage, ohneMarke, RECHT_WAS, rechteAnsicht, rechteZeilen, UEBERGABE_RECHT, weitergebbareRechte, wirksameMitRolle, wirksameRechte, type PostfachWem, type RechtRolle, type RolleBundel } from "./server/tuer-rechte";
-import { anatomieFuerRolle, claudeNamen, kandidatenAus, repoMcp, waehleQuelle } from "./server/claude-code-anatomie";
+import { anatomieFuerRolle, claudeNamen, kandidatenAus, ohneWerkzeugliste, repoMcp, type StartSchnitt, waehleQuelle } from "./server/claude-code-anatomie";
 import type { CcAnatomie } from "./src/k15-anatomie";
 import { NATIV_ID, startZahlVon, type StartZahlEingang } from "./src/k15-startzahl";
 import type { SubscriptionUsage } from "./src/protocol";
@@ -333,6 +333,7 @@ import { agentPfad, FLEET_UNTERAGENTEN, rolleSkillName, rolleSkillSchreiben, unt
 import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { DROPS_DIR, dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./server/drops";
 import { kindsitzSchnitt, weglassenAlsWahl } from "./server/kindsitz-schnitt";
+import { schlankDerTuer, schlankeBibliothek, schlankeTools } from "./server/schlank-am-board";
 import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
 import { AGENTEN_ROUTE, packHashesVon, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
@@ -9840,8 +9841,13 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   guard();
   if (!planned.ok) return json(planned.body, planned.status);
   const acc = planned.accepted;
-  const bib = bibliothekDerTuer(body, acc ? acc.answer.plan.bausteine : null, opener);
-  if (!bib.ok) return json({ error: bib.error }, 400);
+  // EIN SCHLANKER START AM BOARD (server/schlank-am-board.ts): ohne die Fach-Packs des Orts und ohne die Werkzeuge, die kein Sitz benutzt
+  const sl = schlankDerTuer(body.schlank);
+  if (!sl.ok) return json({ error: sl.error }, 400);
+  const bib0 = bibliothekDerTuer(body, acc ? acc.answer.plan.bausteine : null, opener);
+  if (!bib0.ok) return json({ error: bib0.error }, 400);
+  const bib = await schlankeBibliothekAn(sl.an, body.bibliothek, bib0, resolve(expandCwd(typeof body.cwd === "string" ? body.cwd : "~")), ho.harness);
+  guard();
   // DIE ORDNER-TÜR ERBT NICHTS (Owner 5.11.: „[Zitat entfernt]“): ein Sitz, den eine Session in einem Ordner öffnet, startet mit dem, was
   // der Body ihm gibt, nicht mit den Packs oder der Bibliothekswahl seiner Öffnerin; nur die Branch-Tür erbt (server/selbst-einrichten.ts#erbeDerTuer)
   const erbe = erbeDerTuer("ordner", null, { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, null);
@@ -9892,7 +9898,8 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   if (!kl.ok) return json({ error: kl.error }, 400);
   const klWeiter = opener === "self" && by ? klassifiziererWeiterAlsOeffnerin(kl.wahl, by.klassifizierer) : [];
   if (klWeiter.length) return json({ error: `klassifizierer is wider than the opener's own — at the self door only the entries she runs with (not: ${klWeiter.map((x) => `“${x.slice(0, 60)}”`).join(", ")})` }, 409);
-  const tw = toolsDerTuer(body.tools);
+  // a slim start (server/schlank-am-board.ts) starts with the tool list of a building seat where the body names none
+  const tw = toolsDerTuer(schlankeTools(sl.an && harnessOf(ho.harness).id === "claude", body.tools, bauTools()));
   if (!tw.ok) return json({ error: tw.error }, 400);
   // A CLAUDE SEAT A SEAT OPENS IN ITS OWN SETUP starts with what it calls (server/kindsitz-schnitt.ts): the tool list of a building seat, no plugin,
   // no MCP server, each part only where the opener names nothing for it; a seat the person opens never comes here
@@ -11122,7 +11129,7 @@ const laufServer: LaufServer = {
 // das ist die Sicherheitsgrenze, die eine Session an der Self-Tür nicht überschreitet. Die Vorschau liest die Rolle wie die Slot-Tür: der Stein
 // (Rollentext, Packs, Konzepte) steht im Start, also steht er in der Vorschau; Rechte gibt sie nicht (die Rolle eines Agenten ist Text).
 const AGENT_TUER_SLOT: readonly AgentWahlFeld[] = ["harness", "model", "effort", "permissionMode", "rechte", "tools", "weglassen", "bibliothek",
-  "konzepte", "notizbuch", "remote", "autoModeEnvironment", "schwelle", "klassifizierer", "profil", "sitz", "rolle"];
+  "konzepte", "notizbuch", "remote", "autoModeEnvironment", "schwelle", "klassifizierer", "schlank", "profil", "sitz", "rolle"];
 const AGENT_TUER_BRANCH: readonly AgentWahlFeld[] = AGENT_TUER_SLOT.filter((k) => k !== "rolle");
 const AGENT_TUER_VORSCHAU: readonly AgentWahlFeld[] = AGENT_TUER_SLOT;
 const k15Gespeichert = (): Promise<unknown> => Bun.file(`${STATE_DIR}/${K15_SPEICHER_DATEI}`).json().catch(() => null);
@@ -11142,7 +11149,7 @@ function agentWahlenFehler(w: AgentWahlen): string | null {
   if (!effortOf(b, h).ok) return effortErrFor(h);
   for (const r of [remoteOf(b, h), rechteDerTuer(b, h.id), bibliothekDerTuer(b, null, "owner"), notizbuchDerTuer(b.notizbuch),
     permissionModeDerTuer(b.permissionMode), weglassenDerTuer(b.weglassen), umgebungDerTuer(b.autoModeEnvironment), toolsDerTuer(b.tools),
-    schwelleDerTuer(b.schwelle), klassifiziererDerTuer(b.klassifizierer)]) if (!r.ok) return r.error;
+    schwelleDerTuer(b.schwelle), klassifiziererDerTuer(b.klassifizierer), schlankDerTuer(b.schlank)]) if (!r.ok) return r.error;
   if (b.sitz !== undefined && (typeof b.sitz !== "string" || !/^[^/]{1,80}\/[^/]{1,60}$/.test(b.sitz)))
     return "sitz must be \"<constellation id>/<position id>\" of a saved constellation";
   return null;
@@ -11300,18 +11307,23 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   // an der Self-Tür ist auch das Darf aus der Datei nie weiter als die Öffnerin (server/sitz-reise.ts#rechteAnDerTuer, Befund F4)
   const wr = rechteAnDerTuer(rt.rechte, sd.rechte, h.id, opener === "self" && by ? oeffnerinOf(by) : null);
   if (!wr.ok) return json({ error: wr.error }, 409);
-  const bib = bibliothekDerTuer(body, null, opener);
-  if (!bib.ok) return json({ error: bib.error }, 400);
+  // EIN SCHLANKER START AM BOARD (server/schlank-am-board.ts), wie an der Ordner-Tür; wo er die Bibliothek wählt, erbt er sie nicht von einer Öffnerin
+  const sl = schlankDerTuer(body.schlank);
+  if (!sl.ok) return json({ error: sl.error }, 400);
+  const bib0 = bibliothekDerTuer(body, null, opener);
+  if (!bib0.ok) return json({ error: bib0.error }, 400);
+  const bib = await schlankeBibliothekAn(sl.an, body.bibliothek, bib0, ro.repo, ho.harness);
+  const bibGenannt = body.bibliothek !== undefined || bib !== bib0;
   // DIE PACKS DER ÖFFNERIN GEHEN MIT (Owner 28.10.: „[Zitat entfernt]“): ein Sitz,
   // den eine Session auf einem Branch öffnet, startete ohne Wissen und entdeckte die Welt jedes Mal neu. Sie gibt ihm ihre Bibliothekswahl und die
   // Packs, die sie sich selbst gab, als Text mit — eine eigene Wahl im Body gilt vor ihrer. Persönliche Packs gehen nie mit (Owner 5.11.: „[Zitat entfernt]“
   // ; server/selbst-einrichten.ts#erbeDerTuer). Rechte, Modell, Effort, Sandbox und Harness bleiben, wie sie sind: das Kind
   // trägt davon nie mehr als die Öffnerin.
   const erbe = erbeDerTuer("branch", opener === "self" && by ? { slot: by.id, bibliothek: by.bibliothek, wege: by.bibliothekWege, selbst: by.selbst } : null,
-    { gegeben: body.bibliothek !== undefined, wahl: bib.wahl }, opener === "self" && by ? await seatKnowledgeFor(ro.repo, ho.harness).then((x) => x.knowledge, () => null) : null);
+    { gegeben: bibGenannt, wahl: bib.wahl }, opener === "self" && by ? await seatKnowledgeFor(ro.repo, ho.harness).then((x) => x.knowledge, () => null) : null);
   // DER WEG JE GEWÄHLTEN PACK (Strang CE): eine eigene Liste im Body löst an der Tür, sonst reist die Karte der Öffnerin mit der Liste (erbeDerTuer).
   // Die Ids eines gespeicherten Agenten, den die Tür weiterreicht, sind eine gespeicherte Wahl und lösen zum „start“ von vorher.
-  const bibWege = body.bibliothek !== undefined ? await wegeAnDerTuer(bib.genannt, bib.wahl, ro.repo, ho.harness, !ag.tuer.agent) : erbe.wege;
+  const bibWege = bibGenannt ? await wegeAnDerTuer(bib.genannt, bib.wahl, ro.repo, ho.harness, !ag.tuer.agent) : erbe.wege;
   const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, ro.repo, ho.harness, opener === "self");
   if (bibFehlt) return json({ error: bibFehlt }, 400);
   const ua = unteragentenDerTuer(body);
@@ -11336,7 +11348,7 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   if (!wg.ok) return json({ error: wg.error }, 400);
   const um = umgebungDerTuer(body.autoModeEnvironment);
   if (!um.ok) return json({ error: um.error }, 400);
-  const tw = toolsDerTuer(body.tools);
+  const tw = toolsDerTuer(schlankeTools(sl.an && h.id === "claude", body.tools, bauTools()));
   if (!tw.ok) return json({ error: tw.error }, 400);
   // Remote Control and the handover threshold, as the slot door reads them (remoteOf, schwelleDerTuer): the branch door is where most seats start
   const rc = remoteOf(body, h);
@@ -47770,6 +47782,13 @@ function seatLibraryOn(wahl: BibliothekWahl | null, eigen = false, ausDatei = fa
   if (Array.isArray(wahl)) return true; // a list of packs switches it on (server/sitz-wissen.ts#BibliothekWahl)
   return eigen ? wahl === true || wahl === null && ausDatei : wahl !== false;
 }
+// A SLIM START'S LIBRARY AT A DOOR (server/schlank-am-board.ts#schlankeBibliothek): on Claude Code, where the library would be on in `cwd`, only the person's place
+async function schlankeBibliothekAn<B extends { wahl: BibliothekWahl | null; genannt: Readonly<Record<string, PackWeg>> }>(an: boolean, roh: unknown, bib: B,
+  cwd: string, harness: string | null): Promise<B> {
+  if (!an || roh !== undefined || harnessOf(harness).id !== "claude") return bib;
+  const eigen = eigenesSetup({ claude: true, role: "generic", fleetRepo: (await fleetBaumVon(cwd)) !== null });
+  return schlankeBibliothek(an, roh, bib, seatLibraryOn(bib.wahl, eigen));
+}
 // THE SUBAGENTS A START WITHOUT ITS OWN LIST GETS (server/unteragenten.ts): Fleet's, where a Claude seat's library is on, read with the seat's own
 // setup the way its spawn reads it (seatStartFor's `an`), so einrichten and the successor's brief name only what a start really carries. The spawn
 // gives them only to a seat whose list role is generic: a lane, a bound MAIN, the Orchestratorin and the steward get none
@@ -48634,12 +48653,16 @@ function claudeCodeStart(rolle: SessionRole, harness: string,
   const anatomie = ziel ? claudeCodeAnatomie(spawn, ziel.repo, ziel.modell, ziel.modus ?? null) : null;
   const abschnitte = anatomie?.quelle ? anatomie.gruppen.find((g) => g.id === "systemprompt")?.teile.length ?? 0 : 0;
   const cut = sessionListCut(spawn === "generic" ? "main" : spawn);
-  const tools = spawn === "generic" ? null : SESSION_TOOLS[spawn];
+  const tools = ziel?.modus?.schnitt?.tools ?? (spawn === "generic" ? null : SESSION_TOOLS[spawn]);
+  // a slim start has its own measured line (session-blocks.ts#CLAUDE_CODE_MESSUNG_SCHLANK), held against the tool list it starts with
+  const schlank = spawn === "generic" ? ziel?.modus?.schnitt ?? null : null;
   const messung = (role: ClaudeCodeRolle) => {
-    const m = CLAUDE_CODE_MESSUNG[role];
-    const list = role === "generic" ? null : SESSION_TOOLS[role];
+    const sl = role === "generic" && schlank;
+    const m = sl ? CLAUDE_CODE_MESSUNG_SCHLANK : CLAUDE_CODE_MESSUNG[role];
+    const list = sl ? schlank.tools : role === "generic" ? null : SESSION_TOOLS[role];
     const g = claudeCodeMessungGilt(m, list, anatomie?.quelle?.claude ?? null);
-    return { rolle: role, tokens: m.tokens, am: m.am, claude: m.claude, modell: m.modell, quelle: "session-blocks.ts#CLAUDE_CODE_MESSUNG", ...g };
+    return { rolle: role, tokens: m.tokens, am: m.am, claude: m.claude, modell: m.modell,
+      quelle: sl ? "session-blocks.ts#CLAUDE_CODE_MESSUNG_SCHLANK" : "session-blocks.ts#CLAUDE_CODE_MESSUNG", ...g };
   };
   const habits = HABITS_PROMPT_ENABLED ? readPresent(HABITS_PROMPT_PATH) : null;
   // the config dir's own files, as nativeLoaderBytes counts them for a folder with no ancestor
@@ -48675,7 +48698,8 @@ function claudeCodeStart(rolle: SessionRole, harness: string,
 // part from the very values agentCmd puts on this role's line, and what depends on the folder from the chosen repo's files.
 // `listRole`: the role the slot's line spawns with (fassungSpawnRolle, as spawnZeile reads it): a bound MAIN is "main" there while her
 // ClaudeCodeRolle is "generic", and outside Fleet's tree only "generic" is a seat in its own setup. Absent: the ClaudeCodeRolle (a window preview).
-interface StartLinieModus { permissionMode: PermissionModeWahl | null; fleetRepo: boolean; listRole?: SessionSpawnRole | null }
+// `schnitt`: the tool list of a slim start (server/schlank-am-board.ts), so the window's number counts the start that runs
+interface StartLinieModus { permissionMode: PermissionModeWahl | null; fleetRepo: boolean; listRole?: SessionSpawnRole | null; schnitt?: StartSchnitt }
 function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: string, modus: StartLinieModus | null = null): CcAnatomie {
   const listRole: SessionListRole = spawn === "generic" ? "main" : spawn;
   // THE LIST CUT AND THE AUTO LINE AS THE LINE CARRIES THEM (claudeAppend through autoZeileDesStarts), where the door's mode and folder are known:
@@ -48694,7 +48718,11 @@ function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: st
   }
   const projekte = dirname(projDir("x"));
   // Fleet's repo is the primary checkout of its object store; a checkout without git (a test instance's copy) is its own repo
-  const wahl = waehleQuelle(kandidatenAus(projekte, FLEET_GIT_COMMON ? dirname(FLEET_GIT_COMMON) : import.meta.dir, live), modell);
+  // a full start (a free session without a cut) is measured only on a source that started full: a slim one or a lane lacks what it brings (Mangel 403)
+  const voll = spawn === "generic" && !modus?.schnitt;
+  const fleetListen = [...Object.values(SESSION_TOOLS).flat(), ...(bauTools() ?? [])];
+  const wahl = waehleQuelle(kandidatenAus(projekte, FLEET_GIT_COMMON ? dirname(FLEET_GIT_COMMON) : import.meta.dir, live), modell,
+    voll ? (a) => ohneWerkzeugliste(a, fleetListen) : undefined);
   const quelle = "quelle" in wahl ? wahl.quelle : null;
   return anatomieFuerRolle(quelle ? { kandidat: quelle, a: quelle.kopf.anatomie } : null, "grund" in wahl ? wahl.grund : null, {
     anhang: [
@@ -48704,9 +48732,10 @@ function claudeCodeAnatomie(spawn: ClaudeCodeRolle, repoRoot: string, modell: st
       { name: "Gepflogenheiten", weg: "--append-system-prompt-file", text: habits?.ok && habits.bytes ? habits.bytes.toString("utf8") : null,
         satz: HABITS_PROMPT_ENABLED ? "Fleets Gepflogenheiten aus fleet-gepflogenheiten.md" : "aus: der Server läuft ohne FLEET_HABITS_PROMPT" },
     ],
-    werkzeuge: spawn === "generic" ? null : SESSION_TOOLS[spawn],
+    werkzeuge: modus?.schnitt?.tools ?? (spawn === "generic" ? null : SESSION_TOOLS[spawn]),
     schnitt: SESSION_LIST_CUT().map((e) => ({ name: e.name, von: e.from, aus: !e.keep?.includes(listRole), zurueck: SESSION_LIST_RELOAD[e.from] })),
     ohneMemory: spawn === "lane", ohneMcp: spawn === "lane",
+    ...(modus?.schnitt ? { startSchnitt: modus.schnitt } : {}),
   }, { konfig: claudeNamen(dirname(projekte)), repo: claudeNamen(`${repoRoot}/.claude`),
     quelleRepo: quelle?.kopf.cwd ? claudeNamen(`${quelle.kopf.cwd}/.claude`) : null,
     repoMcp: repoMcp(repoRoot), quelleMcp: quelle?.kopf.cwd ? repoMcp(quelle.kopf.cwd) : [] });
@@ -48912,8 +48941,12 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
       // ...außer einer Liste von Packs: sie ist feiner als die Plan-Zeile und gilt, wie an der Tür ohne Plan
       const { bibliothek: feld, ...startOhneBib } = startBody;
       const mitPlan = startbar && !Array.isArray(feld);
-      const bib = bibliothekDerTuer(mitPlan ? startOhneBib : startBody, mitPlan ? resolved.plan.bausteine : null, "owner");
-      if (!bib.ok) return refuse(bib.error);
+      // a slim start (server/schlank-am-board.ts), read as the open door reads it
+      const sl = schlankDerTuer(startBody.schlank);
+      if (!sl.ok) return refuse(sl.error);
+      const bib0 = bibliothekDerTuer(mitPlan ? startOhneBib : startBody, mitPlan ? resolved.plan.bausteine : null, "owner");
+      if (!bib0.ok) return refuse(bib0.error);
+      const bib = await schlankeBibliothekAn(sl.an, startBody.bibliothek, bib0, resolve(expandCwd(repo)), ho.harness);
       const bibFehlt = await packAuswahlAnDerTuer(bib.wahl, fp.value.repoRoot, ho.harness);
       if (bibFehlt) return refuse(bibFehlt);
       // DER WEG JE GEWÄHLTEN PACK AUCH IM FENSTER (Strang CE): dieselbe Auflösung wie an der Tür, damit die Vorschau denselben Hash zeigt
@@ -48931,7 +48964,8 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
       if (!um.ok) return refuse(um.error);
       const kl = klassifiziererDerTuer(startBody.klassifizierer);
       if (!kl.ok) return refuse(kl.error);
-      const tw = toolsDerTuer(startBody.tools);
+      const schlankCc = sl.an && hh.id === "claude";
+      const tw = toolsDerTuer(schlankeTools(schlankCc, startBody.tools, bauTools()));
       if (!tw.ok) return refuse(tw.error);
       const rc = remoteOf(startBody, hh);
       if (!rc.ok) return refuse(rc.error);
@@ -48954,7 +48988,8 @@ async function foundingPlanAnswer(q: FoundingPlanQuery): Promise<FoundingPlanAns
       fassung = { ...await fassungDerOeffnung(freierSlotFuerVorschau(), { ...eingang, weglassen: wd.wahl }), anlass: "neu" };
       // ...and Claude Code's part with the mode this door opens it in: a seat opened in manual carries no auto line, so its number counts none
       claudeCode = claudeCodeStart(rolle, resolveContextHarness(ho.harness), { repo: fp.value.repoRoot, modell: mo.model ?? DEFAULT_MODEL,
-        modus: { permissionMode: eingang.permissionMode ?? null, fleetRepo: hh.id === "claude" && (await fleetBaumVon(eingang.cwd)) !== null } });
+        modus: { permissionMode: eingang.permissionMode ?? null, fleetRepo: hh.id === "claude" && (await fleetBaumVon(eingang.cwd)) !== null,
+          ...(schlankCc ? { schnitt: { tools: tw.wahl } } : {}) } });
     } else {
       // was die Öffnung außer dem Plan noch liest, gilt auch hier: `rechte` kommt aus derselben Adresse wie im Zweig oben,
       // und die Vorschau eines Lane- oder MAIN-Starts muss der Start sein, den die Tür dann prüft (fsg. FassungBewegt).
@@ -49007,6 +49042,10 @@ function startVonAdresse(q: URLSearchParams): Record<string, unknown> {
   const remote = q.get("remote");
   if (remote === "true" || remote === "false") start.remote = remote === "true";
   else if (remote) start.remote = remote;
+  // a slim start (server/schlank-am-board.ts): `schlank=true`
+  const schlank = q.get("schlank");
+  if (schlank === "true" || schlank === "false") start.schlank = schlank === "true";
+  else if (schlank) start.schlank = schlank;
   return start;
 }
 

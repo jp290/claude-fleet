@@ -568,6 +568,12 @@ export const CLAUDE_CODE_MESSUNG: Readonly<Record<ClaudeCodeRolle, ClaudeCodeMes
       "WebFetch", "TaskStop", "Skill", "Workflow", "AskUserQuestion", "ScheduleWakeup"] },
   generic: { tokens: 43_776, am: "2026-11-21T14:05Z", claude: "2.1.330", modell: "claude-haiku-5-5", werkzeuge: null },
 };
+// A SLIM START'S OWN PART (server/schlank-am-board.ts): a free session from the start window with the build tool list, its plugins, MCP servers
+// and Fleet's subagents kept. Measured in a real pane of a test instance (Haiku 5.5, claude 2.1.330, a free session in Fleet's repo, first call
+// "Reply with the single word: ok"): 30 340 input tokens, of which Fleet's part as the window counts it came to 7 970; Claude Code's part is the rest.
+// The window counts it where no session measured here gives the breakdown (claudeCodeStart), instead of the generic line of a start without a list.
+export const CLAUDE_CODE_MESSUNG_SCHLANK: ClaudeCodeMessung = { tokens: 22_370, am: "2026-11-22T09:15Z", claude: "2.1.330", modell: "claude-haiku-5-5",
+  werkzeuge: ["Bash", "Read", "Edit", "Write", "ToolSearch", "Agent", "Skill", "TaskStop", "WebFetch", "WebSearch", "Monitor", "ScheduleWakeup", "SendMessage"] };
 // WHEN THE FIXED MEASUREMENT HOLDS: the tool list it was taken with is the role's today, and the Claude Code it was measured on is the one the seats
 // run, as the newest session measured here names it (`jetzt`; null = none measured, nothing to compare). Mangel 141: the table of 11.10. (2.1.296)
 // kept counting while the seats ran 2.1.309 with 46 463 tokens. Pure.

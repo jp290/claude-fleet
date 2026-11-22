@@ -40,10 +40,13 @@ export interface Wahl {
   // its own notebook, one per branch; the door takes it only with a branch of its own
   notizbuch: boolean;
   schwelle: number | null;
+  // A SLIM START (server/schlank-am-board.ts): a new free session on Claude Code opens with it on and leaves out only dead weight, the
+  // built-in tools no seat uses and the topic packs the place gives; each part the choice names holds. false = as every saved agent starts
+  schlank: boolean;
 }
 export const NORMAL: Readonly<Wahl> = Object.freeze({ harness: null, model: null, effort: null, permissionMode: null, planFirst: false, eigeneRegeln: true, gedaechtnis: true,
   hooks: true, pluginsAus: [], agentenAus: [], mcpAus: [], tools: null, aufgabe: null, bibliothek: false, rechte: null, recht: [], packs: null, branch: null, notizbuch: false,
-  schwelle: null });
+  schwelle: null, schlank: false });
 export const normal = (): Wahl => ({ ...NORMAL, pluginsAus: [], agentenAus: [], mcpAus: [] });
 
 // what each level blocks at the start (session-rechte.ts#RECHTE_BEFEHLE): editing files, landing, deploying, throwing a working copy
@@ -91,7 +94,7 @@ function felder(w: Wahl, mitBranch: boolean): Record<string, unknown> {
   return { ...(modus ? { permissionMode: modus } : {}), ...(wg ? { weglassen: wg } : {}),
     ...(w.tools ? { tools: [...w.tools] } : {}), ...(!w.gedaechtnis ? { notizbuch: "aus" } : mitBranch && w.notizbuch ? { notizbuch: "branch" } : {}),
     ...(w.rechte ? { rechte: { stufe: w.rechte, an: [], aus: [], ...(w.recht.length ? { recht: [...w.recht] } : {}) } } : {}), ...(liste !== null ? { bibliothek: liste } : w.bibliothek ? { bibliothek: true } : {}),
-    ...(w.schwelle !== null ? { schwelle: w.schwelle } : {}) };
+    ...(w.schwelle !== null ? { schwelle: w.schwelle } : {}), ...(w.schlank && !harnessWahl(w) ? { schlank: true } : {}) };
 }
 // THE PREVIEW: the query fields of GET /api/founding-plan (server.ts#startVonAdresse) for this choice; a branch's notebook has no
 // preview here (the door needs the branch's own worktree), so it stays out of it
@@ -156,7 +159,7 @@ export function abweichungen(w: Wahl, modellWort: (id: string) => string = (x) =
   if (w.model || w.effort) D.push({ id: "model", zeichen: "~", wort: `Model: ${w.model ? modellWort(w.model) : "your default"}${w.effort ? `, ${w.effort} effort` : ""}` });
   if (!w.eigeneRegeln) D.push({ id: "rules", zeichen: "−", wort: "Your rules left out" });
   if (!w.gedaechtnis) D.push({ id: "memory", zeichen: "−", wort: "Memory off" });
-  const aus = w.pluginsAus.length + w.agentenAus.length + (w.tools ? Math.max(0, TOOL_ZAHL - w.tools.length) : 0);
+  const aus = w.pluginsAus.length + w.agentenAus.length + toolsAus(w.tools);
   if (aus) D.push({ id: "skills", zeichen: "~", wort: `Skills & tools: ${aus} out` });
   if (w.mcpAus.length) D.push({ id: "connectors", zeichen: "−", wort: `Connectors: ${w.mcpAus.length} left out` });
   if (w.permissionMode) D.push({ id: "permissions", zeichen: "~", wort: `Asks you: ${MODI.find((m) => m.id === w.permissionMode)?.wort ?? w.permissionMode}` });
@@ -179,7 +182,8 @@ export function abweichungen(w: Wahl, modellWort: (id: string) => string = (x) =
 // 23.10.); the others stand there by name only and load through ToolSearch
 export const TOOLS: readonly string[] = ["Artifact", "SendFeedback", "Workflow", "AskUserQuestion", "Agent", "ScheduleWakeup", "Bash",
   "ReportFindings", "Read", "Skill", "ToolSearch", "ListAgents", "Edit", "Write"];
-const TOOL_ZAHL = TOOLS.length;
+// how many of them a tool list leaves out: a list may also name tools that stand by name only (a slim start's, .fleet/sitz-werkzeuge.json)
+export const toolsAus = (tools: readonly string[] | null): number => tools ? TOOLS.filter((t) => !tools.includes(t)).length : 0;
 
 // A SAVED AGENT (server/agenten.ts) carries its choices under the doors' names. What the window can set comes back as a Wahl; what it
 // can't (a role, a profile, a seat of the old window, an agent file, an imported file's extras) stays in `fremd`, and such an agent
@@ -214,6 +218,7 @@ export function wahlAus(wahlen: Record<string, unknown>): { wahl: Wahl; fremd: s
     // ...whose entries are ids or { id, way } (the way the seat it was saved from had, server/sitz-wissen.ts#listeMitWegen)
     else if (k === "bibliothek" && packIds(v)) w.packs = packIds(v);
     else if (k === "schwelle" && typeof v === "number") w.schwelle = v;
+    else if (k === "schlank" && typeof v === "boolean") w.schlank = v;
     else if (k === "notizbuch" && v === "aus") w.gedaechtnis = false;
     else if (k === "notizbuch" && v === "branch") w.notizbuch = true;
     else if (k === "rechte" && v && typeof v === "object" && STUFE_IDS.includes(String((v as Record<string, unknown>).stufe))

@@ -4,8 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { anatomieAusInit, anatomieAusTranskript, anatomieFuerRolle, kandidatenAus, kopfVon, transkriptKopf, waehleQuelle,
+import { anatomieAusInit, anatomieAusTranskript, anatomieFuerRolle, kandidatenAus, kopfVon, ohneWerkzeugliste, transkriptKopf, waehleQuelle,
   type Anatomie, type FleetTeil, type Kandidat, type Kopf, type Orte } from "./claude-code-anatomie";
+import { startZahlVon, type StartZahlEingang } from "../src/k15-startzahl";
 
 const z = (o: unknown): string => JSON.stringify(o);
 const anhang = (attachment: unknown): string => z({ type: "attachment", attachment });
@@ -161,6 +162,19 @@ describe("waehleQuelle", () => {
     const w = waehleQuelle([kand("neu", kopf({ version: "2.1.302", seit: 9, anatomie: null })), kand("alt", kopf({ seit: 5 }))], "claude-opus-5-5");
     expect(w).toEqual({ grund: "noch nicht gemessen — erscheint, sobald eine Session mit Claude Code 2.1.302 geantwortet hat" });
   });
+  // Mangel 403: die jüngste Session ist oft ein schlanker Start; als Quelle für einen Start ohne Werkzeugliste fehlten ihr die Schemas der übrigen Werkzeuge
+  test("für einen vollen Start zählt nur eine Quelle, die voll startete; ist die jüngste schlank, gilt eine ältere volle, ohne volle die feste Messung", () => {
+    const BAU = ["Bash", "Read", "Edit", "Write", "ToolSearch", "Agent", "Skill", "TaskStop", "WebFetch", "WebSearch", "Monitor", "ScheduleWakeup", "SendMessage"];
+    const w = (name: string, server = false) => ({ name, bytes: 10, text: name, abruf: false, server });
+    const schlank: Anatomie = { ...ANAT, werkzeuge: [w("Bash"), w("Read"), w("DeferredToolPlaceholder"), w("advisor", true)], aufgeschoben: ["Monitor", "SendMessage"] };
+    const voll: Anatomie = { ...ANAT, werkzeuge: [w("Bash"), w("Read"), w("Artifact"), w("advisor", true)], aufgeschoben: ["Monitor", "NotebookEdit", "EnterPlanMode"] };
+    const passt = (a: Anatomie) => ohneWerkzeugliste(a, BAU);
+    expect([passt(schlank), passt(voll)]).toEqual([false, true]);
+    const beide = [kand("schlank-jung", kopf({ seit: 9, anatomie: schlank })), kand("voll-alt", kopf({ seit: 5, anatomie: voll }))];
+    const quelle = (r: ReturnType<typeof waehleQuelle>) => "quelle" in r ? r.quelle.ort : r.grund;
+    expect([quelle(waehleQuelle(beide, "claude-opus-5-5", passt)), quelle(waehleQuelle(beide, "claude-opus-5-5"))]).toEqual(["voll-alt", "schlank-jung"]);
+    expect(quelle(waehleQuelle([beide[0]!], "claude-opus-5-5", passt))).toMatch(/^noch kein voller Start mit Claude Code 2\.1\.301 gemessen/);
+  });
   test("ohne Kandidaten: noch nicht gemessen", () =>
     expect(waehleQuelle([], "x")).toEqual({ grund: "noch nicht gemessen — erscheint, sobald eine Claude-Session in Fleets Repo gelaufen ist" }));
 });
@@ -272,3 +286,29 @@ describe("anatomieFuerRolle", () => {
     expect(gruppe(a, "werkzeuge")).toEqual([{ name: "Bash", bytes: null, stand: "an", weg: "--tools", satz: "auf Fleets Werkzeugliste dieser Rolle; Größe noch nicht gemessen", frage: "umstaende" }]);
   });
 });
+
+// EIN SCHLANKER START (server/schlank-am-board.ts): sein Schnitt nimmt Claude Codes eigenem Teil nur die Werkzeuge, die kein Sitz benutzt, und
+// Fleets Bibliothek der Quelle zählt bei Fleets Teil; Plugins, MCP-Server und Fleets Subagenten bleiben. Die Zahl zählt nur, was bleibt.
+describe("anatomieFuerRolle · ein schlanker Start", () => {
+  const orte: Orte = { konfig: { befehle: [], skills: [], agenten: [] }, repo: { befehle: [], skills: [], agenten: ["fleet-checker"] }, quelleRepo: null, repoMcp: [], quelleMcp: [] };
+  const QUELLE_FLEET: Anatomie = { ...VOLL, systemprompt: [...VOLL.systemprompt, { text: "FLEET LIBRARY (server/sitz-wissen.ts): Wissen", bytes: 47 }], agenten: [...VOLL.agenten, { name: "fleet-checker", text: "- fleet-checker: Prüft unabhängig", eingebaut: false }] };
+  const voll = anatomieFuerRolle(QUELLE(QUELLE_FLEET), null, FLEET(), orte);
+  const schlank = anatomieFuerRolle(QUELLE(QUELLE_FLEET), null, FLEET({ werkzeuge: ["Bash", "Read"], startSchnitt: { tools: ["Bash", "Read"] } }), orte);
+  const an = (a: ReturnType<typeof anatomieFuerRolle>, id: string) => gruppe(a, id).filter((t) => t.stand !== "aus").map((t) => t.name);
+  test("was er wegschneidet, steht aus; was er lässt, bleibt an", () => {
+    expect([an(voll, "werkzeuge"), an(schlank, "werkzeuge")]).toEqual([["Bash", "Read", "Workflow", "advisor", "Monitor"], ["Bash", "Read", "advisor"]]);
+    expect([an(schlank, "skills"), an(schlank, "agenten"), an(schlank, "mcp")]).toEqual([an(voll, "skills"), an(voll, "agenten"), an(voll, "mcp")]);
+    expect([an(schlank, "skills").includes("figma:figma-use"), an(schlank, "agenten").includes("fleet-checker"), an(schlank, "mcp").length]).toEqual([true, true, 2]);
+    expect([an(voll, "systemprompt").length - an(schlank, "systemprompt").length, gruppe(schlank, "systemprompt").find((t) => t.stand === "aus")?.weg]).toEqual([1, "Fleets Bibliothek"]);
+  });
+  test("die Zahl des Starts fällt um genau die Bytes, die er wegschneidet", () => {
+    const zahl = (a: ReturnType<typeof anatomieFuerRolle>) => startZahlVon({ bausteine: [], geliefert: [], fleetBytes: 0, bytesJeToken: 2.1,
+      claudeCode: { zeilen: [], messung: { tokens: 52_000, gilt: true }, anatomie: a } as unknown as StartZahlEingang["claudeCode"] }).tokens;
+    const weg = (["systemprompt", "werkzeuge", "skills", "agenten", "mcp"] as const).flatMap((id) => gruppe(voll, id).filter((t) => t.stand !== "aus"
+      && gruppe(schlank, id).find((u) => u.name === t.name)?.stand === "aus")).reduce((n, t) => n + (t.bytes ?? 0), 0);
+    const je = voll.quelle!.bytesJeToken!;
+    expect(weg).toBeGreaterThan(0);
+    expect(Math.abs(zahl(voll) - zahl(schlank) - weg / je)).toBeLessThanOrEqual(1);
+  });
+});
+

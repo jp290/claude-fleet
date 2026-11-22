@@ -325,3 +325,32 @@ describe("the banner of a saved agent opened whole", () => {
       .toEqual({ kopf: "Prüfer: starts as it was saved", satz: "It brings what it carries whole. " });
   });
 });
+
+// A SLIM START (a new free session on Claude Code starts without the tools no session uses and the place's topic packs; server/schlank-am-board.ts)
+describe("the slim start", () => {
+  test("goes to the preview, both start doors and a saved agent as schlank, and comes back from the agent's fields", () => {
+    const w = { ...normal(), schlank: true };
+    expect(vorschau(w)).toEqual({ schlank: "true" });
+    expect(tuer(w)).toEqual({ schlank: true });
+    expect(tuer({ ...w, branch: "fix" })).toEqual({ schlank: true });
+    expect(wahlenVon(w)).toEqual({ schlank: true });
+    expect(wahlAus({ schlank: true })).toEqual({ wahl: w, fremd: [] });
+  });
+  test("full is the start of before: no field anywhere, and an agent saved without it is full", () => {
+    expect(tuer(normal())).toEqual({});
+    expect(wahlAus({}).wahl.schlank).toBe(false);
+    expect(gleich(normal(), { ...normal(), schlank: true })).toBe(false);
+  });
+});
+describe("the slim start beside other choices", () => {
+  test("another harness gets no slim field: the door cuts only Claude Code's start", () => {
+    const w: Wahl = { ...normal(), schlank: true, harness: "codex" };
+    expect(tuer(w).schlank).toBeUndefined();
+    expect(vorschau(w).schlank).toBeUndefined();
+  });
+  test("a tool list from a slim start keeps the tools that stand by name only, and counts only the schema tools it leaves out", () => {
+    const w: Wahl = { ...normal(), schlank: true, tools: ["Bash", "Read", "Edit", "Write", "ToolSearch", "Agent", "Skill", "ScheduleWakeup", "WebFetch", "Monitor"] };
+    expect(tuer(w)).toEqual({ schlank: true, tools: w.tools });
+    expect(abweichungen(w).find((d) => d.id === "skills")?.wort).toBe("Skills & tools: 6 out");
+  });
+});

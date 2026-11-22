@@ -236,15 +236,27 @@ export function kandidatenAus(projekte: string, root: string, live: ReadonlyMap<
 // Die installierte Version kennt der Server nicht (kein `claude --version` im Code); die Version der zuletzt gestarteten Session steht
 // für sie. Gemessen wird nur an einer Session dieser Version mit ganzem Kopf; dasselbe Modell geht vor, dann die jüngste.
 const ohneKlammer = (m: string): string => m.replace(/\[[^\]]*\]$/, "");
-export function waehleQuelle(kandidaten: readonly Kandidat[], modell: string): { quelle: Kandidat & { kopf: { anatomie: Anatomie } } } | { grund: string } {
+// `passt`: ob die Quelle den Start zeigt, den die Frage zählt (ohneWerkzeugliste für einen vollen Start); keine passende = keine Quelle, die feste Messung gilt.
+export function waehleQuelle(kandidaten: readonly Kandidat[], modell: string, passt?: (a: Anatomie) => boolean): { quelle: Kandidat & { kopf: { anatomie: Anatomie } } } | { grund: string } {
   const mitStart = kandidaten.filter((k) => k.kopf.version !== null && k.kopf.seit !== null);
   const juengste = [...mitStart].sort((a, b) => (b.kopf.seit ?? 0) - (a.kopf.seit ?? 0))[0];
   if (!juengste) return { grund: "noch nicht gemessen — erscheint, sobald eine Claude-Session in Fleets Repo gelaufen ist" };
   const version = juengste.kopf.version;
-  const pool = mitStart.filter((k): k is Kandidat & { kopf: { anatomie: Anatomie } } => k.kopf.version === version && k.kopf.anatomie !== null);
+  const gleicheVersion = mitStart.filter((k): k is Kandidat & { kopf: { anatomie: Anatomie } } => k.kopf.version === version && k.kopf.anatomie !== null);
+  const pool = passt ? gleicheVersion.filter((k) => passt(k.kopf.anatomie)) : gleicheVersion;
+  if (passt && gleicheVersion.length && !pool.length)
+    return { grund: `noch kein voller Start mit Claude Code ${version} gemessen — jede Session hier startete mit einer Werkzeugliste; es gilt die feste Messung` };
   const gleich = (k: Kandidat & { kopf: { anatomie: Anatomie } }) => k.kopf.anatomie.modell !== null && ohneKlammer(k.kopf.anatomie.modell) === ohneKlammer(modell);
   const quelle = [...pool].sort((a, b) => Number(gleich(b)) - Number(gleich(a)) || (b.kopf.seit ?? 0) - (a.kopf.seit ?? 0))[0];
   return quelle ? { quelle } : { grund: `noch nicht gemessen — erscheint, sobald eine Session mit Claude Code ${version} geantwortet hat` };
+}
+
+// EIN VOLLER START ALS QUELLE (Mangel 403): ein schlanker Start, eine Lane oder ein Sitz mit Fleets Werkzeugliste bringt nur die Werkzeuge
+// seiner Liste mit (dazu Claude Codes Platzhalter und Server-Werkzeuge); als Quelle eines Starts ohne Liste zählte die Zahl im Kopf ihm dann
+// die Schemas der übrigen Werkzeuge nicht. Ein Start ohne Liste trägt Werkzeuge, die auf keiner Liste Fleets stehen.
+export function ohneWerkzeugliste(a: Anatomie, fleetListen: readonly string[]): boolean {
+  const listen = new Set(fleetListen);
+  return [...a.werkzeuge.filter((w) => !w.server).map((w) => w.name), ...a.aufgeschoben].some((n) => !listen.has(n) && !/Placeholder$/.test(n));
 }
 
 // --- WAS VOM ORDNER ABHÄNGT: Befehle, Skills und Agenten eines .claude-Ordners (oder des Konfig-Ordners), MCP-Server eines Repos -----
@@ -271,7 +283,11 @@ export interface FleetTeil {
   readonly schnitt: readonly { readonly name: string; readonly von: "user-command" | "fleet-command" | "synced-skill" | "bundled" | "user-agent"; readonly aus: boolean; readonly zurueck: string }[];
   readonly ohneMemory: boolean;
   readonly ohneMcp: boolean;
+  /** ein schlanker Start (server/schlank-am-board.ts): seine Werkzeugliste steht in `werkzeuge`; Fleets Bibliothek der Quelle zählt dann bei Fleets Teil */
+  readonly startSchnitt?: StartSchnitt;
 }
+/** `tools` die Werkzeugliste des Starts (null = alle eingebauten) */
+export interface StartSchnitt { readonly tools: readonly string[] | null }
 export interface Orte { readonly konfig: Namen; readonly repo: Namen; readonly quelleRepo: Namen | null; readonly repoMcp: readonly string[]; readonly quelleMcp: readonly string[] }
 // every part carries the question it answers (S14), set from the register (session-blocks.ts#anatomieFrage)
 export type FrageTeil = AnatomieTeil & { readonly frage: SessionFrage };
@@ -303,7 +319,9 @@ export function anatomieFuerRolle(quelle: { kandidat: Kandidat; a: Anatomie } | 
     satz: "der erste Satz jeder Anfrage, vor dem Systemprompt", text: a.identitaet.text } : null;
   const system: AnatomieTeil[] = [
     ...(identitaet ? [identitaet] : []),
-    ...abschnitte.map((x): AnatomieTeil => x.text.startsWith("# Memory") && fleet.ohneMemory
+    ...abschnitte.map((x): AnatomieTeil => fleet.startSchnitt && x.text.startsWith("FLEET LIBRARY")
+      ? { name: titelVon(x.text), bytes: x.bytes, stand: "aus", weg: "Fleets Bibliothek", satz: "Ein schlanker Start bekommt Fleets Bibliothek nicht als Ganzes; was er von ihr bekommt, zählt bei Fleets Teil.", text: x.text }
+      : x.text.startsWith("# Memory") && fleet.ohneMemory
       ? { name: titelVon(x.text), bytes: x.bytes, stand: "aus", weg: "--settings autoMemoryEnabled", satz: "Eine Lane startet ohne Auto-Memory; ihren Stand liest sie über den Zeiger in der Session-Datei.", text: x.text }
       : { name: titelVon(x.text), bytes: x.bytes, stand: "an", weg: "mitgeliefert", satz: "schreibt Claude Code selbst in den Systemprompt", text: x.text }),
     ...(a && !fleet.ohneMemory && !abschnitte.some((x) => x.text.startsWith("# Memory"))

@@ -32,7 +32,7 @@ export const MAX_AGENTEN = 100;
 
 /** Die Wahlen, die jede Tür liest, mit ihrem Türnamen. */
 export const WAHL_FELDER = ["harness", "model", "effort", "permissionMode", "rechte", "tools", "weglassen", "bibliothek", "konzepte", "notizbuch",
-  "remote", "autoModeEnvironment", "schwelle", "klassifizierer"] as const;
+  "remote", "autoModeEnvironment", "schwelle", "klassifizierer", "schlank"] as const;
 /** Bezüge auf einen Ort dieser Fleet: ein Profil oder eine Position des Fensters, oder die Rolle (nur die Orchestratorin ist eingebaut). */
 export const BEZUG_FELDER = ["profil", "sitz", "rolle"] as const;
 export type WahlFeld = (typeof WAHL_FELDER)[number] | (typeof BEZUG_FELDER)[number];

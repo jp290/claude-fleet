@@ -18,7 +18,7 @@ import type { DirInfoResp } from "./client";
 import { morph } from "./dom-morph";
 import { mdInto } from "./md";
 import { anzeige, fliessend, geaendert, imRepo, nurBeiPfaden, regelDateien, startbrief, uebergabeHinweis, zeilen, type Block, type Fassung } from "./start-brief";
-import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, gespeichertSatz, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, rechteGegeben, type Wahl } from "./start-wahl";
+import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, toolsAus, abweichungen, dreier, erbetenWorte, fragtErstWahl, gleich, gespeichertSatz, modusWort, normal, packWort, hashWort, dateiHash, packsAktiv, schaltePack as schalte, setzePacks, speicherBody, tuer, vorschau, wahlAus, zweckHaelt, rechteGegeben, type Wahl } from "./start-wahl";
 import { anatomieVon } from "./k15-anatomie";
 import { CONTEXT_PACK_GROUPS, CONTEXT_PACK_GROUP_WORT, type ContextPackGroup } from "../context-packs";
 import { absageKeinAgent } from "./import-absage";
@@ -126,10 +126,18 @@ function bibliothekVon(a: Answer | null | undefined): { standard: string[]; kata
 }
 // WHY A PACK IS IN THE AGENT, in one line: its register's reason, else its moment (a pack sessions wrote has only that)
 const grundVon = (pk: KatalogPack | EigenerPack): string => ("grund" in pk && pk.grund ? pk.grund : pk.useWhen) ?? "";
-// THE PACKS THIS PLACE GIVES WITHOUT A CHOICE: Fleet's library in Fleet's repo, none in your own setup (server.ts#seatLibraryOn)
+// THE PACKS THIS PLACE GIVES WITHOUT A CHOICE: Fleet's library in Fleet's repo, none in your own setup (server.ts#seatLibraryOn); a slim start
+// on Claude Code only the person's place of it (server/schlank-am-board.ts#schlankeBibliothek)
+const PLATZ_DER_PERSON = "working-with-the-owner";
 const ortPacks = (s: St): string[] => {
-  const n = s.sitz.letzte?.n ?? null;
-  return n && !eigenesSetup(fassungVon(n)) ? bibliothekVon(n).standard : [];
+  const n = s.sitz.letzte?.n ?? null, w = s.sitz.wahl;
+  const ort = n && !eigenesSetup(fassungVon(n)) ? bibliothekVon(n).standard : [];
+  return w.schlank && (!w.harness || w.harness === "claude") ? ort.filter((id) => id === PLATZ_DER_PERSON) : ort;
+};
+// THE TOOL LIST THE START RUNS WITH, as its preview names it („--tools …“ under what it may do): a slim start's comes from its door, not from the choice
+const wirkTools = (f: Fassung | null): string[] | null => {
+  const m = (abschnitt(f, "darf", "werkzeuge") ?? "").match(/^--tools (.*)$/m)?.[1];
+  return !m || m.startsWith("alle ") ? null : m === "keine eingebauten" ? [] : m.split(",");
 };
 // THE PACKS IT GETS NOW (src/start-wahl.ts#packsAktiv)
 const aktivePacks = (s: St): string[] => { const b = bibliothekVon(s.sitz.letzte?.n); return packsAktiv(s.sitz.wahl, ortPacks(s), b.standard, b.katalog); };
@@ -251,7 +259,7 @@ function agentName(a: AgentZeile): string {
   return a.name;
 }
 function agentSatz(a: AgentZeile, imMenue = false): string {
-  if (a.id === "repo") return "Claude Code as you would start it here yourself";
+  if (a.id === "repo") return "Claude Code here, starting slim";
   const { wahl, fremd } = wahlAus(a.wahlen);
   // the tile says what the start will do, as the page does: a seat from a file asks first until the person switches it
   if (a.fragtErst) fragtErstWahl(wahl, true);
@@ -260,7 +268,7 @@ function agentSatz(a: AgentZeile, imMenue = false): string {
   if (typeof a.wahlen.rolle === "string") return `reads the role „${a.wahlen.rolle}“${a.agentMd ? ` · ${a.agentMd.titel}` : ""}`;
   if (fremd.includes("profil") || fremd.includes("sitz")) return "from the old start window";
   // its packs as one count: their names are in the window once it is open
-  const d = abweichungen(wahl, modelName).filter((x) => !x.id.startsWith("pack:")).map((x) => x.wort);
+  const d = [...(wahl.schlank ? ["Slim start"] : []), ...abweichungen(wahl, modelName).filter((x) => !x.id.startsWith("pack:")).map((x) => x.wort)];
   if (wahl.packs && !imMenue) d.push(wahl.packs.length ? mehrzahl(wahl.packs.length, "context pack") : "No context packs");
   return [...(a.agentMd ? [a.agentMd.titel] : []), ...d].join(" · ") || (imMenue ? "" : "your normal Claude Code, saved with a name");
 }
@@ -276,6 +284,8 @@ function agentHer(a: AgentZeile): string {
 function oeffne(s: St, a: AgentZeile | null): void {
   const z = s.sitz;
   const { wahl, fremd } = a ? wahlAus(a.wahlen) : { wahl: normal(), fremd: [] as string[] };
+  // a new free session starts slim: without the tools no session uses and the topic packs of the place (server/schlank-am-board.ts)
+  if (istRepo(a)) wahl.schlank = true;
   // ⎇+ under a session (src/k15-lader.ts#Eingang with a parent): it starts on a branch of its own, from that session's branch
   if (abzweig(s) && !fremd.length && wahl.branch === null) wahl.branch = "";
   // an agent from a foreign file asks first, and the window shows it as the start does (server/agenten.ts#agentAnDerTuer)
@@ -439,7 +449,8 @@ function vorlagen(s: St): VorlageZeile[] {
 function bereit(s: St, l: AgentZeile[]): Bereit[] {
   const out: Bereit[] = [];
   const repoAg = l.find((a) => a.id === "repo");
-  if (repoAg) out.push({ key: "repo", name: "Claude Code", satz: "As it is", her: "", agent: repoAg });
+  // it starts slim, as its page opens (oeffne) and its Start sends it (startDirekt)
+  if (repoAg) out.push({ key: "repo", name: "Claude Code", satz: "Slim start", her: "", agent: repoAg });
   const genommen = new Set<string>();
   for (const v of vorlagen(s)) {
     // a template already imported once is that agent, whatever it is called now; starting it again starts the same one. The server says which one it is:
@@ -590,13 +601,15 @@ async function startDirekt(s: St, b: Bereit): Promise<void> {
   // opens its page first, where „Give these rights“ stands; an agent that asks for nothing starts at once, as before
   if ((agent?.erbeten && erbetenWorte(agent.erbeten).length) || agent?.klassifiziererErbeten?.length) { z.busy = false; z.startet = null; oeffne(s, agent); return; }
   const n = planUrl(repo, "nur-ordner", {}, {}, sitz ? { sitz } : {});
-  const p = await lies(agent ? `${n}&agent=${encodeURIComponent(agent.id)}` : n);
+  // the repo's agent is a new free session: it starts slim, as its page shows it (oeffne)
+  const schlank = !agent && !sitz;
+  const p = await lies(agent ? `${n}&agent=${encodeURIComponent(agent.id)}` : schlank ? `${n}&schlank=true` : n);
   if (S !== s) return;
   if ("fehler" in p) return fehl(`The preview is not readable: ${p.fehler}`);
   const slot = freierPlatz(s);
   if (slot === null) return fehl("No free slot in the bar.");
   const r: Antwort = await starte({ tuer: "open", cwd: repo, slot, dreier: {}, plan: p.a.start.startbar ? { hash: p.a.plan.planHash, role: "nur-ordner" } : null,
-    ...(p.a.fassungsHash ? { fassung: p.a.fassungsHash } : {}), wahl: {}, ...(agent ? { agent: agent.id } : {}), ...(sitz ? { sitz } : {}),
+    ...(p.a.fassungsHash ? { fassung: p.a.fassungsHash } : {}), wahl: schlank ? { schlank: true } : {}, ...(agent ? { agent: agent.id } : {}), ...(sitz ? { sitz } : {}),
     // the bar names the agent, not only the folder (Claude Code as it is keeps the folder's name, as every plain start does);
     // a role and a copy of it keep the role's label, the door writes it and refuses any other (server/agenten.ts#agentAnDerTuer)
     ...(b.key === "repo" || agent?.wahlen.rolle !== undefined ? {} : { label: b.name }) });
@@ -882,7 +895,7 @@ function banner(s: St, f: Fassung | null): HTMLElement | null {
   }
   b.append(chips);
   const zuruck = knopf("sfsec sfbb", [istRepo(z.agent) ? "Back to normal" : "Your normal Claude Code instead"], () => {
-    if (istRepo(z.agent)) { z.wahl = normal(); z.offen = null; z.heiss = null; render(); }
+    if (istRepo(z.agent)) { z.wahl = { ...normal(), schlank: z.wahl.schlank }; z.offen = null; z.heiss = null; render(); }
     else { const l = agenten(s); oeffne(s, Array.isArray(l) ? l.find((a) => a.id === "repo") ?? null : null); }
   });
   zuruck.dataset.normal = "1";
@@ -1094,13 +1107,15 @@ function kacheln(s: St, fj: Fassung, fn: Fassung | null): Map<string, Kachel> {
   const regeln = regelListe(fj, fn, repo), liest = regeln.filter((r) => r.an).length;
   K.set("rules", { id: "rules", name: NAME.rules, icon: ICON.rules, breit: true, wert: fest(liest ? mehrzahl(liest, "file") : "None"), satz: GIBT.rules,
     war: eigen ? neben(!w.eigeneRegeln, "normally yours + this repo's") : regelnHier(fj, fn, repo).satz || undefined, koerper: regeln.length ? regelListeEl(regeln) : undefined });
+  // A SLIM START (server/schlank-am-board.ts) gets the tools sessions use from its door where the choice names none: the tile counts the list it runs with
+  const tools = w.tools ?? (w.schlank ? wirkTools(fj) : null);
   const pl = plugins(fn ?? fj).filter((x) => x.an), sk = eigene(fn ?? fj, "Skills");
-  const skills = sk.length + pl.reduce((n, x) => n + x.skills, 0), aus = w.pluginsAus.length + w.agentenAus.length + (w.tools ? TOOLS.length - w.tools.length : 0);
+  const skills = sk.length + pl.reduce((n, x) => n + x.skills, 0), aus = w.pluginsAus.length + w.agentenAus.length + toolsAus(tools);
   const oeffner = (id: string, wort: string) => knopf("sftv sfpk sfopener", [wort, icon("chevron")], (e) => {
     e.stopPropagation(); z.offen = z.offen === id ? null : id; z.heiss = null; render(); requestAnimationFrame(() => zeigeImBrief(s));
   });
   K.set("skills", { id: "skills", name: NAME.skills, icon: ICON.skills, wert: oeffner("skills", `${mehrzahl(skills, "skill")}${aus ? ` · ${aus} out` : ""}`),
-    war: neben(aus > 0, "normally all on"), satz: GIBT.skills });
+    war: neben(aus > 0, w.schlank && !w.tools ? "the tools no session uses" : "normally all on"), satz: GIBT.skills });
   const sv = server(z.letzte?.n ?? z.letzte?.a), weg = sv.filter((x) => w.mcpAus.includes(x.key)).length;
   K.set("connectors", sv.length
     ? { id: "connectors", name: NAME.connectors, icon: ICON.connectors, wert: oeffner("connectors", weg ? `${sv.length - weg} of ${mehrzahl(sv.length, "server")}` : mehrzahl(sv.length, "server")),
@@ -1357,8 +1372,11 @@ function lade(s: St, id: string, k: Kachel | undefined, fj: Fassung, fn: Fassung
       klein: [x.skills ? mehrzahl(x.skills, "skill") : "", x.agenten ? mehrzahl(x.agenten, "agent") : "", x.mcp ? "server" : ""].filter(Boolean).join(", "),
       aus: w.pluginsAus.includes(x.name), tu: frei ? () => tog(w.pluginsAus, x.name) : undefined })))));
     d.append(art2("Subagents", "helpers it can hand part of the work to", chips(eigene(f, "Agenten").map((x) => ({ n: x, aus: w.agentenAus.includes(x), tu: frei ? () => tog(w.agentenAus, x) : undefined })))));
-    d.append(art2("Built-in tools", "each one's description goes with every request", chips(TOOLS.map((x) => ({ n: x, aus: !!w.tools && !w.tools.includes(x),
-      tu: frei ? () => { const l = w.tools ?? [...TOOLS]; const i = l.indexOf(x); if (i >= 0) l.splice(i, 1); else l.push(x); w.tools = l.length === TOOLS.length ? null : TOOLS.filter((t) => l.includes(t)); aendere(s, ["skills"]); } : undefined })))));
+    // ...a slim start's list as its door gives it, and a change to it keeps the tools that stand by name only (WebFetch, Monitor …)
+    const tools = w.tools ?? (w.schlank ? wirkTools(fj) : null);
+    d.append(art2("Built-in tools", "each one's description goes with every request", chips(TOOLS.map((x) => ({ n: x, aus: !!tools && !tools.includes(x),
+      tu: frei ? () => { const l = w.tools ?? [...tools ?? TOOLS]; const i = l.indexOf(x); if (i >= 0) l.splice(i, 1); else l.push(x);
+        w.tools = w.schlank ? l : l.length === TOOLS.length ? null : TOOLS.filter((t) => l.includes(t)); aendere(s, ["skills"]); } : undefined })))));
     d.append(art2("Your skills", "in ~/.claude, by name; each loads when it fits", chips(eigene(f, "Skills").map((x) => ({ n: x, aus: false })))));
   }
   // THE SERVERS AS A CHOICE (owner 26.10.): each one ticked or not, where it comes from, and what holds later in the session (measured at

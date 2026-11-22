@@ -43,10 +43,18 @@ export interface SlotSelbst {
   /** die Steine, die diese Belegung sich selbst mit `wann: "jetzt"` schrieb, je Stein ein Wort („purpose“, Pack-Ids): ihr Start nennt sie als
    *  Autorin, nicht die Vorgängerin (D8). Die Nachfolgerin erbt es nicht: für sie schrieb sie die Vorgängerin. */
   readonly vonDir?: readonly string[];
+  /** Packs, die die Öffnerin beim Start dieser Linie nannte (Slot.bibliothek als Liste) und die sie oder der Owner für den NÄCHSTEN Start
+   *  zurücknahm (POST /api/self/seats/<n>/zuruecknehmen, POST /api/slots/<n>/zuruecknehmen): Pack-Id → wer. Der laufende Start bleibt. */
+  readonly zurueck?: Readonly<Record<string, string>>;
+  /** was die Nachfolge dieser Belegung aus der genannten Liste nahm (aus `zurueck` der Vorgängerin): Pack-Id → wer; ihr Start zeigt je Pack eine − Zeile */
+  readonly genommen?: Readonly<Record<string, string>>;
 }
 
 export const ZWECK_MAX_BYTES = MAX_AGENTMD_BYTES;
 const LEER: SelbstStart = { packs: [], zweck: null, ohne: [] };
+/** die zwei Karten des Zurücknehmens, wie sie an einem Slot stehen: nur, wo sie etwas tragen */
+const mitKarten = (s: SlotSelbst | null | undefined): Pick<SlotSelbst, "zurueck" | "genommen"> => ({
+  ...(s?.zurueck && Object.keys(s.zurueck).length ? { zurueck: s.zurueck } : {}), ...(s?.genommen && Object.keys(s.genommen).length ? { genommen: s.genommen } : {}) });
 const leer = (x: SelbstStart): boolean => !x.packs.length && x.zweck === null && !x.ohne.length && x.unteragenten === undefined;
 const mitWahl = (x: SelbstStart, u: readonly string[] | undefined): SelbstStart => ({
   packs: x.packs, zweck: x.zweck, ohne: x.ohne, ...(x.wege && Object.keys(x.wege).length ? { wege: x.wege } : {}),
@@ -156,9 +164,9 @@ export function einrichtenDerTuer(body: unknown, s: SlotSelbst | null, benannt: 
 export function mitNaechstem(s: SlotSelbst | null, naechster: SelbstStart): SlotSelbst | null {
   const jetzt = s?.jetzt ?? LEER;
   const gleich = gleicherStart(jetzt, naechster);
-  if (leer(jetzt) && gleich) return null;
+  if (leer(jetzt) && gleich && !Object.keys(mitKarten(s)).length) return null;
   return { jetzt, naechster: gleich ? null : naechster, neu: s?.neu ?? [], ...(s?.geerbt ? { geerbt: s.geerbt } : {}), ...(s?.frisch ? { frisch: s.frisch } : {}),
-    ...(s?.laeuft ? { laeuft: s.laeuft } : {}), ...(s?.vonDir ? { vonDir: s.vonDir } : {}) };
+    ...(s?.laeuft ? { laeuft: s.laeuft } : {}), ...(s?.vonDir ? { vonDir: s.vonDir } : {}), ...mitKarten(s) };
 }
 /** Der Slot nach der Tür mit `wann: "jetzt"`: der neue Start gilt für diese Belegung (und bleibt der nächste), `neu` zählt dazu, was sie sich
  *  gab, und `frisch` ist die Zeit der Tür. Ein geerbter Pack, den der neue Start nicht mehr trägt, verliert seinen Autor. Rein. */
@@ -171,7 +179,7 @@ export function mitJetzt(s: SlotSelbst | null, start: SelbstStart, am: number, a
   // die Steine, die sie sich selbst schrieb (D8): die neuen dieser Tür und die früheren, die der Start noch trägt
   const vonDir = [...new Set([...(s?.vonDir ?? []).filter((w) => w === "purpose" ? start.zweck !== null : start.packs.includes(w)),
     ...neuGegenueber(start, vorher).filter((w) => !w.startsWith("subagent:"))])];
-  return { jetzt: start, naechster: null, neu, ...(Object.keys(geerbt).length ? { geerbt } : {}), frisch: am, laeuft, ...(vonDir.length ? { vonDir } : {}) };
+  return { jetzt: start, naechster: null, neu, ...(Object.keys(geerbt).length ? { geerbt } : {}), frisch: am, laeuft, ...(vonDir.length ? { vonDir } : {}), ...mitKarten(s) };
 }
 /** Der Start, den das laufende Gespräch liest: bei einem ausstehenden Neustart `laeuft`, sonst `jetzt`. Rein. */
 export const laufenderStart = (s: SlotSelbst | null, ausstehend: boolean): SelbstStart => (ausstehend ? s?.laeuft : undefined) ?? s?.jetzt ?? LEER;
@@ -229,10 +237,29 @@ export function selbstDerNachfolge(s: SlotSelbst | null, standard: readonly stri
   // D5 (fix-1): ein Wegfall, der schon gilt, ist kein neuer — weg nennt nur, was gegenüber dem getragenen Stand NEU herausfiel
   const weg = [...new Set([...s.jetzt.packs.filter((id) => !jetzt.packs.includes(id)),
     ...(s.naechster?.ohne ?? []).filter((id) => !s.jetzt.ohne.includes(id))])];
+  // was die Öffnerin oder der Owner aus der genannten Liste zurücknahm, ist für die Nachfolgerin genommen; für deren Nachfolgerin nicht mehr (die Liste nennt es nicht)
+  const genommen = s.zurueck && Object.keys(s.zurueck).length ? { genommen: s.zurueck } : {};
   // ein leerer Start trägt nichts Eigenes — aber kam die Voreinstellung zurück (eine eigene [] auf null gesetzt), sagt der Brief es wie einrichten
-  if (leer(jetzt) && !neu.length && !weg.length) return null;
-  return { jetzt, naechster: null, neu, ...(weg.length ? { weg } : {}) };
+  if (leer(jetzt) && !neu.length && !weg.length && !genommen.genommen) return null;
+  return { jetzt, naechster: null, neu, ...(weg.length ? { weg } : {}), ...genommen };
 }
+
+/** DIE LISTE, MIT DER DIE NACHFOLGE STARTET: die Liste der Öffnerin ohne das, was sie oder der Owner zurücknahm; eine Liste, die so leer
+ *  wird, ist `false` (keine Bibliothek), wie an der Tür (`bibliothek: []`). Alles andere bleibt, wie es ist. Rein. */
+export function bibliothekDerNachfolge(wahl: BibliothekWahl | null, s: SlotSelbst | null | undefined): BibliothekWahl | null {
+  if (!Array.isArray(wahl) || !s?.zurueck) return wahl;
+  // an own key only: a pack named like a key of every object (constructor, toString) is no take-back
+  const rest = wahl.filter((id) => !Object.hasOwn(s.zurueck!, id));
+  return rest.length === wahl.length ? wahl : rest.length ? rest : false;
+}
+/** Der Slot nach dem Zurücknehmen: `zurueck` nennt die Packs und wer sie nahm; was schon zurückgenommen war, behält seinen ersten Autor. Rein. */
+export function mitZurueck(s: SlotSelbst | null, ids: readonly string[], wer: string): SlotSelbst {
+  const zurueck = { ...Object.fromEntries(ids.map((id) => [id, wer])), ...(s?.zurueck ?? {}) };
+  return s ? { ...s, zurueck } : { jetzt: LEER, naechster: null, neu: [], zurueck };
+}
+/** Die − Zeile im Start der Nachfolgerin, je Pack, den ihre Öffnerin genannt hatte und der zurückgenommen ist. */
+export const genommenZeile = (id: string, wer: string): string =>
+  `− pack ${id} (author: ${wer}): taken back from the packs your opener named at your line's start`;
 export function neuGegenueber(jetzt: SelbstStart, vorher: SelbstStart, standard: readonly string[] = []): string[] {
   const war = new Set(vorher.packs);
   const warU = new Set(vorher.unteragenten ?? standard);
@@ -259,11 +286,14 @@ export function einrichtenZeilen(jetzt: SelbstStart, naechster: SelbstStart, sta
 /** Die Zeile im Brief der Nachfolgerin; null, wenn sie nichts Neues hat und nichts wegfiel. Das Wegfallene trägt ihren Autor:
  *  die Vorgängerin nahm es heraus (Auftrag 5, T5). */
 export function nachfolgeZeile(s: SlotSelbst | null): string | null {
-  if (!s?.neu.length && !s?.weg?.length) return null;
+  const genommen = Object.entries(s?.genommen ?? {});
+  if (!s || !s.neu.length && !s.weg?.length && !genommen.length) return null;
   const kopf = "New compared with your predecessor's start" + (s.neu.length ? " (that session gave you these; they are in your system prompt addition):" : ":");
   const neu = s.neu.length ? ` ${s.neu.map((w) => w === "purpose" ? "+ purpose" : w.startsWith("subagent:") ? `+ subagent ${agentName(w.slice(9))}` : `+ pack ${w}`).join(", ")}.` : "";
   const weg = s.weg?.length ? ` It took ${s.weg.map((id) => `− pack ${id}`).join(", ")} out of your start (POST /api/self/einrichten ohne).` : "";
-  return `${kopf}${neu}${weg}`;
+  // ...and what its opener's line or the owner took back from the packs the opener named (server/pack-zuruecknehmen.ts), with who
+  const zurueck = genommen.map(([id, wer]) => ` ${wer[0]!.toUpperCase()}${wer.slice(1)} took − pack ${id} back from the packs your opener named.`).join("");
+  return `${kopf}${neu}${weg}${zurueck}`;
 }
 
 /** Was fleet.json hält: nur eine lesbare Form. */
@@ -290,6 +320,8 @@ export function slotSelbstGeladen(raw: unknown): SlotSelbst | null {
   const laeuft = frisch && r.laeuft !== undefined ? start(r.laeuft) : null;
   const vonDir = Array.isArray(r.vonDir) ? (r.vonDir as unknown[]).filter((w): w is string => typeof w === "string"
     && (w === "purpose" ? jetzt.zweck !== null : jetzt.packs.includes(w))) : [];
+  const karte = (v: unknown): Record<string, string> => v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1])) : {};
   return { jetzt, naechster, neu, ...(weg.length ? { weg } : {}), ...(g.length ? { geerbt: Object.fromEntries(g) } : {}), ...(frisch ? { frisch } : {}), ...(laeuft ? { laeuft } : {}),
-    ...(vonDir.length ? { vonDir } : {}) };
+    ...(vonDir.length ? { vonDir } : {}), ...mitKarten({ jetzt, naechster, neu, zurueck: karte(r.zurueck), genommen: karte(r.genommen) }) };
 }

@@ -1239,6 +1239,12 @@ lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
     („the session in slot N“), nicht als „your predecessor in this slot“. Die eigene Nachfolge eines Sitzes bleibt, wie sie war.
   - **`purpose`:** ein Text, der durch eine Selbst-Tür kommt, trägt seinen Autor („written for you by the session in slot N“) in
     Start und Fassung, nie als Wort des Owners (`server/agentmd.ts#agentMdBlock`); dasselbe gilt jetzt an der Branch-Tür.
+- **Einen genannten Pack zurücknehmen** — `POST /api/self/seats/<n>/zuruecknehmen {"packs": ["<id>"], "why": "…", "openedAt"?}` (Self-Token der Öffnerin
+  oder einer Nachfolgerin in ihrer Linie, kein Recht) und `POST /api/slots/<n>/zuruecknehmen` (Owner-Schlüssel, derselbe Body) nehmen einen Pack, den die Öffnerin
+  beim Start in `bibliothek` nannte, aus dem NÄCHSTEN Start dieser Linie (`server/pack-zuruecknehmen.ts`): der laufende Start bleibt, die Nachfolge startet ohne ihn
+  (`server/selbst-einrichten.ts#bibliothekDerNachfolge`), und ihr Start zeigt `− pack <id> (author: <wer>): taken back from the packs your opener named …`. Die Tür nimmt
+  nur heraus, gibt nie einen Pack und nie ein Recht; jede andere Aufruferin, ein nicht genannter Pack, eine Lane und eine stehende Rolle bekommen 409 mit einem Satz
+  (`refusal`). Gespeichert in `Slot.selbst.zurueck`, im Verlauf als Zeile des Setups dieser Linie (wer, wann, warum, die Liste davor).
 - **Eine Position aus einer Datei öffnen** (Runde 2, F1): `"sitz": "<konst>/<pos>"` (an dieser Tür nur `"<pos>"` in der Konstellation der Öffnerin) bringt, was die
   Datei der Position mitgibt. **Ziel:** ohne `goal`/`aufgabe` ist `Position.ziel` die erste Nachricht, mit dem Kopf „the goal of this position in the constellation
   <name> — from the file“; ein `goal` im Body gilt vor ihm (die Antwort: `goalFromFile: "replaced"`, sonst `"used"`). **Ordner:** `Position.ordner` ist ein leerer

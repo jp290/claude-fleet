@@ -26,7 +26,8 @@ import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
 import { agentMdBlock, agentMdDerTuer, agentMdGeladen, type AgentMd } from "./server/agentmd";
 import { istLeseantwort, korrekturFaltung, type KorrekturFaltung, korrekturStein } from "./server/korrektur-stein";
 import { JETZT_GILT, JETZT_WARTE_MS, jetztAenderung, jetztGescheitert, jetztGescheitertZeile, jetztMarke, jetztZeile, nachDerRunde, warumNichtAmPrompt, type JetztAenderung } from "./server/einrichten-jetzt";
-import { einrichtenDerTuer, einrichtenZeilen, laufenderStart, mitJetzt, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, zweckBlock, zweckVonDir, autorenDesStarts, ohneVonDir, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
+import { zuruecknehmenPruefen, zurueckText, type ZurueckRufer } from "./server/pack-zuruecknehmen";
+import { einrichtenDerTuer, einrichtenZeilen, laufenderStart, mitJetzt, mitNaechstem, mitUnteragenten, nachfolgeSteineBlock, nachfolgeZeile, selbstDerNachfolge, erbeDerTuer, slotSelbstGeladen, bibliothekDerNachfolge, mitZurueck, genommenZeile, zweckBlock, zweckVonDir, autorenDesStarts, ohneVonDir, type NachfolgeStein, type SelbstStart, type SlotSelbst } from "./server/selbst-einrichten";
 import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigenenPack } from "./server/eigene-packs";
 import { AENDERUNG_ARTEN, aenderungVon, alleAenderungen, bodyAusText, rolleBodyAusText, liesAenderungen, merkeAenderung, notizbuchAbgleich, notizZurueck, packAusText, packText, pruefeRestores, setupText, textVon, whyDerTuer, zeileFuerAnsicht, type Aenderung, type AenderungArt, type DingWahl, type Wer } from "./server/aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
@@ -10034,6 +10035,33 @@ async function endSeatFromSelf(s: Slot, req: Request, slot: number): Promise<Res
   if (!frei.ok) return json({ error: frei.error }, frei.status);
   return await handleSelfRetire(ziel!);
 }
+// A PACK THE OPENER NAMED, TAKEN BACK FOR THE LINE'S NEXT START (server/pack-zuruecknehmen.ts): the opener's line by its self token
+// (POST /api/self/seats/<n>/zuruecknehmen) or the owner (POST /api/slots/<n>/zuruecknehmen). It writes Slot.selbst.zurueck only: the running
+// start stays, the succession starts from the list without it (bibliothekDerNachfolge) and its start names who took it (genommenZeile).
+async function packZuruecknehmenTuer(von: { art: "owner"; slot?: number; openedAt?: number } | { art: "sitz"; s: Slot }, slot: number, req: Request): Promise<Response> {
+  const body = await readJson(req);
+  const ziel = Number.isInteger(slot) ? slots[slot - 1] : undefined;
+  if (!ziel) return json({ error: "bad slot" }, 400);
+  const rufer: ZurueckRufer = von.art === "owner" ? { art: "owner", ...(von.slot === undefined ? {} : { slot: von.slot }) }
+    : { art: "sitz", slot: von.s.id, oeffnerin: istOeffnerin({ slot: von.s.id, cwd: von.s.cwd, linie: von.s.linie }, ziel.openedBy) };
+  const bisher = ziel.selbst?.zurueck ?? {};
+  const p = zuruecknehmenPruefen(rufer, { slot, lebt: !!ziel.cwd, lane: !!ziel.worktree, stehendeRolle: !!ziel.cwd && !isSeat(ziel),
+    bibliothek: ziel.bibliothek, zurueck: bisher }, body);
+  if (!p.ok) return json({ refusal: p.refusal, error: p.error }, p.status);
+  const openedAt = (body as { openedAt?: unknown }).openedAt;
+  if (openedAt !== undefined && openedAt !== ziel.openedAt)
+    return json({ error: `slot ${slot} holds another seat now (openedAt ${ziel.openedAt}) — nothing was taken back` }, 409);
+  ziel.selbst = mitZurueck(ziel.selbst, p.packs, p.wer);
+  // the change history of this line's setup (server/aenderungen.ts): who, when, why, and the opener's list before
+  const aenderung = merkeAenderung(STATE_DIR, { art: "setup", ding: setupDing(ziel), name: `the setup of slot ${ziel.id}`,
+    wer: von.art === "owner" ? { text: von.slot === undefined ? "the owner" : `Slot ${von.slot} (owner key)`, slot: von.slot ?? null, openedAt: von.openedAt ?? null } : werVomSitz(von.s), why: p.why,
+    vorher: zurueckText(ziel.bibliothek, bisher), nachher: zurueckText(ziel.bibliothek, ziel.selbst.zurueck ?? {}), personal: false });
+  await saveStateNow();
+  if (p.neu.length) audit("pack_taken_back", ziel.id, `${p.neu.join(",")} by=${p.wer}`);
+  return json({ ok: true, slot, takenBack: p.packs, nextStart: bibliothekDerNachfolge(ziel.bibliothek, ziel.selbst),
+    gilt: "from this seat's succession on; its running start stays as it was shown", ...(aenderung ? { change: aenderung.id } : {}),
+    ...(p.neu.length < p.packs.length ? { hinweis: `already taken back: ${p.packs.filter((id) => !p.neu.includes(id)).join(", ")}` } : {}) });
+}
 // DAS „PASST“ EINES SITZES AUF DIE SPITZE SEINES KINDES (W3b, POST /api/self/seats/<n>/passt, Recht branch.passt): nur auf den Branch eines Sitzes, den er
 // selbst geöffnet hat (seine Linie, server/opener.ts#istOeffnerin: auch eine seiner Vorgängerinnen), an der Spitze, die der Branch jetzt hat; `head` im Body muss genau sie sein. Es steht neben
 // dem „passt“ des Owners (BranchRecord.seen), ersetzt es nie und wird durch einen späteren Commit alt; die Land-Tür der Session liest es (server/branch-land.ts).
@@ -13148,7 +13176,7 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
       if (an || dazu.length || pi || eigen || occupant.selbst?.jetzt.unteragenten?.length) {
         // (the text at the person's place follows this start's own choice: seatStartFor decides it, and the borrow door reads the same answer, startDesSitzes)
         const start = await seatStartFor(occupant.cwd, occupant.harness, { slot: occupant.slot, openedAt: occupant.openedAt }, !trocken, occupant.sitz, occupant.bibliothek, dazu, an, occupant.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), autoren, occupant.selbst?.jetzt.unteragenten ?? null, ohne,
-          !eigen || tuerenZeile(s), seatAutoModus(occupant.harness, eigen, occupant.permissionMode ?? null), { ...(occupant.selbst?.jetzt.wege ?? {}), ...occupant.bibliothekWege }); // ...the same rule as its succession line below (serverRechte's postfach)
+          !eigen || tuerenZeile(s), seatAutoModus(occupant.harness, eigen, occupant.permissionMode ?? null), { ...(occupant.selbst?.jetzt.wege ?? {}), ...occupant.bibliothekWege }, occupant.selbst?.genommen ?? {}); // ...the same rule as its succession line below (serverRechte's postfach)
         seat = { text: start.text, skillsDir: start.skillsDir };
         // the files its skills folder gets: the packs and, for Claude Code, its subagents (seatStartFor writes the same two)
         // (a pi adapter with its own agent directory: what pi will read under Fleet's paths, the owner's file where the folder is not Fleet's)
@@ -18018,7 +18046,8 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   const carriedRechte = rechteFuerHarness(s.rechte, harnessOf(harness).id);
   const carriedAgentMd = harnessOf(harness).id === "claude" ? s.agentMd : null;
   const carriedSitz = harnessOf(harness).id === "claude" ? s.sitz : null;
-  const carriedBibliothek = harnessOf(harness).id === "claude" ? s.bibliothek : null;
+  // ...without a pack its opener named and then took back for this start (server/pack-zuruecknehmen.ts)
+  const carriedBibliothek = harnessOf(harness).id === "claude" ? bibliothekDerNachfolge(s.bibliothek, s.selbst) : null;
   // ...and the way per chosen pack beside the list it belongs to (Strang 1b, Prüferin D1), read now: the kill below clears the slot's map
   const carriedWege = carriedBibliothek !== null ? { ...s.bibliothekWege } : {};
   const carriedNotizbuch = harnessOf(harness).id === "claude" ? s.notizbuchWahl : null;
@@ -25000,7 +25029,7 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen: b
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
     spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null, jetzt: await jetztFassung(s) }, s.sitz, eigen,
     startDazuVon(s).dazu, s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), startDazuVon(s).autoren, s.selbst?.jetzt.unteragenten ?? null,
-    s.selbst?.jetzt.ohne ?? [], seatAutoModus(s.harness ?? null, eigen, s.permissionMode ?? null), { ...startDazuVon(s).wege, ...s.bibliothekWege });
+    s.selbst?.jetzt.ohne ?? [], seatAutoModus(s.harness ?? null, eigen, s.permissionMode ?? null), { ...startDazuVon(s).wege, ...s.bibliothekWege }, s.selbst?.genommen ?? {});
 }
 // WHO GETS THE DOOR LINES OUTSIDE FLEET'S REPO (server/sitz-wissen.ts#mitTuerenSkill): a seat a session opened (it holds a pass), a seat from a file and one of the
 // owner's agents. The plain Claude Code the owner starts from his window or the board gets nothing from Fleet's library until it is switched on (owner 1.11.: the own repo agent gets nothing from Fleet by default).
@@ -25024,7 +25053,8 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
   laufend?: { slot: number; openedAt: number; spawn: SpawnBibliothek | null; compactionAt: number | null; jetzt?: JetztFassung | null }, sitz: SitzStart | null = null,
   eigen = false, dazu: readonly string[] = [], model: string | null = null, hashes: Readonly<Record<string, string>> | null = null,
   rollenPacks: readonly { id: string; text: string }[] = [], tueren = true, autoren: Readonly<Record<string, string>> = {},
-  unteragenten: readonly string[] | null = null, ohne: readonly string[] = [], autoModus = true, wege: Readonly<Record<string, PackWeg>> = {}): Promise<FassungAbschnittEingang[]> {
+  unteragenten: readonly string[] | null = null, ohne: readonly string[] = [], autoModus = true, wege: Readonly<Record<string, PackWeg>> = {},
+  genommen: Readonly<Record<string, string>> = {}): Promise<FassungAbschnittEingang[]> {
   // a pack the new start drops still holds in the running conversation until the restart (D2), whatever else the start carries
   const nochGilt = laufend?.jetzt && harnessFamilie(harness ?? "claude") === "claude" ? laufend.jetzt.entfernt.map((pack) =>
     textAbschnitt("wissen", `Slot.selbst · ${pack.id}`, pack.text, true, undefined, undefined, `gilt noch: ${JETZT_GILT_NOCH}`)) : [];
@@ -25040,7 +25070,7 @@ async function fassungSeatWissen(cwd: string, harness: string | null, wahl: Bibl
       return [unknownAbschnitt("wissen", eigen ? "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"
         : "Fleets Bibliothek ist für diese Session ausgeschaltet (beim Öffnen gewählt)"), ...nochGilt];
     const start = await seatStartFor(cwd, harness, laufend ?? null, false, sitz, wahl, dazu, an, model, hashes, rollenPacks, tueren, autoren, unteragenten, ohne,
-      !eigen || tueren, autoModus, wege);
+      !eigen || tueren, autoModus, wege, genommen);
     if (aus && !start.knowledge.packs.length)
       return [unknownAbschnitt("wissen", "eigenes Setup: Fleets Bibliothek kommt nur dazu, wenn du sie beim Öffnen wählst"), ...nochGilt];
     // the block the conversation reads: the one of its first request until a compaction after the newest spawn (Claude Code);
@@ -47704,7 +47734,9 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   sitz: SitzStart | null = null, wahl: BibliothekWahl | null = null, dazu: readonly string[] = [], an = true, model: string | null = null,
   hashes: Readonly<Record<string, string>> | null = null, rollenPacks: readonly { id: string; text: string }[] = [], tueren = true,
   autoren: Readonly<Record<string, string>> = {}, unteragentenGewaehlt: readonly string[] | null = null, ohne: readonly string[] = [],
-  nachfolge = false, autoModus = true, wege: Readonly<Record<string, PackWeg>> = {}): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
+  nachfolge = false, autoModus = true, wege: Readonly<Record<string, PackWeg>> = {},
+  /** packs its opener named and its line's opener or the owner took back for this start (SlotSelbst.genommen): id → who */
+  genommen: Readonly<Record<string, string>> = {}): Promise<{ knowledge: SeatKnowledge; text: string; files: { pfad: string; text: string }[]; skillsDir: string | null;
     skillOrt: SkillOrt | null; zurWahl: SeatKnowledge["packs"]; voll: SeatKnowledge["packs"]; leer: string[]; weggelassen: string[]; unteragenten: Unteragent[];
     /** was die eigene Wahl des Sitzes trägt (Liste, Bibliothek an), ohne die Steine der Vorgängerin und vor `ohne` */ vonSelbst: string[];
     /** ob dieser Start am Platz der Person ihren Text trägt (server/datengrenze.ts#traegtPlatzDerPerson) */ platz: boolean }> {
@@ -47756,6 +47788,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   const weggelassen = [...(voll === roh ? [] : bibliothekGewaehlt(roh, wahl, dazu, an, autoren, ohne, autoModus).packs.filter((pack) => pack.personal === true)
     .map((pack) => weggelassenZeile(`pack ${pack.id}`, harness, model))), ...nachHash.zeilen, ...projekt.zeilen,
     ...ohneDa.map((id) => `− pack ${id}: your predecessor took it out of your start (POST /api/self/einrichten ohne)`),
+    ...Object.entries(genommen).filter(([id]) => !gewaehlt.packs.some((pack) => pack.id === id)).map(([id, wer]) => genommenZeile(id, wer)),
     ...projekt.packs.filter((pack) => fleetIds.has(pack.id)).map((pack) => `− pack ${pack.id}: the project's register names one of Fleet's packs — Fleet's keeps the name, the project's is left out`),
     ...projektFrei.filter((pack) => !projektDa.includes(pack)).map((pack) => weggelassenZeile(`pack ${pack.id}`, harness, model))];
   // ...and a pack the seat's list names that nothing here has text for: an empty place of the file's sender (the shelf keeps it,
@@ -57706,6 +57739,13 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (noRight) return noRight;
       return await passtFromSelf(s, req, Number(selfSeatPasst[1]));
     }
+    const selfZurueck = /^\/api\/self\/seats\/(\d+)\/zuruecknehmen$/.exec(url.pathname);
+    if (selfZurueck && req.method === "POST") {
+      const p = resolveSelfPrincipal(req);
+      const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
+      if (!s?.cwd || p?.kind !== "session") { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
+      return await packZuruecknehmenTuer({ art: "sitz", s }, Number(selfZurueck[1]), req);
+    }
     const selfRolleDatei = /^\/api\/self\/roles\/([^/]+)\/datei$/.exec(url.pathname);
     const selfSeatEnd = /^\/api\/self\/seats\/(\d+)\/end$/.test(url.pathname);
     if (((url.pathname === "/api/self/seats/open" || selfSeatEnd) && req.method === "POST") || (url.pathname === "/api/self/roles" && (req.method === "POST" || req.method === "GET"))
@@ -62021,6 +62061,12 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // DIE EINE NEUE TÜR DIESES SCHNITTS (Richtung Schritt 2, Owner 2026-10-26): der Owner sagt einem SITZ ein
     // Recht zu, mit dem Owner-Schlüssel. Sie schreibt in das vorhandene Slot.rechte, nicht in einen zweiten
     // Speicher; sie kann `buendel` nicht ändern, also einem Sitz nichts nehmen, und sie ist kein Self-Door.
+    // the owner takes back a pack a seat's opener named, for that line's next start (server/pack-zuruecknehmen.ts)
+    const zurueckMatch = /^\/api\/slots\/(\d+)\/zuruecknehmen$/.exec(url.pathname);
+    if (req.method === "POST" && zurueckMatch) {
+      const caller = resolvePrincipal(req), neben = caller?.kind === "owner" ? caller.session : undefined;
+      return await packZuruecknehmenTuer({ art: "owner", ...(neben ? { slot: neben.slot, openedAt: neben.openedAt } : {}) }, Number(zurueckMatch[1]), req);
+    }
     const grantMatch = /^\/api\/slots\/(\d+)\/rechte$/.exec(url.pathname);
     if (req.method === "POST" && grantMatch) {
       const s = slotFrom(grantMatch[1]);

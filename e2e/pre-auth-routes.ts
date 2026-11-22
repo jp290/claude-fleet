@@ -395,6 +395,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   '= /api/self/seats/open',
   String.raw`~ /^\/api\/self\/seats\/(\d+)\/end$/`,   // the opener ends a child it opened (seat.open; server/selbst-sitze.ts#kindBeenden)
   String.raw`~ /^\/api\/self\/seats\/(\d+)\/passt$/`, // the opener gives „passt“ on its child's tip (W3b; right branch.passt, a child it opened, the tip it names)
+  String.raw`~ /^\/api\/self\/seats\/(\d+)\/zuruecknehmen$/`, // the opener's line takes a pack it named out of its child's NEXT start (server/pack-zuruecknehmen.ts); only removes from that list, never adds, never rights
   '= /api/self/testinstanz', // a seat brings up a test instance for acceptance from its own tree (W3b; self token, itself, a child or a sibling; serveTestinstanz)
   '= /api/self/roles',
   String.raw`~ /^\/api\/self\/roles\/([^/]+)\/datei$/`,

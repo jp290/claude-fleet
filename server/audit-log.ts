@@ -480,6 +480,8 @@ type AuditEvent =
   | "rechte_grant"
   // the owner took back a right he had granted to a seat (POST /api/slots/<n>/rechte { revoke }, W3 Auftrag 14); the role bundle stays
   | "rechte_revoke"
+  // the opener's line or the owner took a pack the opener named out of a seat's next start (server/pack-zuruecknehmen.ts); detail names the ids and who
+  | "pack_taken_back"
   | "kante_close"
   // a terminal land armed the merge subscription its bound Program-MAIN never made
   // (armProgramMainLandWatch), or declined to because that MAIN's return path is full. The second

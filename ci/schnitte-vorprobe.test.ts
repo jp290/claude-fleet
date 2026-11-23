@@ -10,7 +10,7 @@ import * as vorprobeModul from "./schnitte-vorprobe";
 import { fahre, NichtFahrbar, ohneUrteil, pathMitBun, SCHNITTE, vorprobe, type Schnitt } from "./schnitte-vorprobe";
 
 // die Schnitte, die den Text von server.ts bekommen (die anderen lesen Dateien des Baums)
-const ausText = SCHNITTE.filter((s) => !/^(api-stall|context-plan|history|pins|bun test)/.test(s.name));
+const ausText = SCHNITTE.filter((s) => !/^(api-stall|context-plan|history|mutant needles|pins|bun test)/.test(s.name));
 
 const ROOT = join(import.meta.dir, "..");
 // die Schlusszeile, die ein Skript druckt, das zu Ende urteilte (ohne sie ist vorprobeOf nicht gefahren)
@@ -61,6 +61,68 @@ describe("die Schnitte, ohne Instanz gefahren", () => {
     const r = await vorprobe(ROOT, workplaces, text);
     expect(failsOf(r)).toEqual([]);
     expect(r[0]!.claims).toBe(5);
+  });
+});
+
+// DIE NADELN DER MUTANTEN IM BAUM DES KANDIDATEN (Mängel 408). Der Baum ist eine Kopie dieses Checkouts (getrackt und neu, ohne
+// Ignoriertes), wie ihn vorprobeOf auspackt; geändert wird nur die Datei, in der eine Nadel steht.
+describe("die Vorprobe liest jede Nadel der Mutanten im Baum des Kandidaten", () => {
+  const nadeln = SCHNITTE.filter((s) => s.name === "mutant needles");
+  const baum = mkdtempSync(join(tmpdir(), "vorprobe-nadeln-"));
+  afterAll(() => rmSync(baum, { recursive: true, force: true }));
+  const kopie = Bun.spawnSync(["sh", "-c", 'git -C "$1" ls-files -z -co --exclude-standard | (cd "$1" && tar --null -T - -cf -) | tar -xf - -C "$2"', "sh", ROOT, baum]);
+  if (kopie.exitCode !== 0) throw new Error(`keine Kopie des Baums: ${kopie.stderr.toString()}`);
+  symlinkSync(join(ROOT, "node_modules"), join(baum, "node_modules"));
+  // die Nadeln selbst liest ein Kind: die Listen der Mutanten laden e2e/harness.ts, das ohne Testport nicht lädt
+  const paare = async (): Promise<[string, string][]> => {
+    const code = `const m = await import(${JSON.stringify(join(ROOT, "e2e/mutant-needles.ts"))}); console.log(JSON.stringify(m.needleFamilies().flatMap(([, ms, fb]) => ms.flatMap((x) => (x.needle !== undefined ? [x.needle] : (x.edits ?? []).map((e) => e[0])).map((n) => [x.file ?? fb, n])))));`;
+    const { out } = await fahre([process.execPath, "-e", code], ROOT, { env: { PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? "", FLEET_PORT: "1", FLEET_SOCK: "vorprobe-test", FLEET_E2E_PHASES: "0" } });
+    return JSON.parse(out.trim().split("\n").pop()!) as [string, string][];
+  };
+  const kurz = (n: string): string => n.replace(/\s+/g, " ").trim().slice(0, 40);
+  // eine Nadel brechen: jede Stelle, an der sie in ihrer Datei steht, bekommt ein Zeichen dazwischen
+  const brich = (file: string, needle: string): void => {
+    const p = join(baum, file);
+    writeFileSync(p, readFileSync(p, "utf8").split(needle).join(`${needle.slice(0, 1)}\u2060${needle.slice(1)}`));
+  };
+  const zurueck = (file: string): void => copyFileSync(join(ROOT, file), join(baum, file));
+
+  test("1. ein Baum, in dem jede Nadel steht: grün, und jede Nadel ist ein Anspruch", async () => {
+    const alle = await paare();
+    const [r] = await vorprobe(baum, nadeln);
+    expect(r!.fails).toEqual([]);
+    expect(r!.claims).toBe(alle.length);
+    expect(alle.length).toBeGreaterThan(100);
+  }, 30_000);
+
+  test("2. eine Nadel fehlt: rot, die Zeile nennt Datei und Nadel; 3. der Kandidat bringt sie zurück und bricht eine andere: rot, die Zeile nennt die andere", async () => {
+    const alle = await paare();
+    // zwei Nadeln in verschiedenen Dateien, lang genug, dass ihr Anfang sie benennt
+    const x = alle.find(([f, n]) => f.startsWith("src/") && n.length >= 20)!;
+    const y = alle.find(([f, n]) => f.startsWith("src/") && f !== x[0] && n.length >= 20)!;
+    expect(x && y).toBeTruthy();
+    try {
+      brich(x[0], x[1]);
+      const [rot] = await vorprobe(baum, nadeln);
+      expect(rot!.fails.some((l) => l.startsWith("needle gone: ") && l.includes(`(${x[0]}): ${kurz(x[1])}`))).toBe(true);
+      expect(rot!.fails.every((l) => l.includes(`(${x[0]}): `))).toBe(true);
+
+      zurueck(x[0]);
+      brich(y[0], y[1]);
+      const [andere] = await vorprobe(baum, nadeln);
+      expect(andere!.fails.length).toBeGreaterThan(0);
+      expect(andere!.fails.some((l) => l.includes(`(${y[0]}): ${kurz(y[1])}`))).toBe(true);
+      expect(andere!.fails.some((l) => l.includes(`(${x[0]}): `))).toBe(false);
+    } finally { zurueck(x[0]); zurueck(y[0]); }
+  }, 30_000);
+
+  test("ein Baum ohne e2e/mutant-needles.ts (ein Kandidat vor diesem Schnitt): nicht fahrbar, nie rot", async () => {
+    const leer = mkdtempSync(join(tmpdir(), "vorprobe-ohne-nadeln-"));
+    try {
+      const [r] = await vorprobe(ROOT, [{ ...nadeln[0]!, run: (g, sv, c, report) => nadeln[0]!.run(g, sv, c, report, leer) }]);
+      expect(r!.fails).toEqual([]);
+      expect(r!.na).toContain("e2e/mutant-needles.ts fehlt");
+    } finally { rmSync(leer, { recursive: true, force: true }); }
   });
 });
 

@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { BASE, REPO, ROOT, TOKEN, check, evidenceLines, fleetSeatDir } from "./harness";
 import { evidenceLine } from "./repair-evidence";
+import { type GoneNeedle, type NeedleFamily, needleFamilies, readNeedles } from "./mutant-needles";
 import { mutantSlice } from "./ctx";
 import {
   ACTIVITY_MUTANTS, ARBEITSORTE_MUTANTS, ArbeitsorteVerdictsIn, KEEP_MUTANTS, STRIP_MUTANTS, runActivityDom, runArbeitsorteDom, runBundleChatDom,
@@ -68,7 +69,6 @@ let probeFailures: string[] = [];
 // „Chromium starts and loads“, on a browser that had never been asked (audit of 3.11., dom mutants 2/4 and 3/4). Only THAT needle drops out: a rig that refuses a needle
 // the probe found standing (its file left the bundle, a second edit that needs the first) is a mutant that never ran, and no other line would say so (checker, 3.11.).
 const NADEL_WEG = /\bmutant: needle not in ([^:]+): ([\s\S]*)$/;
-type GoneNeedle = { file: string; needle: string };
 let namedGone: readonly GoneNeedle[] = [];
 const probeFailed = (rig: string, error: unknown): void => {
   const message = error instanceof Error ? error.message : String(error);
@@ -157,36 +157,8 @@ export async function goneNeedleStaysInItsProbe(sourceRoot: string): Promise<voi
 // A MUTANT WHOSE NEEDLE LEFT THE SOURCE IS DEAD, AND ONLY THE NIGHTLY SAID SO. The mutants run in the mutant mode alone, so a
 // source edit that moved a needle (a translation, a line that grew a second condition) showed up three nights running
 // (28.–30.10.) as a red PROBE line of its slice, and the day's audits, which carry no mutants, stayed green. Every run of this
-// unit now reads each needle (the leiste's: each edit) in the file its family swaps it in, without a browser. The files are the
-// ones the families read: the Arbeitsorte's mutants default to src/board.ts.
-type NeedleSwap = { name: string; file?: string; needle?: string; edits?: readonly (readonly [string, string])[] };
-type NeedleFamily = readonly [string, readonly NeedleSwap[], string];
-const needleFamilies = (): NeedleFamily[] => [
-  ["composer keep", KEEP_MUTANTS, ""], ["arbeitsorte", ARBEITSORTE_MUTANTS, "src/board.ts"], ["strip", STRIP_MUTANTS, ""],
-  ["timeline", TIMELINE_MUTANTS, ""], ["activity", ACTIVITY_MUTANTS, ""], ["konstellation", KONST_MUTANTS, ""], ["uebergabe", UEB_MUTANTS, ""],
-  ["leiste", LEISTE_MUTANTS, ""], ["k15 start", K15_START_MUTANTS, ""], ["k15 start live", K15_START_LIVE_MUTANTS, ""],
-  ["k15 start satz", K15_ROLLE_SATZ_MUTANTS, ""],
-];
-function readNeedles(sourceRoot: string, families: readonly NeedleFamily[]): { needles: number; gone: (GoneNeedle & { line: string })[] } {
-  const sources = new Map<string, string | Error>();
-  const gone: (GoneNeedle & { line: string })[] = [];
-  let needles = 0;
-  for (const [family, mutants, fallback] of families) {
-    for (const m of mutants) {
-      const file = m.file ?? fallback;
-      if (!sources.has(file)) {
-        try { sources.set(file, readFileSync(resolve(sourceRoot, file), "utf8")); } catch (error) { sources.set(file, error as Error); }
-      }
-      const source = sources.get(file)!;
-      for (const needle of m.needle !== undefined ? [m.needle] : (m.edits ?? []).map((e) => e[0])) {
-        needles++;
-        if (source instanceof Error) gone.push({ file, needle, line: `${family} — ${m.name}: ${file} cannot be read (${source.message.slice(0, 80)})` });
-        else if (!source.includes(needle)) gone.push({ file, needle, line: `${family} — ${m.name} (${file}): ${needle.slice(0, 70)}` });
-      }
-    }
-  }
-  return { needles, gone };
-}
+// unit now reads each needle (the leiste's: each edit) in the file its family swaps it in, without a browser
+// (e2e/mutant-needles.ts, which the merge check's Vorprobe reads too).
 const goneNeedles = (sourceRoot: string, families: readonly NeedleFamily[] = needleFamilies()): GoneNeedle[] => readNeedles(sourceRoot, families).gone;
 function mutantNeedlesStand(sourceRoot: string): void {
   const { needles, gone } = readNeedles(sourceRoot, needleFamilies());

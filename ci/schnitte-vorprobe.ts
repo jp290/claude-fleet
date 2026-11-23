@@ -62,6 +62,10 @@ export function pathMitBun(path: string | undefined, home: string | undefined = 
   return [dirname(process.execPath), ...have, ...extra].join(delimiter);
 }
 
+// die Umgebung eines Kindes, das e2e/harness.ts lädt: Port und Socket, die nie das lebende Fleet sind, und keine Phasen
+const harnessEnv = (): Record<string, string> =>
+  ({ PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? "", FLEET_PORT: "1", FLEET_SOCK: "schnitte-vorprobe", FLEET_E2E_PHASES: "0" });
+
 // e2e/quarantine.json: bekannte Flakes laufen, zählen aber nicht — die Vorprobe urteilt wie die Suite (e2e/harness.ts#check, genauer Name)
 export function quarantaene(root: string): Set<string> {
   let raw: unknown;
@@ -110,12 +114,25 @@ export const SCHNITTE: Schnitt[] = [
   { name: "history, host-hygiene, perf-marks", stub: "e2e/history.ts, e2e/host-hygiene.ts oder e2e/slots.ts#runPerfMarks",
     run: async (_g, _s, _c, report, root) => {
       for (const f of ["e2e/harness.ts", "e2e/history.ts", "e2e/host-hygiene.ts", "e2e/slots.ts"]) modul(root, f);
-      const env: Record<string, string> = { PATH: pathMitBun(process.env.PATH), HOME: process.env.HOME ?? "", FLEET_PORT: "1", FLEET_SOCK: "schnitte-vorprobe", FLEET_E2E_PHASES: "0" };
-      const { out, err, exit } = await fahre([process.execPath, join(root, "ci/schnitte-vorprobe.ts"), "--mit-harness", "--root", root], root, { env });
+      const { out, err, exit } = await fahre([process.execPath, join(root, "ci/schnitte-vorprobe.ts"), "--mit-harness", "--root", root], root, { env: harnessEnv() });
       for (const m of out.matchAll(/^claims (\d+)$/gm)) for (let i = 0; i < Number(m[1]); i++) report("test", true);
       for (const m of out.matchAll(/^fail (.*)$/gm)) report(m[1]!, false);
       for (const m of out.matchAll(/^na (.*)$/gm)) console.log(`na ${m[1]}`);
       if (exit !== 0 && !/^fail /m.test(out)) report(ohneUrteil("Kindprozess", exit, out, err), false);
+    } },
+  // DIE NADELN DER MUTANTEN (Mängel 408): jede Nadel steht noch in ihrer Datei, gelesen im Baum des Kandidaten, ohne Browser. Der
+  // Merge-Check fährt die Unit dom nie (ci/big-units.ts), und ein Branch, der eine Nadel brach, landete grün, bis das Audit der Nacht
+  // rot wurde. Je fehlende Nadel eine Zeile mit Familie, Mutant, Datei und Nadel. Eigener Prozess: die Listen der Mutanten laden
+  // e2e/harness.ts mit, das Testport und -socket braucht.
+  { name: "mutant needles", stub: "e2e/mutant-needles.ts (die Familien) oder die Datei, die die Zeile nennt: dort steht die Nadel nicht mehr",
+    run: async (_g, _s, _c, report, root) => {
+      modul(root, "e2e/mutant-needles.ts");
+      const { out, err, exit } = await fahre([process.execPath, join(root, "ci/schnitte-vorprobe.ts"), "--nadeln", "--root", root], root, { env: harnessEnv() });
+      const needles = Number(/^needles (\d+)$/m.exec(out)?.[1] ?? 0);
+      const gone = [...out.matchAll(/^gone (.*)$/gm)].map((m) => m[1]!);
+      for (let i = 0; i < needles - gone.length; i++) report("needle", true);
+      for (const g of gone) report(`needle gone: ${g}`, false);
+      if (exit !== 0 || !/^needles \d+$/m.test(out)) report(ohneUrteil("Nadel-Probe", exit, out, err), false);
     } },
   // e2e/pins.ts schneidet selbst sechs Funktionen (selfPosition, messageInboundFor, die /api/self-Routen, drei Stellen in src/queue.ts) und ist
   // der erste Befehl des local-Jobs; ohne Server, Sekunden
@@ -215,8 +232,20 @@ async function mitHarness(root: string): Promise<number> {
   return 0;
 }
 
+// Der Kindprozess der Nadel-Probe: `needles <n>`, dann je fehlende Nadel `gone <Zeile>` (e2e/mutant-needles.ts#readNeedles)
+async function nadeln(root: string): Promise<number> {
+  const m = await import(pathToFileURL(join(root, "e2e/mutant-needles.ts")).href) as { readNeedles(root: string): { needles: number; gone: { line: string }[] } };
+  const { needles, gone } = m.readNeedles(root);
+  console.log(`needles ${needles}`);
+  for (const g of gone) console.log(`gone ${g.line.replace(/\s+/g, " ")}`);
+  return 0;
+}
+
 if (import.meta.main) process.env.PATH = pathMitBun(process.env.PATH);
-if (import.meta.main && process.argv.includes("--mit-harness")) {
+if (import.meta.main && process.argv.includes("--nadeln")) {
+  const ri = process.argv.indexOf("--root");
+  process.exit(await nadeln(resolve(process.argv[ri + 1] ?? ".")));
+} else if (import.meta.main && process.argv.includes("--mit-harness")) {
   const ri = process.argv.indexOf("--root");
   process.exit(await mitHarness(resolve(process.argv[ri + 1] ?? ".")).catch((e) => { console.log(`${e instanceof NichtFahrbar ? "na" : "fail"} ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`); return 0; }));
 } else if (import.meta.main) {

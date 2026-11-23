@@ -78,6 +78,23 @@ else
   PORT=$((8800 + $$ % 2000))
 fi
 # <<< port band
+# >>> ci-busy (ci/ci-busy.test.ts fährt diesen Block)
+# LASTSCHUTZ FÜR HANDLÄUFE (ENTWURF-15): ein Lauf, den ein Bausitz von Hand startet — nicht der
+# Merge-Check, nicht der Helfer-Daemon; die beiden setzen FLEET_CI_RUNNER=1 und laufen ungehindert
+# durch, denn auf ihr Grün baut man — startet nicht, solange ein Check oder ein Audit läuft
+# ($FLEET_CI_BUSY_DIR, im Zaun nur lesend eingebunden durch server/pi-zai-fence.ts), und sagt das
+# in einer Zeile (ci/ci-busy.sh). Dazu teilt ein Sitz-Lock alle Handläufe dieses Sitzes: einer zur
+# Zeit, nicht fünfzehn (22.11.: 15 parallele Läufe eines Bausitzes zerbrachen zwei Checks). Die
+# Sperre wird im EXIT-trap unten wiedergegeben; der Runner-Fall definiert den Freigabe-Leerlauf,
+# damit der trap den Namen ohne Bedingung rufen kann.
+if [ "${FLEET_CI_RUNNER:-}" != 1 ]; then
+  . "$SRC/ci/ci-busy.sh"
+  ci_busy_refuse "${FLEET_CI_BUSY_DIR:-$HOME/ci/busy}" "e2e-isolated"
+  ci_seat_lock_take "${FLEET_ADHOC_E2E_LOCK:-${TMPDIR:-/tmp}/fleet-e2e-adhoc-$(id -u)}.lock"
+else
+  ci_seat_lock_release() { :; }
+fi
+# <<< ci-busy
 
 rm -rf "$DIR"
 mkdir -p "$DIR"
@@ -886,7 +903,7 @@ done
 
 # unique-per-run socket: without this trap an interrupted run would leak its tmux
 # server forever (no later run reuses the socket to kill it)
-trap 'reap_socket_panes "$SOCK"; tmux -L "$SOCK" kill-server 2>/dev/null' EXIT
+trap 'ci_seat_lock_release; reap_socket_panes "$SOCK"; tmux -L "$SOCK" kill-server 2>/dev/null' EXIT
 # ...and a SIGNAL ends the run through that trap too: sh runs an EXIT trap on `exit`, not on a fatal
 # signal, and `timeout` (ci/band-run.sh, the helper daemon) ends a run with TERM — so a timed-out run
 # left its fleettest server and the test instance in it standing until some later run's start reap

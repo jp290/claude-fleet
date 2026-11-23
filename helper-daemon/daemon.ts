@@ -43,7 +43,7 @@
 // left in place: pointing the link back at it by hand is the whole rollback. A tree that fails the
 // parse never becomes the link's target — check first, swap second, and the daemon keeps running.
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync,
-  statSync, statfsSync, symlinkSync } from "node:fs";
+  statSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { retryResult } from "./result-retry";
@@ -865,6 +865,49 @@ export function mergeCheckHeld(cfg: HelperConfig, now = Date.now()): number {
     return 0; // no file, or no such process: nothing holds a slot
   }
 }
+// THE OTHER HALF OF THE MUTUAL HOLD (ENTWURF-15): while a merge check's pid lives in
+// mergeCheckPidFile, this daemon starts nothing on mergeCheckSlots of its slots (mergeCheckHeld).
+// The reverse edge is a MARKER THIS PROCESS WRITES: as long as any of its audit jobs runs, it keeps
+// `<dirname(mergeCheckPidFile)>/busy/audit` fresh (pid, epoch seconds, count — the format and the
+// freshness windows the readers apply live in ci/ci-busy.sh), so a merge check that starts beside
+// a running audit WAITS for it (ci/merge-check-run.sh) instead of walking into its shards, and a
+// hand-started suite refuses (e2e-isolated.sh, through the fence's read-only busy mount). The busy
+// dir carries only these two tiny pid files — no secrets, no code — which is what lets the fence
+// bind it read-only at all. An AUDIT is a job with kind "audit" or the older claim shape without a
+// kind (the same line auditScopeEnv draws); a command job is a gate suite minutes long and a
+// lane-suite gates a land, so neither holds a marker. A marker that cannot be written ends no
+// audit: the next tick (auditMarkerTouch) tries again, and the run's own suite still gates nothing.
+export const AUDIT_MARKER_STALE_MS = 3 * 60_000; // the readers' window (ci/ci-busy.sh); this file's only job is to stay fresher
+export function auditMarkerPath(cfg: HelperConfig): string {
+  return join(dirname(cfg.mergeCheckPidFile), "busy", "audit");
+}
+// an audit claim carries kind "audit"; the older shape carried no kind at all
+export function isAuditKind(kind: string | undefined): boolean {
+  return kind === undefined || kind === "audit";
+}
+let auditJobs = 0;
+export function auditJobsRunning(): number { return auditJobs; }
+function auditMarkerWrite(cfg: HelperConfig): void {
+  try {
+    mkdirSync(dirname(auditMarkerPath(cfg)), { recursive: true });
+    writeFileSync(auditMarkerPath(cfg), `${process.pid} ${Math.floor(Date.now() / 1000)} ${auditJobs}\n`);
+  } catch { /* the marker is a courtesy, never a condition of the run */ }
+}
+export function auditMarkerUp(cfg: HelperConfig): void {
+  auditJobs++;
+  auditMarkerWrite(cfg);
+}
+export function auditMarkerDown(cfg: HelperConfig): void {
+  auditJobs = Math.max(0, auditJobs - 1);
+  if (auditJobs === 0) {
+    try { rmSync(auditMarkerPath(cfg), { force: true }); } catch { /* gone already */ }
+    return;
+  }
+  auditMarkerWrite(cfg); // a sibling audit still runs — the marker stays, with the new count
+}
+export function auditMarkerTouch(cfg: HelperConfig): void {
+  if (auditJobs > 0) auditMarkerWrite(cfg);
+}
 // LAUNCHED, NOT AWAITED — that is the whole of "two at once", and the reservation is what makes it
 // safe: `runningJobs` is incremented SYNCHRONOUSLY here, before the first await inside `work`, so
 // the rest of this tick and every tick after it already sees the slot as taken. Reserving around
@@ -1050,7 +1093,11 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
     return;
   }
   heldBands.add(band);
-  const suiteEnv: Record<string, string> = { TMPDIR: scratch, ...lockEnv, ...bandEnv(band), ...shardVars, ...modulesVars, ...scopeVars };
+  // …and FLEET_CI_RUNNER=1, the runner credential of ci/ci-busy.sh: an OFFICIAL run of this machine
+  // (suite or command job) goes through the hand-run refusal of e2e-isolated.sh unhindered — this
+  // daemon's runs hold the audit marker and the check holds its own; the refusal is for hand runs
+  // only. Also at cap 1, where lockEnv stays empty: the credential is not a lock choice.
+  const suiteEnv: Record<string, string> = { FLEET_CI_RUNNER: "1", TMPDIR: scratch, ...lockEnv, ...bandEnv(band), ...shardVars, ...modulesVars, ...scopeVars };
   // what proves a process belongs to THIS run when its reap comes (reapRun)
   const scope: RunScope = { tree: clone, tmp: scratch };
   // registered from here to the `finally`; `tick` pulls the switch (see withdrawnRuns). A withdrawn
@@ -1060,8 +1107,12 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
   inFlight.set(j.id, { claimedAt: j.claimedAt, since: Date.now(), abort: ctl });
   activeRunDirs.add(runDir);
   const withdrawn = (): boolean => ctl.signal.aborted;
+  // the marker goes up with the run's heavy half (download, clone, install, suite) and down in the
+  // finally, wherever that ends — including the withdrawal paths' returns above
+  const auditHeld = isAuditKind(j.kind);
 
   try {
+    if (auditHeld) auditMarkerUp(cfg);
     const bundlePath = `${runDir}/job.bundle`;
     const bundle = await downloadBundle(cfg, j);
     if (withdrawn() || bundle === null) return;
@@ -1158,6 +1209,7 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
     inFlight.delete(j.id);
     activeRunDirs.delete(runDir);
     heldBands.delete(band);
+    if (auditHeld) auditMarkerDown(cfg);
     // the clone goes, `tmp/` stays: a red's kept instance is the evidence, and `pruneRuns` bounds it
     try { rmSync(clone, { recursive: true, force: true }); } catch { /* the verdict is already sent */ }
     try { rmSync(`${runDir}/job.bundle`, { force: true }); } catch { /* idem */ }
@@ -1439,6 +1491,10 @@ interface LoopState { offUntil: number; lastMode: string; goingDown?: boolean }
 
 export async function tick(cfg: HelperConfig, st: LoopState): Promise<void> {
   if (st.goingDown) return;
+  // the audit marker stays fresh while its audits run — even on a tick that returns early below
+  // (the owner's off wish, a beat the fleet did not take): those audits keep loading the machine,
+  // so what holds a check or a hand run back must not go stale under them
+  auditMarkerTouch(cfg);
   const load1 = loadavg()[0] ?? 0;
   // THE `off` PATH RETURNS BEFORE `api()` IS EVER REACHED. Everything that could make this machine
   // unavailable is decided here, from local facts, precisely so that being off costs no request at

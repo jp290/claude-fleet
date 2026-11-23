@@ -1,6 +1,6 @@
 #!/bin/sh
 # Merge-Check, Helfer-Seite. Läuft auf dem Helfer (workhorse), aufgerufen von ci/merge-check.ts:
-#   sh merge-check-run.sh <commit> <große Units>
+#   sh -s -- <commit> <große Units>   (der Runner-Text selbst kommt per stdin)
 # Der Commit liegt schon in $CI_HOME/repo.git (merge-check.ts schiebt ihn per git push dorthin).
 # Fährt die Teile des Urteils parallel, jedes mit eigenem TMPDIR, eigenem Suite-Lock und eigenem
 # Port-Band (FLEET_E2E_BAND 7–9; der Helfer-Daemon nimmt die kleinsten freien, 0–4 bei fünf Plätzen):
@@ -75,10 +75,15 @@ fi
 # nur 30 min ab ihrem mtime (MERGE_CHECK_STALE_MS); ein Check auf drei Bändern mit allen vier
 # Audit-Shards braucht so lange, darum frischt dieser Lauf sie alle 5 min auf
 echo $$ > "$CI_HOME/active"
+# …und die Kopie für den Zaun und die Handläufe: busy/ trägt nur die zwei Marker (keine Secrets,
+# kein Code — darum darf server/pi-zai-fence.ts den Ordner nur lesend einbinden). active bleibt,
+# wo der Helfer-Daemon sie über mergeCheckPidFile liest; der Vertrag dorthin ändert sich nicht.
+mkdir -p "$CI_HOME/busy"
+echo "$$ $(date +%s)" > "$CI_HOME/busy/check"
 # (abgekoppelt: kein Kind, auf das das `wait` unten wartete, und ohne die ssh-Ausgabe offen zu halten)
-( ( while kill -0 $$ 2>/dev/null; do sleep 300; [ "$(cat "$CI_HOME/active" 2>/dev/null)" = $$ ] && touch "$CI_HOME/active"; done ) \
+( ( while kill -0 $$ 2>/dev/null; do sleep 300; [ "$(cat "$CI_HOME/active" 2>/dev/null)" = $$ ] && { touch "$CI_HOME/active"; echo "$$ $(date +%s)" > "$CI_HOME/busy/check"; }; done ) \
   < /dev/null > /dev/null 2>&1 9>&- & )
-trap 'rm -f "$CI_HOME/active"' EXIT
+trap 'rm -f "$CI_HOME/active" "$CI_HOME/busy/check"' EXIT
 # kurz halten: TMPDIR eines Teils ist $SCRATCH/<name>, und Unix-Sockets darunter (e2e/pins.ts legt welche
 # in ${tmpdir()}/fleet-pins-hy-*/tmux-<uid>/ an) dürfen unter Linux 108 Bytes nicht überschreiten
 ID="$(date +%m%d%H%M%S)-$(printf %.8s "$SHA")"
@@ -101,6 +106,27 @@ if ! git clone -q --shared --no-checkout "$CI_HOME/repo.git" "$RUN/tree" \
   echo "merge-check red $(( $(now_ms) - T0 )) — $SHA ließ sich nicht auschecken"; exit 3
 fi
 cd "$RUN/tree" || exit 3
+# die Markengesetze: eine Funktion, die der Runner, der Zaun und jeder Handlauf gleich lesen. Der
+# Runner erreicht den Helfer aber als Text auf stdin (`sh -s -- …`, ci/merge-check.ts#helperRun):
+# dort ist $0 `sh` und nennt keinen Pfad — das `$0`-nahe `. "$(dirname "$0")/ci-busy.sh"` suchte
+# im cwd (Home des Helfers) und starb mit Exit 2, bevor active und ein Urteil entstehen (dash).
+# Also kommt das Lesen hierher, nach dem Auschecken: der Baum trägt dieselbe Fassung wie die Jobs,
+# die hier laufen. Ein Kandidat, der die Datei noch nicht trägt, kennt auch in e2e-isolated.sh
+# keinen Block — dann läuft der Check ohne die Gesetze, wie es der Kandidat selbst tut.
+HAVE_BUSY=0
+[ -f ci/ci-busy.sh ] && { . ci/ci-busy.sh; HAVE_BUSY=1; }
+# >>> audit-wait (ci/ci-busy.test.ts fährt diese Zeile)
+# DIE ANDERE RICHTUNG DER SPERRE: startet dieser Check, während der Helfer-Daemon ein Audit fährt
+# (busy/audit), wartet er sichtbar — eine Zeile, dann still — statt in sein 8-Shard-Audit
+# hineinzulaufen (21.11. Abend: beides zugleich, Last 13, roter Check). Er schreibt active und
+# busy/check VOR dem Warten, damit der Daemon währenddessen nichts Neues startet (mergeCheckHeld)
+# und ein Handlauf abgewiesen wird; das laufende Audit läuft weiter, seine angestauten Shards
+# starten erst nach dem Check. Nur die Audit-Marke zählt hier: Checks serialisiert das run.lock,
+# und eine tote Marke des vorigen Checks (kill ohne EXIT-trap) hält den nächsten nicht auf.
+# MERGE_CHECK_IGNORE_AUDIT=1 ist das Notfall-Override für eine händische Reparatur, nie für den
+# Regelbetrieb.
+[ "${MERGE_CHECK_IGNORE_AUDIT:-}" = 1 ] || [ "$HAVE_BUSY" = 0 ] || ci_busy_wait_audit "$CI_HOME/busy"
+# <<< audit-wait
 if ! bun install --frozen-lockfile > "$RUN/install.log" 2>&1; then
   echo "merge-check red $(( $(now_ms) - T0 )) — bun install schlug fehl ($RUN/install.log)"; exit 3
 fi
@@ -156,7 +182,9 @@ run() {
   printf '%s\n' "$cmd" > "$RUN/$name.cmd"
   s=$(now_ms)
   # ohne die Sperren: ein Rest des Laufs (tmux-Server) hielte sonst ein Handlauf-Band oder run.lock fest
-  TMPDIR="$SCRATCH/$name" FLEET_SUITE_LOCK="$RUN/$name.lock" FLEET_E2E_BAND=$band \
+  # FLEET_CI_RUNNER=1 ist der Runnerschein: seine Läufe (und die ihrer Wackler-Nachläufe) gehen durch
+  # die Handlauf-Absage von e2e-isolated.sh ungehindert — sie SIND das CI, dessen Marken dort zählen
+  TMPDIR="$SCRATCH/$name" FLEET_SUITE_LOCK="$RUN/$name.lock" FLEET_E2E_BAND=$band FLEET_CI_RUNNER=1 \
     timeout -k 15 "$secs" sh -c "$cmd" > "$RUN/$name.log" 2>&1 3>&- 4>&- 9>&-
   rc=$?
   # ein Job, den timeout beendet, kommt nicht zum cleanup seiner Testkits; ihre tmux-Server lösen sich aus der Prozessgruppe

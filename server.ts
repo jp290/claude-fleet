@@ -253,7 +253,7 @@ import { configureTmuxWacht, pruefeTmux, tmuxVerloren, tmuxWachtTakt } from "./s
 import { SOCK, tmux, tmuxNewSession, TMUX_NEW_SESSION_TIMEOUT_MS, TmuxNewSessionUnavailable, type TmuxResult, type TmuxSlotObservation, type TmuxSlotObservations } from "./server/tmux";
 import type { PiZaiFenceInput } from "./server/pi-zai-fence";
 import { EGRESS_INNER_PORT, EGRESS_LOG, EGRESS_PORT_FILE, EGRESS_SOCK, egressEnv, egressInnerArgv } from "./server/pi-egress";
-import { PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piHomeLockCleanup, piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiGitOf, piZaiTmpFor } from "./server/pi-zai-fence";
+import { CI_BUSY_MOUNT, PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piHomeLockCleanup, piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiGitOf, piZaiTmpFor } from "./server/pi-zai-fence";
 import { STATIC, bundleV, revalidatedJson, staticResponse, finishHttp, startHttpTiming, httpPhase, transportWs, transportSince, transportPeers, transportPaths } from "./server/transport";
 import { DIRS_CAP, FIND_MAX_DEPTH, FIND_MAX_VISIT, FIND_MAX_HITS, FIND_MAX_MS, FIND_FANOUT, FIND_MAX_SLOW,
   findSlow, knownSlow, readdirSoon, gitKind, subdirNames, DIRINFO_COMMITS, FILE_CAP, fileBody, editability,
@@ -1531,12 +1531,20 @@ function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBra
     tmpRoots: piZaiTmpRoots(), ownTmp: piZaiTmpFor(realpathLoose("/tmp"), realCwd),
     suiteLock: realpathLoose(SUITE_LOCK), toolRoots: piZaiToolRoots(home), git: piZaiGitOf(realCwd, laneBranch),
     paneInbox: paneInbox ? realpathLoose(paneInbox) : null, drops: piSeatDrops(realCwd),
+    // THE CI BUSY MARKERS (CI_HOME as ci/merge-check-run.sh and ci/merge-check.ts#helperOf spell it): read-only
+    // into every fenced seat, so a hand-started suite there refuses while a check or an audit runs (ci/ci-busy.sh)
+    ciBusyDir: PI_CI_BUSY_DIR,
     userTemp: piZaiUserTemp(), darwin: process.platform === "darwin", egressScript: PI_EGRESS_SCRIPT,
   };
 }
 // THE NETWORK FENCE's helper (server/pi-egress.ts): the proxy runs outside the fence under this server's bun, the Linux
 // forwarder inside under the node pi itself runs on. One file, bound read-only into the bwrap fence.
 const PI_EGRESS_SCRIPT = realpathLoose(`${import.meta.dir}/server/pi-egress.ts`);
+// THE CI BUSY MARKERS' folder on this host (CI_HOME as ci/merge-check-run.sh and ci/merge-check.ts#helperOf spell
+// it): bound read-only into every fenced seat (bwrap mounts it at CI_BUSY_MOUNT), and on the SBPL line named
+// directly, where the fence's FLEET_CI_BUSY_DIR points at this real path. A hand-started suite inside a seat
+// reads there whether a check or an audit is running, and refuses (ci/ci-busy.sh).
+const PI_CI_BUSY_DIR = realpathLoose(resolve(process.env.CI_HOME ?? resolve(HOME, "ci"), "busy"));
 // The proxy's start in the pane's OUTER shell, before the fence: it watches that shell ($$) and ends with it, writes
 // its lines and (Darwin) its port into `<own>.egress`, a folder beside the seat's temp home that the fence can neither
 // write nor read (never into the pane over pi's screen), and the shell waits, bounded, for the socket or port file.
@@ -1831,6 +1839,9 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
     + piEgressStart(own, `"${sock}"`, sock, seat.release)
     + `[ -S "${sock}" ] || { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${seat.fenceFailed}'; ${shellAfter}; }; `
     + `HOME='${seat.home ?? `${own}/home`}' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
+    // the CI busy markers' one path inside this fence (pi-zai-fence.ts binds the host folder there, read-only):
+    // a hand-started suite in the seat refuses while a check or an audit runs, with the same words as on the host
+    + `FLEET_CI_BUSY_DIR='${CI_BUSY_MOUNT}' `
     + `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false `
     + egressEnv(String(EGRESS_INNER_PORT), false)
     // inside: the forwarder on the seat's own loopback first (it writes its ready file once it listens), then pi in
@@ -1908,6 +1919,8 @@ const PI_ZAI_HARNESS: Harness = {
       + `|| { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
       + egressEnv("$FLEET_EGRESS_PORT", true)
       + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
+      // the CI busy markers at their real path: the profile opens exactly this folder read-only (piZaiFenceProfile)
+      + `FLEET_CI_BUSY_DIR='${PI_CI_BUSY_DIR}' `
       // git's automatic gc/maintenance would pack refs into the SHARED packed-refs, which the fence
       // keeps read-only (it would rewrite every branch, main included): off for this pane's git alone
       + `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false `
@@ -39077,6 +39090,9 @@ function auditChildEnv(skipUnits: string[] = []): Record<string, string> {
   for (const [k, v] of Object.entries(process.env))
     if (typeof v === "string" && !k.startsWith("FLEET_")) env[k] = v;
   if (skipUnits.length) env.FLEET_E2E_SKIP_UNITS = skipUnits.join(",");
+  // the runner credential of ci/ci-busy.sh: the server's own audit is CI's work, not a hand run — it goes
+  // through the hand-run refusal of e2e-isolated.sh, whose markers its own run never holds
+  env.FLEET_CI_RUNNER = "1";
   return env;
 }
 // A local caller hands this the COMPLETE captured output. A remote caller has only a retained tail:

@@ -113,9 +113,9 @@ describe("was ein reines Test-Rot ist, und was nachläuft", () => {
     // ...and a real mismatch still refuses: two reds in the run, the counts name one
     expect(bunRotOf(log.replace(`${rot}\n(todo)`, `${rot}\n(fail) noch eine [1ms]\n(todo)`))).toEqual({ kein: "bun test zählt 1 rote, das Log nennt 2" });
   });
-  test("tsc, pins oder build rot, ein Fehler zwischen den Tests, ein abgebrochener Prozess: kein Nachlauf", () => {
-    expect(bunRotOf("FAIL  Fleet writes no global plugin settings\n\n1 FAILURES\n")).toEqual({ kein: "rot ohne eine rote Prüfung von bun test (pins, tsc oder build)" });
-    expect(bunRotOf("server.ts(3,1): error TS2304: Cannot find name 'x'.\n")).toMatchObject({ kein: expect.stringContaining("pins, tsc oder build") });
+  test("rot ohne eine Prüfzeile, ein Fehler zwischen den Tests, ein abgebrochener Prozess: kein Nachlauf", () => {
+    expect(bunRotOf("FAIL  Fleet writes no global plugin settings\n\n1 FAILURES\n")).toEqual({ kein: "rot ohne eine rote Prüfung von bun test" });
+    expect(bunRotOf("server.ts(3,1): error TS2304: Cannot find name 'x'.\n")).toMatchObject({ kein: expect.stringContaining("rot ohne eine rote Prüfung") });
     expect(bunRotOf(bunLog("server/x.test.ts:\n(fail) a [1ms]").replace(" 1 fail\n", " 2 fail\n 1 error\n"))).toEqual({ kein: "1 Fehler außerhalb einer Prüfung" });
     expect(bunRotOf(`${bunLog("server/x.test.ts:\n(fail) a [1ms]")}bun test v1.4.4 (x)\nci/z.test.ts:\n`))
       .toEqual({ kein: "ein Lauf von bun test endete ohne seine Schlusszeile (2 gestartet, 1 beendet)" });

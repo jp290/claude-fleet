@@ -6,7 +6,8 @@
 // CI_HOME-Attrappe mit repo.git. Er muss bis in ein Urteil kommen und von den Gesetzen geführt
 // werden (audit-wait); ein Kandidat ohne ci-busy.sh läuft ohne sie weiter, statt zu sterben.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { redOf } from "./merge-check";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -76,4 +77,123 @@ describe.skipIf(process.platform !== "linux")("der Runner läuft so, wie runOnHe
     expect(r.out.split("wartet auf das laufende Audit").length - 1).toBe(1); // EINmal, nicht je Poll
     expect(r.out).toContain("bun install schlug fehl"); // gewartet, dann doch gefahren
   });
+});
+
+// DAS TOR VOR DEN TEILEN (ci/merge-check-run.sh, „DAS TOR VOR DEN TEILEN“): tsc, build und pins laufen vor gate, review, local
+// und den Shards. Ein rotes Tor endet sofort rot, die Zeile nennt das Tor und seinen Ausschnitt, und kein Teil startet; ein grünes
+// lässt alle starten, und was der Check heute urteilt (Unit-Tests rot = rot, ihr Wackler-Nachlauf, ohne große Units die kleinen
+// Shards neben local) urteilt er weiter gleich. Der Baum ist eine Attrappe: jedes Tor und jeder Teil schreibt in $MC_TRACE, dass er
+// lief, und wird rot, wenn $MC_RED ihn nennt.
+const ARBEIT = ["gate", "review", "isolated", "units"];
+const teilFixture = (): { home: string; ciHome: string; sha: string; trace: string } => {
+  const home = mkdtempSync(join(tmpdir(), "mc-tor-")); dirs.push(home);
+  const ciHome = join(home, "ci");
+  mkdirSync(ciHome, { recursive: true });
+  const bare = join(ciHome, "repo.git");
+  git(["init", "-q", "--bare", "-b", "main", bare]);
+  const seed = join(home, "seed");
+  for (const d of ["ci", "e2e", "fake"]) mkdirSync(join(seed, d), { recursive: true });
+  for (const f of ["ci-busy.sh", "keep-runs.sh", "unit-tests.ts", "wackler.ts"])
+    writeFileSync(join(seed, "ci", f), readFileSync(join(import.meta.dir, f), "utf8"));
+  writeFileSync(join(seed, "package.json"), JSON.stringify({ name: "attrappe", private: true,
+    scripts: { typecheck: "sh fake/tor.sh tsc", build: "sh fake/tor.sh build", test: "bun test ./ci" } }));
+  // die Ausgabe eines roten Tors, wie das echte sie schreibt
+  writeFileSync(join(seed, "fake", "tor.sh"), [
+    'echo "$1" >> "$MC_TRACE"',
+    '[ "$MC_RED" = "$1" ] || exit 0',
+    'case $1 in',
+    "  tsc) echo \"server.ts(3,1): error TS2304: Cannot find name 'x'.\" ;;",
+    '  build) echo "error: Could not resolve: \\"./fehlt\\"" ;;',
+    'esac',
+    'exit 2', ""].join("\n"));
+  writeFileSync(join(seed, "e2e", "pins.ts"), [
+    'import { appendFileSync } from "node:fs";',
+    'appendFileSync(process.env.MC_TRACE!, "pins\\n");',
+    'if (process.env.MC_RED === "pins") { console.log(`${Array.from({ length: 6 }, (_, i) => `PASS  pin ${i}: a named rollout error`).join("\\n")}\\nFAIL  ein Pin hält  (gelöscht)\\n\\n1 FAILURES`); process.exit(1); }',
+    'console.log("ALL PASS");', ""].join("\n"));
+  // die großen Units der Attrappe, je eine auf einem der vier Audit-Shards
+  writeFileSync(join(seed, "e2e", "ctx.ts"), [
+    'export const SHARD_UNITS = ["core", "lanes", "programs", "watch"].map((unit) => ({ unit, seconds: 10 }));',
+    'export const shardPlan = (_n: number, _skip?: ReadonlySet<string>) => new Map(SHARD_UNITS.map((u, i) => [u.unit, i + 1]));', ""].join("\n"));
+  writeFileSync(join(seed, "ci", "einheit.test.ts"), [
+    'import { appendFileSync } from "node:fs";',
+    'import { expect, test } from "bun:test";',
+    'test("eine Einheit", () => { appendFileSync(process.env.MC_TRACE!, "units\\n"); expect(process.env.MC_RED).not.toBe("unit"); });', ""].join("\n"));
+  const teil = (f: string, name: string): void => {
+    writeFileSync(join(seed, f), `#!/bin/sh\necho "${name} \${FLEET_E2E_SHARD:-}" >> "$MC_TRACE"\n`);
+    chmodSync(join(seed, f), 0o755);
+  };
+  teil("e2e-claude-gate.sh", "gate");
+  teil("e2e-clean-review.sh", "review");
+  teil("e2e-security.sh", "security");
+  teil("e2e-isolated.sh", "isolated");
+  writeFileSync(join(seed, "leer.txt"), "\n");
+  git(["init", "-q", "-b", "main", seed]);
+  git(["add", "-A"], seed);
+  git(["commit", "-q", "-m", "baum"], seed);
+  git(["push", "-q", bare, "main"], seed);
+  const sha = Bun.spawnSync(["git", "-C", seed, "rev-parse", "HEAD"]).stdout.toString().trim();
+  return { home, ciHome, sha, trace: join(home, "trace") };
+};
+const fahre = async (red: string, big = "-"): Promise<{ out: string; code: number; trace: string[] }> => {
+  const f = teilFixture();
+  const p = Bun.spawn(["sh", "-s", "--", f.sha, big], {
+    stdin: Bun.file(RUNNER), stdout: "pipe", stderr: "pipe", cwd: f.home,
+    env: { ...process.env, CI_HOME: f.ciHome, MERGE_CHECK_SCRATCH: join(f.home, "scratch"), MC_TRACE: f.trace, MC_RED: red },
+  });
+  const [out] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  return { out, code, trace: existsSync(f.trace) ? readFileSync(f.trace, "utf8").trim().split("\n").filter(Boolean) : [] };
+};
+const lief = (trace: string[], name: string): boolean => trace.some((l) => l.split(" ")[0] === name);
+
+describe.skipIf(process.platform !== "linux")("das Tor vor den Teilen", () => {
+  const faelle = [
+    { tor: "tsc", vorher: [], ausschnitt: "server.ts(3,1): error TS2304: Cannot find name 'x'." },
+    { tor: "build", vorher: ["tsc"], ausschnitt: 'error: Could not resolve: "./fehlt"' },
+    { tor: "pins", vorher: ["tsc", "build"], ausschnitt: "FAIL  ein Pin hält  (gelöscht)" },
+  ];
+  for (const { tor, vorher, ausschnitt } of faelle) {
+    test(`ein rotes ${tor} endet sofort rot, nennt das Tor mit seinem Ausschnitt und startet keinen Teil`, async () => {
+      const r = await fahre(tor, "core,lanes,programs,watch");
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(new RegExp(`^merge-check red \\d+ — Tor ${tor} rot \\(rc=\\d+\\), kein Teil gestartet$`, "m"));
+      expect(r.out).toContain(`fail tor-${tor} ${ausschnitt}`);
+      // die Zeile, die ci/merge-check.ts daraus macht: das Tor und sein Ausschnitt
+      expect(redOf(r.out).why).toBe(`rot: Tor ${tor} rot (rc=${tor === "pins" ? 1 : 2}), kein Teil gestartet — ${ausschnitt}`);
+      // die Tore davor liefen grün, die danach nicht mehr, und kein Teil (gate, review, Shards, Unit-Tests) startete
+      expect(r.trace.filter((l) => ["tsc", "build", "pins"].includes(l))).toEqual([...vorher, tor]);
+      for (const teil of ARBEIT) expect(lief(r.trace, teil)).toBe(false);
+      expect(r.out).not.toMatch(/^job (local|gate|review|[sa]\d) /m);
+      expect(r.out).toMatch(new RegExp(`^job tor-${tor} rc=[1-9]\\d* ms=\\d+ limit=300000$`, "m"));
+    }, 60_000);
+  }
+  test("ein grünes Tor lässt alle Teile starten: gate, review, local und die vier Audit-Shards, und der Check ist grün", async () => {
+    const r = await fahre("", "core,lanes,programs,watch");
+    expect(r.out).toMatch(/^merge-check green \d+$/m);
+    expect(r.code).toBe(0);
+    expect(r.trace.slice(0, 3)).toEqual(["tsc", "build", "pins"]); // das Tor zuerst, vor jedem Teil
+    for (const teil of ARBEIT) expect(lief(r.trace, teil)).toBe(true);
+    expect(r.trace.filter((l) => l.startsWith("isolated ")).map((l) => l.split(" ")[1]).sort()).toEqual(["1/4", "2/4", "3/4", "4/4"]);
+    for (const tor of ["tsc", "build", "pins"]) expect(r.out).toMatch(new RegExp(`^job tor-${tor} rc=0 ms=\\d+ limit=300000$`, "m"));
+    for (const job of ["local", "gate", "review", "a1", "a2", "a3", "a4"]) expect(r.out).toMatch(new RegExp(`^job ${job} rc=0 `, "m"));
+  }, 60_000);
+  test("ein Kandidat ohne große Units fährt nach dem Tor weiter local neben den kleinen Shards s1–s3", async () => {
+    const r = await fahre("");
+    expect(r.out).toMatch(/^merge-check green \d+$/m);
+    expect(r.trace.filter((l) => l.startsWith("isolated ")).map((l) => l.split(" ")[1]).sort()).toEqual(["1/3", "2/3", "3/3"]);
+    for (const job of ["local", "s1", "s2", "s3"]) expect(r.out).toMatch(new RegExp(`^job ${job} rc=0 `, "m"));
+    expect(r.out).not.toMatch(/^job a\d /m);
+  }, 60_000);
+  test("ein roter Unit-Test macht den Check weiter rot, und sein Wackler-Nachlauf fährt die Unit-Tests ohne das Tor", async () => {
+    const r = await fahre("unit");
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/^job local rc=1 /m);
+    expect(r.out).toMatch(/^merge-check red \d+ — local $/m);
+    expect(r.out).toContain("wackler local nachlauf die Unit-Tests wie im Lauf");
+    expect(r.out).toMatch(/^wackler-pruefung local rot rot .*eine Einheit$/m);
+    // das Tor lief einmal, die Unit-Tests dreimal: im Lauf und in beiden Nachläufen
+    expect(r.trace.filter((l) => l === "tsc")).toHaveLength(1);
+    expect(r.trace.filter((l) => l === "units")).toHaveLength(3);
+  }, 120_000);
 });

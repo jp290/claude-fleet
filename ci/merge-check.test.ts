@@ -994,7 +994,7 @@ describe("die Unit-Tests des Checks: fester Satz plus die von package.json „te
       expect(r.out).toContain(`(fail) ${red}`);
     }
   });
-  test("ein rotes pins, tsc oder build vor den Tests macht den Job rot, auch wenn alle Tests grün sind", () => {
+  test("ein roter Befehl vor den Tests (`… && <Tests>`) macht den Job rot, auch wenn alle Tests grün sind", () => {
     const { run } = bigTree();
     const r = run("", "false && ");
     expect(r.rc).not.toBe(0);

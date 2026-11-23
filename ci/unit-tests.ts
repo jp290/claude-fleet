@@ -6,7 +6,7 @@
 // Tests löschen); „na“ gibt es nur, wenn auch ci und server keine haben. Keine Imports außer node: — `ci/merge-check-run.sh`
 // lädt diese Datei im Baum des Kandidaten.
 //
-// VIER ARBEITER MIT ARBEITSQUEUE (21.11.): die Unit-Tests sind der kritische Weg jedes Checks — `local` (pins, tsc, build,
+// VIER ARBEITER MIT ARBEITSQUEUE (21.11.): die Unit-Tests sind der kritische Weg jedes Checks — `local` (damals pins, tsc, build,
 // Tests) lag bei Median 1825 s, ein Check ohne große Units wartete trotzdem 1837 s auf es (Messung Mac, 21.11., 91 Checks,
 // _material/messung.md). Seit dem 5.11. liefen sie in zwei Prozessen im Namenswechsel; das teilt die Summe der Zeiten nur,
 // wenn die Namen gleich schwere Dateien tragen — 273 Dateien, davon 89 mit dem branches-testkit, sind es nicht. Darum zieht
@@ -59,8 +59,8 @@ const queueCmd = (files: string[]): string => {
   // letzte Zeile und damit Exit des Befehls: grün nur, wenn jeder Arbeiter ohne roten Test endete
   const green = workers.map((w) => `[ "$a${w}" -eq 0 ]`).join(" && ");
   const logs = workers.map((w) => `"$P"/${w}.log`).join(" ");
-  // In geschweiften Klammern, weil der Job ihn hinter `pins && tsc && build &&` setzt (ci/merge-check-run.sh#job local):
-  // ohne sie hinge nur die erste Zeile am `&&`, und ein rotes tsc liefe mit grünen Tests als grün durch.
+  // In geschweiften Klammern, damit der Befehl als Ganzes hinter einem `&&` stehen kann (bis zum 23.11. stand er in local
+  // hinter `pins && tsc && build &&`): ohne sie hinge nur die erste Zeile am `&&`, und ein Rot davor liefe mit grünen Tests als grün durch.
   // n steht als Zahl im Befehl; am Ende muss jede der n Dateien gelaufen sein, sonst ist der Job rot: ein mkdir,
   // das an voller Platte scheitert, oder eine unvollständige Queue-Datei überspringt sonst still eine Datei.
   return `{ unset CLAUDECODE AGENT REPL_ID

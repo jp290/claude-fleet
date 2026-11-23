@@ -55,7 +55,7 @@ const ohneSchlussblock = (log: string): string[] => {
 // die roten Prüfungen eines bun-test-Logs — oder warum es kein reines Test-Rot ist
 export function bunRotOf(log: string): Rot | { kein: string } {
   const keys = ohneSchlussblock(log).map((l) => /^\(fail\) (.*)$/.exec(l)).filter((m) => !!m).map((m) => bunName(m![1]!));
-  if (!keys.length) return { kein: "rot ohne eine rote Prüfung von bun test (pins, tsc oder build)" };
+  if (!keys.length) return { kein: "rot ohne eine rote Prüfung von bun test" };
   const banner = log.match(/^bun test v\S+/gm)?.length ?? 0;
   const ran = log.match(/^Ran \d+ tests? across \d+ files?\./gm)?.length ?? 0;
   if (banner !== ran) return { kein: `ein Lauf von bun test endete ohne seine Schlusszeile (${banner} gestartet, ${ran} beendet)` };

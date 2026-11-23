@@ -2,9 +2,10 @@
 # Merge-Check, Helfer-Seite. Läuft auf dem Helfer (workhorse), aufgerufen von ci/merge-check.ts:
 #   sh -s -- <commit> <große Units>   (der Runner-Text selbst kommt per stdin)
 # Der Commit liegt schon in $CI_HOME/repo.git (merge-check.ts schiebt ihn per git push dorthin).
-# Fährt die Teile des Urteils parallel, jedes mit eigenem TMPDIR, eigenem Suite-Lock und eigenem
-# Port-Band (FLEET_E2E_BAND 7–9; der Helfer-Daemon nimmt die kleinsten freien, 0–4 bei fünf Plätzen):
-#   local   pins, tsc (bun run typecheck, tsconfig.json), build, bun test ./ci ./server (falls vorhanden)
+# Fährt zuerst das Tor — tsc (bun run typecheck, tsconfig.json), build, pins, nacheinander —, und ist eins rot, endet der
+# Check dort rot, ohne einen Teil zu starten. Danach die Teile des Urteils parallel, jedes mit eigenem TMPDIR, eigenem
+# Suite-Lock und eigenem Port-Band (FLEET_E2E_BAND 7–9; der Helfer-Daemon nimmt die kleinsten freien, 0–4 bei fünf Plätzen):
+#   local   die Unit-Tests, bun test ./ci ./server und die Pfade von package.json „test“ (ci/unit-tests.ts)
 #   gate    ./e2e-claude-gate.sh
 #   review  ./e2e-clean-review.sh, danach ./e2e-security.sh
 #   s1–s3   die kleinen Units in drei Shards, wie immer (die großen laufen dort nie mit)
@@ -20,7 +21,8 @@
 # Plätzen des Workhorse also 4/4; ein Audit mit anderem n teilt anders, das fängt weiter das Audit.
 # Mit großen Units nimmt der Merge-Check auch die Handlauf-Bänder 5 und 6, wenn sie frei sind (Sperre wie
 # ci/band-run.sh, ein Handlauf wartet dann). Die Zeile `bands <genommen> busy=<belegt>` sagt, welche er bekam.
-# Ausgabe: je Teil eine Zeile `job <name> rc=<rc> ms=<ms>`, `na <was> — <warum>` für Nicht-Anwendbares,
+# Ausgabe: je Torschritt eine Zeile `job tor-<name> rc=<rc> ms=<ms>`, bei einem roten seine Zeilen `fail tor-<name> …`,
+# je Teil eine Zeile `job <name> rc=<rc> ms=<ms>`, `na <was> — <warum>` für Nicht-Anwendbares,
 # je gefahrenem Audit-Shard `audit-shard <k>/<n> <units>`, dazu die `module`/`shard-unit`-Zeilen der
 # Shards, je rotem Teil seine roten Prüfungen als `fail <name> <prüfzeile>` (höchstens 5 je Teil, aus
 # $RUN/<name>.log), nach einem Rot die Zeilen des Wackler-Nachlaufs (`wackler …`, `wackler-lauf …`, `wackler-pruefung …`,
@@ -196,14 +198,40 @@ run() {
 }
 # job: dasselbe im Hintergrund
 job() { run "$@" & }
+# DAS TOR VOR DEN TEILEN: tsc, build und pins laufen nacheinander, bevor ein Teil startet. Ein Typ-, Build- oder Pin-Fehler
+# steht nach Sekunden fest; liefen sie in local neben den Shards, käme er erst nach ~20 min zurück. Am Workhorse (23.11.)
+# tsc 3 s, build 0,1 s, pins 19 s; die schnellen zuerst, damit ihr Rot am frühesten endet. Ein rotes Tor endet hier rot:
+# kein Teil startet, die Zeile nennt das Tor, und `fail tor-<name>` trägt seinen Ausschnitt (ci/merge-check.ts#redOf hängt
+# die erste daran an). Seine Zeilen gehen nach $RUN/tor, nie nach $RUN/jobs: dort zählen nur die Teile, die der Wackler-Nachlauf
+# kennt — ein rotes Tor ist ohnehin kein Wackler. Die Zeile `job tor-<name>` liest ci/merge-check.ts wie jede andere (Zeitlimit).
+TOR_TIMEOUT_S="${MERGE_CHECK_TOR_TIMEOUT_S:-300}"
+: > "$RUN/tor"
+JOBS_FILE="$RUN/tor"
+for tor in tsc build pins; do
+  case $tor in tsc) cmd=$TSC ;; build) cmd="bun run build" ;; pins) cmd="bun e2e/pins.ts" ;; esac
+  run "tor-$tor" 9 "$cmd" "$TOR_TIMEOUT_S"
+  [ "$rc" -eq 0 ] && continue
+  cat "$RUN/tor"
+  # der Ausschnitt: erst die roten Prüfzeilen (pins schreibt je Pin `PASS  `/`FAIL  `, und Pin-Namen tragen „error“), dann
+  # Fehlerzeilen ohne die grünen Zeilen (tsc, build), sonst das Ende des Logs
+  { grep -hE '^FAIL  |^\(fail\) ' "$RUN/tor-$tor.log" | head -n 5 | grep . \
+    || grep -vE '^(PASS|WARN|SRC-FAIL)  |^\$ ' "$RUN/tor-$tor.log" | grep -E '[Ee]rror' | head -n 5 | grep . \
+    || grep -v '^\$ ' "$RUN/tor-$tor.log" | grep . | tail -n 5; } | while IFS= read -r line; do
+    printf 'fail tor-%s %s\n' "$tor" "$(printf %.300s "$line")"
+  done
+  sh ./ci/keep-runs.sh "$CI_HOME/runs" "$SCRATCH_ROOT" "$KEEP_RUNS" "$KEEP_TREES"
+  echo "merge-check red $(( $(now_ms) - T0 )) — Tor $tor rot (rc=$rc), kein Teil gestartet"; exit 1
+done
+unset JOBS_FILE
+cat "$RUN/tor"
 : > "$RUN/jobs"
-# local fährt pins, tsc, build und alle Unit-Tests nacheinander: am Workhorse 784–894 s (30./31.10.), allein die
+# local fuhr bis zum 23.11. pins, tsc, build und alle Unit-Tests nacheinander (die drei stehen jetzt im Tor): am Workhorse 784–894 s (30./31.10.), allein die
 # Unit-Tests 1503 s am 3.11. und 1686 s am 5.11., dann rc=124 bei 1800 s ohne einen FAIL. Darum ein eigenes Limit;
 # die Audit-Shards brauchen etwa 900 s und behalten ihres, und ein Hänger in local kostet nur diese 15 Minuten mehr.
 # Seit dem 5.11. laufen die Unit-Tests in zwei Prozessen, seit dem 21.11. in vier Arbeitern aus einer Queue, je Datei ein
 # eigener `bun test` (ci/unit-tests.ts#queueCmd): ein Check bleibt bei den ~19–22 min seines längsten Audit-Shards, und
 # ein Kandidat ohne große Units fällt auf local selbst zurück statt auf 30 min davor.
-job local 9 "bun e2e/pins.ts && $TSC && bun run build && $TESTS" "$LOCAL_JOB_TIMEOUT_S"
+job local 9 "$TESTS" "$LOCAL_JOB_TIMEOUT_S"
 job gate 9 "./e2e-claude-gate.sh"
 job review 9 "./e2e-clean-review.sh && ./e2e-security.sh"
 k=0

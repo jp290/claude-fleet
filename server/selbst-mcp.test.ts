@@ -1,25 +1,40 @@
-// DIE SIEBEN SELBST-TÜREN ALS MCP-WERKZEUGE (server/selbst-mcp.ts): der Test startet den Server als Prozess und fährt ihn
+// DIE ELF SELBST-TÜREN ALS MCP-WERKZEUGE (server/selbst-mcp.ts): der Test startet den Server als Prozess und fährt ihn
 // über stdio, wie ein Harness es täte — gegen eine Stub-Tür, die jede Anfrage aufschreibt und wörtlich antwortet.
 // GEFORDERT vom Auftrag: die Prozesszeile (/proc/<pid>/cmdline) und JEDE Ausgabe enthalten das Test-Token nicht; jede
-// Abweisung kommt im Wortlaut der Tür; die Werkzeugbeschreibungen stehen zusammen unter 3 KB; genau sieben Werkzeuge.
+// Abweisung kommt im Wortlaut der Tür; die Werkzeugbeschreibungen stehen zusammen unter 4 KB; genau elf Werkzeuge; jeder Pfad
+// und jede Id wird VOR dem fetch geprüft (eine Absage ruft keine Tür); `page put_file` liest nur im Ordner des Servers, mit Deckel.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, ftruncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fleetSelbstEintrag, fleetSelbstMcpConfig, fleetSelbstTools, SELBST_MCP_NAME } from "./selbst-mcp";
+import { fleetSelbstEintrag, fleetSelbstMcpConfig, fleetSelbstTools, readSeatFile, SELBST_MCP_NAME } from "./selbst-mcp";
 
 // DAS TEST-TOKEN: erfunden, eindeutig auffindbar, kein Token dieses Rechners.
 const TOKEN = "test-token-selbst-mcp-0f4b9c17e2d8a561";
-const seen: { method: string; path: string; token: string | null; body: unknown }[] = [];
+const seen: { method: string; path: string; token: string | null; body: unknown; raw: Uint8Array; type: string | null }[] = [];
+// one answer the next request gets instead of the stub's own (a redirect, an array, a seat without folder)
+let answerNext: Response | null = null;
+// the second origin a redirect points at: it must never see a request
+const elsewhere: string[] = [];
+const other = Bun.serve({ port: 0, fetch: (req) => { elsewhere.push(`${req.method} ${new URL(req.url).pathname} ${req.headers.get("x-fleet-self-token") ?? ""}`); return new Response("{}"); } });
+afterAll(() => other.stop(true));
 const door = Bun.serve({
   port: 0,
+  maxRequestBodySize: 128 * 1024 * 1024,
   fetch: async (req) => {
     const u = new URL(req.url);
+    const raw = new Uint8Array(await req.arrayBuffer());
     let body: unknown = null;
-    try { body = JSON.parse(await req.text()) as unknown; } catch { /* a GET has none */ }
-    seen.push({ method: req.method, path: `${u.pathname}${u.search}`, token: req.headers.get("x-fleet-self-token"), body });
-    const verbatim = JSON.stringify({ door: "answer", path: u.pathname, saw: body });
+    try { body = JSON.parse(new TextDecoder().decode(raw)) as unknown; } catch { /* a GET has none; a file is bytes */ }
+    seen.push({ method: req.method, path: `${u.pathname}${u.search}`, token: req.headers.get("x-fleet-self-token"), body, raw, type: req.headers.get("content-type") });
+    if (answerNext) { const a = answerNext; answerNext = null; return a; }
+    // GET /api/self names the seat's folder, as the real door does: `page put_file` reads only under it
+    const verbatim = JSON.stringify({ door: "answer", path: u.pathname, saw: body, ...(u.pathname === "/api/self" ? { cwd: seat } : {}) });
     if (u.pathname === "/api/self/context/unknown-id") return new Response('{"error":"unknown-id","reason":"no pack carries this id"}', { status: 404 });
+    if (u.pathname === "/api/self/seats/99/end") return new Response('{"error":"slot 99 is no seat you opened"}', { status: 409 });
+    if (u.pathname === "/api/self/seite" && req.method === "PUT" && (body as { title?: unknown } | null)?.title === undefined)
+      return new Response('{"error":"a page needs its title"}', { status: 400 });
     if (u.pathname === "/api/self/messages" && req.method === "POST") return new Response('{"ok":true,"id":"m-1"}', { status: 200 });
     return new Response(verbatim, { status: 200, headers: { "content-type": "application/json" } });
   },
@@ -30,6 +45,20 @@ const URL_BASE = `http://127.0.0.1:${door.port}`;
 const ENV = { ...process.env, FLEET_SELF_TOKEN: TOKEN, FLEET_SELF_URL: URL_BASE,
   HTTP_PROXY: "", HTTPS_PROXY: "", http_proxy: "", https_proxy: "", NO_PROXY: "*", no_proxy: "*" };
 const allOut: string[] = [];
+// THE SEAT'S FOLDER: the one GET /api/self names (`cwd`), and `page put_file` reads only under it. The server itself runs
+// one level up (in `base`), so the boundary is proven to come from the door, not from where a harness started it. Beside
+// the folder a secret that lies outside, reachable only through a symlink or a ../ way out.
+const base = realpathSync(mkdtempSync(join(tmpdir(), "selbst-mcp-")));
+const seat = join(base, "seat");
+mkdirSync(join(seat, "viewer"), { recursive: true });
+mkdirSync(join(seat, ".git"));
+const BIN = new Uint8Array([0, 255, 10, 13, 0x7b, 0x22, 1, 2, 3, 0x80]); // bytes that are no UTF-8 and no JSON
+writeFileSync(join(seat, "viewer", "model.glb"), BIN);
+writeFileSync(join(seat, ".env"), "SECRET=1");
+writeFileSync(join(seat, ".git", "config"), "x");
+writeFileSync(join(base, "outside.txt"), "outside");
+symlinkSync(join(base, "outside.txt"), join(seat, "link-out"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 // ONE long-lived server process, driven over stdio as a harness would: the stub door lives in THIS process, so every
 // round-trip must stay asynchronous — a blocking wait would deadlock the door (its fetch runs on this same loop).
@@ -39,7 +68,7 @@ let lines: string[] = [];
 let waiter: (() => void) | null = null;
 function server(): ReturnType<typeof spawn> {
   if (child) return child;
-  child = spawn(process.execPath, [join(import.meta.dir, "selbst-mcp.ts")], { env: ENV, stdio: ["pipe", "pipe", "pipe"] });
+  child = spawn(process.execPath, [join(import.meta.dir, "selbst-mcp.ts")], { env: ENV, cwd: base, stdio: ["pipe", "pipe", "pipe"] });
   child.stdout!.on("data", (d: Buffer) => {
     lines.push(...d.toString("utf8").split("\n").filter((l) => l.trim() !== ""));
     const w = waiter; waiter = null; w?.();
@@ -67,21 +96,24 @@ const call = async (name: string, args?: unknown): Promise<{ content?: { text: s
 };
 
 describe("the fleet self doors as MCP tools", () => {
-  test("exactly seven tools, their descriptions together under 3 KB", () => {
+  test("exactly eleven tools, the seven old ones first; every description, field descriptions included, together under 4 KB", () => {
     const tools = fleetSelbstTools();
-    expect(tools.map((t) => t.name)).toEqual(["status", "read_messages", "send_message", "write_handover", "succeed", "open_seat", "borrow_pack"]);
-    const bytes = tools.reduce((n, t) => n + Buffer.byteLength(t.description, "utf8"), 0);
-    expect(bytes).toBeLessThan(3072);
+    expect(tools.map((t) => t.name)).toEqual(["status", "read_messages", "send_message", "write_handover", "succeed", "open_seat", "borrow_pack",
+      "inspect", "end_seat", "page", "watch"]);
+    const fieldWords = (o: unknown): number => o === null || typeof o !== "object" ? 0
+      : Object.entries(o).reduce((n, [k, v]) => n + (k === "description" && typeof v === "string" ? Buffer.byteLength(v, "utf8") : fieldWords(v)), 0);
+    const bytes = tools.reduce((n, t) => n + Buffer.byteLength(t.description, "utf8") + fieldWords(t.inputSchema), 0);
+    expect(bytes).toBeLessThan(4096);
   });
 
-  test("initialize answers the asked protocol version; the seven carry name, description and schema", async () => {
+  test("initialize answers the asked protocol version; the eleven carry name, description and schema", async () => {
     const init = one(await ask(rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } })));
     expect(init.result ? (init.result as { protocolVersion?: string }).protocolVersion : undefined).toBe("2025-06-18");
     const initOld = one(await ask(rpc("initialize", { protocolVersion: "2099-01-01" })));
     expect(initOld.result ? (initOld.result as { protocolVersion?: string }).protocolVersion : undefined).toBe("2025-06-18");
     const list = one(await ask(rpc("tools/list")));
     const tools = (list.result as { tools?: { name: string; description: string; inputSchema: unknown }[] })?.tools ?? [];
-    expect(tools.length).toBe(7);
+    expect(tools.length).toBe(11);
     for (const t of tools) { expect(t.description.length).toBeGreaterThan(0); expect((t.inputSchema as { type?: string }).type).toBe("object"); }
   });
 
@@ -90,8 +122,8 @@ describe("the fleet self doors as MCP tools", () => {
     const r = await call("status");
     expect(r.isError).toBe(false);
     expect(seen[0]).toMatchObject({ method: "GET", path: "/api/self", token: TOKEN });
-    expect(r.content?.[0]?.text).toBe(JSON.stringify({ door: "answer", path: "/api/self", saw: null }));
-    expect(r.structuredContent).toEqual({ door: "answer", path: "/api/self", saw: null });
+    expect(r.content?.[0]?.text).toBe(JSON.stringify({ door: "answer", path: "/api/self", saw: null, cwd: seat }));
+    expect(r.structuredContent).toEqual({ door: "answer", path: "/api/self", saw: null, cwd: seat });
   });
 
   test("read_messages carries unread as a query; the POST tools pass the body through untouched", async () => {
@@ -165,6 +197,157 @@ describe("the fleet self doors as MCP tools", () => {
     expect(lines.length).toBe(before);
     const bogus = one(await ask("this is not json"));
     expect(bogus.error?.code).toBe(-32700);
+  });
+
+  test("read_messages markRead asks the door for unread mail and its receipt (?unread=1&read=1); without it nothing is marked", async () => {
+    seen.length = 0;
+    await call("read_messages", { markRead: true });
+    await call("read_messages", { unread: true, markRead: true });
+    await call("read_messages", { unread: true, markRead: false });
+    expect(seen.map((x) => x.path)).toEqual(["/api/self/messages?unread=1&read=1", "/api/self/messages?unread=1&read=1", "/api/self/messages?unread=1"]);
+  });
+
+  test("the POST tools name their carrying fields and let every other field of the door through, untouched", async () => {
+    const byName = Object.fromEntries(fleetSelbstTools().map((t) => [t.name, t]));
+    for (const [name, fields] of [["send_message", ["to", "payload", "idempotencyKey", "replyTo"]], ["write_handover", ["intent", "pointer"]],
+      ["succeed", ["intent", "label", "carry", "model", "effort"]], ["open_seat", ["cwd", "harness", "model", "effort", "purpose", "goal", "label", "role"]]] as const) {
+      const schema = byName[name]!.inputSchema;
+      expect(Object.keys(schema.properties ?? {})).toEqual([...fields]);
+      expect(schema.additionalProperties).toBe(true);
+    }
+    expect(byName.open_seat!.inputSchema.required).toEqual(["cwd"]);
+    expect(byName.open_seat!.description).toContain("setting-up-agents");
+    seen.length = 0;
+    const body = { cwd: "~/arbeit", rechte: { "seat.open": false }, bibliothek: ["who-it-is-for"], subagents: [], unknownField: 1 };
+    await call("open_seat", body);
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/self/seats/open", body });
+  });
+
+  test("inspect reads exactly one of the four read doors; any other what is refused before a door is called", async () => {
+    seen.length = 0;
+    for (const what of ["overview", "constellation", "harnesses", "branch"]) {
+      const r = await call("inspect", { what });
+      expect(r.isError).toBe(false);
+    }
+    expect(seen.map((x) => `${x.method} ${x.path}`)).toEqual(["GET /api/self/overview", "GET /api/self/constellation", "GET /api/self/harnesses", "GET /api/self/branch"]);
+    expect(seen.every((x) => x.token === TOKEN)).toBe(true);
+    seen.length = 0;
+    for (const what of ["messages", "../person", "overview?x=1", "toString", "constructor", "", 1, null]) {
+      const r = await call("inspect", { what });
+      expect(r.isError).toBe(true);
+    }
+    expect((await call("inspect", {})).isError).toBe(true);
+    expect(seen.length).toBe(0);
+  });
+
+  test("end_seat ends a seat you opened or yourself — exactly one of the two, the slot a whole number; the door's refusal verbatim", async () => {
+    seen.length = 0;
+    await call("end_seat", { slot: 7 });
+    await call("end_seat", { slot: 7, openedAt: 1795420239279 });
+    await call("end_seat", { self: true });
+    expect(seen.map((x) => [x.method, x.path, x.body])).toEqual([["POST", "/api/self/seats/7/end", {}],
+      ["POST", "/api/self/seats/7/end", { openedAt: 1795420239279 }], ["POST", "/api/self/retire", {}]]);
+    const refused = await call("end_seat", { slot: 99 });
+    expect(refused.isError).toBe(true);
+    expect(refused.content?.[0]?.text).toBe('{"error":"slot 99 is no seat you opened"}');
+    seen.length = 0;
+    for (const args of [{}, { self: false }, { slot: 7, self: true }, { slot: 0 }, { slot: -1 }, { slot: 1.5 }, { slot: "7" }, { slot: "7/../../retire" }, { slot: null }, { slot: 1e21 }]) {
+      const r = await call("end_seat", args);
+      expect(r.isError).toBe(true);
+    }
+    expect(seen.length).toBe(0);
+  });
+
+  test("page reads and writes your page; put_file sends a file of your folder as its exact bytes, or text; the door's refusal verbatim", async () => {
+    seen.length = 0;
+    await call("page", { action: "get" });
+    const page = { title: "Stand", sections: [{ title: "Heute" }] };
+    await call("page", { action: "put", page });
+    await call("page", { action: "put_file", path: "viewer/model.glb", fromFile: "viewer/model.glb" });
+    await call("page", { action: "put_file", path: "sheet.md", content: "# Blatt\n" });
+    await call("page", { action: "delete_file", path: "viewer/" });
+    expect(seen.map((x) => `${x.method} ${x.path}`)).toEqual(["GET /api/self/seite", "PUT /api/self/seite", "GET /api/self", "PUT /api/self/seite/dateien/viewer/model.glb",
+      "PUT /api/self/seite/dateien/sheet.md", "DELETE /api/self/seite/dateien/viewer"]);
+    expect(seen[1]!.body).toEqual(page);
+    expect([...seen[3]!.raw]).toEqual([...BIN]);
+    expect(seen[3]!.type).toBe("application/octet-stream");
+    expect(new TextDecoder().decode(seen[4]!.raw)).toBe("# Blatt\n");
+    const refused = await call("page", { action: "put", page: { sections: [] } });
+    expect(refused.isError).toBe(true);
+    expect(refused.content?.[0]?.text).toBe('{"error":"a page needs its title"}');
+  });
+
+  test("page refuses an unsafe path and every file outside the seat's folder before a page door is called", async () => {
+    seen.length = 0;
+    for (const path of ["../a", ".env", "a/.git/x", "a%2fb", "%2e%2e/a", "a?b", "a#b", "a\\b", "", "a//b", "/abs", "a b", 5])
+      expect((await call("page", { action: "delete_file", path })).isError).toBe(true);
+    for (const fromFile of ["../outside.txt", join(base, "outside.txt"), "link-out", ".env", ".git/config", "viewer", "missing.bin", "", 7])
+      expect((await call("page", { action: "put_file", path: "x.bin", fromFile })).isError).toBe(true);
+    expect((await call("page", { action: "put_file", path: "x.bin", fromFile: "viewer/model.glb", content: "x" })).isError).toBe(true);
+    expect((await call("page", { action: "put_file", path: "x.bin" })).isError).toBe(true);
+    expect((await call("page", { action: "put", page: [] })).isError).toBe(true);
+    expect((await call("page", { action: "drop" })).isError).toBe(true);
+    // the only door asked is GET /api/self, for the folder; no file left this machine
+    expect(seen.filter((x) => x.path !== "/api/self")).toEqual([]);
+  });
+
+  test("put_file reads no file when the door names no folder for the seat, and says so", async () => {
+    seen.length = 0;
+    answerNext = new Response('{"slot":4}', { status: 200 });
+    const r = await call("page", { action: "put_file", path: "x.bin", fromFile: "viewer/model.glb" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toContain("names no folder");
+    answerNext = new Response('{"error":"unauthorized"}', { status: 401 });
+    const r2 = await call("page", { action: "put_file", path: "x.bin", fromFile: "viewer/model.glb" });
+    expect(r2.content?.[0]?.text).toBe('{"error":"unauthorized"}');
+    expect(seen.map((x) => x.path)).toEqual(["/api/self", "/api/self"]);
+  });
+
+  test("a redirect is an error and is never followed with the token; an answer that is no object stays text only", async () => {
+    elsewhere.length = 0;
+    answerNext = new Response(null, { status: 302, headers: { location: `http://127.0.0.1:${other.port}/api/self/overview` } });
+    const r = await call("inspect", { what: "overview" });
+    expect(r.isError).toBe(true);
+    expect(elsewhere).toEqual([]);
+    answerNext = new Response("[1,2]", { status: 200 });
+    const arr = await call("inspect", { what: "harnesses" });
+    expect(arr.isError).toBe(false);
+    expect(arr.content?.[0]?.text).toBe("[1,2]");
+    expect(arr.structuredContent).toBeUndefined();
+  });
+
+  test("readSeatFile reads a file of its folder; outside, hidden, a folder, a FIFO, missing or over 64 MiB is one sentence, no crash", () => {
+    spawnSync("mkfifo", [join(seat, "pipe")]);
+    expect(readSeatFile("viewer/model.glb", seat)).toEqual({ ok: true, bytes: BIN });
+    expect(readSeatFile(join(seat, "viewer", "model.glb"), seat).ok).toBe(true); // an absolute path inside counts
+    for (const f of ["../outside.txt", "link-out", ".env", ".git/config", "viewer", "missing", ".", "pipe"]) {
+      const r = readSeatFile(f, seat);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.length).toBeGreaterThan(0);
+    }
+    const big = join(seat, "big.bin");
+    const fd = openSync(big, "w"); ftruncateSync(fd, 64 * 1024 * 1024 + 1); closeSync(fd); // sparse: no 64 MiB written
+    const r = readSeatFile("big.bin", seat);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("at most 67108864");
+    rmSync(big);
+  });
+
+  test("watch subscribes with idleSec 0 unless named, passes the door's fields through; ack and read take a checked event id", async () => {
+    seen.length = 0;
+    await call("watch", { kind: "merge", target: 5 });
+    await call("watch", { action: "watch", kind: "job", target: "0123456789ab", idleSec: 30, delivery: "inbox" });
+    await call("watch", { action: "ack", eventId: "abc123" });
+    await call("watch", { action: "read", eventId: "abc123" });
+    expect(seen.map((x) => [x.method, x.path, x.body])).toEqual([
+      ["POST", "/api/self/watch", { kind: "merge", target: 5, idleSec: 0 }],
+      ["POST", "/api/self/watch", { kind: "job", target: "0123456789ab", idleSec: 30, delivery: "inbox" }],
+      ["POST", "/api/self/events/abc123/ack", {}], ["GET", "/api/self/events/abc123", null]]);
+    seen.length = 0;
+    for (const args of [{ action: "ack" }, { action: "ack", eventId: "../x" }, { action: "ack", eventId: "ABC" }, { action: "read", eventId: "a/b" },
+      { action: "ack", eventId: "a?b" }, { action: "ack", eventId: "x".repeat(65) }, { action: "unwatch" }])
+      expect((await call("watch", args)).isError).toBe(true);
+    expect(seen.length).toBe(0);
   });
 
   test("THE TOKEN STAYS HIDDEN: not in the process line, not in any output byte", () => {

@@ -2249,9 +2249,9 @@ const AGY_HARNESS: Harness = {
     blocks: [
       { re: /^ *Do you trust the contents of this project\? *$[\s\S]*^ *(?:> *)?Yes, I trust this folder *$[\s\S]*Navigate · enter Confirm/m, why: "agy workspace trust prompt" },
       { re: /^ *Choose your color scheme:/m, why: "agy first-run setup" },
-      // agy's own tool question (server/agy-rueckfrage.ts, measured 23.11. on 1.5.15): a digit in a pasted text picks its choice at once,
-      // and "3" stores the grant in agy's settings — "pending" alone would let a delivery type there
-      { re: AGY_RUECKFRAGE_SPERRE_RE, why: "agy tool permission question" },
+      // agy's own tool and command questions (server/agy-rueckfrage.ts, measured 23.11. on 1.5.15): a digit in a pasted text picks
+      // its choice at once, and "3" stores the grant in agy's settings — "pending" alone would let a delivery type there
+      { re: AGY_RUECKFRAGE_SPERRE_RE, why: "agy permission question (tool or command)" },
     ],
   },
   hostCommits: false,
@@ -55295,7 +55295,8 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
             stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
               anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt }),
             `stand=${steh.episode.art} since=${steh.episode.seit}`));
-          // AGY'S OWN TOOL QUESTION (maengel 412): told like Claude's, once per question, with the tool's name
+          // AGY'S OWN TOOL QUESTION (maengel 412) AND COMMAND QUESTION: told like Claude's, once per question, with the tool's
+          // name or as „Command · Run this command?“ (the command is model text and stays out of Fleet's sentence)
           if (fremdId === "agy") {
             const d = agyRueckfrageAufSchirm(cap.out);
             const zeile = warteFrageSchritt(s, a, d?.frage ?? null, now);
@@ -55456,9 +55457,10 @@ function rueckfrageRecht(caller: Slot, s: Slot | null): { ok: true; s: Slot; by:
   if (deliveryRecipient({ kind: "orchestrator" }) === caller) return { ok: true, s, by: `slot ${caller.id} (orchestrator)` };
   return { ok: false, response: json({ error: "only the seat's opener, or the Orchestratorin, reads or answers its permission question — nothing typed" }, 409) };
 }
-// AGY'S OWN TOOL QUESTION (server/agy-rueckfrage.ts): its dialog names the tool but not the arguments, so the kennung also
-// binds the waiting call from the newest line of the seat's own transcript — the conversation Fleet bound by identity
-// (tickAgyBind), never a guess. Its keys are its own: "1" allows this one call, "4" denies it; neither stores anything.
+// AGY'S OWN TOOL AND COMMAND QUESTIONS (server/agy-rueckfrage.ts): the tool dialog names the tool but not the arguments, so the
+// kennung also binds the waiting call from the newest line of the seat's own transcript — the conversation Fleet bound by
+// identity (tickAgyBind), never a guess; the command dialog binds only when it shows that call's CommandLine (up to agy's line wrap). Its keys
+// are its own: "1" allows this one call, "4" denies it; neither stores anything.
 type RueckfrageLesart = (RueckfrageDialog & { aufruf?: AgyRueckfrageDialog["aufruf"] }) | "zu-hoch" | { ungebunden: string } | null;
 async function leseRueckfrage(s: Slot): Promise<RueckfrageLesart> {
   const cap = await tmux("capture-pane", "-p", "-J", "-t", paneTarget(sess(s.id)));

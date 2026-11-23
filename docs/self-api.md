@@ -6114,6 +6114,15 @@ Claude; die Frage im Hinweis heißt `<server>/<tool> · Allow calling this tool?
   „↑/↓ Navigate · tab Amend“ und als letzte Zeile „esc to cancel“. Gemessen: agy rückt Modelltext ein, und unter jeder Antwort
   stehen seine Eingabezeile und Fußzeile. Eine Antwort, die den Dialog wörtlich nachschreibt, ist darum keine Frage.
 
+**agys Befehls-Frage** (seit 2026-11-23, gemessen an agy 1.5.15). Einen Befehl, den agys eigener Bewerter nicht selbst
+durchlässt (meist einer, der aus der Sandbox heraus soll), fragt agy mit „Run this command?“ und vier Wahlen. Hinweis, Empfänger,
+Rechte und Tür sind dieselben; die Frage im Hinweis und auf dem Board heißt `Command · Run this command?`, ohne den Befehl, denn
+der ist Modelltext. Das GET gibt den wartenden Befehl aus der letzten Transkriptzeile als `aufruf: {befehl, argumente}` mit und
+bindet nur, wenn der Dialog genau diesen Befehl zeigt (bis auf agys Zeilenumbruch und Folgen von Leerraum; was läuft, ist der Aufruf aus dem Transkript, und das GET zeigt seine `CommandLine`). `freigeben` tippt „1“ (den Befehl einmal ausführen), `ablehnen` tippt „4“
+(abbrechen); „für dieses Gespräch“ und „in settings.json“ (Wahl 2 und 3) bleiben der Person. Die Frage gilt, sobald agys
+Fußzeile ab Spalte 0 unter der Navigation dieses Dialogs steht; weicht darüber etwas von agys gemessener Form ab (der Befehl ist
+Modelltext, auch in Wahl 2 und 3), kommt der Hinweis trotzdem, und die Tür antwortet 409.
+
 ## harness-block — `POST /api/self/harness-block`
 
 **Wer erfährt, dass eine Lane an einem Dialog hängt, den nur ein Mensch beantworten kann.**

@@ -308,7 +308,7 @@ import { actAfter, actDecision, type ActResult, type ActRun, autoCompactOff, cac
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, readAgyConversation, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
-import { agyGespraech, agyIdOk, agyTranskriptDatei, readAgyKontext } from "./server/agy-gespraech";
+import { agyGespraech, agyIdOk, agyNachbindung, agyTranskriptDatei, readAgyKontext } from "./server/agy-gespraech";
 import { piCacheFact, piLastUsage, type PiUsage } from "./server/pi-cache";
 import { k15Freigabe, k15Speicher } from "./server/k15-speicher";
 import { konstFassungen } from "./server/konst-fassungen";
@@ -8114,22 +8114,29 @@ async function tickCodexRecovery(s: Slot): Promise<void> {
 // survivor — never newest-by-mtime). On the Mac every agy run shares the person's ~/.gemini, so a candidate must
 // ALSO tie to THIS pane: its presence lock is 0 bytes (measured 22.11.), the LIVE agy holds it open, and lsof -t
 // names the holder — binding takes exactly one holder inside this pane's own process tree
-// (server/agy-gespraech.ts#sitzProzess). On Linux the fence state folder is the seat's alone, §A suffices. Bound
-// once per occupation; an ambiguous window stays null, never a wrong pick, and a seat whose conversation cannot
-// be named keeps the empty view it always had. The retry is throttled in memory only: the bound id itself rides
-// s.sessionId (persisted), so a restart loses only the throttle, not the binding.
+// (server/agy-gespraech.ts#sitzProzess). On Linux the fence state folder is the seat's alone, §A suffices. An ambiguous
+// window stays null, never a wrong pick, and a seat whose conversation cannot be named keeps the empty view it always had.
+// A BOUND seat is asked again, at the same throttle (agyNachbindung): the same agy process starts a new conversation
+// after /login or a new one by hand, and the old id would name one nobody writes any more. It moves only when the pane's
+// own tree no longer holds the bound conversation's lock and holds exactly one other of its folder — then every live
+// binding of this occupation follows (rekeyOccupantSession, as at a claude rollover) and agy_rebind says from and to.
+// Without the tree (Linux, a vanished pane) the binding stays once per occupation, as before. The retry is throttled in
+// memory only: the bound id itself rides s.sessionId (persisted), so a restart loses only the throttle, not the binding.
 const agyBindTries = new Map<number, { identity: string; next: number }>();
 const AGY_BIND_EVERY_MS = 15_000;
 async function tickAgyBind(s: Slot): Promise<void> {
-  if (harnessOf(s.harness).id !== "agy" || !s.cwd || s.sessionId !== null || slotTeardownInflight.has(s.id)) {
+  if (harnessOf(s.harness).id !== "agy" || !s.cwd || slotTeardownInflight.has(s.id)) {
     agyBindTries.delete(s.id);
     return;
   }
-  const occupant = { openedAt: s.openedAt, selfToken: s.selfToken, cwd: s.cwd, sessionId: s.sessionId };
+  // a pane being (re)spawned or put to sleep is mid-identity: its lock is let go for a moment, which is no new conversation
+  const gebunden = s.sessionId;
+  if (gebunden !== null && (process.platform !== "darwin" || s.sleeping || restarting.has(s.id) || slotSpawnInflight.has(s.id))) return;
+  const occupant = { openedAt: s.openedAt, selfToken: s.selfToken, cwd: s.cwd, sessionId: gebunden };
   const current = () => s.openedAt === occupant.openedAt && s.selfToken === occupant.selfToken
     && s.cwd === occupant.cwd && s.sessionId === occupant.sessionId && !slotTeardownInflight.has(s.id);
   const now = Date.now();
-  const identity = `${s.cwd}\0${s.openedAt}\0${s.selfToken}`;
+  const identity = `${s.cwd}\0${s.openedAt}\0${s.selfToken}\0${gebunden ?? ""}`;
   const known = agyBindTries.get(s.id);
   if (known?.identity === identity && now < known.next) return;
   if (known?.identity !== identity) agyBindTries.delete(s.id);
@@ -8137,10 +8144,19 @@ async function tickAgyBind(s: Slot): Promise<void> {
   // the pane's own processes, where the folder cannot prove ownership (the Mac): a pane that vanished binds nothing
   const baum = process.platform === "darwin" ? await paneBaumPids(sess(s.id)) : null;
   if (!current()) return;
-  const found = await agyGespraech({ cliDir: agyCliDir(s.cwd), cwd: s.cwd, openedAt: s.openedAt,
-    ...(baum !== null ? { eigeneProzesse: baum } : {}) });
+  const frage = { cliDir: agyCliDir(s.cwd), cwd: s.cwd, openedAt: s.openedAt, ...(baum !== null ? { eigeneProzesse: baum } : {}) };
+  const found = gebunden === null ? await agyGespraech(frage) : await agyNachbindung({ ...frage, gebunden });
   if (!found || !current()) return;
   if (slots.some((o) => o !== s && !!o.cwd && o.sessionId === found.id)) return; // another live slot's: never stolen
+  if (gebunden !== null) {
+    // the events this occupant reads are found BEFORE the id moves, as at tickSessionRollover
+    const own = fleetEvents.filter((e) => fleetEventReceiverIs(e, s));
+    s.sessionId = found.id;
+    rekeyOccupantSession(s, gebunden, found.id, own, found.transcript);
+    saveState();
+    audit("agy_rebind", s.id, `from=${gebunden} to=${found.id}`);
+    return;
+  }
   s.sessionId = found.id;
   noteSessionIdLearned(s, null);
   backfillProgramMainSessionId(s); // a bound Program-MAIN learns here, with the pane, as at codex_bind
@@ -29140,8 +29156,9 @@ function rekeyOccupantSession(s: Slot, from: string, to: string, own: FleetEvent
   // tickHarvest reads a new file of a tracked slot from 0 — every old prompt would be logged again.
   // So it starts at the end, as at boot; a prompt typed into the pane between the rollover and this
   // tick (≤ GIT_TICK_MS) is not harvested, which is the boot rule's own trade. Not over openSlot's
-  // sentinel (file ""): that occupation has had nothing harvested yet, so all of it is new.
-  if (harvest.get(s.id)?.file === "") return;
+  // sentinel (file ""): that occupation has had nothing harvested yet, so all of it is new. An agy rebind
+  // (tickAgyBind) writes no claude transcript, and tickHarvest never reads its seat: no cursor.
+  if (harvest.get(s.id)?.file === "" || !harnessOf(s.harness).supports.transcript) return;
   try { harvest.set(s.id, { file, offset: statSync(file).size, rest: Buffer.alloc(0), skipping: 0 }); }
   catch { harvest.delete(s.id); } // gone again since the existence check: the harvester's first sight seeds it
 }

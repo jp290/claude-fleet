@@ -218,6 +218,20 @@ export async function agyGespraech(o: { cliDir: string; cwd: string; openedAt: n
   return gefundene.length === 1 ? { id: gefundene[0]!.id, transcript: gefundene[0]!.file, createdAt: gefundene[0]!.erstellt } : null;
 }
 
+/** DAS NACHBINDEN (Mac, Slot 1 am 23.11.): derselbe agy-Prozess beginnt nach `/login` oder einem neuen Gespräch von Hand
+ *  ein neues Gespräch, und die gebundene Kennung nennt dann eines, das niemand mehr schreibt. Ein neues Gespräch kommt nur,
+ *  wenn der eigene Prozessbaum die Lock des gebundenen NICHT mehr hält und die eines anderen Gesprächs des Ordners hält,
+ *  genau eines, nach denselben Regeln wie die erste Bindung (agyGespraech). Hält er die alte noch, ist nichts eindeutig
+ *  oder fehlt der Baum (der Linux-Zaun, eine verschwundene Pane): null, die alte Bindung bleibt. */
+export async function agyNachbindung(o: { cliDir: string; cwd: string; openedAt: number; gebunden: string;
+  eigeneProzesse?: ReadonlySet<number>; halterVon?: (file: string) => Promise<number[]> }): Promise<AgyGespraech | null> {
+  if (!o.eigeneProzesse || !agyIdOk(o.gebunden)) return null;
+  const halterVon = o.halterVon ?? lsofHalter;
+  if (await sitzProzess(o.gebunden, o.cliDir, o.eigeneProzesse, halterVon)) return null;
+  const neu = await agyGespraech(o);
+  return neu && neu.id !== o.gebunden ? neu : null;
+}
+
 // THE CONTEXT LEVEL, tail-read under the same bounded contract as codex's readCodexContext: the
 // NEWEST parseable PLANNER_RESPONSE names the numerator (input + cache read, one line, both
 // counters), a torn last line is walked past. A parseable response without usable counters is

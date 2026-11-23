@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { agyGespraech, agyTranskriptDatei, lsofHalter, readAgyKontext } from "./agy-gespraech";
+import { agyGespraech, agyNachbindung, agyTranskriptDatei, lsofHalter, readAgyKontext } from "./agy-gespraech";
 
 const ORDNER = "/p/fleet";
 const OFFEN = Date.parse("2026-11-21T09:00:00.000Z");
@@ -259,5 +259,47 @@ describe("FIX-AUFTRAG 1: kaputte URIs", () => {
     const ohne = join(c, "presence", "leer.lock");
     writeFileSync(ohne, "");
     expect(await lsofHalter(ohne)).toEqual([]);
+  });
+});
+
+// DAS NACHBINDEN (Mac, Slot 1 am 23.11.): nach `/login` beginnt derselbe agy-Prozess ein neues Gespräch, und die erste Bindung
+// nannte eines, das niemand mehr schreibt. Neu gebunden wird nur, was der eigene Baum statt des gebundenen hält.
+describe("agyNachbindung: das neue eigene Gespräch, nie ein fremdes, nie am Linux-Zaun", () => {
+  const ID_NEU = "55555555-5555-4555-8555-555555555555";
+  const baum = new Set([4242]);
+  const lage = (halter: Record<string, number[]>, zweitesNeues = false) => {
+    const c = eigenerZustand();
+    index(c, [{ id: ID_A, ws: ORDNER }, { id: ID_NEU, ws: ORDNER }, ...(zweitesNeues ? [{ id: ID_B, ws: ORDNER }] : [])]);
+    transkript(c, ID_A, NACH);
+    const neu = transkript(c, ID_NEU, "2026-11-21T09:30:00.000Z");
+    if (zweitesNeues) transkript(c, ID_B, "2026-11-21T09:31:00.000Z");
+    const halterVon = async (file: string): Promise<number[]> => halter[/presence\/([^/]+)\.lock$/.exec(file)?.[1] ?? ""] ?? [];
+    return { c, neu, frage: { cliDir: c, cwd: ORDNER, openedAt: OFFEN, gebunden: ID_A, halterVon } };
+  };
+
+  test("der eigene Baum hält das neue Gespräch, das gebundene nicht mehr: neu gebunden", async () => {
+    const { neu, frage } = lage({ [ID_NEU]: [4242] });
+    expect(await agyNachbindung({ ...frage, eigeneProzesse: baum }))
+      .toEqual({ id: ID_NEU, transcript: neu, createdAt: Date.parse("2026-11-21T09:30:00.000Z") });
+  });
+
+  test("der eigene Baum hält das gebundene noch: es bleibt, auch wenn er ein zweites hält", async () => {
+    expect(await agyNachbindung({ ...lage({ [ID_A]: [4242] }).frage, eigeneProzesse: baum })).toBeNull();
+    expect(await agyNachbindung({ ...lage({ [ID_A]: [4242], [ID_NEU]: [4242] }).frage, eigeneProzesse: baum })).toBeNull();
+  });
+
+  test("ein fremder Prozess hält das neue (das Terminal der Person): es bleibt; zwei Halter oder zwei neue eigene: es bleibt", async () => {
+    expect(await agyNachbindung({ ...lage({ [ID_NEU]: [999] }).frage, eigeneProzesse: baum })).toBeNull();
+    expect(await agyNachbindung({ ...lage({ [ID_NEU]: [4242, 999] }).frage, eigeneProzesse: baum })).toBeNull();
+    expect(await agyNachbindung({ ...lage({ [ID_NEU]: [4242], [ID_B]: [4242] }, true).frage, eigeneProzesse: baum })).toBeNull();
+    // niemand hält etwas (das Gespräch endete am Kontingent, kein neues begann): es bleibt
+    expect(await agyNachbindung({ ...lage({}).frage, eigeneProzesse: baum })).toBeNull();
+  });
+
+  test("am Linux-Zaun (kein Baum) ändert sich nichts, obwohl §A allein das neue wählen würde", async () => {
+    const { c, frage } = lage({ [ID_NEU]: [4242] });
+    rmSync(join(c, "brain", ID_A), { recursive: true }); // nur das neue besteht §A: die erste Bindung nähme es
+    expect((await agyGespraech({ cliDir: c, cwd: ORDNER, openedAt: OFFEN }))?.id).toBe(ID_NEU);
+    expect(await agyNachbindung(frage)).toBeNull();
   });
 });

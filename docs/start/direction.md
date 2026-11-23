@@ -91,8 +91,8 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
 9. **What Fleet points a seat to is a building block.** No pack, start text or code comment sends a seat to a loose
    file outside Fleet; machine knowledge is a personal pack with id, hash and a + line, and the reasons code rests on
    live in the repo.
-   *Today:* 53 tracked files point into `~/local-notes`; four packs send seats to `this-machine.md`, which has no id,
-   no hash and personal content.
+   *Today:* no pack, start text or code comment points into `~/local-notes` any more; machine knowledge is the personal
+   pack `this-machine`.
    *Check:* `git grep local-notes` in tracked files finds none outside test fixtures.
 10. **Every machine's work runs in its hours and fails where the person looks.** What the workhorse is for (hub, merge
    checks, nightly audit, backup target, other providers' models) is written down, each job runs while the machine is

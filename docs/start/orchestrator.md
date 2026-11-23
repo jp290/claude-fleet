@@ -92,7 +92,7 @@ Fleet brings some sections at their moment: opening a seat brings setting-up-age
 - How we write for agents: `docs/start/writing-for-agents.md`.
 - Where things stand: `./state.sh --brief`. Your doors: `./ctl.sh` without arguments and `docs/self-api.md`.
 - Land, deploy, red audits, the helper, acts on a live session or instance: `docs/packs/running-fleet.md`.
-- This machine (helper, disk, demo, publishing), local only: `~/local-notes/this-machine.md`.
+- This machine (helper, disk, demo, publishing), local only: the personal pack `this-machine` (`GET /api/self/context/this-machine`).
 - When and how to hand over: `docs/controller.md` §Succession without a cold resume.
 - Visible work, before you build it and before it lands: `docs/testinstanz.md` §Accepting visible work.
 - Before you write or change a context pack: `docs/packs/making-a-pack.md`.

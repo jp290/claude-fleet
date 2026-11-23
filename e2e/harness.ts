@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync 
 import { tmpdir } from "node:os";
 import { installPhaseProbes, timed, TRAIL_DIR, TRAIL_RUN, writeTrailRow } from "./trail-emit";
 import { lineDetail, spillTo } from "./fail-detail";
+import { withoutEvidence } from "./repair-evidence";
 // IMPORTED, not read by path: e2e-stage.sh copies an instance's files by following relative imports
 // (e2e-stage.sh#_stage_closure), so this import is what carries the list into every suite instance
 import QUARANTINE_RAW from "./quarantine.json";
@@ -85,6 +86,10 @@ export const results: string[] = [];
 let failed = 0;
 export const failures = (): number => failed;
 
+// LINES THE RUN ITSELF WRITES AFTER ITS VERDICT (e2e/repair-evidence.ts): a red needle probe puts the needles it
+// found gone here (e2e/dom.ts), and fleet-e2e.ts prints them after the FAILURES line, where the audit row keeps them.
+export const evidenceLines: string[] = [];
+
 // THE QUARANTINE — known flakes that still RUN but no longer decide a verdict. One entry per check,
 // matched on the EXACT name check() is called with: no prefix, no pattern, so an entry can never
 // swallow a neighbour, and a renamed check falls out of quarantine and counts again. An entry goes in
@@ -135,7 +140,9 @@ export function check(name: string, ok: boolean, detail = ""): void {
   const ts = Date.now();
   // a PASSING quarantined check prints PASS: quarantine changes what a failure counts, never a pass
   const quar = !ok && quarantined.has(name);
-  const shown = lineDetail(ok, detail, spill);
+  // withoutEvidence: a detail with a newline never starts a line that reads as the run's own evidence
+  // (e2e/repair-evidence.ts), whichever printer writes `results`
+  const shown = withoutEvidence(lineDetail(ok, detail, spill));
   results.push(`${ok ? "PASS" : quar ? "QUAR" : "FAIL"}  ${name}${shown ? `  (${shown})` : ""}`);
   if (quar) quarFailed.push(name);
   else if (!ok) failed++;

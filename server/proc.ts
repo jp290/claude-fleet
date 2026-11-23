@@ -23,6 +23,9 @@
 //     UTF-16 code units), and every cut lands on a line or a UTF-8 sequence boundary, so a blind
 //     slice can no longer split a surrogate pair.
 const FAIL_LINE = /\b(FAIL|FAILED|FAILURES?|ERROR|AssertionError|not ok)\b|^\s*(✗|✘|×|error:)/;
+// the prefix of e2e/repair-evidence.ts#EVIDENCE_PREFIX (a server file imports nothing from e2e/; ci/repair-proof.test.ts
+// runs that file's line through retainRunOutput, so the two cannot drift apart unnoticed)
+const EVIDENCE_LINE = /^repair-evidence \{/;
 const ELIDE_COST = 32; // an "… [N lines elided]" marker, charged up front so markers cannot bust the cap
 const STDERR_MARK = "--- stderr ---";
 const utf8 = new TextEncoder();
@@ -53,6 +56,11 @@ function retainSection(text: string, budget: number): string {
     return true;
   };
   const half = Math.floor(budget / 2);
+  // the run's own evidence line first (e2e/repair-evidence.ts): a red needle probe names its gone needles in it, the
+  // merge check reads them back out of this row, and in a 4-shard row the red shard's section comes first, where
+  // neither the FAIL pass nor the tail reaches it. Inside the same half the FAIL lines share.
+  for (let i = lines.length - 1; i >= 0; i--)
+    if (EVIDENCE_LINE.test(lines[i]!) && used + cost[i]! + ELIDE_COST <= half) take(i, true);
   for (let i = lines.length - 1; i >= 0 && used < half; i--) if (FAIL_LINE.test(lines[i]!)) take(i, true);
   for (let i = lines.length - 1; i >= 0; i--) if (!take(i, false)) break;
   const idx = [...keep].sort((a, b) => a - b);

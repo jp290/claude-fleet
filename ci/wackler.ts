@@ -207,7 +207,16 @@ export function nachlaufUrteilOf(out: string): NachlaufUrteil | null {
     const mine = pruef.filter((x) => x.job === job.name);
     if (!mine.length) return rot(`${job.name}: keine rote Prüfung im Nachlauf belegt`);
     const offen = mine.find((x) => x.z.some((z) => z !== "grün"));
-    if (offen) return rot(`${job.name}: ${offen.key} im Nachlauf ${offen.z.join("/")}`);
+    if (offen) {
+      // EIN GRÜNER NACHLAUF, DER DEN NAMEN NIRGENDS TRÄGT, ist kein fehlt/fehlt: beide Läufe enden grün (rc 0,
+      // die Suite zählt null Rote) und der Test gibt seinen Namen nur im Fehlerpfad aus — der Strukturfehler
+      // des Tests vom 22.11. (e2e/restart.ts vor 2195cb8bc), beim Wort genannt statt als fehlende Prüfung gelesen.
+      const namenlos = offen.z[0] === "fehlt" && offen.z[1] === "fehlt"
+        && [1, 2].every((t) => laeufe.find((x) => x.job === job.name && x.lauf === t)?.rc === 0);
+      return rot(namenlos
+        ? `${job.name}: beide Nachläufe enden grün und tragen „${offen.key}“ nirgends — der Test gibt seinen Namen nur im Fehlerpfad aus, ein Strukturfehler des Tests`
+        : `${job.name}: ${offen.key} im Nachlauf ${offen.z.join("/")}`);
+    }
   }
   return { gruen: true, wackler: pruef.filter((p) => red.some((j) => j.name === p.job)).map((p) => `${p.job}: ${p.key}`), grund: "", laeufe, ms };
 }

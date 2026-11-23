@@ -40,6 +40,22 @@ describe("nachlaufUrteilOf: zweimal grün ist grün, jedes Rot bleibt rot", () =
     expect(u.gruen).toBe(false);
     expect(u.grund).toBe("a2: reland: x im Nachlauf grün/fehlt");
   });
+  test("zwei grüne Nachläufe, die den Namen der roten Prüfung nirgends tragen: das Urteil sagt den Strukturfehler des Tests, nicht fehlt/fehlt", () => {
+    // der Fall vom 22.11.: e2e/restart.ts vor 2195cb8bc gab seinen Namen nur im catch aus — die Nachläufe
+    // endeten grün (rc 0, 0 FAILURES) und wurden trotzdem zweimal als fehlt/fehlt abgewiesen.
+    const u = nachlaufUrteilOf(out(...rotA2, "wackler a2 nachlauf der ganze Job", "wackler-lauf a2 1 rc=0 ms=40000", "wackler-lauf a2 2 rc=0 ms=41000",
+      "wackler-pruefung a2 fehlt fehlt bound agent readiness: probe-start", "merge-check red 9 — a2"))!;
+    expect(u.gruen).toBe(false);
+    expect(u.wackler).toEqual([]);
+    expect(u.grund).toContain("bound agent readiness: probe-start");
+    expect(u.grund).toContain("Strukturfehler des Tests");
+    expect(u.grund).toContain("grün");
+    expect(u.grund).not.toContain("fehlt/fehlt");
+    // ein Mischfall bleibt bei der alten Zeile: nur fehlt/fehlt über beiden grünen Läufen ist der Strukturfehler
+    const halb = nachlaufUrteilOf(out(...rotA2, "wackler a2 nachlauf der ganze Job", "wackler-lauf a2 1 rc=0 ms=1", "wackler-lauf a2 2 rc=0 ms=1",
+      "wackler-pruefung a2 fehlt grün reland: x", "merge-check red 9 — a2"))!;
+    expect(halb.grund).toBe("a2: reland: x im Nachlauf fehlt/grün");
+  });
   test("ein Rot, das kein Test-Rot ist (Zeitlimit), läuft nicht nach und bleibt rot", () => {
     const u = nachlaufUrteilOf(out(job("local", 124, 2_700_000, 2_700_000), job("a2", 1), "wackler kein — local: Zeitlimit",
       "merge-check red 9 — local a2"))!;

@@ -25,7 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { ADJUDICATION_CLEARS_RED } from "../server/adjudication";
 import { BIG_UNITS, bigUnitsFor, bigUnitsLine, type BigUnitSelection } from "./big-units";
 import { pathMitBun } from "./schnitte-vorprobe";
-import { repairProofOf, type RepairProof } from "./repair-proof";
+import { measuredShaOf, repairProofOf, type RepairProof } from "./repair-proof";
 import { nachlaufUrteilOf, type NachlaufUrteil } from "./wackler";
 import { maschinenName, plattformHier, pushSiegel, schreibeSiegel } from "../server/pruef-siegel";
 
@@ -270,6 +270,11 @@ export function namesInTree(sha: string, needle: string, dir = REPO_DIR): string
     for (const l of r.stdout.toString().split("\0")) if (l) found.add(l.replace(/^[^:]*:/, ""));
   }
   return [...found];
+}
+// der Text einer Datei in einem Baum, ungekürzt (git() trimmt); null = nicht da oder nicht lesbar
+export function blobText(sha: string, path: string, dir = REPO_DIR): string | null {
+  const r = Bun.spawnSync(["git", "-C", dir, "cat-file", "blob", `${sha}:${path}`], { stdin: "ignore", stderr: "ignore" });
+  return r.exitCode === 0 ? r.stdout.toString() : null;
 }
 // was der Branch gegen main ändert — dieselbe Sicht, aus der bigUnitsOf seine Units ableitet
 export function diffPaths(from: string, to: string, dir = REPO_DIR): string[] {
@@ -559,8 +564,16 @@ export async function mergeCheck(a: CheckAsk): Promise<{ code: number; row: Reco
     let proof: RepairProof | null = null;
     if (a.repair === true) {
       const seen = new Map<string, string[]>();
+      const gemessen = state.red && state.row ? measuredShaOf(state.row) : "";
+      const measured = gemessen && git(["cat-file", "-e", `${gemessen}^{commit}`], undefined, repo).ok ? gemessen : "";
       proof = repairProofOf({ row: state.red ? state.row : null, diff: diffPaths(mainSha, cand.sha, repo),
-        namesIn: (needle) => { const hit = seen.get(needle) ?? namesInTree(cand.sha, needle, repo); seen.set(needle, hit); return hit; } });
+        namesIn: (needle) => { const hit = seen.get(needle) ?? namesInTree(cand.sha, needle, repo); seen.set(needle, hit); return hit; },
+        // DIE NADELN DER PROBE, ERNEUT GELESEN (ci/repair-proof.ts#needlesStandAgain): im Baum des Kandidaten und in dem,
+        // den das rote Audit gemessen hat — git liest beide, nie der Aufrufer
+        textIn: (path) => blobText(cand.sha, path, repo),
+        // der gemessene Baum nur, wenn git ihn kennt: ohne ihn hieße jede Nadel „fehlt dort", und die Prüfung, dass die
+        // Liste die des Laufs ist, ginge offen durch — so sagt der Beleg „nicht lesbar"
+        ...(measured ? { textMeasured: (path: string) => blobText(measured, path, repo) } : {}) });
       // WELCHER BELEG GEURTEILT HAT: gestartet wird dieser Check aus einem Baum, und ein Branch, der diese Dateien ändert, urteilt aus seinem eigenen
       Object.assign(row, { repair: proof.ok, repairWhy: proof.why, repairRunner: git(["rev-parse", "HEAD"], undefined, REPO_DIR).out, ...(proof.checks.length ? { repairProof: {
         red: proof.red, files: proof.files,

@@ -28,7 +28,8 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { BASE, REPO, ROOT, TOKEN, check, fleetSeatDir } from "./harness";
+import { BASE, REPO, ROOT, TOKEN, check, evidenceLines, fleetSeatDir } from "./harness";
+import { evidenceLine } from "./repair-evidence";
 import { mutantSlice } from "./ctx";
 import {
   ACTIVITY_MUTANTS, ARBEITSORTE_MUTANTS, ArbeitsorteVerdictsIn, KEEP_MUTANTS, STRIP_MUTANTS, runActivityDom, runArbeitsorteDom, runBundleChatDom,
@@ -190,7 +191,11 @@ const goneNeedles = (sourceRoot: string, families: readonly NeedleFamily[] = nee
 function mutantNeedlesStand(sourceRoot: string): void {
   const { needles, gone } = readNeedles(sourceRoot, needleFamilies());
   namedGone = gone;
-  check(`dom mutants — PROBE: every mutant's needle still stands in its source file (${needles} needles, no browser)`, gone.length === 0, gone.map((g) => g.line).join(" · "));
+  const name = `dom mutants — PROBE: every mutant's needle still stands in its source file (${needles} needles, no browser)`;
+  check(name, gone.length === 0, gone.map((g) => g.line).join(" · "));
+  // the needles themselves, whole, for the merge check: a repair counts only when each of them stands again
+  // in the candidate's tree (ci/repair-proof.ts, e2e/repair-evidence.ts)
+  if (gone.length) evidenceLines.push(evidenceLine(name, gone));
 }
 
 // --- from e2e/slots.ts: settings, composer, chat, terminal search, Arbeitsorte, the phone islands, the strip, the glass

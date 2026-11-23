@@ -25,7 +25,7 @@
 // passed, so the land gate and the post-land audit never set it (pinned), and a filtered RED alone
 // does not distinguish a product failure from missing setup. Both filters at once is refused —
 // nobody has measured that. Contract and the fixture record: docs/verify-tiering.md §16.
-import { REPO, SOCK, check, failures, post, quarantineLine, results } from "./e2e/harness";
+import { REPO, SOCK, check, failures, post, quarantineLine, evidenceLines, results } from "./e2e/harness";
 import { baseFixtureRepo } from "./e2e/base-fixture";
 import { DOM_MUTANT_SLICES, newCtx, parseShard, selectSkipUnits, shardPlan, SHARD_UNITS, unitsOfRun, type LaneCtx, type StewardCtx } from "./e2e/ctx";
 import { FIXTURES, MODULE_FIXTURES, selectModules } from "./suite-modules";
@@ -535,4 +535,7 @@ console.log(results.join("\n"));
 // decide the verdict below, and a reader of the tail must still meet it (e2e/harness.ts#check)
 if (quarantineLine()) console.log(quarantineLine());
 console.log(failures() ? `\n${failures()} FAILURES` : "\nALL PASS");
+// WHAT A RED NEEDLE PROBE FOUND GONE (e2e/repair-evidence.ts): one JSON line each, after the verdict, so it stands in
+// the shard's 40-line tail, and server/proc.ts#retainSection keeps it in the row's 4 KB. A green run writes none.
+for (const l of evidenceLines) console.log(l);
 process.exit(failures() ? 1 : 0);

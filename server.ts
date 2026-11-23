@@ -2277,7 +2277,7 @@ const AGY_HARNESS: Harness = {
 // Adapter #2f — the same agy ON THE MAC, WITHOUT FLEET'S FENCE (owner 2026-11-20: Neon runs on the Mac without a fence). Its
 // line is server/agy-mac.ts: the person's own agy with the person's own state and keychain login, Fleet's start through
 // --add-dir rule folders, the folder trusted for this session only. Same id "agy", so models, start, Fassung and board read
-// it as agy; what differs is policy: only the person's own door or a Claude seat starts it (server/kind-weite.ts#kindNieWeiter), no
+// it as agy; what differs is policy: only the person's own door, a Claude seat or an agy seat starts it (server/kind-weite.ts#kindNieWeiter), no
 // lane and no unattended work prompt drive it (automatable false), as for pi-unfenced. Mail still arrives: the Postfach
 // gate waives the harness question (POSTFACH_GATE).
 const AGY_START_ROOT = `${AGY_AGENT_DIR}/start`;
@@ -11019,7 +11019,10 @@ function oeffnerinOf(s: Slot): Oeffnerin {
       : NO_BYPASS && PERMISSION_MODE[role] === "bypassPermissions" ? "auto" : PERMISSION_MODE[role] : null;
   // unter FLEET_NO_BYPASS übergeht die Zeile die Wahl der Tür (startMode): festgehalten ist, was sie wirklich setzt (Prüfer Runde 2)
   const festgehalten = harness === CLAUDE_HARNESS.id ? (NO_BYPASS ? gestempelt : s.permissionMode ?? gestempelt) : null;
-  return { harness, modus: laufModus(festgehalten, festgehalten !== null && s.cwd ? modusImTranskript(s) : null),
+  // AN agy SEAT ON THE MAC HAS ONE MODE, its own auto: server/agy-mac.ts#agyMacZeile starts it without a way to drop its questions,
+  // and agy auto-approves edits and safe commands and asks for the rest, as Claude Code's auto does — so its children get at most auto
+  const agyAuto = harness === "agy" && fremdUngezaeuntHier(harness);
+  return { harness, modus: agyAuto ? "auto" : laufModus(festgehalten, festgehalten !== null && s.cwd ? modusImTranskript(s) : null),
     permissions: pe.ok ? pe.permissions : null, rechte: ohneMarke(s.rechte), rollen: rechteRollen(s) };
 }
 // DIE JÜNGSTE MODUS-ZEILE EINES SITZES, auch wenn sie hinter dem Fenster des Kontextlesers liegt (Prüfer Runde 2 D1): steht keine im

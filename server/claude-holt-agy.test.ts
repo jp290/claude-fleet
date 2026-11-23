@@ -98,23 +98,16 @@ describe.skipIf(process.platform !== "darwin")("ein Claude-Sitz am Mac öffnet a
     await agyArgs(erbt);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("d: ein agy-Sitz öffnet weder agy noch Claude, und ein Claude-Sitz öffnet kein ungezäuntes pi — wie bisher", async () => {
+  // was ein agy-Sitz selbst öffnet, misst server/agy-oeffnet-sitze.test.ts
+  test("d: ein Claude-Sitz öffnet kein ungezäuntes pi — wie bisher", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo), FLEET_SELF_SEAT_CAP: "4" };
     const [leit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Leitung", permissionMode: "bypassPermissions" }), "save"], env);
     expect(leit?.status).toBe(200);
-    const [agy] = await life(f, [als(tokenOf(f, 1), post("/api/self/seats/open", { cwd: ordner(f, "agy-oeffnerin"), harness: "agy", goal: "x" })), "save"], env);
-    expect(agy?.status).toBe(200);
-    const agySelf = tokenOf(f, Number(agy?.body.slot));
     const antworten = await life(f, [
-      als(agySelf, post("/api/self/seats/open", { cwd: ordner(f, "agy-zwei"), harness: "agy", goal: "x" })),
-      als(agySelf, post("/api/self/seats/open", { cwd: ordner(f, "agy-ohne"), goal: "x" })),
-      als(agySelf, post("/api/self/seats/open", { cwd: ordner(f, "agy-claude"), harness: "claude", goal: "x" })),
       ...["pi", "pi-unfenced", "pi-zai-unfenced"].map((h) => als(tokenOf(f, 1), post("/api/self/seats/open", { cwd: ordner(f, `claude-${h}`), harness: h, goal: "x" }))),
       "save"], env);
-    expect(antworten.map((a) => a?.status)).toEqual([409, 409, 409, 409, 409, 409]);
-    for (const a of [antworten[0], antworten[1], ...antworten.slice(3)])
-      expect(String(a?.body.error)).toContain("runs another provider's model without Fleet's fence");
-    expect(String(antworten[2]?.body.error)).toContain("is not yours (agy)");
+    expect(antworten.map((a) => a?.status)).toEqual([409, 409, 409]);
+    for (const a of antworten) expect(String(a?.body.error)).toContain("runs another provider's model without Fleet's fence");
   }, LIFE_DEADLINE_MS * 3);
 });

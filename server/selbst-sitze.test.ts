@@ -226,7 +226,8 @@ describe("das Kind ist nie weiter als seine Öffnerin (dieselbe Deckelung wie an
     const gezaeunt: Oeffnerin = { harness: "pi-zai", modus: null, permissions: null, rechte: null, rollen: ["generic"] };
     for (const h of ["claude", "pi-zai-unfenced", "codex"]) {
       const a = kindNieWeiter(gezaeunt, { harness: h });
-      expect(a.ok ? "offen" : a.error, h).toContain("is not yours");
+      // am Mac sagt die Tür bei einem ungezäunten pi zuerst, dass ihn dort nur die Person startet
+      expect(a.ok ? "offen" : a.error, h).toMatch(/is not yours|runs another provider's model without Fleet's fence/);
     }
   });
 });

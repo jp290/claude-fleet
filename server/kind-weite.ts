@@ -29,7 +29,7 @@ const ENGSTE: CodexPermissions = { sandbox: "read-only", approval: "on-request" 
 // the seats that run another provider's model with the person's full local access (model-register.ts): the unfenced pi seats,
 // and Google's agy, which on the Mac is the person's own agy without a fence (server.ts#AGY_MAC_HARNESS); on the Mac no
 // unattended path starts one (server.ts asks it at the tick's row and variant gates, the start plan, the MAIN's release
-// and dispatchTask), and no seat does, except a Claude seat bringing in agy (kindNieWeiter); otherwise only the person's own door
+// and dispatchTask), and no seat does, except a Claude or an agy seat bringing in agy (kindNieWeiter); otherwise only the person's own door
 const UNGEZAEUNT_FREMD: readonly string[] = ["pi", "pi-unfenced", "pi-zai-unfenced", "agy"];
 export const fremdUngezaeuntHier = (harness: unknown, platform: string = process.platform): boolean =>
   platform === "darwin" && typeof harness === "string" && UNGEZAEUNT_FREMD.includes(harness.trim().toLowerCase());
@@ -105,6 +105,11 @@ export function agyMacOhneEngereWahl(harness: unknown, w: { wahl: string | null;
   return null;
 }
 
+// AN agy SEAT ON THE MAC opens its own builders (owner 2026-11-22, through Mein Agent: „[Zitat entfernt]“
+// ): a Claude seat or a second agy seat, never in a wider mode than its own auto
+// (oeffnerinOf reads it as Claude's auto) and with no right it lacks. Any other harness stays refused, as before.
+const AGY_MAC_KINDER: readonly string[] = ["claude", "agy"];
+
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,
@@ -113,20 +118,28 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
   // agy is fenced only where bwrap fences it: on the Mac it is the person's own agy. A Claude seat there brings one in (owner
   // 2026-11-22, through Mein Agent: a Claude seat on the Mac may bring in an agy seat, for a pair such as Opus
   // and Neon), in agy's own auto mode (server/agy-mac.ts#agyMacZeile has no way to drop agy's questions) and with no right
-  // the opener lacks (the fence exception below compares them). No other opener and no task door (spawnNieWeiter) starts it.
-  const claudeHoltAgy = o.harness === "claude" && body.harness === "agy";
-  if (fremdUngezaeuntHier(body.harness, platform) && !claudeHoltAgy)
-    return { ok: false, error: `harness ${String(body.harness)} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it${body.harness === "agy" ? ", or a Claude seat" : ""}` };
+  // the opener lacks (the fence exception below compares them). An agy seat there brings in another one the same way (AGY_MAC_KINDER); no other opener and no task door (spawnNieWeiter) starts it.
+  const agyOeffnet = o.harness === "agy" && fremdUngezaeuntHier(o.harness, platform);
+  // an absent harness is the opener's own; only the agy opener's is filled in here, every other one keeps spawnNieWeiter's answer
+  const ziel = typeof body.harness === "string" && body.harness !== "" ? body.harness : agyOeffnet ? o.harness : null;
+  const holtAgy = (o.harness === "claude" || agyOeffnet) && ziel === "agy";
+  if (ziel !== null && fremdUngezaeuntHier(ziel, platform) && !holtAgy)
+    return { ok: false, error: `harness ${ziel} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it${ziel === "agy" ? ", a Claude seat or an agy seat" : ""}` };
+  if (agyOeffnet && ziel !== null && !AGY_MAC_KINDER.includes(ziel))
+    return nein(`harness ${ziel} is not yours (agy) — an agy seat on this Mac opens a Claude seat or an agy seat`);
   // agy here has one mode, its own auto (edits and safe commands without asking): an opener in a narrower mode, or one whose
   // rules forbid changing files (agy reads none of Claude Code's four switches, session-rechte.ts#rechteFuerHarness), would
   // hand on what it lacks
-  if (claudeHoltAgy && fremdUngezaeuntHier(body.harness, platform)) {
+  if (holtAgy && fremdUngezaeuntHier("agy", platform)) {
     if (!AGY_MAC_MODUS_WEIT.includes(String(o.modus)))
       return nein(`harness agy starts in its own auto mode here, wider than yours (${o.modus ?? "none known"})`);
     if (o.rechte && !befehlAn(o.rechte, "dateien")) return nein("harness agy changes files in its own auto mode, and you may not change files");
   }
   const gezaeunt = o.harness === "claude" && typeof body.harness === "string" && GEZAEUNTE_PI.includes(body.harness) ? body.harness : null;
-  const gefaltet = spawnNieWeiter(o, gezaeunt ? { ...body, harness: o.harness } : body, platform);
+  // an agy opener on the Mac has no Codex limits to hand on, and spawnNieWeiter (the task doors' rule) starts no agy here:
+  // its harness choice is settled above, the mode at the door (modusNichtWeiter, modusDerOeffnung), the rights below
+  const gefaltet = agyOeffnet ? { ok: true as const, body: { ...body, harness: ziel } }
+    : spawnNieWeiter(o, gezaeunt ? { ...body, harness: o.harness } : body, platform);
   const sp: Antwort = gefaltet.ok && gezaeunt ? { ok: true, body: { ...gefaltet.body, harness: gezaeunt } } : gefaltet;
   if (!sp.ok) return sp;
   const childBody = sp.body;
@@ -147,8 +160,9 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
   }
   // Ohne Angabe erbt das Kind die Zusagen der Öffnerin auf jedem Harness; ohne solche bleibt der Body wie er war.
   if (body.rechte === undefined && erbbar !== null) return { ok: true, body: { ...childBody, rechte: erbbar } };
-  // Die vier Schalter bleiben Claude Codes, und eine Öffnerin ohne Schranke gibt ihre eigenen weiter wie bisher.
-  if (ohneSchranke(o) || o.harness !== "claude") return sp;
+  // Die vier Schalter bleiben Claude Codes, und eine Öffnerin ohne Schranke gibt ihre eigenen weiter wie bisher. Ein agy-Sitz am Mac
+  // vergleicht sie wie eine Claude-Öffnerin: sein Claude-Kind bekommt keinen Schalter freier, als Fleet ihn für ihn festhält.
+  if (ohneSchranke(o) || (o.harness !== "claude" && !agyOeffnet)) return sp;
   if (body.rechte === undefined) return { ok: true, body: { ...childBody, rechte: erbbar } };
   const schalter = body.rechte === null ? null : r;
   const weiter = body.rechte === null || schalter ? RECHTE_BEFEHLE.filter((b) => freiheit(schalter, b.id) > freiheit(o.rechte, b.id)) : [];

@@ -139,6 +139,9 @@ describe("eine Öffnerin ohne Schranke öffnet, was sie heute öffnet", () => {
   });
 });
 
+// so liest server.ts#oeffnerinOf einen agy-Sitz am Mac: er hat nur agys eigenen Auto-Modus, und der zählt als Claudes auto
+const AGY: Oeffnerin = { harness: "agy", modus: "auto", permissions: null, rechte: null };
+
 // Owner 2026-11-20: Neon läuft am Mac ohne Zaun. Dort ist agy der eigene agy der Person (server.ts#AGY_MAC_HARNESS), den nur
 // ihre eigene Tür öffnet, wie einen ungezäunten pi; auf Linux bleibt agy gezäunt und die Ausnahme für Claude-Öffnerinnen steht.
 describe("agy am Mac ist der eigene agy der Person", () => {
@@ -190,16 +193,15 @@ describe("agy am Mac ist der eigene agy der Person", () => {
     const r = kindNieWeiter(ORCH, { branch: "b", harness: "agy", rechte: { stufe: "bauen", an: [], aus: [], recht: ["fleet.deploy"] } }, "darwin");
     expect(r.ok ? "geöffnet" : r.error).toContain("fleet.deploy");
   });
-  test("keine andere Öffnerin öffnet ihn am Mac: nicht Codex ohne Sandbox, nicht ein agy-Sitz, und keine Aufgaben-Tür", () => {
-    const r = kindNieWeiter(CODEX("danger-full-access", "never"), { branch: "b", harness: "agy" }, "darwin");
-    expect(r.ok ? "geöffnet" : r.error).toContain("harness agy runs another provider's model without Fleet's fence");
-    for (const o of [ORCH, AUTO, CODEX("danger-full-access", "never")])
-      expect(spawnNieWeiter(o, { branch: "b", harness: "agy" }, "darwin").ok).toBe(false);
-    const agy: Oeffnerin = { harness: "agy", modus: null, permissions: null, rechte: null };
-    for (const body of [{}, { harness: "agy" }, { harness: "claude" }]) {
-      expect(spawnNieWeiter(agy, body, "darwin").ok).toBe(false);
-      expect(kindNieWeiter(agy, body, "darwin").ok).toBe(false);
+  test("keine andere Öffnerin öffnet ihn am Mac: nicht Codex ohne Sandbox, nicht ein gezäunter pi, und keine Aufgaben-Tür", () => {
+    for (const o of [CODEX("danger-full-access", "never"), { ...AGY, harness: "pi-zai" }]) {
+      const r = kindNieWeiter(o, { branch: "b", harness: "agy" }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("harness agy runs another provider's model without Fleet's fence");
     }
+    // the task doors start no agy here, from no opener, an agy seat included: a lane carries no rights, and agy is no lane's
+    for (const o of [ORCH, AUTO, CODEX("danger-full-access", "never"), AGY])
+      for (const body of [{ branch: "b", harness: "agy" }, ...(o === AGY ? [{}, { harness: "claude" }] : [])])
+        expect(spawnNieWeiter(o, body, "darwin").ok).toBe(false);
   });
   test("die übrigen ungezäunten Sitze am Mac bleiben der Person: kein Claude-Sitz öffnet pi, pi-unfenced oder pi-zai-unfenced", () => {
     for (const o of [AUTO, ORCH]) for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced", " AGY "]) {
@@ -211,6 +213,59 @@ describe("agy am Mac ist der eigene agy der Person", () => {
     const r = kindNieWeiter(AUTO, { branch: "b", harness: "agy" }, "linux");
     expect(r.ok && r.body.harness).toBe("agy");
     expect(kindNieWeiter(ORCH, { branch: "b", harness: "agy" }, "linux").ok).toBe(true);
+  });
+});
+
+// Owner 2026-11-22 (über Mein Agent): „[Zitat entfernt]“, nie in
+// einem weiteren Modus als der öffnende Sitz und mit keinem Recht, das er nicht selbst hat. Den Modus des Claude-Kindes deckelt die Tür
+// (modusNichtWeiter, modusDerOeffnung an AGY.modus); was er auf der Zeile ergibt, misst server/agy-oeffnet-sitze.test.ts.
+describe("ein agy-Sitz am Mac öffnet Bausitze", () => {
+  test("einen Claude-Sitz und einen weiteren agy-Sitz; ohne Harness im Body ist es agy, sein eigener", () => {
+    for (const [body, harness] of [[{ harness: "claude" }, "claude"], [{ harness: "agy" }, "agy"], [{}, "agy"], [{ harness: "" }, "agy"]] as const) {
+      const r = kindNieWeiter(AGY, { branch: "b", goal: "g", ...body }, "darwin");
+      expect(r.ok && r.body.harness).toBe(harness);
+    }
+  });
+  test("keinen anderen Harness: Codex, die gezäunten und die ungezäunten pi-Sitze antworten wie bisher, mit dem, was fehlt", () => {
+    for (const harness of ["codex", "pi-zai", "pi-deepseek", "container", "gibtsnicht"]) {
+      const r = kindNieWeiter(AGY, { branch: "b", harness }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain(`harness ${harness} is not yours (agy) — an agy seat on this Mac opens a Claude seat or an agy seat`);
+    }
+    for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced"]) {
+      const r = kindNieWeiter(AGY, { branch: "b", harness }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("on this Mac only the person's own door starts it");
+    }
+  });
+  test("ein Kind bekommt kein Recht, das der agy-Sitz nicht hat; ohne Angabe erbt es seine", () => {
+    const bauen: Oeffnerin = { ...AGY, rechte: { stufe: "bauen", an: [], aus: [] } };
+    for (const harness of ["claude", "agy"]) {
+      // ein Schalter freier (landen ohne Rückfrage), ein Server-Recht nur durch den Owner, ein Server-Recht, das er nicht hat
+      for (const [rechte, fehlt] of [[{ stufe: "landen", an: [], aus: [] }, "more than yours"],
+        [{ stufe: "bauen", an: [], aus: [], recht: ["fleet.deploy"] }, "fleet.deploy"],
+        [{ stufe: "bauen", an: [], aus: [], recht: ["setup.save"] }, "rechte give setup.save more than yours"]] as const) {
+        const r = kindNieWeiter(bauen, { branch: "b", harness, rechte }, "darwin");
+        expect(r.ok ? "geöffnet" : r.error).toContain(fehlt);
+      }
+      expect(kindNieWeiter(bauen, { branch: "b", harness }, "darwin")).toEqual({ ok: true, body: { branch: "b", harness, rechte: bauen.rechte } });
+    }
+    // ohne festgehaltene Rechte entscheidet beim agy-Sitz niemand vorab: ein Claude-Kind bekommt auch dann keinen Befehl ohne Rückfrage
+    const r = kindNieWeiter(AGY, { branch: "b", harness: "claude", rechte: { stufe: "bauen", an: ["landen"], aus: [] } }, "darwin");
+    expect(r.ok ? "geöffnet" : r.error).toContain("rechte give landen more than yours");
+    // ein agy-Sitz, dessen Rechte das Ändern von Dateien verbieten, holt sich keinen agy, der es in seinem Auto-Modus tut (heute hält
+    // Fleet die Rechte jedes Nicht-Claude-Sitzes auf „bauen“ fest, session-rechte.ts#rechteFuerHarness: die Regel hält, falls sich das ändert)
+    const leser = kindNieWeiter({ ...AGY, rechte: { stufe: "lesen", an: [], aus: [] } }, { branch: "b", harness: "agy" }, "darwin");
+    expect(leser.ok ? "geöffnet" : leser.error).toContain("you may not change files");
+  });
+  test("ein ungezäunter pi-Sitz der Person öffnet wie bisher keinen, und ohne Harness im Body nennt die Antwort den Weg zum Workhorse", () => {
+    for (const harness of ["pi", "pi-unfenced", "pi-zai-unfenced"]) {
+      const r = kindNieWeiter({ ...AGY, harness, modus: null }, { branch: "b" }, "darwin");
+      expect(r.ok ? "geöffnet" : r.error).toContain("only the person's own door starts it — open pi-zai on the Workhorse instead");
+    }
+  });
+  test("hinter dem Zaun auf Linux wie bisher: ein agy-Sitz öffnet nur agy", () => {
+    expect(kindNieWeiter(AGY, { branch: "b", harness: "agy" }, "linux").ok).toBe(true);
+    const r = kindNieWeiter(AGY, { branch: "b", harness: "claude" }, "linux");
+    expect(r.ok ? "geöffnet" : r.error).toContain("harness claude is not yours (agy)");
   });
 });
 

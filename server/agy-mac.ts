@@ -1,7 +1,7 @@
 // GOOGLE'S agy ON THE MAC, WITHOUT FLEET'S FENCE (owner 2026-11-20, through the orchestrator: Neon runs on the Mac without a
 // fence). The person's own agy runs in the pane with the person's own state (~/.gemini, the token in the login keychain), so
-// Fleet copies no token and writes nothing into that state. Only the person's own door and a Claude seat in auto or bypass
-// start it (server/kind-weite.ts#kindNieWeiter, #agyMacOhneEngereWahl), no lane; on Linux agy keeps its bwrap fence (server.ts#AGY_HARNESS). Pure: it returns shell words.
+// Fleet copies no token and writes nothing into that state. Only the person's own door, a Claude seat in auto or bypass and an
+// agy seat start it (server/kind-weite.ts#kindNieWeiter, #agyMacOhneEngereWahl), no lane; on Linux agy keeps its bwrap fence (server.ts#AGY_HARNESS). Pure: it returns shell words.
 //
 // MEASURED 2026-11-20 on the Mac (agy 1.5.13, own tmux socket, model gemini-4-neon-low):
 //   - FLEET'S START: `--add-dir <folder>` makes agy read the GEMINI.md in that folder as a rule (a sentinel came back; without

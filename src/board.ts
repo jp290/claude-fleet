@@ -7,7 +7,7 @@ import { popover } from "./popover";
 import { openK15Entwurf } from "./k15-lader";
 import { boardBranch, boardRepo, branchBusy, branchCharge, loadBranches, lookedLine, mayCheck,
   checkCommandField, chooseLandForm, onPlacesChanged, restartSession, startCheck, startSession } from "./branchcard";
-import { GS_CSS, GS_WORD, distanceLine, gitModel, gitStructure, headWords, mergeCheckLine, rowOf, sessionRepo, type GsCard, type GsHead, type GsModel, type GsWord } from "./gitstruktur";
+import { GS_CSS, GS_WORD, distanceLine, gitModel, gitStructure, gsRestoreAfterPaint, headWords, mergeCheckLine, rowOf, sessionRepo, type GsCard, type GsHead, type GsModel, type GsWord } from "./gitstruktur";
 import type { BranchView, CheckRunRow } from "./protocol";
 import { askRisk } from "./dialog";
 import { Shell, openShell } from "./shell";
@@ -1825,6 +1825,10 @@ function paintBoard(r: BoardReads): void {
   // the explorer card's own scroll offset and its search box's focus/caret — restorable only
   // now that the nodes this pass built are actually in the document (see fxRestoreAfterPaint)
   fxRestoreAfterPaint();
+  // the git structure's hover card rides the same law: a fresh structure shows its card again when
+  // the pointer rests on one of its circles — born hidden, it would otherwise flicker per tick and
+  // interpose itself under the resting pointer (the audit's load-only red hovers, geom 2026-11-23)
+  gsRestoreAfterPaint();
 }
 
 // --- THE INFO COLUMN BELOW THE ARBEITSORTE (docs/design/rechter-tab-notiz.md §3, §3b, §4; cards R1–R3,

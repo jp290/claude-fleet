@@ -1296,12 +1296,20 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await enter();
         await wait(`!!${WIN}?.querySelector('.k15ordnm')`, 4000);
         const zweiteAbsage = { fokus: await da(), satz: await satz(), wert: await wert() };
-        // …and the same from the Add beside the field
+        // …and the same from the Add beside the field. DIAGNOSTIC (this red is new on 22.11., quiet and
+        // loaded): where focus sits at every step around the Add refusal, whether the sentence the wait
+        // saw was this refusal's or the previous one's still standing, and what the mousedown hit
+        await evaluate(`window.__k15d = []; document.addEventListener('mousedown',
+          (e) => window.__k15d.push(["down", e.target.tagName + "." + String(e.target.className ?? ""), e.timeStamp | 0]), true);`);
         await evaluate(`${FELD}.select()`);
         await send("Input.insertText", { text: "/fixture/datei.txt" }); await settle(80);
+        const satzVorAdd = await satz(); const fokusVorAdd = await evaluate<string | null>(`document.activeElement?.tagName + "." + String(document.activeElement?.className ?? "")`);
+        const klickT0 = Date.now();
         await click(`${WIN}?.querySelector('.k15ordng')`);
         await wait(`!!${WIN}?.querySelector('.k15ordnm')`, 4000);
         const nachAdd = { fokus: await da(), satz: await satz() };
+        const fokusNachAdd = await evaluate<string | null>(`document.activeElement?.tagName + "." + String(document.activeElement?.className ?? "")`);
+        const addDiag = { satzVorAdd, fokusVorAdd, klickMs: Date.now() - klickT0, fokusNachAdd, down: await evaluate("window.__k15d") };
         await send("Input.insertText", { text: "!" }); await settle(80);
         const nachAddGetippt = await wert();
         // a corrected path goes with Enter
@@ -1323,7 +1331,7 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
         await escape();
         const fensterZu = await wait(`!${WIN}`, 3000);
         const pins = posts.filter((x) => x.url === "/api/pins").map((x) => x.body);
-        facts.ordnerCursor = { gehalten, gezeichnet, vorGezeichnet, nachRedraw, getippt, nachEnter, nachX, zweiteAbsage, nachAdd, nachAddGetippt, zurueck, menueZu, fensterZu, pins };
+        facts.ordnerCursor = { gehalten, gezeichnet, vorGezeichnet, nachRedraw, getippt, nachEnter, nachX, zweiteAbsage, nachAdd, addDiag, nachAddGetippt, zurueck, menueZu, fensterZu, pins };
         verdicts[C.ordnerCursor] = gehalten > 0 && gezeichnet && nachRedraw.fokus && nachRedraw.wert === "~/not" && getippt === "~/notizen/x"
           && nachEnter.fokus && nachEnter.satz === "That is not a folder." && nachX.wert === "/fixture/nirgendsX" && nachX.satzWeg
           && zweiteAbsage.fokus && zweiteAbsage.satz === "That is not a folder." && zweiteAbsage.wert === "/fixture/nirgendsX"

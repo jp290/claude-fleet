@@ -444,6 +444,29 @@ export interface GsUi {
 export const rowOf = (sel: string): string => (sel.startsWith("dia:") ? sel.slice(4) : sel);
 const UNFOLD_MS = 280;
 
+// THE CARD AND THE TICK (the audit's load-only red hovers, geom 2026-11-23): a board tick swaps
+// every node (src/board.ts#paintBoard), so the card standing for a resting pointer dies with its
+// old nodes and the fresh one is born hidden — the engine's hover recompute shows it again a frame
+// later. In that window a relayout can also move the row out from under a card standing still: the
+// trace has the pointer's hit flipping onto DIV.gscard 16–19 ms after the enter while the card's
+// own style sat exactly at g.bottom + 4 (the point 12.8 px above its edge), and the single read
+// then caught the hidden half (2–3 of the 9 hover states red, only under load). So a fresh
+// structure shows its card again at the commit point, where the nodes are in the document and no
+// read can slip between — the same law as fxRestoreAfterPaint (src/client.ts) — and draw() keeps a
+// shown card glued to its circle across relayouts.
+let gsPx = -1, gsPy = -1;
+let gsPointerWired = false;
+const wirePointer = (): void => {
+  if (gsPointerWired || typeof document === "undefined") return;
+  gsPointerWired = true;
+  document.addEventListener("mousemove", (e) => { gsPx = e.clientX; gsPy = e.clientY; }, { passive: true });
+};
+const gsAfterPaint: (() => void)[] = [];
+// board.ts#paintBoard calls this right after its swap; each fresh structure answers for itself.
+export const gsRestoreAfterPaint = (): void => {
+  for (const fn of gsAfterPaint.splice(0)) fn();
+};
+
 export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   const { open } = ui;
   const box = document.createElement("div");
@@ -480,6 +503,9 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   card.className = "gscard";
   card.hidden = true;
   let shownFor: number | null = null;
+  // which session a slot number names, and its circle in the CURRENT drawing — draw() keeps both
+  // fresh so a shown card can follow its circle and a commit can show the pointer's card
+  const sesBySlot = new Map<number, GsSession>(), gBySlot = new Map<number, SVGGElement>();
   const show = (g: SVGGElement, ses: GsSession) => {
     card.replaceChildren(...[...cardLines(ses), "Click, or tap again: go to the session"]
       .map((t, k) => Object.assign(document.createElement(k ? "div" : "b"), { textContent: t })));
@@ -487,11 +513,27 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
     card.hidden = false;
     shownFor = ses.slot;
     const r = g.getBoundingClientRect(), w = wrap.getBoundingClientRect();
-    const left = Math.min(r.left - w.left, w.width - 200);
+    // THE COLUMN'S ZOOM (src/rails.ts --rail-scale, src/board.ts#fitBoardZoom): rects answer in
+    // window px, the card's style numbers are the wrap's own px. Without the division the card
+    // lands zoom× too close to the circle — at 1200 px (zoom 0.8) its edge sat 1.6 px ABOVE the
+    // pointer, the card interposed itself under the resting pointer and the hover flapped
+    // (the audit's red hovers; e2e/zoom.ts carries the same law for the checks)
+    const zoom = s.getBoundingClientRect().width / (parseFloat(s.getAttribute("width") ?? "") || 1) || 1;
+    const left = Math.min((r.left - w.left) / zoom, w.width / zoom - 200 / zoom);
     card.style.left = `${Math.max(0, left)}px`;
-    card.style.top = `${r.bottom - w.top + 4}px`;
+    card.style.top = `${(r.bottom - w.top) / zoom + 4}px`;
   };
   const hide = () => { card.hidden = true; shownFor = null; };
+  // the circle the resting pointer is on — only one of THIS structure's: the card follows the
+  // pointer, not a remembered slot; the decision reads the live hit test, not a flag
+  const pointerSes = (): { g: SVGGElement; ses: GsSession } | null => {
+    if (gsPx < 0) return null;
+    const hit = document.elementFromPoint(gsPx, gsPy);
+    const g = (hit?.closest("g.gsk") ?? null) as SVGGElement | null;
+    if (!g || !wrap.contains(g)) return null;
+    const ses = sesBySlot.get(Number(g.getAttribute("data-slot")));
+    return ses ? { g, ses } : null;
+  };
   // a head or a diamond is a button: a click or Enter/Space selects it, the same again closes its menu
   const pressable = (g: SVGElement, key: string, label: string) => {
     const on = ui.sel === key;
@@ -506,6 +548,7 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   };
   const sel = ui.sel && ui.panel ? rowOf(ui.sel) : null;
   const draw = (gapPx: number) => {
+    sesBySlot.clear(); gBySlot.clear();
     const L = gitLayout(m, { width: wrap.clientWidth || GS_DEFAULT_WIDTH, gap: sel ? { after: sel, h: gapPx } : undefined });
     s.setAttribute("viewBox", `0 0 ${L.width} ${L.height}`);
     s.setAttribute("width", String(L.width));
@@ -525,6 +568,7 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
         const g = svg("g", { class: `gsk${p.ses.active ? " on" : ""}`, "data-slot": p.ses.slot, "data-at": p.at, tabindex: 0,
           role: "button", "aria-label": `${cardLines(p.ses).join(" · ")} — Enter: go to the session` });
         const ses = p.ses;
+        sesBySlot.set(ses.slot, ses); gBySlot.set(ses.slot, g);
         // a small circle keeps a finger-sized target: the hit box spans its step on the row
         g.append(svg("rect", { x: p.x - CSTEP / 2, y: p.y - 11, width: CSTEP, height: 22, class: "gshit" }), svg("circle", { cx: p.x, cy: p.y, r: p.r }));
         // the card on hover or focus; a click on a circle whose card stands jumps to its session — on the phone the
@@ -569,6 +613,12 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
       ui.panel.style.top = `${Math.round(at.y + RH / 2 + 5)}px`;
       ui.panel.style.left = `${Math.round(Math.max(0, at.x - 2))}px`;
     }
+    // a shown card follows its circle (see the module note): a draw between frames can move the
+    // row, and a card standing still then interposes itself under a resting pointer
+    if (shownFor !== null) {
+      const g = gBySlot.get(shownFor), ses = sesBySlot.get(shownFor);
+      if (g && ses && s.contains(g)) show(g, ses); else hide();
+    }
   };
   wrap.append(s, card);
   if (ui.panel) {
@@ -593,6 +643,15 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   ro.observe(wrap);
   if (panel) ro.observe(panel);
   box.appendChild(wrap);
+  // THE CARD AT THE COMMIT (see gsRestoreAfterPaint and the module note): board.ts calls the flush
+  // right after its swap; this structure answers whether the pointer rests on one of its circles
+  wirePointer();
+  gsAfterPaint.push(() => {
+    if (!wrap.isConnected) return;
+    const ps = pointerSes();
+    if (ps) show(ps.g, ps.ses);
+    else if (shownFor !== null) hide();
+  });
   if (ui.below.length) box.append(...ui.below);
   // THE LEGEND under the structure, a quiet line that opens it
   const lg = document.createElement("button");

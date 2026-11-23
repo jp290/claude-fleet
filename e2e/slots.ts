@@ -13669,17 +13669,59 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
           // Since next holds its column (rechts-7 B, the price the owner saw in the proposal: „[Zitat entfernt]“) a long
           // name may end in „[Zitat entfernt]“ — still its own beginning, never another word
           const named = (t: string | null | undefined, full: string) => !!t && (t === full || (t.endsWith("…") && t.length > 3 && full.startsWith(t.slice(0, -1))));
+          facts.gsCardDiag = null; // filled below — first, so a truncated FAIL line still carries it
           claims[`${tag}a lane block carries its name — "Rechter Tab dichter", "Zeitleiste" — and the lane without a session its branch's short end`] =
             named(h9?.text, "Rechter Tab dichter") && named(h10?.text, "Zeitleiste") && hFree?.text === "7c08";
           // THE SLOT ON HOVER (owner Z81 1/4, Z83 2, Z87 a): no number in a circle; the card names the session
           claims[`${tag}no circle carries a number — the slot is in the card`] =
             await evaluate<boolean>(`![...document.querySelectorAll('#boardbody .rk-git svg.gss > g.gsk')].some((c) => c.querySelector('text'))`);
           if (!phone) {
+            // THE HOVER MEASURES WHAT A PERSON SEES. The audit's reds (reproduced only under shard-wide
+            // load, 2-3 of 9 states per run; quiet runs incl. an audit-length TMPDIR stay green) are a
+            // HOVER OSCILLATION, traced in the page itself (facts.gsCardDiag): the card is shown ~20 ms
+            // after the enter, from that frame on the pointer's point resolves to the CARD (it covers
+            // the point), the g's mouseleave hides it, the point falls back to the circle, show again —
+            // shown/hidden every ~16 ms, forever; a single read lands on the hidden half and reds a
+            // claim whose card works. WHY the card covers the point is still open (its style says it
+            // sits below the circle) — facts.gsCardDiag.geom records card/circle/wrap rects, the style
+            // and the offset parent with every hidden hover, so the next red names its geometry.
+            // Before every dispatch the walk waits for a begin frame (two rAFs): a person hovers what
+            // is painted. The claim's text and its single reads stay exactly as they were.
+            const paintSettled = () => evaluate(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))`);
             const c = await evaluate<number[] | null>(`(() => { const k = document.querySelector('#boardbody .rk-git svg.gss > g.gsk[data-slot="9"] circle'); if (!k) return null;
               const b = k.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
-            if (c) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
+            // DIAGNOSTIC (the audit's unexplained reds): the full event trace around the hover — every
+            // mouseover/out/enter/leave the page sees (capture phase sees the non-bubbling ones), every
+            // hidden flip of the card, WHICH NODE the input resolved each move to, and what a second
+            // hover attempt does — facts.gsCardDiag is declared before the big facts so a capped FAIL
+            // line keeps it
+            await evaluate(`window.__mm = []; const mark = (k) => (e) => window.__mm.push([k, e.target.tagName + "." + String(e.target.getAttribute?.("class") ?? ""), e.timeStamp | 0]);
+              for (const k of ["mousemove", "mouseover", "mouseout", "mouseenter", "mouseleave", "pointerover", "pointerout", "pointerenter", "pointerleave"])
+                document.addEventListener(k, mark(k), true);
+              const watch = () => { const c = document.querySelector('#boardbody .rk-git .gscard');
+                if (c && !window.__cardWatched) { window.__cardWatched = c;
+                  new MutationObserver((m) => window.__mm.push(["card", c.hidden ? "hidden" : "shown", performance.now() | 0])).observe(c, { attributes: true, attributeFilter: ["hidden"] }); }
+                setTimeout(watch, 200); };
+              watch();`);
+            const hit = c ? await evaluate<string | null>(`(() => { const e = document.elementFromPoint(${c[0]}, ${c[1]});
+              return e ? e.tagName + "." + String(e.getAttribute("class") ?? "") : null; })()`) : null;
+            if (c) { await paintSettled(); await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] }); }
             await settle(150);
             const hover = (await gsRead()).repos.find((x) => x.repo === REPO)?.card ?? null;
+            // the oscillation's geometry, on every hidden hover: where the card sits while the pointer
+            // cannot leave it — its own rect and style against the circle's and the wrap's
+            const geom = hover ? null : await evaluate<Record<string, unknown> | null>(`(() => {
+              const c = document.querySelector('#boardbody .rk-git .gs[data-repo="${REPO}"] .gscard');
+              const g = document.querySelector('#boardbody .rk-git svg.gss > g.gsk[data-slot="9"]');
+              const w = document.querySelector('#boardbody .rk-git .gs[data-repo="${REPO}"] .gsw');
+              if (!c || !g || !w) return { c: !!c, g: !!g, w: !!w };
+              const rc = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map((n) => Math.round(n * 10) / 10); };
+              return { at: [${c ? c[0] : 0}, ${c ? c[1] : 0}], card: rc(c), g: rc(g), wrap: rc(w),
+                style: [c.style.top, c.style.left], offsetParent: c.offsetParent?.className ?? null,
+                hidden: c.hidden, hitNow: (() => { const e = document.elementFromPoint(${c ? c[0] : 0}, ${c ? c[1] : 0}); return e ? e.tagName + "." + String(e.getAttribute("class") ?? "") : null; })() };
+            })()`);
+            facts.gsCardDiag = { moves: await evaluate("window.__mm.length ? window.__mm.slice(-14) : []"), hit, at: c, geom, vw: await evaluate<string>("innerWidth + 'x' + innerHeight") };
+            await paintSettled();
             await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
             await settle(100);
             const gone = (await gsRead()).repos.find((x) => x.repo === REPO)?.card ?? null;

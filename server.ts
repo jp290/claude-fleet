@@ -270,6 +270,7 @@ import { answeredThePerson, createLiveReader, liegtInDerSchlange, readFrame, rea
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
+import { AGY_RUECKFRAGE_SPERRE_RE, AGY_RUECKFRAGE_TASTE, agyRueckfrageAufSchirm, agyRueckfrageDialog, transkriptSchwanz, type AgyRueckfrageDialog } from "./server/agy-rueckfrage";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
 import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
@@ -2248,6 +2249,9 @@ const AGY_HARNESS: Harness = {
     blocks: [
       { re: /^ *Do you trust the contents of this project\? *$[\s\S]*^ *(?:> *)?Yes, I trust this folder *$[\s\S]*Navigate · enter Confirm/m, why: "agy workspace trust prompt" },
       { re: /^ *Choose your color scheme:/m, why: "agy first-run setup" },
+      // agy's own tool question (server/agy-rueckfrage.ts, measured 23.11. on 1.5.15): a digit in a pasted text picks its choice at once,
+      // and "3" stores the grant in agy's settings — "pending" alone would let a delivery type there
+      { re: AGY_RUECKFRAGE_SPERRE_RE, why: "agy tool permission question" },
     ],
   },
   hostCommits: false,
@@ -55251,7 +55255,9 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
     for (const s of slots) {
       // EVERY claude pane, not only a seat with an opener: the board shows the question on any session (rueckfrageView)
       if (!s.cwd || s.sleeping || harnessOf(s.harness) !== CLAUDE_HARNESS) {
-        warteEpisoden.delete(s.id); fleetRestSteht.delete(s.id);
+        // an agy seat keeps its question's episode: it is read below, off its own screen's form
+        if (!s.cwd || s.sleeping || harnessOf(s.harness).id !== "agy") warteEpisoden.delete(s.id);
+        fleetRestSteht.delete(s.id);
         // A FENCED PI SEAT WHOSE FENCE FAILED (maengel 157): its spawn line starts no pi and prints one line instead, and the door
         // that opened it had answered 200. Read off the quiet pane like a stand of Claude's, told at once. Beside it (maengel 9,
         // the night of 22.11.): a pi seat whose agent gave up on its provider's API error and sits at its editor — the pane is the
@@ -55272,6 +55278,12 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
             stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
               anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt }),
             `stand=${steh.episode.art} since=${steh.episode.seit}`));
+          // AGY'S OWN TOOL QUESTION (maengel 412): told like Claude's, once per question, with the tool's name
+          if (fremdId === "agy") {
+            const d = agyRueckfrageAufSchirm(cap.out);
+            const zeile = warteFrageSchritt(s, a, d?.frage ?? null, now);
+            if (zeile) written.push(zeile);
+          }
         } else if (!s.cwd || s.sleeping) stehEpisoden.delete(s.id);
         continue;
       }
@@ -55346,25 +55358,31 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
           anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt });
         written.push(warteZeileSchreiben(s, a, key, text, `stand=${steh.episode.art} since=${steh.episode.seit}`));
       }
-      const { to, anOwner, grund } = a;
-      const step = warteSchritt(warteEpisoden.get(s.id), openedAt, frage, now, WARTE_HINWEIS_MS, warteKannMelden(a));
-      if (step.episode) warteEpisoden.set(s.id, step.episode);
-      else warteEpisoden.delete(s.id);
-      warteGesehen.set(s.id, Date.now());
-      if (!step.melden || !step.episode || !to) continue;
-      // NO suppression across a restart (Prüfung 30.10.): the question is only „<head> · <question>“ without the command, so every
-      // Bash question of a seat reads the same, and an earlier notice would silence every later hang of that seat. A restart
-      // may repeat a notice for a question still standing — limited and harmless; a silenced hang is the opposite of the owner's word.
-      const key = `warte-hinweis:${s.id}:${openedAt}:${step.episode.seit}`;
-      const text = warteHinweisText({ slot: s.id, label: s.label, frage: step.episode.frage, seit: step.episode.seit, now,
-        anOwner: anOwner ? grund : undefined });
-      written.push(warteZeileSchreiben(s, a, key, text, `since=${step.episode.seit}`));
+      const zeile = warteFrageSchritt(s, a, frage, now);
+      if (zeile) written.push(zeile);
     }
     if (schliesseWarteZeilen() || written.length) await saveStateNow();
   } finally {
     warteTickBusy = false;
   }
   return written;
+}
+// ONE STEP OF A PERMISSION QUESTION'S EPISODE, Claude's or agy's: the episode moves on, and once it is old enough and has a
+// receiver the waiting notice is written; the written line, or null
+function warteFrageSchritt(s: Slot, a: ReturnType<typeof warteAdresse>, frage: string | null, now: number): string | null {
+  const { to, anOwner, grund } = a;
+  const step = warteSchritt(warteEpisoden.get(s.id), s.openedAt, frage, now, WARTE_HINWEIS_MS, warteKannMelden(a));
+  if (step.episode) warteEpisoden.set(s.id, step.episode);
+  else warteEpisoden.delete(s.id);
+  warteGesehen.set(s.id, Date.now());
+  if (!step.melden || !step.episode || !to) return null;
+  // NO suppression across a restart (Prüfung 30.10.): the question is only „<head> · <question>“ without the command, so every
+  // Bash question of a seat reads the same, and an earlier notice would silence every later hang of that seat. A restart
+  // may repeat a notice for a question still standing — limited and harmless; a silenced hang is the opposite of the owner's word.
+  const key = `warte-hinweis:${s.id}:${s.openedAt}:${step.episode.seit}`;
+  const text = warteHinweisText({ slot: s.id, label: s.label, frage: step.episode.frage, seit: step.episode.seit, now,
+    anOwner: anOwner ? grund : undefined });
+  return warteZeileSchreiben(s, a, key, text, `since=${step.episode.seit}`);
 }
 // THE OWNER'S ROW GOES WHEN THE QUESTION DOES. The notices that reach the owner (anOwner) are rows of his operations inbox,
 // which holds 25 and is shared with fleet reports and succession debts: a pile of stale questions would crowd those out.
@@ -55421,15 +55439,25 @@ function rueckfrageRecht(caller: Slot, s: Slot | null): { ok: true; s: Slot; by:
   if (deliveryRecipient({ kind: "orchestrator" }) === caller) return { ok: true, s, by: `slot ${caller.id} (orchestrator)` };
   return { ok: false, response: json({ error: "only the seat's opener, or the Orchestratorin, reads or answers its permission question — nothing typed" }, 409) };
 }
-async function leseRueckfrage(s: Slot): Promise<RueckfrageDialog | "zu-hoch" | null> {
+// AGY'S OWN TOOL QUESTION (server/agy-rueckfrage.ts): its dialog names the tool but not the arguments, so the kennung also
+// binds the waiting call from the newest line of the seat's own transcript — the conversation Fleet bound by identity
+// (tickAgyBind), never a guess. Its keys are its own: "1" allows this one call, "4" denies it; neither stores anything.
+type RueckfrageLesart = (RueckfrageDialog & { aufruf?: AgyRueckfrageDialog["aufruf"] }) | "zu-hoch" | { ungebunden: string } | null;
+async function leseRueckfrage(s: Slot): Promise<RueckfrageLesart> {
   const cap = await tmux("capture-pane", "-p", "-J", "-t", paneTarget(sess(s.id)));
-  return cap.code === 0 ? rueckfrageDialog(cap.out) : null;
+  if (cap.code !== 0) return null;
+  if (harnessOf(s.harness).id !== "agy") return rueckfrageDialog(cap.out);
+  const file = s.cwd && s.sessionId ? agyContextFile({ cwd: s.cwd, sessionId: s.sessionId }) : null;
+  return agyRueckfrageDialog(cap.out, s.sessionId ? { id: s.sessionId, schwanz: file ? transkriptSchwanz(file) : null } : null);
 }
+const rueckfrageTaste = (s: Slot, wahl: "freigeben" | "ablehnen"): string =>
+  harnessOf(s.harness).id === "agy" ? AGY_RUECKFRAGE_TASTE[wahl] : RUECKFRAGE_TASTE[wahl];
 async function zeigeRueckfrage(caller: Slot, slot: unknown): Promise<Response> {
   const recht = rueckfrageRecht(caller, slotFrom(slot));
   if (!recht.ok) return recht.response;
   const d = await leseRueckfrage(recht.s);
   if (d === "zu-hoch") return json({ error: RUECKFRAGE_ZU_HOCH }, 409);
+  if (d && "ungebunden" in d) return json({ error: `${d.ungebunden} — answer it in the terminal` }, 409);
   return d ? json({ slot: recht.s.id, ...d }) : json({ error: "no permission question on screen" }, 409);
 }
 async function beantworteRueckfrage(caller: Slot, body: Record<string, unknown> | null): Promise<Response> {
@@ -55449,6 +55477,7 @@ async function beantworteRueckfrage(caller: Slot, body: Record<string, unknown> 
     const d = await leseRueckfrage(s);
     if (slotFrom(s.id) !== s || s.openedAt !== openedAt) return { refused: "the slot changed", frage: null, jetzt: null };
     if (d === "zu-hoch") return { refused: RUECKFRAGE_ZU_HOCH, frage: null, jetzt: null };
+    if (d && "ungebunden" in d) return { refused: d.ungebunden, frage: null, jetzt: null };
     if (!d) return { refused: "no permission question on screen", frage: null, jetzt: null };
     if (d.kennung !== kennung)
       return { refused: `another dialog is on screen: „${d.frage}“ — read it again with GET (a resized pane redraws it too)`,
@@ -55457,7 +55486,7 @@ async function beantworteRueckfrage(caller: Slot, body: Record<string, unknown> 
     const modus = await tmux("display-message", "-p", "-t", paneTarget(sess(s.id)), "#{pane_in_mode}");
     if (modus.code !== 0 || modus.out.trim() !== "0")
       return { refused: "the pane is in copy mode (someone is scrolling it) — leave copy mode, then read again", frage: d.frage, jetzt: d.kennung };
-    const k = await tmux("send-keys", "-t", paneTarget(sess(s.id)), RUECKFRAGE_TASTE[wahl]);
+    const k = await tmux("send-keys", "-t", paneTarget(sess(s.id)), rueckfrageTaste(s, wahl));
     return { refused: k.code === 0 ? null : "send-keys failed", frage: d.frage, jetzt: d.kennung };
   });
   s.inputChain = task.then(() => {}, () => {});

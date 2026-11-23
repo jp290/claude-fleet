@@ -6096,6 +6096,24 @@ sie einmal je Frage per Postfach (`server.ts#tickWarteHinweis`):
 andere Session und der Sitz selbst bekommen 409; getippt wird dann nichts. Lebt keine Orchestratorin, bleibt die Tür für einen
 Sitz ohne Öffnerin zu: der Owner antwortet in der Pane des Sitzes. Eine Lane meldet weiter über den Lane-Permission-Hook an ihre MAIN.
 
+**agys Werkzeug-Frage** (seit 2026-11-23, Mängel 412; `server/agy-rueckfrage.ts`, gemessen an agy 1.5.15). Ein agy-Sitz, der ein
+MCP-Werkzeug aufruft, steht an „Allow calling this tool?“ mit sechs Wahlen. Hinweis, Empfänger und Rechte sind dieselben wie bei
+Claude; die Frage im Hinweis heißt `<server>/<tool> · Allow calling this tool?`. Was anders ist:
+
+- **Die Argumente stehen nicht im Dialog**, nur der Werkzeugname. Das GET liest den wartenden Aufruf darum aus der letzten Zeile
+  des Transkripts, das Fleet dem Sitz gebunden hat (`tickAgyBind`), und gibt ihn als `aufruf: {werkzeug, argumente}` mit. Die
+  `kennung` bindet Gespräch, Schritt, Werkzeug, Argumente und Dialog: ein zweiter Aufruf desselben Werkzeugs hat eine andere.
+  Ohne gebundenes Gespräch, oder wenn die letzte Zeile nicht genau ein wartender Aufruf dieses Werkzeugs ist, antwortet die Tür
+  409 und tippt nichts; dann antwortet die Person in der Pane.
+- **Die Tasten:** `freigeben` tippt „1“ (diesen einen Aufruf erlauben), `ablehnen` tippt „4“ (diesen Aufruf ablehnen). Eine Ziffer
+  wählt in agy sofort, ohne Enter. Keine Wahl dieser Tür speichert etwas; „für dieses Gespräch“ und „in settings.json“ (Wahl 2, 3,
+  5, 6) bleiben der Person.
+- **Keine Zustellung tippt in den Dialog** (`AGY_HARNESS.readiness.blocks`): ohne diese Sperre tippte eine Zustellung ein Enter
+  hinein, und ein Enter wählt die markierte Wahl.
+- **Nur agys eigene Form zählt:** die Frage ab Spalte 0, genau die sechs Wahlen mit dem Werkzeug aus der Kopfzeile, darunter
+  „↑/↓ Navigate · tab Amend“ und als letzte Zeile „esc to cancel“. Gemessen: agy rückt Modelltext ein, und unter jeder Antwort
+  stehen seine Eingabezeile und Fußzeile. Eine Antwort, die den Dialog wörtlich nachschreibt, ist darum keine Frage.
+
 ## harness-block — `POST /api/self/harness-block`
 
 **Wer erfährt, dass eine Lane an einem Dialog hängt, den nur ein Mensch beantworten kann.**

@@ -80,6 +80,57 @@ export function anbieterFehlerAus(schirm: string): AnbieterFehler | null {
   return null;
 }
 
+// AGY'S GIVEN-UP TURN (measured 23.11. at a live agy seat on the Mac, agy 1.5.14, a 52-column pane, slot 9 at its quota):
+//   ● Explored 5 files (erbaue...) (ctrl+o to expand)
+//
+//   ⚠ Individual quota reached. Please upgrade your
+//   subscription to increase your limits. Resets in
+//   119h40m10s.
+//   Error ID: 00000000-0000-4000-8000-000000000000-90
+//
+//   ────────────────────────────────────────────────────
+//   >
+//   ────────────────────────────────────────────────────
+//   ? for shortcuts         auto · Gemini 4 Neon · xhigh
+// agy wraps its own lines, so one message spans rows; the error is the only paragraph that starts at column 0 with ⚠ and
+// ends with agy's own `Error ID: <id>` row (the binary's one "Error ID: " string). Every reply row, every row of a message
+// to it and every quoted block is indented two cells, so a quoted error never starts at column 0. agy draws ONE rule above
+// a message to it and none below (measured at slots 8 and 9), so pi's pairs of rules cannot mark a box here: the composer is
+// the last two rules over the footer `? for shortcuts` (server.ts#AGY_HARNESS readiness), and the error has to be the turn's
+// visible end — nothing but empty rows between it and the composer; a new message to it (its rule) or a new reply row means
+// the seat went on. agy names its quota's return as a duration ("Resets in 119h40m10s."), painted when the turn ended: the
+// return is that paint's time plus the duration, so the caller hands in when the pane last painted.
+const AGY_FUSS_RE = /^\? for shortcuts\b/;
+const AGY_REGEL_RE = /^─{8,}$/;
+const AGY_ERROR_ID_RE = /^Error ID: \S+$/;
+const AGY_RESET_RE = /\bResets in (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?![\w])/;
+const AGY_ABSATZ_MAX = 12;
+export function agyFehlerAus(schirm: string, gemaltUm: number): AnbieterFehler | null {
+  const lines = schirm.split("\n").map((line) => line.trimEnd());
+  let fuss = lines.length - 1;
+  while (fuss >= 0 && !lines[fuss]) fuss--;
+  if (fuss < 0 || !AGY_FUSS_RE.test(lines[fuss].trim())) return null;
+  const regeln: number[] = [];
+  for (let i = fuss - 1; i >= 0 && regeln.length < 2; i--) if (AGY_REGEL_RE.test(lines[i].trim())) regeln.push(i);
+  if (regeln.length < 2) return null;
+  for (let i = regeln[0] + 1; i < fuss; i++) if (lines[i]) return null;
+  let ende = regeln[1] - 1;
+  while (ende >= 0 && !lines[ende]) ende--;
+  if (ende < 0 || !AGY_ERROR_ID_RE.test(lines[ende])) return null;
+  let start = ende - 1;
+  for (; start >= 0 && ende - start <= AGY_ABSATZ_MAX; start--) {
+    const zeile = lines[start];
+    if (!zeile || /^\s/.test(zeile)) return null;
+    if (zeile.startsWith("⚠ ")) break;
+  }
+  if (start < 0 || !lines[start]?.startsWith("⚠ ")) return null;
+  const meldung = lines.slice(start, ende).join(" ").slice(2).trim();
+  const text = `${meldung} ${lines[ende]}`.slice(0, ANBIETER_TEXT_MAX);
+  const dauer = AGY_RESET_RE.exec(meldung);
+  const ms = dauer ? (((Number(dauer[1] ?? 0) * 24 + Number(dauer[2] ?? 0)) * 60 + Number(dauer[3] ?? 0)) * 60 + Number(dauer[4] ?? 0)) * 1000 : 0;
+  return { text, resetAt: ms > 0 ? gemaltUm + ms : null };
+}
+
 // WHY A SEAT STANDS, one word each:
 //   frage      Claude Code's permission question, which Fleet could not read off the screen (maengel 102: a narrow pane, a
 //              footer that repaints, a blank line in the dialog) — the question the screen reads has its own path, rueckfrage
@@ -117,8 +168,9 @@ export function stehSchritt(prev: StehEpisode | undefined, openedAt: number, art
   meldenMs: number, kannMelden: boolean,
   detail?: { fehler: string; resetAt: number | null }): { episode: StehEpisode | undefined; melden: boolean } {
   if (art === null) return { episode: undefined, melden: false };
-  const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art
-    && (art !== "anbieter" || (prev.fehler === detail?.fehler && (prev.resetAt ?? null) === (detail?.resetAt ?? null)));
+  // the words alone tell the round: a reset follows from them (Z.ai's clock, agy's duration from the pane's last paint), and
+  // the stand keeps the reset its first look computed
+  const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art && (art !== "anbieter" || prev.fehler === detail?.fehler);
   const ep = dieselbe ? prev : { openedAt, art, seit: now, gemeldet: false,
     ...(art === "anbieter" && detail ? { fehler: detail.fehler, resetAt: detail.resetAt } : {}) };
   if (ep.gemeldet || !kannMelden || now - ep.seit < meldenMs) return { episode: ep, melden: false };
@@ -141,12 +193,12 @@ export const STEH_SATZ: Record<StehArt, { text: string; owner: boolean }> = {
 // the sentence the BOARD shows, composed: the one per kind, and for the provider stand the error's own words (bounded,
 // the full text goes into the notice) and the reset its pane named — the sentence that says which error it stands on
 const ANBIETER_SATZ_MAX = 70;
-export function stehSatz(v: { art: StehArt; fehler?: string | null; resetAt?: number | null }): { text: string; owner: boolean } {
+export function stehSatz(v: { art: StehArt; seit?: number; fehler?: string | null; resetAt?: number | null }): { text: string; owner: boolean } {
   const satz = STEH_SATZ[v.art];
   if (v.art !== "anbieter" || !v.fehler) return satz;
   const zeichen = [...v.fehler];
   const fehler = zeichen.length > ANBIETER_SATZ_MAX ? zeichen.slice(0, ANBIETER_SATZ_MAX).join("") + "…" : v.fehler;
-  return { text: `${satz.text}: “${fehler}”${v.resetAt ? ` — the pane says it resets at ${uhr(v.resetAt)}` : ""}`, owner: satz.owner };
+  return { text: `${satz.text}: “${fehler}”${v.resetAt ? ` — the pane says it resets at ${zeitpunkt(v.resetAt, v.seit)}` : ""}`, owner: satz.owner };
 }
 
 // what the notice says it stands on, inside "has been standing since … <on>"
@@ -163,12 +215,15 @@ const STEH_WORAUF: Record<StehArt, string> = {
 };
 
 const uhr = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// a reset on another day than the stand's start names its day too (agy's weekly quota: "Resets in 119h40m10s")
+const zeitpunkt = (ms: number, bezug?: number): string => bezug === undefined || new Date(ms).toDateString() === new Date(bezug).toDateString()
+  ? uhr(ms) : new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // `anOwner`: nobody can be told by session (warte-hinweis.ts#WarteGrund), so it reaches the person
 export function stehHinweisText(o: { slot: number; label: string | null; art: StehArt; seit: number; now: number; anOwner?: string;
   fehler?: string | null; resetAt?: number | null }): string {
   const min = Math.floor((o.now - o.seit) / 60_000);
   const worauf = o.art === "anbieter" && o.fehler
-    ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${uhr(o.resetAt)}` : ""}`
+    ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${zeitpunkt(o.resetAt, o.now)}` : ""}`
     : STEH_WORAUF[o.art];
   const kopf = `[fleet · standing notice] Slot ${o.slot}${o.label ? ` (${o.label})` : ""} has been standing since ${uhr(o.seit)} (${min} min) `
     + `${worauf}. Fleet types nothing more there. `;

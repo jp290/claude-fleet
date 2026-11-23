@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben } from "../server/getippt";
-import { SAFEGUARD_RE, STEH_SATZ, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
+import { SAFEGUARD_RE, STEH_SATZ, agyFehlerAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
 
 // the shape 2.1.325 writes (one live file, read 16.11.), cwd and name shortened
 const DATEI = JSON.stringify({ pid: 4242, sessionId: "00000000-aaaa", cwd: "/x", startedAt: 1, kind: "interactive", tmux: "s4:@474.%474",
@@ -84,6 +84,59 @@ describe("anbieterFehlerAus", () => {
   });
 });
 
+// AN agy PANE AT ITS QUOTA, measured 23.11. at a live agy seat on the Mac (agy 1.5.14, 52 columns; the reply above it shortened,
+// the error id cut): replies indented two cells, the error at column 0, the composer between two rules over agy's footer.
+const AGY_REGEL = "─".repeat(52);
+const AGY_FUSS = "? for shortcuts         auto · Gemini 4 Neon · xhigh";
+const agyRahmen = (...oben: string[]): string => `${oben.join("\n")}\n\n${AGY_REGEL}\n>\n${AGY_REGEL}\n${AGY_FUSS}\n`;
+const AGY_ANTWORT = ["  Der Bericht steht bereit. Warte auf den Rücklauf", "  des Subagenten.", "", "○ Thought for 31.2s (Initial hypothesis confirm...)",
+  "● Explored 5 files (erbaue...) (ctrl+o to expand)", ""];
+const AGY_KONTINGENT = ["⚠ Individual quota reached. Please upgrade your", "subscription to increase your limits. Resets in", "119h40m10s.",
+  "Error ID: 00000000-90"];
+// a message to the seat as agy paints it: one rule above, none below, its rows after the first indented
+const agyNachricht = (...zeilen: string[]): string[] => ["", AGY_REGEL, `> ${zeilen[0]}`, ...zeilen.slice(1).map((z) => `  ${z}`), ""];
+const GEMALT = Date.parse("2026-11-23T11:55:00Z");
+
+describe("agyFehlerAus", () => {
+  test("agy's quota: the stand, one sentence from its wrapped rows, and the return counted from the pane's paint", () => {
+    const f = agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...AGY_KONTINGENT), GEMALT);
+    expect(f?.text).toBe("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 119h40m10s. Error ID: 00000000-90");
+    expect(f?.resetAt).toBe(GEMALT + ((119 * 60 + 40) * 60 + 10) * 1000);
+    // the board's sentence names the error and the return's day, the notice the whole text
+    const satz = stehSatz({ art: "anbieter", seit: GEMALT, fehler: f!.text, resetAt: f!.resetAt }).text;
+    expect(satz).toContain("“Individual quota reached. Please upgrade your subscription to increase");
+    expect(satz).toMatch(/resets at [A-Z][a-z]{2} 28 Nov/);
+    expect(stehHinweisText({ slot: 9, label: "Neon", art: "anbieter", seit: GEMALT, now: GEMALT + 4 * 60_000, fehler: f!.text, resetAt: f!.resetAt }))
+      .toMatch(/Error ID: 00000000-90", its pane says the limit resets at [A-Z][a-z]{2} 28 Nov/);
+  });
+  test("an agy error with a code is a stand without a return", () => {
+    const f = agyFehlerAus(agyRahmen(...AGY_ANTWORT, "⚠ Request contains an invalid argument.", "INVALID_ARGUMENT (code 400)", "Error ID: 7d1e2f00-3"), GEMALT);
+    expect(f).toEqual({ text: "Request contains an invalid argument. INVALID_ARGUMENT (code 400) Error ID: 7d1e2f00-3", resetAt: null });
+  });
+  test("the message quoted is no stand: in a reply, in a message to it, in a box", () => {
+    const eingerueckt = AGY_KONTINGENT.map((z) => `  ${z}`);
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, "  Mein Schirm endete so:", ...eingerueckt), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...agyNachricht("[fleet-delivery · Slot 9] Sein Schirm endete so:", ...AGY_KONTINGENT)), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, AGY_REGEL, ...AGY_KONTINGENT, AGY_REGEL), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, "```", ...AGY_KONTINGENT, "```"), GEMALT)).toBeNull();
+  });
+  test("a seat that went on after the error stands on nothing; a newer error round is the stand, with its own return", () => {
+    const danach = [...AGY_KONTINGENT, ...agyNachricht("[fleet-delivery · mailbox message · Slot 9] Bitte prüfe X"), "● Explored 2 files (a.md, b.md)",
+      "", "  Geprüft: X stimmt."];
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...danach), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...AGY_KONTINGENT, ...agyNachricht("[fleet-delivery · Slot 9] Bitte prüfe X")), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...AGY_KONTINGENT, "", "○ Thinking..."), GEMALT)).toBeNull();
+    const zweite = ["⚠ Individual quota reached. Please upgrade your", "subscription to increase your limits. Resets in", "117h6m38s.", "Error ID: 00000000-92"];
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT, ...AGY_KONTINGENT, ...agyNachricht("[fleet-delivery · Slot 9] Bitte prüfe X"), ...zweite), GEMALT)?.resetAt)
+      .toBe(GEMALT + ((117 * 60 + 6) * 60 + 38) * 1000);
+  });
+  test("each harness keeps its own read: agy's screen says nothing to pi's, pi's nothing to agy's", () => {
+    expect(anbieterFehlerAus(agyRahmen(...AGY_ANTWORT, ...AGY_KONTINGENT))).toBeNull();
+    expect(agyFehlerAus(piRahmen("der Sitz arbeitete", LIMIT("18:19:39")), GEMALT)).toBeNull();
+    expect(agyFehlerAus(agyRahmen(...AGY_ANTWORT), GEMALT)).toBeNull();
+  });
+});
+
 describe("stehSchritt", () => {
   test("told once per stand once it held the notice time; another kind is a new stand", () => {
     let s = stehSchritt(undefined, 7, "dialog", 0, 180_000, true);
@@ -113,6 +166,9 @@ describe("stehSchritt", () => {
     const neu = stehSchritt({ ...gesehen, gemeldet: true }, 7, "anbieter", 6 * 60_000, 180_000, true, runde);
     expect([neu.melden, neu.episode?.seit, neu.episode?.fehler, neu.episode?.resetAt]).toEqual([false, 6 * 60_000, "Error: 500 Internal Server Error", null]);
     expect(stehSchritt(neu.episode, 7, "anbieter", 9 * 60_000, 180_000, true, runde).melden).toBe(true);
+    // the same words with a reset computed anew (agy's duration from a later paint) stay the one stand and keep its first reset
+    const spaeter = stehSchritt(s.episode, 7, "anbieter", 4 * 60_000, 180_000, true, { ...detail, resetAt: detail.resetAt + 5_000 });
+    expect([spaeter.melden, spaeter.episode?.seit, spaeter.episode?.resetAt]).toEqual([true, 0, detail.resetAt]);
     // no other kind ever carries the words
     expect(stehSchritt(undefined, 7, "zaun", 0, 0, true, detail).episode?.fehler).toBeUndefined();
   });
@@ -144,7 +200,7 @@ describe("the sentences", () => {
     const gekuerzt = stehSatz({ art: "anbieter", fehler: lang }).text;
     expect(gekuerzt).toContain("…");
     expect(gekuerzt.length).toBeLessThan(STEH_SATZ.anbieter.text.length + 3 + 74);
-    const hinweis = stehHinweisText({ slot: 3, label: "Prüfer", art: "anbieter", seit: 0, now: 4 * 60_000, fehler, resetAt });
+    const hinweis = stehHinweisText({ slot: 3, label: "Prüfer", art: "anbieter", seit: resetAt - 2 * 3600_000, now: resetAt - 2 * 3600_000 + 4 * 60_000, fehler, resetAt });
     expect(hinweis).toContain(`which it does not retry by itself: "${fehler}"`);
     expect(hinweis).toContain("its pane says the limit resets at 10:19");
     expect(stehHinweisText({ slot: 3, label: null, art: "anbieter", seit: 0, now: 0 }))

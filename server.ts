@@ -272,7 +272,7 @@ import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
-import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
+import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
@@ -55256,11 +55256,13 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
         // that opened it had answered 200. Read off the quiet pane like a stand of Claude's, told at once. Beside it (maengel 9,
         // the night of 22.11.): a pi seat whose agent gave up on its provider's API error and sits at its editor — the pane is the
         // sensor (anbieterFehlerAus), told like the other stands, and the board's sentence names the error and the reset the pane named.
-        if (s.cwd && !s.sleeping && /^pi-/.test(harnessOf(s.harness).id) && !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS)) {
+        // An agy seat the same way, by its own screen's form (agyFehlerAus): its quota names a duration, counted from the pane's last paint.
+        const fremdId = harnessOf(s.harness).id;
+        if (s.cwd && !s.sleeping && (/^pi-/.test(fremdId) || fremdId === "agy") && !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS)) {
           const cap = await warteCapture(s);
           if (cap === "laeuft" || cap.code !== 0 || slotFrom(s.id) !== s) continue;
           const a = warteAdresse(s);
-          const fehler = anbieterFehlerAus(cap.out);
+          const fehler = fremdId === "agy" ? agyFehlerAus(cap.out, s.lastOutput > 0 ? s.lastOutput : Date.now()) : anbieterFehlerAus(cap.out);
           const piArt: StehArt | null = ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : fehler ? "anbieter" : null;
           const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" ? 0 : WARTE_HINWEIS_MS,
             warteKannMelden(a), fehler ? { fehler: fehler.text, resetAt: fehler.resetAt } : undefined);

@@ -27,6 +27,13 @@ f="${FRAMES}/pi-$FLEET_SELF_SLOT"; last=x
 while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
 `, { mode: 0o755 });
 const PI_ENTFALTET = "pi-zai-unfenced";
+// agy on the Mac runs the agy this PATH finds first (server/agy-mac.ts): this painter, frames from a file named by its folder,
+// typed input swallowed so a delivery never paints under its footer
+writeFileSync(join(BIN, "agy"), `#!/bin/sh
+f="${FRAMES}/agy-$(basename "$PWD")"; last=x
+stty -echo 2>/dev/null; ( cat > /dev/null ) < /dev/tty &
+while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
+`, { mode: 0o755 });
 writeFileSync(join(BIN, "claude"), `#!/bin/sh
 f="${FRAMES}/$(basename "$PWD")"; last=x
 ( while IFS= read -r _; do [ -e "$f.enter" ] && printf '❯ \\n' > "$f"; done ) < /dev/tty &
@@ -256,6 +263,46 @@ describe("a seat that stands says so", () => {
     expect([steht(r[4], S.slot), geschrieben(r[5]), steht(r[6], S.slot)]).toEqual([null, 0, null]);
     expect(hinweise(f)).toEqual([]);
   }, LIFE_DEADLINE_MS * 3);
+
+  // agy runs unfenced only on the Mac (server/agy-mac.ts); a Claude seat in bypass opens it, as in server/agy-oeffnet-sitze.test.ts
+  test.skipIf(process.platform !== "darwin")("an agy seat at its quota: the pane is the sensor, the board names it with the return, its opener is told", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo), FLEET_SELF_SEAT_CAP: "6" };
+    const [leit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Leitung", permissionMode: "bypassPermissions",
+      rechte: { stufe: "bauen", an: [], aus: [] } }), "save"], env);
+    expect(leit?.status).toBe(200);
+    const ordner = join(dirname(f.repo), "neon");
+    mkdirSync(ordner, { recursive: true });
+    const [auf] = await life(f, [{ ...post("/api/self/seats/open", { cwd: ordner, harness: "agy", goal: "Plane." }), token: null, self: tokenOf(f, 1) }, "save"], env);
+    expect([auf?.status, auf?.body.error]).toEqual([200, undefined]);
+    const A = { slot: Number(auf?.body.slot), frame: join(FRAMES, "agy-neon") };
+    // the measured screen of 23.11. (agy 1.5.14), the reply above shortened
+    const regel = "─".repeat(52);
+    const fuss = "? for shortcuts         auto · Gemini 4 Neon · xhigh";
+    const kontingent = "⚠ Individual quota reached. Please upgrade your\nsubscription to increase your limits. Resets in\n119h40m10s.\nError ID: 00000000-90";
+    const rahmen = (oben: string): string => `  Der Bericht steht bereit.\n\n● Explored 5 files (erbaue...) (ctrl+o to expand)\n\n${oben}\n\n${regel}\n>\n${regel}\n${fuss}\n`;
+    const r = await life(f, [
+      zeige(A.frame, rahmen(kontingent)),
+      { ausgabe: A.slot, vorMs: 120_000 },
+      { warte: -W }, get("/api/sessions"),                      // 2, 3
+      { warte: 0 }, { warte: 1000 }, get("/api/sessions"),      // 4, 5, 6
+      // a message reached it and it answered: newer content under the error, no stand, no second notice
+      zeige(A.frame, rahmen(`${kontingent}\n\n${regel}\n> [fleet-delivery · Slot ${A.slot}] Weiter?\n\n  Ja, es geht weiter.`)),
+      { ausgabe: A.slot, vorMs: 120_000 },
+      { warte: W + 5000 }, get("/api/sessions"),                // 8, 9, 10
+    ], env);
+    expect(steht(r[3], A.slot)).toBe("anbieter");
+    expect([geschrieben(r[2]), geschrieben(r[4]), geschrieben(r[5])]).toEqual([0, 1, 0]);
+    const row = (r[6]?.body.slots as (Row & { steht?: { fehler?: string; resetAt?: number | null } })[] | undefined)?.find((x) => x.id === A.slot);
+    expect(row?.steht?.fehler).toStartWith("Individual quota reached. Please upgrade your subscription");
+    expect(row?.steht?.resetAt).toBeGreaterThan(Date.now() + 119 * 3600_000);
+    const m = hinweise(f);
+    expect(m.map((x) => x.to)).toEqual([{ kind: "session", slot: 1, openedAt: expect.any(Number) }]);
+    expect(m[0]!.payload.text).toContain(`Slot ${A.slot}`);
+    expect(m[0]!.payload.text).toContain("Individual quota reached");
+    expect(m[0]!.payload.text).toContain("the limit resets at");
+    expect([geschrieben(r[9]), steht(r[10], A.slot)]).toEqual([0, null]);
+  }, LIFE_DEADLINE_MS * 4);
 
   // other providers' models run only on the Workhorse: the Mac refuses pi-zai-unfenced at the door (harnessOffReason), so this runs on Linux
   test.skipIf(process.platform === "darwin")("a pi seat on its provider's limit: the pane is the sensor, the board names it with the reset, the opener's path tells", async () => {

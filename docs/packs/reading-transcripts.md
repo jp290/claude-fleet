@@ -27,5 +27,6 @@ the owner said or how a seat acted.
 ## What never leaves
 
 - A token in a line (shells export the self token, links carry `?token=`) is never printed or quoted: cut it.
-- The owner's words are personal. An excerpt goes only to a seat or subagent that runs an Anthropic model
-  (`server/datengrenze.ts#istAnthropic`), never to one of another provider.
+- The owner's words are personal. An excerpt goes only to a seat or subagent that may carry personal text: an
+  Anthropic model, or on the Mac an agy seat on a Google model (`server/datengrenze.ts#traegtPersoenliches`), never to
+  one of another provider.

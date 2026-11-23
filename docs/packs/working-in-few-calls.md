@@ -23,7 +23,7 @@ for an answer small enough to keep.
 - **Read every span you already know in one call.** After a `grep -n` hands you five line numbers, join five
   `sed -n a,bp` in one command instead of five calls.
 - **Read a window the size of the function, not of the file.** A wide window stays in your context for the rest of
-  your session. Whole files only when they are small. server.ts has over 55 000 lines: find the line first.
+  your session. Whole files only when they are small. server.ts has over 60 000 lines: find the line first.
 - **A result that says "Output too large … Full output saved to: <file>": `grep` or `tail` that file, never read it
   whole.** The whole read puts back exactly what the cut kept out.
 - **Screenshot the element (`target`) or the viewport.** Use `fullPage` only when the layout is the question.

@@ -52,8 +52,9 @@ you hand over, and before you call work on a branch done.
 ## Writing to other seats
 
 - **Who you may write.** Whom you may write is decided at the mailbox door, by rules: the seat that opened you, the seats you opened and
-  their siblings; the session that opened your branch, or the one on a branch you opened; another Claude seat without
-  a standing role (not an orchestrator, lane, MAIN or steward), when you are such a seat yourself; the orchestrator, if this
+  their siblings; the session that opened your branch, or the one on a branch you opened; another seat without a
+  standing role (not an orchestrator, lane, MAIN or steward) on a Claude model, or on the Mac an agy seat on a Google
+  model, when you are such a seat yourself (`server.ts#anthropicSitzPaar`); the orchestrator, if this
   Fleet has one. Any other seat only through an
   edge. A refused send answers 409 with those rules and, in `mayWrite`, the seats you may write now; a text over the
   cap answers 400 and names the cap.
@@ -63,8 +64,8 @@ you hand over, and before you call work on a branch done.
 - **Answering.** To answer a session: `POST /api/self/messages {"to": <its from>, "replyTo": "<id>", "payload": {"kind": "text",
   "text": "…"}, "idempotencyKey": "<id>-1"}`. `replyTo` must be a message that was sent to you.
 - **Personal text.** A text that carries a person's or a company's data goes with `"personal": true`. Fleet then refuses it (409) to a
-  seat that is not on an Anthropic model, because such data stays with Anthropic; you need not know the receiver's
-  model first.
+  seat that may not read the person's data: every seat except one on an Anthropic model or, on the Mac, an agy seat on
+  a Google model (`server/datengrenze.ts#traegtPersoenliches`). You need not know the receiver's model first.
 - **Edges.** To write a seat the rules do not name, ask the orchestrator in the mailbox for an edge, with the seat's slot, the
   reason and for how long; `GET /api/self/kanten` shows the edges you have. When the door answers that your edge ended,
   ask the orchestrator again rather than going around it. Without an orchestrator, ask whoever opened you.

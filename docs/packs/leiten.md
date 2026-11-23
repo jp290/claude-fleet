@@ -39,12 +39,14 @@ to your recipient when you act. The start brief of the seat you open shows the s
 1. **What already runs where?** `GET /api/self/constellation` lists the seats you may write to, with purpose, model
    and state. A request that fits a running seat goes there instead of to a new one.
 2. **Is that seat's cache still warm?** A seat that answered a short while ago reads your request for a fraction of
-   what a fresh start costs. Your view shows neither its last answer nor its keep-cache switch, so prefer the seat you
-   heard from last.
+   what a fresh start costs. Read its `cacheWarm` and `ctxPct` in `GET /api/self/overview` (`null` means not measured),
+   and for a seat you opened its idle time; from 25 % or with `cacheWarm` false, write the order so a successor can
+   take it from the text alone (`operating-a-constellation`, Where a request goes).
 3. **Do the task and its context fit the harness and the seat's room?** The owner's corrections say which harness
    and model take which kind of work; read them, and pick from what this machine runs now (`GET /api/self/harnesses`).
    A builder gets information rather than a pricier model: a sharp goal and the right packs beat a bigger model. The
-   door holds one thing whatever they say: a message with `personal: true` reaches only an Anthropic seat. A Claude
+   door holds one thing whatever they say: a message with `personal: true` reaches only an Anthropic seat, and on the
+   Mac an agy seat on a Google model. A Claude
    seat close to its handover is a poor target, because its successor starts the task fresh; a Codex seat compacts
    on its own, so its percentage says nothing about room. Pass `model` and `effort` on every open, or the child runs
    a default you didn't choose.

@@ -69,8 +69,8 @@ red test:
 - **It stops after the refined order.** Normally the session goes on and works. If it took the order as meant for
   someone else, its transcript ends with the refined prompt and no act after it. Answer "do it" through the
   mailbox.
-- **A session without the skill.** A session on a harness that reads no skills (Codex), or a seat whose library is
-  switched off, has no `/sharpen3` from Fleet, and it answers that the skill is unknown; a pi seat reads the same
+- **A session without the skill.** A session on a harness that gets no skill files from Fleet (Codex, agy, a container), or a seat whose
+  library is switched off, has no `/sharpen3` from Fleet, and it answers that the skill is unknown; a pi seat reads the same
   skills as Claude Code (`<agent-dir>/skills/<id>/SKILL.md`, in the occupancy folder via `pi --skill`), so it has it.
   Tell a seat without the skill to borrow the text with `GET /api/self/context/sharpen3` and follow it with your
   message as its input.

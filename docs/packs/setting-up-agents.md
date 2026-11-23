@@ -94,17 +94,18 @@ It never says how to do the work.
   starts `No handover:` and gives its reason; the line stops Fleet's own handover at rest, not the one at the cap
   where the owner chose a succession.
 - **Tell a seat in its own setup when to hand over.** A seat that starts outside the repo in its own setup has no
-  threshold of Fleet's. Only while the owner has handover switched on for this Fleet (`FLEET_MIGRATE_PCT` above 0;
-  it is off by default), one nudge per conversation still reaches it, one of two. A mailbox message from another
-  seat that arrives above Fleet's between-orders mark carries one line, once per occupant and never to a lane, a
-  MAIN or the Orchestratorin, that names the handover door (`$FLEET_SELF_URL`, the header `x-fleet-self-token`, the
-  body field `intent`) and asks it to hand over before it starts on the message, with what the message asks for in
-  the handover. Or, on Claude Code, when it rests above that mark right after a complete answer to the person, it
-  gets one offer, and Fleet may hand it over itself once nobody writes to it and it did not decline. A seat led only
-  by mailbox orders answers no person, so it gets the line, not the offer. The owner's own words bring no line,
-  Fleet's own notes bring none. The mark is 25 % of the window with at
-  least 100k tokens, or a cold cache holding 135,000 tokens or more (constants, `server/succession.ts:757-763`). Both are a
-  nudge, not a plan: the order says when this work should hand over.
+  threshold of Fleet's, so the order says when this work should hand over. Fleet adds at most one nudge per
+  conversation, and only while the owner has handover switched on for this Fleet (`FLEET_MIGRATE_PCT` above 0; off by
+  default):
+  - a mailbox message from another seat that reaches it above the between-orders mark carries one line that asks it
+    to hand over before it starts on the message (when it comes and when not: `operating-a-constellation`, When Fleet
+    asks the receiver to hand over first);
+  - or, on Claude Code, when it rests above that mark right after a complete answer to the person, it gets one offer,
+    and Fleet may hand it over itself after a quiet while (`FLEET_RUHE_NACHFOLGE_SEC`) if nobody writes to it and it
+    did not decline. A seat led only by mailbox orders answers no person, so it gets the line, not the offer.
+
+  The mark is 25 % of the window with at least 100k tokens (`server/succession.ts#ZWISCHEN_AUFTRAEGEN_PCT`,
+  `#ZWISCHEN_AUFTRAEGEN_MIN_TOKENS`). Both are a nudge, not a plan.
 - **Say when it stops.** Say in one sentence when it stops and reports instead of searching on, for example "If the
   test only turns green with a change to server.ts, stop and report." A stop turns a failure into a planned outcome.
 
@@ -140,9 +141,9 @@ The base URL, token header and five core doors are in `fleet-doors`; the doors f
 - **A checker that needs a seat of its own opens through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
   `checker`, `researcher`), or one you formed with
-  `POST /api/self/roles` (right `role.form`, which the owner grants per seat; without it give `purpose` and `rechte`
+  `POST /api/self/roles` (right `role.form`, which the owner grants per seat and a child of its holder inherits; without it give `purpose` and `rechte`
   at the open). The shelf `checker` carries general code-review rules (`clean-and-effective-code`), not Fleet's own
-  door rules; when checking Fleet's doors, give or borrow `security-review-of-doors` (`seat-start` in Fleet's repo, or
+  door rules; when checking Fleet's doors, give or borrow `security-review-of-doors` (a pack to choose: name it in `bibliothek` at the open, or
   `GET /api/self/context/security-review-of-doors`).
 - **Give each writer a tree of its own.** In a git repo, a board branch per seat (`POST /api/self/branches`, then
   `POST /api/self/branches/open`) keeps two writers out of each other's files; the checker reads the builder's
@@ -181,9 +182,10 @@ open."
 - **Open with your own self token, never with the owner credential:** a branch session opened the other way has no
   mailbox back to you, and you none to it (the door's 409 names the rules). If the worktree holds an earlier
   conversation, the open resumes it; pass `"fresh": true` for a new start.
-- **A model from another provider:** pi. Only `pi-zai` and `pi-deepseek` run inside Fleet's fence (`pi-deepseek`
-  only on Linux); `pi` and the `-unfenced` variants run with the owner's full local access, so give them no tree
-  they must not read. Work with it in rounds: one round is one run with the task and the last verdict, and report
+- **A model from another provider:** pi, or Google's agy. Only `pi-zai` and `pi-deepseek` run inside Fleet's fence
+  (`pi-deepseek` only on Linux), and agy on Linux; `pi` and the `-unfenced` variants run with the owner's full local
+  access, so give them no tree they must not read. agy on the Mac is the person's own agy without a fence, which only
+  a Claude seat in `auto` or `bypassPermissions` brings in (`fleet-doors-seats`). Work with it in rounds: one round is one run with the task and the last verdict, and report
   and verdict are stored as files. That is a way of working, not something Fleet does for you.
 - **Report the cost of a pi run per run,** from pi's own usage lines: the sum of `message.usage.cost.total` over the
   assistant `message` lines of its session log; on a subscription it is 0, so report the summed `message.usage.totalTokens` beside it.

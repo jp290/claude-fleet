@@ -5,8 +5,9 @@ Read this when a step fails in a way that smells like the environment: a fixture
 
 ## What the fence is
 
-A fenced seat (`pi-zai`, `pi-deepseek`, `agy`) runs behind Fleet's bwrap sandbox on Linux (and `sandbox-exec` for
-`pi-zai` on macOS). Both close the owner's home except your working folder (the repository, or the one worktree if you
+A fenced seat (`pi-zai`, `pi-deepseek`, and `agy` on Linux) runs behind Fleet's bwrap sandbox on Linux (and
+`sandbox-exec` for `pi-zai` on macOS). On the Mac, agy runs unfenced as the person's own and does not get this pack
+(`server/kind-weite.ts#nurImZaun`). Both close the owner's home except your working folder (the repository, or the one worktree if you
 sit on a board branch), its git, the PATH tools, your own state and a per-session temp `$HOME`; owner secrets, other
 sessions, their process environments and the live tmux socket are denied. Under bwrap `/` is also a read-only tmpfs
 and `/dev` is fresh (so no `/dev/bus/usb`); `sandbox-exec` has no such mounts and works by rules on paths. The network
@@ -18,9 +19,9 @@ client that ignores the proxy has no network.
 
 - **Fine inside the fence:** `bun test`, typecheck, build, git in your own worktree, your branch's ref, `tmux`,
   `chromium`, playwright — a fenced seat can run the repo's own suite.
-- **Fleet's own merge check no longer fails on the fence's HOME.** `ci/merge-check.ts` spawns `e2e-isolated.sh`, whose
-  base fixture opens `POST /api/slots/1/open` with a throwaway repository the runner makes and removes again, naming
-  nothing from `$HOME` (`e2e/base-fixture.ts`). Before that it opened `{ cwd: "~/claude-fleet" }`: behind the fence
+- **Fleet's own merge check no longer fails on the fence's HOME.** `ci/merge-check.ts` runs `e2e-isolated.sh` through
+  `ci/merge-check-run.sh`, and its base fixture opens `POST /api/slots/1/open` with a throwaway repository the runner makes and removes again, naming
+  nothing from `$HOME` (`fleet-e2e.ts`, `e2e/base-fixture.ts`). Before that it opened `{ cwd: "~/claude-fleet" }`: behind the fence
   the door answered 400, the shard died in five seconds and the verdict read as a red gate (three of four audit shards
   failed this way while `local`, `gate` and `review` were green). The server's own door
   (`POST /api/self/branches/check`) starts the check with the host's HOME.

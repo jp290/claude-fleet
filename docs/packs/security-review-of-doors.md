@@ -29,10 +29,14 @@ seat: a lane, a MAIN of another project, a free session, the steward, a successo
 slot number, a new occupancy). What a successor may read of its predecessor is meant; what a new occupant of the slot
 can do with the old token is a finding. A child is never wider than the seat that opened it (`docs/self-api.md`
 §branches, `server/kind-weite.ts`). An opener under a fence (the classifier, a sandbox, an approval) opens only its own
-harness, with permission mode, sandbox and rights no wider; a Claude Code opener may also open the fenced pi seats
-`pi-zai` and `pi-deepseek` (owner, 2026-10-29). An opener without a fence, Claude Code in `bypassPermissions` (as the
-orchestrator runs) or Codex with `danger-full-access` and approval `never`, opens any harness and fence, as the owner's
-door does; that is meant. For every opener its Fleet rights bound the child's, and a right only the owner gives
+harness, with permission mode, sandbox and rights no wider; a Claude Code opener may also open the fenced seats
+`pi-zai`, `pi-deepseek` and, on Linux, `agy` (owner, 2026-10-29). On the Mac a Claude Code opener in `auto` or
+`bypassPermissions` that may change files also brings in the person's own unfenced agy, in agy's own auto mode and with no
+right it lacks; an agy seat on the Mac opens another agy seat or a Claude seat in at most `auto`, with no right it
+lacks (`server/kind-weite.ts#AGY_MAC_KINDER`). An opener without a fence, Claude Code in `bypassPermissions` (as the orchestrator runs) or Codex with
+`danger-full-access` and approval `never`, opens any harness and fence, as the owner's door does, except on the Mac,
+where no opener starts another provider's unfenced seat (`pi`, `pi-unfenced`, `pi-zai-unfenced`; agy only as above):
+that is meant. For every opener its Fleet rights bound the child's, and a right only the owner gives
 reaches no child. A child wider than that is a finding.
 
 ## Where a probe runs

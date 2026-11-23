@@ -9,6 +9,7 @@ you, and which pack holds the rest.
   the route, e.g. `curl -sS -H … "$FLEET_SELF_URL/api/self"`. In sh or dash without `<(…)`:
   `printf x-fleet-self-token:%s $FLEET_SELF_TOKEN | curl -sS -H @- …`. Never put the token itself in a command, URL or
   output (`ps` reads command lines). The token names your slot and current occupant, never another slot.
+- **Or by MCP.** With the `fleet-self` MCP server these doors are tools (`fleet-doors-tools`).
 - **Self doors are a session's own doors.** The owner's key does not open them, and your token does not open owner
   routes (`/api/slots/...`, `/api/programs/...`, `/api/branches/...`). If the person must act, say which act and why
   in one sentence rather than looking for a way around it.
@@ -45,9 +46,9 @@ its Bash inherits. Without Bash, paste the text.
 
 ## More doors, by moment
 
-Borrow via `GET /api/self/context/<id>` when needed:
+Borrow with `GET /api/self/context/<id>`:
 
-- **Seats, branches, constellation, overview, harnesses, `passt`, test instance, `rueckfrage`, subagents:** `fleet-doors-seats`. Before opening a seat, borrow `setting-up-agents` (`GET /api/self/context/setting-up-agents`): its moment arrives only in the answer after the first `POST /api/self/seats/open` (not at `branches/open`).
+- **Seats, branches, constellation, overview, harnesses, `passt`, test instance, `rueckfrage`, subagents:** `fleet-doors-seats`. Before opening a seat, borrow `setting-up-agents`: its moment arrives only in the answer after the first `POST /api/self/seats/open` (not at `branches/open`).
 - **Forming, listing, exporting roles:** `fleet-doors-forming-roles`.
 - **Saving, copying, exporting, importing agents and constellations:** `fleet-doors-setups`.
 - **Rights, handover details, `vorgaengerin`, `kanten`, packs, gifts, pages/files, concepts, history/undo, events, watches, autos, jobs, `weglassen`, `ueberlast`:** `fleet-doors-tools`.

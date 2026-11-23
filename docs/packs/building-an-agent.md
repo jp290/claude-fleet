@@ -15,8 +15,8 @@ complements the agent for a task or for a domain. Nothing else is hidden in it.
 
 - **Role / Purpose:** who it is and what it is for, as a few sentences.
 - **Context packs:** how to do a kind of work: the conventions, traps and checks Claude can't know on its own. A
-  context pack is given either in the start or as a skill; that choice is its position (below). One you write
-  yourself is always given in the start.
+  context pack is given either in the start or as a skill; that choice is its position (below). One you write yourself comes as a skill when it is newly picked, unless you wrote it with `way: "start"` or the
+  pick names `{"id": …, "way": "start"}` (`server/eigene-packs.ts`, `server/sitz-wissen.ts#wegEinerNeuenWahl`).
 - **Concepts:** what Fleet is and where it is going, the system concept and Fleet's direction, for an agent that
   works on Fleet itself.
 - **Rules:** the person's and the project's own files, `CLAUDE.md` or `AGENTS.md`.
@@ -70,15 +70,18 @@ fact about this repository in the repository's rules.
      `# ` title, at most 64 KB) writes a context pack of your own. It is private, valid at once, and the start window
      offers it as a block.
    - `POST /api/self/einrichten` with `purpose` (text, or `null` to take it back), `packs` (ids from Fleet's
-     library or your own context packs) and `ohne` (ids) sets what your successor gets on top of your setup. A field you leave out stays
+     library or your own context packs, or `{"id", "way"}` entries), `ohne` (ids) and `subagents` (role ids, or `null`
+     for Fleet's default; a role you don't have yet needs the right `seat.open`) sets what your successor gets on top of
+     your setup. A field you leave out stays
      as it is. `ohne` takes a pack your start really carries by default out of your successor's start — your own choice and your harness
      count; a pack you don't carry can't be taken out (409 names it), and the same id is never in `packs` and `ohne` together. A personal
-     pack of your own rides only if you may borrow it yourself. What your opener named explicitly stays, and the door answers 409 saying so.
+     pack of your own rides only if you may borrow it yourself. What your opener named explicitly stays, and the door answers 409 saying so; only the seat that opened you, its line
+     or the person can take such a pack back for your next start (`server/pack-zuruecknehmen.ts`).
      The answer lists the + and − lines; `GET /api/self/einrichten` shows them again, with `ausleihen`, what you borrowed and could hand on.
    - Then write your handover (`POST /api/self/handover`) and start the succession (`POST /api/self/succeed`). The
      handover says what changed and what the person should watch for.
 
-   Only text goes through this door: a purpose and context packs. Rights, hooks and MCP servers are never yours to
+   Only text goes through this door: a purpose, context packs and the roles of your subagents. Rights, hooks and MCP servers are never yours to
    give yourself (model and effort you choose at `POST /api/self/succeed`, which takes both); when the agent needs one of them, the person sets it in the start window. Only a seat without a
    standing role uses this door, on any harness. A restart keeps your start, and the succession brings the new one. On
    Claude Code, `"wann": "jetzt"` gives it to this conversation now, and your successor gets it too: when your turn has

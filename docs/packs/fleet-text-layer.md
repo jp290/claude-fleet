@@ -3,7 +3,7 @@
 Read this when you explain to the person what a seat in Fleet reads and is told, or when you shape an idea of
 theirs so that it fits the way Fleet talks to its seats.
 
-**As of commit `e09626063`, checked against the code on 11 November 2026.** Fleet's texts change with almost every land, and more kinds may
+**As of commit `d033097b7`, checked against the code on 23 November 2026.** Fleet's texts change with almost every land, and more kinds may
 have come since this was written. Take every example below as what the code said then, not as what it says now.
 Before you quote one to the person or build on it, find the current text with a search for a few of its words,
 such as `rg -n 'between-orders mark' server.ts server/ src/`.
@@ -32,7 +32,8 @@ Older texts are partly in German, newer ones in English; both reach seats today.
 
 ## At the start: what a seat reads before its first act
 
-On Claude Code and on pi, Fleet appends it to the harness's own system prompt. Not every seat gets every part.
+On Claude Code and on pi, Fleet appends it to the harness's own system prompt; agy reads it as its rules file
+(GEMINI.md, `server.ts#startAlsDatei`). Not every seat gets every part.
 
 - **Role card.** Its role, whom it answers to and its scope. A lane's begins `--- ROLE --- Lane: you carry out
   exactly one card and report to your MAIN.`; a role formed here reads `FLEET ROLE (<id>, author: <author>) —
@@ -80,8 +81,8 @@ the start.
 - **Succession brief.** The first message a successor gets: `[fleet succession] Your predecessor ended on this
   slot; you take over its work.`, its door to Fleet, what its predecessor intended, and the order to begin in. The
   Orchestratorin and a lane get their own variants.
-- **Handover lines.** Four lines tell a seat to hand over; the threshold, the cap and the between-orders mark are
-  numbers from Fleet's settings, not from the text. At the threshold, the hint `[fleet] Your context is at <p>%
+- **Handover lines.** Four lines tell a seat to hand over; the threshold and the cap are numbers from Fleet's
+  settings, the between-orders mark a constant (`server/succession.ts#ZWISCHEN_AUFTRAEGEN_PCT`), none from the text. At the threshold, the hint `[fleet] Your context is at <p>%
   (<used> of <window> tokens in the window). The threshold of this session is <b> %, the cap <c> %.`, followed by
   what the session's handover choice means: hand over yourself (and if you don't, Fleet opens a new session itself
   from the cap), Fleet types `/compact` from the cap (write first what the summary must not lose), or Fleet does not

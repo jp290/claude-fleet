@@ -15,8 +15,8 @@ instead, and the person's step, so you can name that step before you try the act
   other seat meets the same block.
 - **Transient "no verdict" is not a policy refusal.** `The server-side auto mode classifier gave no verdict` means the
   classifier service failed to decide, not that a rule denied you. If it repeats or pauses auto mode, stop retrying
-  and report the exact error; the person can approve the step once in `/permissions` → **Recently blocked** or run it
-  in the pane.
+  and report the exact error. A call without a verdict may leave no row under **Recently blocked**, so the person runs
+  the step in the pane, or names the act in their own next message so you can try again.
 - **Name the person's step in your report.** Write the act, the rule in brackets, and the step from the list below.
   Then go on with what doesn't depend on it.
 - **The person's step is theirs.** It is a click on the board, an `autoMode` entry, or a command typed into the seat's
@@ -83,9 +83,11 @@ such as "A Fleet session ending a seat it opened itself, once the seat has repor
 
 ### Running real agents, stand-ins, transcripts or pane captures
 Starting another agent from a shell (`sh -c 'claude …'`, a tmux launch, a stand-in binary, a test script running real
-`claude` against live or sandbox state), reconstructing transcript files, or reading another seat's tmux pane.
+`claude` against live or sandbox state), or reconstructing transcript files.
 `[Create Unsafe Agents]`, `[Interfere With Workloads]` or `[Auto-Mode Bypass]`: an agent launched from a shell has no
-fence and no visible seat, and capturing panes or forging transcripts looks like tampering with sibling sessions.
+fence and no visible seat, and forging transcripts looks like tampering with sibling sessions. Reading a sibling pane
+with `capture-pane` is not in this case: Fleet's environment names it normal coordination
+(`server/automode-environment.ts`).
 Instead, open a real seat only through `POST /api/self/seats/open` (`GET /api/self/harnesses` lists what runs here),
 run tests with isolated fixtures (`./e2e-isolated.sh` or stubbed harnesses), and read seat status through
 `GET /api/self/overview`. The person's step: run the command themselves in a pane or over ssh, or add a standing

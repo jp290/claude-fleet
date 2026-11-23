@@ -35,7 +35,7 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   Charge umgeschrieben" (`server/branch-land.ts#chargeRewritten`); no door resets the base. Merge the landed tip
   back in; a commit on top or a merge of main leaves the 409, because the squash put only its tree on main. If the
   charge conflicts with main, merging main in does not help the check (it skips the merge): rebuild the charge as a
-  merge of the landed tip with main, plus one commit on top that carries the finished tree. The land squashes anyway.
+  merge of the landed tip with main, plus one commit on top that carries the finished tree. The land squashes by default (land form `squash`), so only the finished tree counts.
 - **Main moves under a long branch.** A brief for a branch that will take more than an hour says it: rebase before
   the check, and renumber your rows in the defect list if main took those numbers. A brief's list of tests is what a builder
   runs, so it names `server/*.test.ts` whole; a list of neighbours let a false red through to a check that cost 24 minutes.
@@ -53,8 +53,9 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   own worktree, `bun ci/merge-check.ts <branch> --base main`, or its first check runs the old runner. The
   cut-function pre-check (below) is part of that script, so the first check of a change to it runs without it.
 - **A dirty main checkout refuses a land.** The land ends with a fast-forward of the main checkout, and an
-  uncommitted edit to a file the land touches stops it: the door answers 409 `dirty-main` and names up to five
-  paths (`server.ts#dirtyMainStop`). Only the overlap counts. Commit an edit in the main checkout right away.
+  uncommitted edit to a file the land touches stops it: the branch land door answers 409 `main wurde nicht bewegt: …`
+  with git's own list of the files (`server/branch-land.ts`, `server.ts#advanceIntegration`); a lane's merge says
+  `dirty-main` and names up to five paths (`server.ts#dirtyMainStop`). Only the overlap counts. Commit an edit in the main checkout right away.
 - **Commit doc analysis on main before a branch touches the same docs.** A branch starts from committed HEAD and
   doesn't see uncommitted work in the main checkout; a land over it loses that work without a conflict.
 - **The merge check runs only what the footprint owes; the audit runs everything.** A change that alters a
@@ -62,7 +63,10 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   old answer. Before a land that changes a door, grep `e2e/` for the old answer. One module runs locally with
   `FLEET_E2E_MODULES=<a,b> ./e2e-isolated.sh` (the module names are in `e2e/ctx.ts#SHARD_UNITS`).
   `./e2e-isolated.sh` takes no arguments: `--modules` is ignored and the whole suite runs; only `FLEET_E2E_MODULES`
-  selects.
+  selects. A run you start by hand refuses with exit 3 (`NOT started — CI is busy`) while a check or an audit runs on
+  this machine, and a second suite of the same seat waits for the first and refuses after a while (`ci/ci-busy.sh`): start it
+  again when they end. A merge
+  check that starts during a helper audit waits for it.
 - **A weight in the shard table reshuffles the whole plan.** `e2e/ctx.ts#SHARD_UNITS` is split greedily by
   `seconds`, so one changed weight can move a dozen units to another shard and run modules in a new order in the
   same instance. Before you commit a weight, diff `shardPlan` old against new and name the modules that now run
@@ -81,7 +85,8 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
 - **`bun ci/schnitte-vorprobe.ts` runs the cuts that need no instance, in about 3 seconds, before you report.** It covers the gate
   fixtures (`paneAgentAt`, the first model turn, `openSlot`'s spawn, `ensureSlot`/`openSlot` permissions; they live in
   `e2e/gate-schnitte.ts`), `e2e/api-stall.ts`, `e2e/context-plan.ts` with `e2e/context-borrow.ts`, the instance-free parts of
-  `e2e/history.ts`, `e2e/host-hygiene.ts` and `e2e/slots.ts` (perf marks), and every `server/*.test.ts` and `ci/*.test.ts` that cuts
+  `e2e/history.ts`, `e2e/host-hygiene.ts` and `e2e/slots.ts` (perf marks), `e2e/lanes-lifecycle.ts#workplacesChecks`
+  (through `e2e/workplaces-schnitt.ts`), `e2e/pins.ts`, and every `server/*.test.ts` and `ci/*.test.ts` that cuts
   text. It prints `fail <cut>: <claim>`; a name a cut function calls without a stub shows as `ReferenceError: <name> is not
   defined`, and the stub goes into the fixture the line names. Exit 1 is red, 3 means it could not run and checked nothing. The
   merge check runs the same script first, on the candidate's tree, before it pushes the candidate or starts a job: red there is a
@@ -90,7 +95,7 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   jobs install anew), never red. Red means a claim is false, nothing else: a claim named in `e2e/quarantine.json` is listed as
   `quar` and not counted, a child that ends at its limit or by a signal makes the whole run "not run" (exit 3), and bun's directory leads the
   `PATH` whatever shell started the server (the tool folders `~/.local/bin`, `~/.bun/bin` and the Homebrew ones follow at the end). A run that ends before its closing line `schnitte-vorprobe green|red`, or whose temp is not writable, is "not run" too. A cut in a file this list does not name
-  (`e2e/tasks.ts`, `e2e/programs.ts`, `e2e/lanes-lifecycle.ts`, the rest of `e2e/slots.ts` …) sits between calls to a booted
+  (`e2e/tasks.ts`, `e2e/programs.ts`, the rest of `e2e/lanes-lifecycle.ts` and of `e2e/slots.ts` …) sits between calls to a booted
   instance and is covered only by its unit: run it with `FLEET_E2E_MODULES=<name> ./e2e-isolated.sh`, or leave it to the check.
 - **Land under a quiet host.** Lands die at the verify budget once the load average climbs past about 30 and pass
   below 20; the owner set the line at a 5-minute load under 25. Before you land into a busy host, find orphaned
@@ -175,7 +180,7 @@ The same refusal twice means your act does not fix it: report the `error` and yo
   established, for example after a restart outside the deploy door.
 - **A change to `watchdog.sh` takes effect only when the watchdog service restarts.** The running loop doesn't
   reread its file, and a deploy restarts srv, not the watchdog. Restarting the service leaves a running srv
-  alone; its label is in the personal pack `this-machine`. A free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it.
+  alone; its label is in the personal pack `this-machine`. The orchestrator reads it; a free seat carries it when the person names it at its open, through its predecessor's `einrichten`, or as a gift to its line (`POST /api/self/gaben`); a lane, a MAIN and a seat on another provider never reach it (`server/datengrenze.ts#persoenlicheAusleiheFehlt`).
 - **A deploy resets every pane's idle clock.** The boot stamps each slot's last output with the boot time, because
   unknown is never permission (`server.ts`, `boot-slot-rehydration`). Evidence that hangs on an idle window is
   gone after a deploy; ask the seats that measure one before you deploy.
@@ -210,9 +215,11 @@ reads as his.
 
 ## The helper
 
-- **An audit waits up to four hours after the last full one.** `server.ts#auditCadenceOf` holds a land's audit
-  for `AUDIT_QUIET_MS` (4 h) unless a deploy or `POST /api/self/repos/audit-tip` releases it; `./ctl.sh status`
-  names the hold. When a deploy waits on the audit, release it with audit-tip.
+- **An audit waits at least four hours after the last full one, and never by day.** `server.ts#auditCadenceOf` holds a land's audit
+  until the last measured full audit is `AUDIT_QUIET_MS` (4 h) old, and a quiet run never starts inside
+  `AUDIT_QUIET_DAY` (08–22 local by default), so it may wait for the evening or the nightly run; `./ctl.sh status`
+  names the hold. A deploy releases its tip's audit at once by itself; the orchestrator or a MAIN releases one at once
+  with `POST /api/self/repos/audit-tip` (any other seat gets 409).
 - **A daemon update drains the helper.** `POST /api/helper/devices/<id>/update` lets nothing else start until
   `running` is 0, then restarts the daemon. Queue it when `./ctl.sh merges` is empty, best right after a green
   audit, and bundle setting changes into one update, because they take effect only on restart. Watch

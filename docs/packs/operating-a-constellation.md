@@ -56,14 +56,14 @@ Ask in this order and take the first that fits.
   seat that got the line is not asked again by Fleet's threshold hint at its base (the hint at the cap stays). Never to a lane, a
   Program's MAIN (it reads through its Program address), the orchestrator, the steward, a seat waiting for the
   owner's answer, a seat with its own threshold from the owner or the choice Compact, a seat with the hint switched
-  off, or a Codex or container seat, which Fleet does not hand over. It does not come for the owner's own words, nor
+  off, or a Codex, agy or container seat, which Fleet does not hand over (`server/succession.ts#onHandoverBand`). It does not come for the owner's own words, nor
   for Fleet's own notes (an edge sentence, the notice that a seat stands at a question). You can't see most of
   these from outside, and you need not: where the seat is full or cold, ask it yourself to hand over first.
 
 ## Which seat for which request
 
 Fleet's shelf holds `builder`, `checker` and `researcher` from the start; any seat opens them with `role: "<id>"`.
-A role formed on the shelf (`POST /api/self/roles`, with the right `role.form`, which only the owner grants; listed
+A role formed on the shelf (`POST /api/self/roles`, with the right `role.form`, which the owner grants and a child of its holder inherits; listed
 by `GET /api/self/roles`) is opened the same way and keeps its address through succession. Where no role fits, a
 seat with a purpose and a brief does the same work. These kinds have carried work:
 
@@ -87,8 +87,8 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
   the seats you opened, their siblings) with purpose, model, state and address. Take the address from it, not a slot
   number from an earlier answer: the list follows succession. Other running seats are not in a seat's view yet.
 - **Write as `to` in `POST /api/self/messages`:** `{kind:"session", slot}` for a running seat, `{kind:"role", role}`
-  for a formed role, which reaches its newest live holder. A Claude seat writes any other Claude seat that holds no
-  standing role directly. A pi or Codex seat, a lane or a MAIN outside your constellation answers 409, and the refusal
+  for a formed role, which reaches its newest live holder. A Claude seat (on the Mac also an agy seat on a Google model)
+  writes any other such seat that holds no standing role directly (`server.ts#anthropicSitzPaar`). A pi or Codex seat, a lane or a MAIN outside your constellation answers 409, and the refusal
   names whom you may write; the way there goes through the seat that opened you or the orchestrator, never through
   the owner's key.
 - **Say how it relates.** A request to a seat with history names how it relates to what that seat is doing;
@@ -103,14 +103,16 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 - **Read the door's answer.** `delivery` means the seat lives but its pane can't take the message now; it goes in
   when it can. A `note` that the seat is no longer live means it ended without a successor and will never read it: a
   successor reads messages to its predecessor, so write to the address the constellation gives now.
-- **Mark the owner's own data.** A message with `personal: true` reaches only an Anthropic seat and is refused for any
-  other, because personal data never goes to another provider. Set it on everything about the owner's own life.
+- **Mark the owner's own data.** A message with `personal: true` reaches only an Anthropic seat, and on the Mac an agy
+  seat on a Google model, and is refused for any other (`server/datengrenze.ts#traegtPersoenliches`), because the
+  person's data goes to no other provider. Set it on everything about the owner's own life.
 - **Open a seat from another provider in a folder of its own.** It reads every file of its tree, and files reach it
   without any door, so no server check holds them back: what is personal stays out of its folder. Open it with
   `POST /api/self/seats/open` in a folder that holds only what its task needs. A branch, a worktree, a clone or a copy
   of the repository carries the tracked handovers (`HANDOFF.md`, `docs/handoffs/`), and all but a `--depth 1` clone its
-  history too. Opened by a Claude seat under a fence, Fleet runs it as a fenced pi seat (`pi-zai`, or `pi-deepseek` on Linux), whose fence closes the owner's home to it
-  except its own folder and its tools; what that folder holds, it reads (`docs/self-api.md`).
+  history too. From a Claude seat under a fence only the fenced seats open (`pi-zai`, `pi-deepseek` and agy on Linux), whose fence
+  closes the owner's home to them except their own folder and their tools; what that folder holds, they read
+  (`docs/self-api.md`). agy on the Mac has no fence and reads what the person can read.
 
 ## While it runs
 
@@ -119,8 +121,8 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 - **A child's question that only the owner can answer** goes up the line: if you are the seat the owner talks to, ask
   them one question and pass their words down; otherwise send it to the seat that opened you, which filters and asks.
 - **A child at its context limit hands over,** and no brief forbids it. Its successor reads the brief file again.
-  Fleet hands over Claude and pi seats; a Codex or container child gets no successor from Fleet, so give it work that
-  fits its context.
+  Fleet hands over Claude and pi seats; a Codex, agy or container child gets no successor from Fleet, so give it work
+  that fits its context.
 - **At your cap** (`FLEET_SELF_SEAT_CAP`), the open door answers 409. End a seat whose work is done, or tell the owner
   (or the seat that opened you) what waits.
 

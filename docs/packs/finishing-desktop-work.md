@@ -17,9 +17,9 @@ stop for the person.
 - **Yourself** when it is short and the person is waiting: a draft, a look at the calendar, a page read and summed up.
 - **A seat** when it runs long (a form across many pages, a batch of files), needs a harness or model the person prefers
   for this kind of work (their routing words say which; if your door refuses that harness, the person opens it), or
-  would fill your context with screenshots. Desktop work on the person's own data goes to an Anthropic seat only: open
-  it on an Anthropic model, and mark every message about that data `personal: true`, which the mailbox refuses to
-  deliver anywhere else.
+  would fill your context with screenshots. Desktop work on the person's own data goes only to a seat that may carry it: an Anthropic
+  model, or on the Mac an agy seat on a Google model (`server/datengrenze.ts#traegtPersoenliches`). Mark every message
+  about that data `personal: true`, which the mailbox refuses to deliver anywhere else.
 - The seat gets the result's place in its brief ("the draft in their mail drafts, subject …"), and you look there
   when it reports.
 

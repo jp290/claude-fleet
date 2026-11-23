@@ -17,7 +17,7 @@ you land" is not.
   is a note, not a rule. A single correction that a pack already covers changes that pack (When a change is due).
 - **Ask of every sentence: would it be true on another Fleet?** Yes: it goes into the pack, which travels with a
   shared setup. No, but it holds for weeks (a host, an account, a demo that must stay up): it goes into the local
-  binding, the personal pack `this-machine` (`POST /api/self/packs` with `"personal": true`; a free seat carries it when the person names it at its open, or through its predecessor's `einrichten`; a lane or MAIN never reaches it), never into the repo, because tracked files carry no hostnames,
+  binding, the personal pack `this-machine` (`POST /api/self/packs` with `"personal": true`; the orchestrator reads it; a free seat carries it when the person names it at its open, through its predecessor's `einrichten`, or as a gift to its line; a lane or MAIN never reaches it), never into the repo, because tracked files carry no hostnames,
   addresses or names. No, and it changes by the hour (usage, what runs where): a script measures it, no text holds
   it.
 - **A number that belongs to a setting stays out.** A threshold in a text goes stale silently and overrides the
@@ -95,8 +95,8 @@ not as a law.
   included. So a pack anchored on its title is delivered whole, and a pack that lives as a `##` section of a
   larger document (`nachfolge-klug` in `docs/controller.md`) ends at that document's next `##`. Extend such a pack
   with `###` subsections under its anchor, and its registry entry follows.
-- A pack is as long as its rules with their reasons need. There is no byte limit, and nobody shortens a pack to
-  reach one: a rule cut for length loses the reason that lets the next reader judge a case. A start carries few
+- A pack is as long as its rules with their reasons need. There is no byte limit beyond the two the checks hold (What the checks
+  demand), and nobody shortens a pack to reach one: a rule cut for length loses the reason that lets the next reader judge a case. A start carries few
   packs and every line in it pulls attention, so what a start costs is decided by which packs stand in it and which
   way each takes (box, skill, borrow), not by cutting text. Where you have more to say than one reading carries,
   split it along moments, into a `##` section or a second pack, and the pack says when to go there.
@@ -161,6 +161,10 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   `bun test server/fassung.test.ts server/pruefpraxis-pack.test.ts`. Then `bun ci/merge-check.ts <branch>`; the
   orchestrator lands. A red in a job your change can't have touched: run that test on your branch and on main
   before you blame the change.
+- Two sizes are held by a test. The core door pack `fleet-doors` stays at most 6000 bytes
+  (`server/self-tueren-pack.test.ts`), because it comes as a skill to every seat outside Fleet's repo; a `moment`
+  section stays at most 2048 bytes (`context-moment.ts#MOMENT_MAX_BYTES`). Put the detail into `fleet-doors-tools` or
+  another section and point to it rather than pass the limit.
 - No real hostname, address, name or token in the file. The `leak-pin` lines of `bun e2e/pins.ts` catch addresses
   and the configured hosts. Names they can't know: the local grep for them is in the personal pack `this-machine`
   (Publishing claude-fleet), and it must come back empty.
@@ -170,9 +174,12 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 - A pack only helps where it is loaded. Registered pointers reach lane and MAIN foundings through their triggers.
   A seat without a standing role (a branch session, a free session) gets every pack of the library with the trigger
   `seat-start-any-repo`, and in Fleet's own repo also `seat-start` (`server/sitz-wissen.ts`). In Fleet's repo the
-  library is on by default and the owner can switch it off for one session when opening it; in another repo a seat
-  starts in its own setup, and the library comes only when it is chosen at the door (`server.ts#seatLibraryOn`). In a Claude seat the
-  packs in `SEAT_BOX` stand verbatim in its start; every other one is a Claude Code skill, and its useWhen line is the
+  library is on by default and the owner can switch it off for one session when opening it; a new free Claude session
+  from the start window starts slim, though, and carries of the library only `working-with-the-owner` unless packs
+  are picked (`server/schlank-am-board.ts`); in another repo a seat
+  starts in its own setup, and the library comes only when it is chosen at the door (`server.ts#seatLibraryOn`). In a Claude seat a pack
+  stands verbatim in its start when its way is `start`: the way its pick names, or for a pack without one its place in
+  `SEAT_BOX` (`server/sitz-wissen.ts#isBox`); every other one is a Claude Code skill, and its useWhen line is the
   description Claude matches, so write it as the moment. Give a pack `seat-start-any-repo` only if it holds in any
   repository: a seat working on someone's recipe collection pays for every line about landing Fleet. Whether seats
   open the skills: `bun server/bibliothek-messung.ts <transcripts>`.
@@ -182,8 +189,8 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   your report, as one sentence that names the moment and the path.
 - **Her start is listed twice.** `e2e/programs.ts` keeps its own list of her start texts (`ORCH_START_FILES`), and
   the merge check runs that module itself whenever a changed path lies in its footprint (`ci/big-units.ts`:
-  `programs` is one of the big units, and `server/orchestrator-start.ts` and everything under `docs/packs/` are in the
-  footprint); the full audit after the land runs it always. A change to `ORCHESTRATOR_PACK_PATHS` changes that list too,
+  `programs` is one of the big units; `server/orchestrator-start.ts` and the pack files its code reads are in the
+  footprint, while a pack no unit's code reads owes no big unit, `docReads`); the full audit after the land runs it always. A change to `ORCHESTRATOR_PACK_PATHS` changes that list too,
   and `FLEET_E2E_MODULES=programs ./e2e-isolated.sh` proves it by hand before the land.
 - A pointer is read less than you think. Measured in October for one pack: Claude lanes didn't open it as a
   pointer, Codex lanes mostly did (`docs/messungen/2026-10-08-pack-zeiger-gelesen.md`). If the work can't go well

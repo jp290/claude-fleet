@@ -281,7 +281,7 @@ describe("ein Sitz im eigenen Setup", () => {
 describe("ein pi-Sitz startet mit derselben Übergabe-Schwelle wie ein Claude-Sitz", () => {
   const basis = { steward: false, onBand: onHandoverBand("pi-zai"), fleetPct: 44, art: "session", basePct: 40, from: "fleet" as const };
   test("pi-zai und pi-deepseek zeigen 40/45 statt „off“; Codex bleibt mit Grund aus", () => {
-    for (const harness of ["pi-zai", "pi-deepseek"]) {
+    for (const harness of ["pi-zai", "pi-deepseek", "agy"]) {
       const f = { ...basis, onBand: onHandoverBand(harness) };
       expect(schwelleAus(f)).toBeNull();
       expect(schwelleAbschnitt({ art: "session", basePct: f.basePct, capPct: 45, von: "fleet", envName: "FLEET_MIGRATE_PCT",

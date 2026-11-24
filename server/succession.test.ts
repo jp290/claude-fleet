@@ -1042,12 +1042,12 @@ describe("die pi-Sitze liegen auf Fleets Übergabe-Band", () => {
     threshold?: typeof t } = {}) => thresholdOffOf({ steward: false, awaitingOwner: false, pinned: true, harness: "claude",
       fleetPct: 44, threshold: t, ...o });
   test("Claude und jeder pi-Adapter liegen darauf, Codex und der Container nicht", () => {
-    for (const h of ["claude", "pi", "pi-zai", "pi-zai-unfenced", "pi-unfenced", "pi-deepseek"])
+    for (const h of ["claude", "pi", "pi-zai", "pi-zai-unfenced", "pi-unfenced", "pi-deepseek", "agy"])
       expect(onHandoverBand(h)).toBe(true);
     for (const h of ["codex", "container", "ein-anderer-agent"]) expect(onHandoverBand(h)).toBe(false);
   });
   test("ein pi-Sitz feuert bei 40/45 wie ein Claude-Sitz — kein „harness“ mehr", () => {
-    for (const h of ["claude", "pi-zai", "pi-deepseek"]) expect(off({ harness: h })).toBeNull();
+    for (const h of ["claude", "pi-zai", "pi-deepseek", "agy"]) expect(off({ harness: h })).toBeNull();
     expect(off({ harness: "codex" })).toBe("harness");
     expect(off({ harness: "container" })).toBe("harness");
   });
@@ -1078,6 +1078,7 @@ describe("die pi-Sitze liegen auf Fleets Übergabe-Band", () => {
     expect(hintText(piFacts("hint"))).toContain("Fleet does not hand over itself, you choose the point");
     expect(hintText(piFacts("succeed"))).toContain("Fleet opens a new session itself from 49 %");
     expect(hintText(piFacts("compact"))).toContain("Pi summarizes the conversation and you keep working");
+    expect(hintText({ ...piFacts("compact"), agent: "agy" })).toContain("agy summarizes the conversation");
     expect(hintText({ ...piFacts("compact"), agent: undefined })).toContain("Claude summarizes the conversation");
   });
 });
@@ -1151,6 +1152,60 @@ describe("das Angebot an der Pause: die Marke je Art", () => {
     const main = pauseOfferLine({ fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("program-main", null, null), choice: "hint", off: null })!;
     expect(main).toContain("Your Program record is your handover");
     expect(main).not.toContain("/api/self/handover");
+  });
+  test("ownSetupOfferLine: offers once only at rest after a complete non-person turn from 25 % without setting a threshold", async () => {
+    const { ABLEHNEN, CORRECTED_IN_A_PACK, istUebergabeAngebot, ownSetupOfferLine, ruheNachfolge, cacheView, thresholdOf } = await import("./succession");
+    const { knownRestEmpty } = await import("./live-state");
+    expect(knownRestEmpty({ turn: "ready", composer: "", queued: [] })).toBe(true);
+    for (const bad of [
+      { turn: "interrupted" as const, composer: "", queued: [] },
+      { turn: "unknown" as const, composer: null, queued: [] },
+      { turn: "unknown" as const, composer: "", queued: [] },
+      { turn: "working" as const, composer: "", queued: [] },
+      { turn: "asking" as const, composer: "", queued: [] },
+      { turn: "ready" as const, composer: null, queued: [] },
+      { turn: "ready" as const, composer: "draft", queued: [] },
+      { turn: "ready" as const, composer: "", queued: [{ text: "next", at: null }] },
+    ]) expect(knownRestEmpty(bad)).toBe(false);
+
+    const setup = thresholdOf("session", null, null, true);
+    expect(setup.basePct).toBe(0);
+    expect(setup.from).toBe("setup");
+    // Below mark or 100k gets null; while working or without a complete turn gets null
+    const base = { fillPct: 25, usedTokens: 250_000, threshold: setup, choice: "hint" as const, off: "setup" as const, personOrder: false, working: false, answered: true };
+    expect(ownSetupOfferLine({ ...base, fillPct: 24, usedTokens: 240_000 })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, fillPct: 30, usedTokens: 99_999 })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, working: true })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, fillPct: 35, usedTokens: 350_000, personOrder: true, working: true })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, answered: false })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, personOrder: true, working: false, answered: true })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, personOrder: true, working: false, answered: false })).toBeNull();
+
+    // At rest after a complete non-person turn from 25 % / 100k: offers once with door instructions and decline line
+    const line = ownSetupOfferLine(base)!;
+    expect(line).toStartWith("[fleet] Your context is at 25 %");
+    expect(line).toContain("at or above the between-orders mark of 25 %");
+    expect(line).toContain("Fleet sets no threshold for your own setup");
+    expect(line).toContain("If the person has written to you meanwhile, answer them first");
+    expect(line).toContain(CORRECTED_IN_A_PACK);
+    expect(line).toContain("POST $FLEET_SELF_URL/api/self/handover");
+    expect(line).toContain("POST $FLEET_SELF_URL/api/self/succeed");
+    expect(line).toContain(ABLEHNEN);
+    expect(line).not.toMatch(/\n|'|"/);
+    expect(istUebergabeAngebot(line)).toBe(true);
+
+    // Handover at rest after the offer remains due for an own-setup seat when unanswered and cooling
+    const tNow = 10_000_000_000;
+    expect(ruheNachfolge({ threshold: setup, choice: "hint", ownChoice: null, off: "setup", fleetMarkPct: 25,
+      fillPct: 28, usedTokens: 280_000, keepCache: false, offeredAt: tNow - 20 * 60_000, betweenGiven: false,
+      promptAt: tNow - 57 * 60_000, resting: true, cache: cacheView(tNow - 56 * 60_000, 3600, null, tNow),
+      restSec: 15 * 60, now: tNow })).toEqual({ act: true, reason: "due" });
+
+    // Never fires when a Fleet/session threshold exists, when handover is switched off, or on compact/lane
+    expect(ownSetupOfferLine({ ...base, fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("session", 35, null), off: null })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("session", null, 0, true), off: "session" })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, fillPct: 30, usedTokens: 300_000, choice: "compact" })).toBeNull();
+    expect(ownSetupOfferLine({ ...base, fillPct: 30, usedTokens: 300_000, threshold: thresholdOf("lane", null, null, true) })).toBeNull();
   });
 });
 

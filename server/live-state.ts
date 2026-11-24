@@ -134,12 +134,20 @@ export const vonDerPerson = (text: string): boolean => {
   const t = text.trimStart();
   return t.startsWith(PERSON_HEAD) || (!t.startsWith("[fleet") && !/^<[a-z][a-z-]*>/.test(t) && !istFremdeSessionHuelle(t));
 };
+/** The newest real prompt came from the person (typed into the pane or via the owner's door without a seat self token). Pure. */
+export const promptFromPerson = (t: TailState | null, kopfVonSitz = false): boolean =>
+  !!t?.prompt?.person && !(kopfVonSitz && t.prompt.kopf);
+/** The newest real prompt received a complete answer and no request is open (not working, interrupted or cut off). Pure. */
+export const answeredPrompt = (t: TailState | null): boolean => !!t?.prompt?.answered && !t.request;
+/** The live frame shows a known resting prompt with a readable empty composer and nothing queued: never working, asking, interrupted, unknown or unreadable. Pure. */
+export const knownRestEmpty = (live: Pick<LiveState, "turn" | "composer" | "queued"> | null): boolean =>
+  !!live && live.turn === "ready" && live.composer === "" && live.queued.length === 0;
 /** The seat has just given the person a complete answer: its newest real prompt is the person's, and a turn ended after it with answer text
  *  after its last tool call and not cut off (max_tokens). `kopfVonSitz`: the newest send through the owner's door came from a seat (the
  *  orchestrator or a MAIN send with the same credential, their self token beside it, server.ts#ownerSendVonSitz), so a prompt under that
  *  head is not the person's word; typed into the pane it still is. Pure. */
 export const answeredThePerson = (t: TailState | null, kopfVonSitz = false): boolean =>
-  !!t?.prompt?.person && !(kopfVonSitz && t.prompt.kopf) && t.prompt.answered && !t.request;
+  promptFromPerson(t, kopfVonSitz) && answeredPrompt(t);
 
 const sharedTail = (a: string, b: string): number => {
   let n = 0;

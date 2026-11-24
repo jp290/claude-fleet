@@ -266,7 +266,7 @@ import { tokenFrom, cookieToken, cookieName, secretEq, resolvePrincipal, resolve
 import { konzeptIndex, konzeptLeseansicht, konzeptOpOf, konzeptRequest, OWNER_KORREKTUREN, type KonzeptOp, type KorrekturLeser } from "./konzept-ledger";
 import { harvestStep, transcriptTailText, type HarvestCursor } from "./server/transcript-read";
 import { letzteAntworten, vorgaengerinEntscheid } from "./server/nachfolge-tuer";
-import { answeredThePerson, createLiveReader, liegtInDerSchlange, readFrame, readTranscript, type QueuedPrompt } from "./server/live-state";
+import { answeredPrompt, answeredThePerson, createLiveReader, knownRestEmpty, liegtInDerSchlange, promptFromPerson, readFrame, readTranscript, type QueuedPrompt } from "./server/live-state";
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
@@ -304,7 +304,7 @@ import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-
 import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
 import { actAfter, actDecision, type ActResult, type ActRun, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
-  betweenOrdersLine, istTestinstanz, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
+  betweenOrdersLine, istTestinstanz, ownSetupOfferLine, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, readAgyConversation, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
@@ -33345,7 +33345,7 @@ async function tickMigrate(): Promise<void> {
   const now = Date.now();
   // `pause`: the offer at the pause (server/succession.ts#pauseOfferLine), typed only if the seat rests right after answering the person;
   // otherwise the item is what it would have been without it (`nurPause`: nothing)
-  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string; pause?: string; nurPause?: boolean }[] = [];
+  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string; pause?: string; nurPause?: boolean; off?: ThresholdOff | null }[] = [];
   const acts: { s: Slot; sessionId: string; facts: HintFacts }[] = [];
   // Fleet's own succession at rest (ruheNachfolge): asked in full below, after the hints, with the rest probe
   const ruhe: { s: Slot; sessionId: string; fillPct: number; usedTokens: number }[] = [];
@@ -33368,8 +33368,9 @@ async function tickMigrate(): Promise<void> {
     // Setup), ab der Marke; es ist der eine Hinweis des Gesprächs. Ob der Sitz gerade der Person geantwortet hat und ruht, fragt der zweite Teil.
     // Nur Claude: Claude Codes Gespräch sagt, wessen Prompt der letzte war (server/live-state.ts#answeredThePerson)
     const pauseChoice = thresholdChoiceOf(s, threshold.kind);
+    const off = successionThresholdOff(s, threshold);
     const pauseLine = handoverNudgeOn(s) && harnessOf(s.harness).id === "claude" && !zwischenZeileErhalten(s)
-      ? pauseOfferLine({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice: pauseChoice, off: successionThresholdOff(s, threshold),
+      ? pauseOfferLine({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice: pauseChoice, off,
         lang: RUHE_NACHFOLGE_SEC > 0 ? langesWarten(s, now) : null, langTokens: RUHE_LANG_TOKENS }) : null;
     const pauseCache = pauseLine ? cacheStateOf(s, now).state : "warm";
     const pause = pauseLine && hintLedger.due(s.id, s.sessionId, "hint", now, pauseCache) ? pauseLine : undefined;
@@ -33379,7 +33380,7 @@ async function tickMigrate(): Promise<void> {
       && !(thresholdActOf(s) && now - thresholdActOf(s)!.at < MIGRATE_COOLDOWN_MS))
       ruhe.push({ s, sessionId: s.sessionId, fillPct: fill.pct, usedTokens: fill.usedTokens });
     if (threshold.basePct <= 0) {
-      if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+      if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true, off });
       continue;
     }
     if (fill.pct < threshold.basePct) {
@@ -33410,8 +33411,9 @@ async function tickMigrate(): Promise<void> {
     // comes first (Owner 13.10.: „[Zitat entfernt]“)
     const step = thresholdStep(fill.pct, threshold, cache.state, !keepCacheOn(s) && cacheCooling(cache, now));
     const choice = thresholdChoiceOf(s, threshold.kind);
+    const hId = harnessOf(s.harness).id;
     const facts: HintFacts = { fillPct: fill.pct, usedTokens: fill.usedTokens, windowTokens: fill.windowTokens, threshold, step,
-      cache: cache.state, choice, ...(harnessOf(s.harness).id === "claude" ? {} : { agent: "Pi" }) };
+      cache: cache.state, choice, ...(hId === "claude" ? {} : { agent: hId === "agy" ? "agy" : "Pi" }) };
     // AUFGEGEBEN, ERST WIRKLICH (Strang D „Das Lagebild stimmt“): der eine Hinweis des Gesprächs ist draußen und sein
     // Abstand vergangen, es steht jetzt an der Obergrenze und hat nicht übergeben (dieselbe Session sitzt noch im
     // Slot) — erst dieser Tick bucht migrate_gave_up, einmal je Gespräch (hintLedger.markGaveUp). Bisher buchte der
@@ -33438,7 +33440,7 @@ async function tickMigrate(): Promise<void> {
   if (migrateTickBusy) return;
   migrateTickBusy = true;
   try {
-    for (const { s, sessionId, lane, facts, ruhend, pause, nurPause } of due) {
+    for (const { s, sessionId, lane, facts, ruhend, pause, nurPause, off } of due) {
       const pendingKey = `${s.id}:${sessionId}`;
       if (fleetSendParked(`migrate:${pendingKey}`)) continue;
       // no idle gate (above); quiet hours and a live pane still hold
@@ -33452,21 +33454,33 @@ async function tickMigrate(): Promise<void> {
       // DAS ANGEBOT AN DER PAUSE nur an einen Sitz, der ruht, ein leeres Feld hat und dessen letzter Prompt der Person beantwortet ist; sonst
       // geht der Eintrag den Weg, den er ohne das Angebot ginge
       // ...und hat er der Person eben geantwortet, ruht aber noch nicht (die Stille nach dem Ende des Zugs), wartet der Eintrag auf die Pause
-      const geantwortet = !!pause && (await liveReader.read(s.id), answeredThePerson(liveReader.tailOf(s.id), ownerKopfVonSitz.get(s.id) === s.openedAt));
+      const live = pause ? await liveReader.read(s.id) : null;
+      const tail = pause ? liveReader.tailOf(s.id) : null;
+      const kopfVonSitz = ownerKopfVonSitz.get(s.id) === s.openedAt;
+      const geantwortet = !!pause && answeredThePerson(tail, kopfVonSitz);
       const amPause = geantwortet && await ruhtZwischenAuftraegen(s);
       if (geantwortet && !amPause) continue;
-      if (nurPause && !amPause) continue;
+      // Own-setup seats have no Fleet threshold (basePct 0): offer once only at known rest after a complete
+      // non-person turn (same idle gate as pause offer, turn ready, readable empty composer, empty queue).
+      const eigenAngebot = !amPause && nurPause && off === "setup"
+        ? ownSetupOfferLine({ fillPct: facts.fillPct, usedTokens: facts.usedTokens, threshold: facts.threshold,
+          choice: facts.choice, off, personOrder: promptFromPerson(tail, kopfVonSitz),
+          working: live?.turn === "working" || !!tail?.request, answered: answeredPrompt(tail) })
+        : null;
+      const eigenBereit = !!eigenAngebot && await eigenSetupAngebotBereit(s);
+      if (nurPause && !amPause && !eigenBereit) continue;
       // die ruhende Zeile nur an einen Sitz, der wirklich ruht: kühlt sein Cache unter einem langen Werkzeuglauf, wartet sie
-      if (!amPause && ruhend && !(await ruhtZwischenAuftraegen(s))) continue;
+      if (!amPause && !eigenBereit && ruhend && !(await ruhtZwischenAuftraegen(s))) continue;
       // ASKED AFTER THE AWAITS, in one step with the reservation: a hint that landed or is still on its
       // way meanwhile (the previous tick's send) is not typed a second time
-      const claim = hintLedger.claim(s.id, sessionId, amPause ? "hint" : facts.step, Date.now(), amPause ? "warm" : facts.cache);
+      const claim = hintLedger.claim(s.id, sessionId, amPause || eigenBereit ? "hint" : facts.step, Date.now(), amPause || eigenBereit ? "warm" : facts.cache);
       if (!claim) continue;
       // der erste Hinweis an dieses Gespräch bringt den Moment von nachfolge-klug mit (server/pack-moment.ts); ein späterer nicht mehr. Auch die
       // ruhende Zeile: sie verbraucht den einen Hinweis (MAX_NUDGES) und verlangt die Übergabe, für die „make durable first“ geschrieben ist.
       // Nur an einen Harness, für den der Pack gilt (seine Zahlen sind Claudes Cache)
       const moment = claim.attempt.nudges === 0 ? ereignisMoment(REPO_DIR, "succession-threshold", s.harness) : undefined;
-      const text = amPause ? mitMoment(pause!, moment) : ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
+      const text = amPause ? mitMoment(pause!, moment) : eigenBereit ? mitMoment(eigenAngebot!, moment)
+        : ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
       const beforeSend = async (current: Slot): Promise<void> => {
         if (current !== s || s.sessionId !== sessionId)
           throw new DeliveryCancelled(`migration target ${pendingKey} changed before paste`);
@@ -33474,8 +33488,10 @@ async function tickMigrate(): Promise<void> {
         // DAS WORT DER PERSON GEHT VOR: hat sie inzwischen geschrieben oder schreibt sie gerade, kommt das Angebot nicht
         if (amPause && (!(await ruhtZwischenAuftraegen(current)) || !answeredThePerson(liveReader.tailOf(current.id), ownerKopfVonSitz.get(current.id) === current.openedAt)))
           throw new DeliveryCancelled(`pause offer for ${pendingKey}: the person wrote again or the seat works`);
+        if (eigenBereit && !(await eigenSetupAngebotBereit(current)))
+          throw new DeliveryCancelled(`own-setup offer for ${pendingKey}: seat no longer at known rest after a complete turn`);
         // DIE RUHENDE ZEILE NIE IN EINEN SITZ, DER ARBEITET (W16-5): gefragt direkt vor dem Paste, wie compactAtThreshold es tut
-        if (!amPause && ruhend && (!(await ruhtZwischenAuftraegen(current)) || keepCacheOn(current) || !cacheCooling(cacheStateOf(current, Date.now()), Date.now())))
+        if (!amPause && !eigenBereit && ruhend && (!(await ruhtZwischenAuftraegen(current)) || keepCacheOn(current) || !cacheCooling(cacheStateOf(current, Date.now()), Date.now())))
           throw new DeliveryCancelled(`resting line for ${pendingKey}: the seat works again or its cache is no longer cooling`);
       };
       // a delivered hint, typed at once or out of the parked list: counted, kept, logged
@@ -33484,11 +33500,11 @@ async function tickMigrate(): Promise<void> {
         const counted = hintLedger.delivered(claim, sentAt, facts.fillPct);
         saveState(); // the count rides the state file (hintsGivenForDisk): a restart does not ask this conversation again
         // THE ONE HINT, NAMED FOR WHAT HAPPENED (Strang D „Das Lagebild stimmt“): the delivery stands in the log as
-        // a handover hint delivered — the path says which line went out (pause offer, resting line, threshold hint).
+        // a handover hint delivered — the path says which line went out (pause offer, own-setup offer, resting line, threshold hint).
         // migrate_gave_up is NOT booked here any more: it waits for the tick that finds this conversation at the
         // cap after its hint, without a handover (tickMigrate, hintLedger.markGaveUp).
         audit("handover_hint_delivered", current.id,
-          `session=${sessionId} fill=${facts.fillPct}% nudge=${counted.nudges}${amPause ? " path=pause" : ruhend ? " path=resting" : " path=threshold"}`);
+          `session=${sessionId} fill=${facts.fillPct}% nudge=${counted.nudges}${amPause ? " path=pause" : eigenBereit ? " path=own-setup" : ruhend ? " path=resting" : " path=threshold"}`);
         current.history = [...current.history, { text, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
         saveHistory(current);
         logPrompt(current, text, "auto", sentAt, undefined, acceptance);
@@ -33503,7 +33519,7 @@ async function tickMigrate(): Promise<void> {
           // needed, and the cooldown kept it away). It waits as a parked Fleet send instead.
           // ...nur nicht die ruhende Zeile (W16-5): ein besetztes Feld heißt, jemand schreibt gerade den nächsten Auftrag hinein, und eine
           // geparkte Zeile käme später mitten in diesen Auftrag. Sie fällt weg, ungezählt; ruht der Sitz wieder, fragt der nächste Takt neu.
-          if (e instanceof SendComposerOccupied && (ruhend || amPause)) return;
+          if (e instanceof SendComposerOccupied && (ruhend || amPause || eigenBereit)) return;
           if (e instanceof SendComposerOccupied && parkFleetSend(s, e, text, { key: `migrate:${pendingKey}`,
             send: (current) => sendText(current, text, true, { path: "migrate-nudge", rollbackOwnPayload: true,
               requireAgent: true, beforeSend }),
@@ -33580,6 +33596,15 @@ async function tickMigrate(): Promise<void> {
 async function ruhtZwischenAuftraegen(s: Slot): Promise<boolean> {
   if (!(await thresholdResting(s))) return false;
   return !(await liveReader.read(s.id)).composer;
+}
+// Known-rest gate for the own-setup offer outside a person-answer pause: uses the same quiet gate as the pause offer
+// (ruhtZwischenAuftraegen), plus requires turn "ready", readable empty composer (not null), empty queue and a completed
+// non-person turn so Fleet never types into a working, interrupted, asking or unreadable pane.
+async function eigenSetupAngebotBereit(s: Slot): Promise<boolean> {
+  if (!(await ruhtZwischenAuftraegen(s))) return false;
+  const live = await liveReader.read(s.id);
+  const tail = liveReader.tailOf(s.id);
+  return knownRestEmpty(live) && answeredPrompt(tail) && !answeredThePerson(tail, ownerKopfVonSitz.get(s.id) === s.openedAt);
 }
 // NICHTS LÄUFT IM HINTERGRUND (Prüfer pruef-2 D3): eine Shell oder ein Subagent, den der Sitz in den Hintergrund schickte, endet mit seiner Pane,
 // und seine Meldung fände keine mehr. Fleets eigene Taten (die Nachfolge in der Ruhe, die an der Schwelle, /compact) warten darum, bis er

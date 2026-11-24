@@ -97,18 +97,20 @@ It never says how to do the work.
   starts `No handover:` and gives its reason; the line stops Fleet's own handover at rest, not the one at the cap
   where the owner chose a succession.
 - **Tell a seat in its own setup when to hand over.** A seat that starts outside the repo in its own setup has no
-  threshold of Fleet's, so the order says when this work should hand over. Fleet adds at most one nudge per
+  threshold of Fleet's, so the order says when this work should hand over, or the open gives it one (`schwelle` at
+  `POST /api/self/seats/open`, Claude seats: a multiple of 5, or 0 for off). Without one, Fleet adds at most one nudge per
   conversation, and only while the owner has handover switched on for this Fleet (`FLEET_MIGRATE_PCT` above 0; off by
   default):
   - a mailbox message from another seat that reaches it above the between-orders mark carries one line that asks it
     to hand over before it starts on the message (when it comes and when not: `operating-a-constellation`, When Fleet
     asks the receiver to hand over first);
-  - or, on Claude Code, when it rests above that mark right after a complete answer to the person, it gets one offer,
-    and Fleet may hand it over itself after a quiet while (`FLEET_RUHE_NACHFOLGE_SEC`) if nobody writes to it and it
-    did not decline. A seat led only by mailbox orders answers no person, so it gets the line, not the offer.
+  - or, when it rests above that mark right after a complete answer to the person, it gets one offer, and Fleet may
+    hand it over itself after a quiet while (`FLEET_RUHE_NACHFOLGE_SEC`) if nobody writes to it and it did not decline;
+  - or, when it rests above that mark after a complete turn on an order from a seat or from its open, it gets the same
+    one offer, and Fleet may hand it over itself after a quiet while in the same way.
 
   The mark is 25 % of the window with at least 100k tokens (`server/succession.ts#ZWISCHEN_AUFTRAEGEN_PCT`,
-  `#ZWISCHEN_AUFTRAEGEN_MIN_TOKENS`). Both are a nudge, not a plan.
+  `#ZWISCHEN_AUFTRAEGEN_MIN_TOKENS`). Each is a nudge, not a plan.
 - **Say when it stops.** Say in one sentence when it stops and reports instead of searching on, for example "If the
   test only turns green with a change to server.ts, stop and report." A stop turns a failure into a planned outcome.
 

@@ -5,7 +5,7 @@
 // Gespräch steht, wie Claude Code es schreibt, im Projektordner des Kits.
 import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { contextWindowFor } from "../src/protocol";
 import { branchTestkit, LIFE_DEADLINE_MS, persisted } from "./branches-testkit";
 
@@ -20,8 +20,19 @@ writeFileSync(join(BIN, "belegt.sh"), [
   "R='────────────────────'",
   "printf 'bereit\\n%s\\n❯ Noch eine Frage der Person\\n%s\\n' \"$R\" \"$R\"",
   `while :; do "${join(BIN, "claude-wartet")}" 1; done`, ""].join("\n"));
-writeFileSync(join(BIN, "claude"), `#!/bin/sh\ncase "$PWD" in *-belegt) exec "${join(BIN, "claude-tui")}" "${join(BIN, "belegt.sh")}" ;; esac\n`
-  + `echo bereit\nexec "${join(BIN, "claude-wartet")}" 600\n`, { mode: 0o755 });
+writeFileSync(join(BIN, "bereit.sh"), [
+  "R='────────────────────'",
+  "printf '✻ Crunched for 12s · done 6:00 PM\\n%s\\n❯ \\n%s\\n' \"$R\" \"$R\"",
+  `while :; do "${join(BIN, "claude-wartet")}" 1; done`, ""].join("\n"));
+writeFileSync(join(BIN, "unterbrochen.sh"), [
+  "R='────────────────────'",
+  "printf '  ⎿  Interrupted · What should Claude do instead?\\n%s\\n❯ \\n%s\\n' \"$R\" \"$R\"",
+  `while :; do "${join(BIN, "claude-wartet")}" 1; done`, ""].join("\n"));
+writeFileSync(join(BIN, "claude"), `#!/bin/sh\ncase "$PWD" in\n`
+  + `  *-belegt) exec "${join(BIN, "claude-tui")}" "${join(BIN, "belegt.sh")}" ;;\n`
+  + `  *-bereit) exec "${join(BIN, "claude-tui")}" "${join(BIN, "bereit.sh")}" ;;\n`
+  + `  *-unterbrochen) exec "${join(BIN, "claude-tui")}" "${join(BIN, "unterbrochen.sh")}" ;;\n`
+  + `esac\necho bereit\nexec "${join(BIN, "claude-wartet")}" 600\n`, { mode: 0o755 });
 
 const MODEL = "claude-opus-5-5";
 const TAKT = { FLEET_MIGRATE_PCT: "35", FLEET_TEST_MIGRATE_TICK_MS: "300" };
@@ -450,4 +461,132 @@ describe("Fleets eigene Nachfolge in der Ruhe: das Angebot einmal, ohne Antwort 
       expect(angebote(f, 1)).toHaveLength(1);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
+});
+
+// Own-setup seats opened by another seat and led only by mailbox orders have basePct 0 (no Fleet threshold),
+// so they receive one handover offer only at known rest after a complete turn — never while working,
+// never on an interrupted or unreadable frame, and never cutting into the person's draft or queued prompt.
+describe("own-setup seat led by mailbox or working on a long order", () => {
+  const toolStep = (anteil: number): unknown[] => {
+    const callId = `tu-${++uuid}`;
+    return [
+      { type: "assistant", uuid: `a${++uuid}`, timestamp: new Date().toISOString(),
+        message: { model: MODEL, stop_reason: "tool_use", content: [{ type: "tool_use", id: callId, name: "Read", input: {} }],
+          usage: { input_tokens: Math.round(contextWindowFor(MODEL)! * anteil), cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+            cache_creation: { ephemeral_1h_input_tokens: 1 } } } },
+      { type: "user", uuid: `u${++uuid}`, timestamp: new Date().toISOString(),
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: callId, content: "ok" }] } },
+    ];
+  };
+  const EIGEN_ANGEBOT = "Fleet sets no threshold for your own setup";
+  const eigenAngebote = (f: Fix, slot: number) => getippt(f, slot).filter((t) => t.includes(EIGEN_ANGEBOT));
+  const vor = <T extends { timestamp: string }>(z: T, min: number): T => ({ ...z, timestamp: new Date(Date.now() - min * 60_000).toISOString() });
+  const kurzerCache = (z: ReturnType<typeof antwort>) => ({ ...z, message: { ...z.message,
+    usage: { ...z.message.usage, cache_creation: { ephemeral_5m_input_tokens: 1 } } } });
+  const slotToken = (f: Fix, slot: number) => ((persisted(f).slots ?? {}) as Record<string, Row>)[String(slot)]?.selfToken ?? null;
+
+  test("opened by another seat in own setup on a mailbox order: no offer while working at 28 %, offered once at known rest after complete turn, no threshold set, no second offer at 45 %", async () => {
+    const f = fixture();
+    const srv = await serve(f, { ...TAKT, FLEET_SELF_SEAT_ROOT: dirname(f.repo) });
+    try {
+      const opener = await sitz(srv, f, 1, "opener");
+      expect((await srv.call("/api/slots/1/rechte", { body: { grant: ["seat.open"] } })).status).toBe(200);
+      const childDir = join(f.repo, "child-mail-bereit");
+      mkdirSync(childDir, { recursive: true });
+      const opened = await srv.call("/api/self/seats/open", { self: opener.token, body: { cwd: childDir, label: "worker" } });
+      expect(opened.status).toBe(200);
+      const childSlot = Number(opened.body.slot);
+      const child = await warte(() => {
+        const r = ((persisted(f).slots ?? {}) as Record<string, Row>)[String(childSlot)];
+        return r?.cwd === childDir && r.sessionId && r.selfToken ? { slot: childSlot, cwd: childDir, sessionId: r.sessionId, token: r.selfToken } : null;
+      }, 10_000);
+      if (!child) throw new Error("child seat did not pin a conversation");
+      const beforeCtx = (await srv.call("/api/self", { self: child.token })).body.context as { basePct: number | null; off: string | null };
+      expect({ basePct: beforeCtx.basePct, off: beforeCtx.off }).toEqual({ basePct: null, off: "setup" });
+      // Still working on the mailbox order at 28 %: no offer while working
+      schreibe(child.cwd, child.sessionId, [
+        prompt(`[fleet-delivery · mailbox message · path=postfach · Slot ${child.slot} · next step: read · limit: no new authority] Run the full check`),
+        ...toolStep(0.28),
+      ]);
+      await Bun.sleep(5_000);
+      expect(getippt(f, child.slot)).toEqual([]);
+      // Turn completes and the seat rests on a known ready frame: offered once
+      schreibe(child.cwd, child.sessionId, [antwort("Check complete.", 0.28)]);
+      const offer = await warte(() => eigenAngebote(f, child.slot)[0] ?? null, 15_000);
+      expect(offer).toContain("Your context is at 28 %, at or above the between-orders mark of 25 %");
+      expect(offer).not.toContain(ANGEBOT);
+      expect(offer).not.toMatch(/\n|'|"/);
+      // Fleet still sets no threshold for own setup and never sends a second offer as fill climbs to 45 %
+      const afterCtx = (await srv.call("/api/self", { self: child.token })).body.context as { basePct: number | null; off: string | null };
+      expect({ basePct: afterCtx.basePct, off: afterCtx.off }).toEqual({ basePct: null, off: "setup" });
+      schreibe(child.cwd, child.sessionId, [antwort("Done with next step.", 0.45)]);
+      await Bun.sleep(4_000);
+      expect(getippt(f, child.slot)).toHaveLength(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("own-setup seat resting after its opening goal at 28 % receives the offer once, and Fleet hands over at rest if unanswered", async () => {
+    const f = fixture();
+    const srv = await serve(f, { ...TAKT, FLEET_RUHE_NACHFOLGE_SEC: "3" });
+    try {
+      const a = await sitz(srv, f, 1, "eigen-ziel-bereit", true);
+      schreibe(a.cwd, a.sessionId, [
+        vor(prompt("[fleet-delivery · first message at open · path=start-ziel · Slot 1 · next step: work on this goal · limit: folder] Build feature X"), 4.6),
+        vor(kurzerCache(antwort("Feature X done.", 0.28)), 4),
+      ]);
+      const offer = await warte(() => eigenAngebote(f, 1)[0] ?? null, 15_000);
+      expect(offer).toContain("Your context is at 28 %");
+      expect(getippt(f, 1)).toHaveLength(1);
+      const neu = await warte(() => { const t = slotToken(f, 1); return t && t !== a.token ? t : null; }, 30_000);
+      expect(neu).not.toBeNull();
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("own-setup seat never gets an offer on an interrupted frame, an unreadable frame, an occupied composer, or a queued prompt", async () => {
+    const f = fixture();
+    const srv = await serve(f, { ...TAKT, FLEET_TEST_PARKED_TICK_MS: "300" });
+    try {
+      const interrupted = await sitz(srv, f, 1, "eigen-unterbrochen", true);
+      schreibe(interrupted.cwd, interrupted.sessionId, [
+        prompt("[fleet-delivery · mailbox message · path=postfach · Slot 1 · next step: read · limit: no new authority] Long task"),
+        antwort("Partial note.", 0.35),
+      ]);
+      const unreadable = await sitz(srv, f, 2, "eigen-unlesbar", true);
+      schreibe(unreadable.cwd, unreadable.sessionId, [
+        prompt("[fleet-delivery · mailbox message · path=postfach · Slot 2 · next step: read · limit: no new authority] Long task"),
+        antwort("Finished.", 0.35),
+      ]);
+      const draftSeat = await sitz(srv, f, 3, "eigen-belegt", true);
+      schreibe(draftSeat.cwd, draftSeat.sessionId, [
+        prompt("[fleet-delivery · mailbox message · path=postfach · Slot 3 · next step: read · limit: no new authority] Long task"),
+        antwort("Finished.", 0.35),
+      ]);
+      const queuedSeat = await sitz(srv, f, 4, "eigen-schlange-bereit", true);
+      schreibe(queuedSeat.cwd, queuedSeat.sessionId, [
+        prompt("[fleet-delivery · mailbox message · path=postfach · Slot 4 · next step: read · limit: no new authority] Long task"),
+        antwort("Finished.", 0.35),
+        { type: "queue-operation", operation: "enqueue", content: "Wait, one more question from the person", timestamp: new Date().toISOString() },
+      ]);
+      await Bun.sleep(6_000);
+      expect(getippt(f, 1)).toEqual([]);
+      expect(getippt(f, 2)).toEqual([]);
+      expect(getippt(f, 3)).toEqual([]);
+      expect(getippt(f, 4)).toEqual([]);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("own-setup seat working on the person's prompt gets no offer while working even at 32 %, then gets the pause offer once at rest", async () => {
+    const f = fixture();
+    const srv = await serve(f, TAKT);
+    try {
+      const seat = await sitz(srv, f, 1, "eigen-person-bereit", true);
+      schreibe(seat.cwd, seat.sessionId, [prompt("Run the full migration."), ...toolStep(0.32)]);
+      await Bun.sleep(5_000);
+      expect(getippt(f, 1)).toEqual([]);
+      // Finishing the answer to the person delivers the pause offer once
+      schreibe(seat.cwd, seat.sessionId, [antwort("Migration done.", 0.32)]);
+      expect(await warte(() => angebote(f, 1)[0] ?? null, 15_000)).toContain("at or above the mark of 25 %");
+      expect(getippt(f, 1)).toHaveLength(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
 });

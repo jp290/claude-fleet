@@ -505,13 +505,12 @@ export type SessionKind = "orchestrator" | "program-main" | "bau" | "lane" | "se
 const FLEET_BASE_PCT: Record<SessionKind, number> = { orchestrator: 45, "program-main": 40, bau: 30, lane: 37, session: 30 };
 export const CAP_GAP_PCT = 5;
 export interface Threshold { kind: SessionKind; basePct: number; capPct: number; from: "session" | "env" | "fleet" | "setup" }
-// DIE HARNESSES AUF FLEETS ÜBERGABE-BAND (S3): Claude und die pi-Adapter. Beide messen ihren Füllstand durch
-// ihren `context`-Leser und ihre Unterhaltung durch ihren eigenen Leser (`conversation`), also kann derselbe
-// Takt sie hinweisen und übergeben. Codex bleibt draußen: es kompaktiert sein Fenster selbst (Owner 06.09.);
-// der Container, weil er keine lesbare Usage-Datei hat. Eine unbekannte Harness bleibt draußen, bis ihr
-// Leser da ist — nicht „0 %“, sondern „nicht meine Sache“ (server.ts#tickMigrate).
+// Harnesses on Fleet's handover band: Claude, the pi adapters and agy. All three expose readable context and
+// conversation seams, while Fleet's default choice stays hint-only (one nudge per conversation) so a seat that
+// compacts itself stays free to decide when to hand over. Codex stays off because it compacts natively; container
+// has no readable usage file; unknown harnesses stay off until their readers exist.
 export function onHandoverBand(harnessId: string): boolean {
-  return harnessId === "claude" || harnessId.startsWith("pi");
+  return harnessId === "claude" || harnessId.startsWith("pi") || harnessId === "agy";
 }
 // WARUM AN DIESER SESSION KEINE SCHWELLE FEUERT (server.ts#successionThresholdOff), in der Reihenfolge, in
 // der der Takt die Gründe prüft. Reine Logik: der Aufrufer liest Steward, Warten, Pin und Harness am Slot.
@@ -956,6 +955,30 @@ export function pauseOfferText(fillPct: number, markPct: number, programMain = f
   return lage + "This pause is a good point to hand over: a fresh successor starts lighter and keeps your work. "
     + "If the person has written to you meanwhile, answer them first and hand over afterwards. "
     + `If something runs that lives only in this conversation, let it finish first. ${CORRECTED_IN_A_PACK} ${how} Fleet offers this once. ${ABLEHNEN}`;
+}
+
+// An own-setup seat has no Fleet threshold (basePct 0, off "setup"), so neither hintText nor restingHandoverLine fires.
+// At rest after a complete non-person turn (mailbox order, opening goal, seat via owner door) from the between-orders
+// mark (25 %, 100k), Fleet offers a handover once without setting a threshold or cutting into a working, interrupted
+// or person-led turn (a complete answer to the person uses pauseOfferLine instead).
+export function ownSetupOfferLine(f: { fillPct: number | null; usedTokens: number | null; threshold: Threshold; choice: ThresholdChoice;
+  off: ThresholdOff | null; personOrder: boolean; working: boolean; answered: boolean }): string | null {
+  if (f.off !== "setup" || f.threshold.basePct > 0) return null;
+  const mark = pauseMarkPct(f.threshold, f.choice, f.off);
+  if (mark === null || f.fillPct === null || f.usedTokens === null) return null;
+  if (f.working || !f.answered || f.personOrder) return null;
+  return ueberMarke(mark, f.fillPct, f.usedTokens) ? ownSetupOfferText(f.fillPct, mark) : null;
+}
+// Typed into the pane: no apostrophes, no double quotes, no line breaks.
+export function ownSetupOfferText(fillPct: number, markPct: number): string {
+  return `[fleet] Your context is at ${fillPct} %, at or above the between-orders mark of ${markPct} %. `
+    + "Fleet sets no threshold for your own setup and does not hand over while you work, you choose the point: "
+    + `hand over ${NATURAL_BREAK}. `
+    + "If the person has written to you meanwhile, answer them first and hand over afterwards. "
+    + `If something runs that lives only in this conversation, let it finish first. ${CORRECTED_IN_A_PACK} `
+    + "First POST $FLEET_SELF_URL/api/self/handover with -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) and the body field intent: "
+    + "what is open, what comes next, and the ids of mail still to do. "
+    + `Then POST $FLEET_SELF_URL/api/self/succeed with the same header and no body. Fleet offers this once. ${ABLEHNEN}`;
 }
 
 // RUHEND ÜBER DER MARKE, DER CACHE KÜHLT (W3 Auftrag 16, Punkt 5): Slot 1 wurde am 01.11. um 06:57 bei 349k Tokens im Ruhezustand

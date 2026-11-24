@@ -144,6 +144,14 @@ export interface PiZaiFenceInput {
   // forwarder can run there. The network namespace is unshared either way: without the file a seat has no network at all,
   // never the host's. Absent or null: no bind.
   egressScript?: string | null;
+  // AGY ONLY (Mangel 397, round 2 (b)): the ONE start-parts folder of this seat (`<agentDir>/start/<hash>`,
+  // server.ts#AGY_START_ROOT), shown READ-ONLY while the shared start root around it disappears behind a fresh tmpfs —
+  // masked exactly like sessions/, and since round 3 on EVERY seat of this fence (a seat without a start file, an agy
+  // lane, must not read its siblings' parts over the agent-dir overlay either). The folder must be one non-empty step
+  // under `<agentDir>/start`; anything else builds NO fence (a path from another tree must not sneak in, and an empty
+  // basename would bind the whole start root back). The SBPL profile ignores the field: agy on the Mac runs without
+  // Fleet's fence (server/agy-mac.ts). Absent or null: no own-folder bind, the start root stays masked.
+  agyStart?: string | null;
 }
 
 // The tools whose atomic writes behind the fence are let through. Foundation's atomic write stages
@@ -395,7 +403,7 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   const g = i.git;
   const paths = [i.home, i.fleetDir, ...(i.stateDir ? [i.stateDir] : []), i.agentDir, i.keyFile, i.cwd, i.ownTmp, ...i.denyRoots, ...i.toolRoots,
     ...(g ? [g.common, g.admin] : []), ...(i.paneInbox ? [i.paneInbox] : []), ...(i.drops ? [i.drops] : []),
-    ...(i.ciBusyDir ? [i.ciBusyDir] : []), ...(i.egressScript ? [i.egressScript] : [])];
+    ...(i.ciBusyDir ? [i.ciBusyDir] : []), ...(i.egressScript ? [i.egressScript] : []), ...(i.agyStart ? [i.agyStart] : [])];
   if (!paths.every((p) => FENCE_PATH_RE.test(p) && !p.split("/").includes(".."))) return null;
   if (g?.ref && !/^refs\/heads\/[A-Za-z0-9_.@+\-/]+$/.test(g.ref)) return null;
   if (i.toolRoots.some((p) => p === "/" || i.home === p || i.home.startsWith(`${p}/`))) return null;
@@ -506,6 +514,27 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   const ownSession = `${i.agentDir}/sessions/${piSessionSlug(i.cwd)}`;
   a.push("--bind", ownSession, ownSession);
   a.push("--ro-bind-try", auth, auth);
+  // THE SHARED START ROOT IS MASKED ALWAYS (Mangel 397 round 2 (b), round 3 blocker 2), on EVERY seat of this fence and
+  // exactly like sessions/ above: all agy seats' parts sit together under <agentDir>/start, and a seat WITHOUT a start
+  // file (an agy lane: allowsLanes, startText null, server.ts passes agyStart null) must not read its siblings' parts
+  // over the agent-dir overlay either. A pi seat has no start folder under its own agent dir; the empty tmpfs shows nothing.
+  const startRoot = `${i.agentDir}/start`;
+  a.push("--tmpfs", startRoot);
+  // THE SEAT'S OWN START PARTS (agy only) come back READ-ONLY inside that tmpfs. --ro-bind-TRY, and NO entry in mkdirs:
+  // the fence's self-test (`fleet_pz /usr/bin/true`, server.ts#piFencedBwrapLine) runs the whole argument list BEFORE
+  // seat.prepare (server/agy-zustand.ts#agyStartTeileWorte), and prepare builds the parts exactly while the hash folder
+  // is ABSENT ([ ! -d ... ]). A mkdirs here (0755, outside umask 077) ran before prepare and left the folder empty:
+  // awk never ran, a fresh agy seat started with no --add-dir and 0 bytes of start, and the empty folder poisoned every
+  // later start of the same hash (round 3 blocker 1). A bind-try the self-test skips is no fence lost — the root above
+  // stays masked; prepare's last check starts no agy whose parts did not arrive, so at the real run the folder exists
+  // and the bind mounts it filled.
+  if (i.agyStart) {
+    const rest = i.agyStart.slice(startRoot.length + 1);
+    // one non-empty folder name (not `.`): `${startRoot}/` or `${startRoot}/.` would bind the whole start root back over its tmpfs
+    if (!i.agyStart.startsWith(`${startRoot}/`) || rest === "" || rest === "." || rest.includes("/")) return null;
+    a.push("--ro-bind-try", i.agyStart, i.agyStart);
+    open(i.agyStart);
+  }
   // the egress forwarder's code, the one file of Fleet's checkout the fence shows (read-only)
   if (i.egressScript && exists(i.egressScript)) a.push("--ro-bind", i.egressScript, i.egressScript);
 

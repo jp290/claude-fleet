@@ -13,7 +13,9 @@ import { contextWindowFor } from "../src/protocol";
 import { safetySystemNote } from "../src/safety-note";
 import { katalogAus, modelleVon } from "../src/k15-agent";
 import { MODEL_REGISTER, modelsForHarness, piSeatProvider } from "../model-register";
-import { piHomeLockCleanup, piZaiTmpFor } from "./pi-zai-fence";
+import { piHomeLockCleanup, piSessionSlug, piZaiTmpFor, piZaiBwrapArgs, type PiZaiFenceInput } from "./pi-zai-fence";
+import { AGY_START_TEIL_BYTES } from "./agy-zustand";
+import { seatFassungAbschnitte } from "./sitz-wissen";
 
 const ROOT = join(import.meta.dir, "..");
 const SERVER = join(ROOT, "server.ts");
@@ -456,26 +458,26 @@ describe("agy: die Startzeile", () => {
     const { AGY_HARNESS } = await load();
     const line = AGY_HARNESS.spawnCmd({ ...base });
     // im Zaun steht agy hinter dem Weiterleiter des Netzzauns, und der Proxy endet mit ihm
-    expect(line).toContain(`/.egress-ready-$$" agy --model 'gemini-4-neon-high' --dangerously-skip-permissions 9>&-; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec `);
+    expect(line).toContain(`/.egress-ready-$$" agy --model 'gemini-4-neon-high' --dangerously-skip-permissions "$@" 9>&-; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec `);
     expect(line).toMatch(new RegExp(`HOME='${agentDir}/sessions/[^']+' TMPDIR=`));
     // agy (Go, net/http) nimmt seinen einzigen Weg hinaus aus der Umgebung: ohne den Proxy hat es im Zaun kein Netz
     expect(line).toContain("HTTPS_PROXY=\"http://127.0.0.1:47391\"");
     // pi's Variable gehoert nicht auf eine agy-Zeile, und kein Schluessel steht in der Umgebung
     expect(line).not.toContain("PI_CODING_AGENT_DIR");
     expect(line).not.toMatch(/_API_KEY=/);
-    expect(AGY_HARNESS.spawnCmd({ ...base, model: "gemini-4-argon-low", resume: true })).toContain("agy --model 'gemini-4-argon-low' --dangerously-skip-permissions --continue 9>&-;");
+    expect(AGY_HARNESS.spawnCmd({ ...base, model: "gemini-4-argon-low", resume: true })).toContain(`agy --model 'gemini-4-argon-low' --dangerously-skip-permissions --continue "$@" 9>&-;`);
   });
 
   test("FIX-AUFTRAG 1: ein gepinnter Sitz faehrt beim Neustart --conversation <id>, ein ungebundener --continue, keine UUID nie in der Zeile", async () => {
     const { AGY_HARNESS } = await load();
     const gepinnt = "5e8f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
     expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: gepinnt }))
-      .toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --conversation '${gepinnt}' 9>&-;`);
+      .toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --conversation '${gepinnt}' "$@" 9>&-;`);
     expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: null }))
-      .toContain("agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue 9>&-;");
+      .toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue "$@" 9>&-;`);
     // eine id ohne die gemessene UUID-Form (agy --help) kommt nie in eine Zeile, die sie in Anführungszeichen setzt
     expect(AGY_HARNESS.spawnCmd({ ...base, resume: true, sessionId: "x'; touch /tmp/pwned" }))
-      .toContain("agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue 9>&-;");
+      .toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions --continue "$@" 9>&-;`);
   });
 
   // Die Ordner-Sperre (server/agy-zustand.ts) haelt nur die aeussere Shell: der Proxy, den die Zeile im Hintergrund
@@ -518,13 +520,32 @@ describe("agy: die Startzeile", () => {
     expect(line).toMatch(new RegExp(`fleet_agy_put '${agentDir}/sessions/[^']+/antigravity-oauth-token' < '${token}'`));
   });
 
-  test("der Ordner ist in seinem eigenen Zustand vertraut, und Fleets Start wird seine GEMINI.md", async () => {
+  test("der Ordner ist in seinem eigenen Zustand vertraut, und Fleets Start wird in Teilen unter dem Regelcap gebaut (Mängel 397)", async () => {
     const { AGY_HARNESS } = await load();
     const startDatei = `/tmp/fleet-start/${"b".repeat(32)}.md`;
     const mit = AGY_HARNESS.spawnCmd({ ...base, startDatei });
     expect(mit).toContain(`"trustedWorkspaces":["${realpathSync(cwd)}"]`);
-    expect(mit).toMatch(new RegExp(`fleet_agy_put '[^']+/\\.gemini/GEMINI\\.md' < '${startDatei}'`));
+    // the start file is cut into rule folders named after its hash, each named --add-dir; the state writes NO GEMINI.md
+    expect(mit).toContain(`fleet_agy_start='${agentDir}/start/${"b".repeat(32)}'`);
+    expect(mit).toContain(`-v max=${AGY_START_TEIL_BYTES}`);
+    expect(mit).toContain(`&& mv "$fleet_agy_neu" "$fleet_agy_start"`);
+    expect(mit).toContain(`< '${startDatei}'`);
+    expect(mit).toContain(`set -- "$@" --add-dir`);
+    expect(mit).toContain(`agy --model 'gemini-4-neon-high' --dangerously-skip-permissions "$@" 9>&-`);
+    expect(mit).not.toMatch(new RegExp(`fleet_agy_put '[^']+/\\.gemini/GEMINI\\.md' < '`));
+    // RUNDE 2 (b), RUNDE 3: the fence masks the SHARED start root ALWAYS, the way sessions/ is masked, and shows this
+    // seat's one hash folder read-only with --ro-bind-try — a sibling's parts do not exist in this sandbox; without a
+    // start the masking still rides the line (an agy lane must not read its siblings' parts over the agent-dir overlay)
+    expect(mit).toContain(`'--tmpfs' '${agentDir}/start'`);
+    expect(mit).toContain(`'--ro-bind-try' '${agentDir}/start/${"b".repeat(32)}' '${agentDir}/start/${"b".repeat(32)}'`);
+    expect(mit).not.toContain(`'--ro-bind' '${agentDir}/start/${"b".repeat(32)}`);
+    // no mkdirs on the hash folder: the parts are built AFTER the fence's self-test, while the folder is absent — a
+    // mkdir here ran before prepare and left it empty, so awk never ran and a fresh seat started with 0 bytes (r3, B1)
+    const mk = /mkdir -p ([^&]*?) && \(umask/.exec(mit)?.[1] ?? "";
+    expect(mk).toContain(`'${agentDir}/sessions/${piSessionSlug(cwd)}'`);
+    expect(mk).not.toContain(`'${agentDir}/start/${"b".repeat(32)}'`);
     const ohne = AGY_HARNESS.spawnCmd({ ...base });
+    expect(ohne).toContain(`'--tmpfs' '${agentDir}/start'`);
     expect(ohne).toMatch(/rm -f '[^']+\/\.gemini\/GEMINI\.md'/);
     // die Vorbereitung laeuft draussen, NACH dem Selbsttest des Zauns und vor agy, und ihr Fehlschlag sagt seinen eigenen Satz
     expect(ohne.indexOf("antigravity-cli/settings.json")).toBeGreaterThan(ohne.indexOf("fleet_pz /usr/bin/true"));
@@ -1493,6 +1514,295 @@ describe("pi-zai am Mac: der Zaun schreibt nur, wo der Sitz schreiben soll", () 
       rmSync(piZaiTmpFor(realpathSync("/tmp"), cwd), { recursive: true, force: true });
       if (aussen) rmSync(aussen, { recursive: true, force: true });
       if (brew) rmSync(brew, { force: true });
+    }
+  });
+});
+
+// MÄNGEL 397 + 414, was die Pane wirklich bekommt: seatStartFor baut den Start, den agy als Teile liest (agyZustandWorte)
+// und den codex im Brief trägt. Ein Harness ohne Skill-Dateien (agy, codex) nennt keinen Pack mehr „As skills“, den es
+// nicht lesen kann: seine Skill-Packs reiten als Ausleih-Zeilen mit der Tür. Claude Code und pi bleiben, wie sie waren.
+describe("seatStartFor: der Start, den agy und codex bekommen", () => {
+  test("agy: „To borrow“ statt „As skills“, die Box wörtlich, keine Skill-Datei, die Fassung zeigt dieselben Zeilen", async () => {
+    const { seatStartFor } = await load();
+    const start = await seatStartFor(ROOT, "agy", null, false, null, null, [], true);
+    expect(start.skillOrt).toEqual({ art: "agy" });
+    expect(start.files).toEqual([]);
+    expect(start.skillsDir).toBeNull();
+    expect(start.text).not.toContain("As skills");
+    expect(start.text).toContain("To borrow: ");
+    expect(start.text).toMatch(/- [a-z0-9-]+: .+ — borrow it at GET \/api\/self\/context\/[a-z0-9-]+\./);
+    expect(start.text).toContain("--- who-it-is-for "); // die Box bleibt wörtlich, wie bei Claude
+    // die Fassung zeigt dieselben Zeilen, als Grund, dass nur sie im Start stehen
+    const fassung = seatFassungAbschnitte(start.knowledge, false, start.skillsDir, undefined, start.skillOrt);
+    const zeile = start.text.split("\n").find((l) => l.startsWith("- ") && l.includes("GET /api/self/context/"))!;
+    expect(fassung.some((x) => x.text === zeile)).toBe(true);
+    expect(fassung.find((x) => x.text === zeile)?.grund).toContain("auf Ausleihe");
+    expect(fassung.some((x) => x.text?.startsWith("FLEET LIBRARY") && x.text.includes("To borrow"))).toBe(true);
+    expect(fassung.some((x) => x.grund?.includes("Skill:"))).toBe(false);
+  });
+
+  test("codex: kein „As skills“ im Start-Text, denselben Ausleihweg; und die Skill-Datei-Nehmer bleiben, wie sie waren", async () => {
+    const { seatStartFor } = await load();
+    const codex = await seatStartFor(ROOT, "codex", null, false, null, null, [], true);
+    expect(codex.skillOrt).toBeNull();
+    expect(codex.files).toEqual([]);
+    expect(codex.text).not.toContain("As skills");
+    expect(codex.text).toContain("To borrow: ");
+    const claude = await seatStartFor(ROOT, "claude", null, false, null, null, [], true);
+    expect(claude.skillOrt).toEqual({ art: "claude" });
+    expect(claude.text).toMatch(/As skills: [a-z0-9-]+/); // unverändert
+    expect(claude.files.length).toBeGreaterThan(0);
+    expect(claude.text).not.toContain("To borrow");
+    const pi = await seatStartFor(ROOT, "pi-zai", null, false, null, null, [], true);
+    expect(pi.skillOrt?.art).toBe("pi");
+    expect(pi.text).not.toContain("As skills"); // wie vorher: pi listet seine Skills selbst
+    expect(pi.text).not.toContain("To borrow");
+    expect(pi.files.length).toBeGreaterThan(0);
+  });
+});
+
+// RUNDE 2 (b), an echtem bwrap: der Zaun eines agy-Sitzes zeigt die EIGENEN Start-Teile und maskiert den geteilten
+// Start-Ordner darum — die Teile eines Geschwister-Sitzes existieren in diesem Sandkasten nicht.
+test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
+  "ein agy-Sitz liest im Zaun nur die eigenen Start-Teile, die eines Geschwisters nicht", async () => {
+  await load();
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-zaun-")));
+  const home = join(root, "home");
+  const agentDir = join(home, ".config/claude-fleet/agy-agent");
+  const cwd = join(root, "work");
+  const own = piZaiTmpFor(realpathSync("/tmp"), cwd);
+  try {
+    const startRoot = join(agentDir, "start");
+    const eigener = "b".repeat(32), fremder = "a".repeat(32);
+    for (const d of [join(startRoot, eigener, "001"), join(startRoot, fremder, "001"), join(agentDir, "sessions", piSessionSlug(cwd)), cwd,
+      join(root, "tmux"), join(root, "privat"), join(root, "tmp"), join(root, "suite"), join(root, "busy"), `${own}/home`, `${own}/tmp`]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(startRoot, eigener, "001", "GEMINI.md"), "EIGENE TEILE\n");
+    writeFileSync(join(startRoot, fremder, "001", "GEMINI.md"), "FREMDE TEILE");
+    writeFileSync(join(root, "key"), "KEY");
+    const input: PiZaiFenceInput = {
+      home, fleetDir: root, agentDir, keyFile: join(root, "key"), cwd, ownTmp: own,
+      tmuxDir: join(root, "tmux"), sockets: [], denyRoots: [join(root, "privat")], tmpRoots: [join(root, "tmp")],
+      suiteLock: join(root, "suite"), toolRoots: [], git: null, ciBusyDir: join(root, "busy"),
+      darwin: false, egressScript: null, agyStart: join(startRoot, eigener),
+    };
+    const bw = piZaiBwrapArgs(input);
+    expect(bw).not.toBeNull();
+    const probe = `cat '${join(startRoot, eigener, "001", "GEMINI.md")}'; echo ---; ls '${startRoot}'; echo ---; cat '${join(startRoot, fremder, "001", "GEMINI.md")}'`;
+    const r = Bun.spawnSync(["/usr/bin/bwrap", ...bw!.args, "/bin/sh", "-c", probe], { stdout: "pipe", stderr: "pipe", env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } });
+    const out = r.stdout.toString();
+    expect(out.startsWith("EIGENE TEILE\n---\n")).toBe(true);
+    expect(out).toContain(eigener);
+    expect(out).not.toContain(fremder);
+    expect(out).not.toContain("FREMDE TEILE");
+    expect(r.stderr.toString()).toContain("No such file or directory");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(piZaiTmpFor(realpathSync("/tmp"), cwd), { recursive: true, force: true });
+  }
+});
+
+// RUNDE 3: the fence fixture of the round-2 rows, but the OWN hash folder is NOT made anywhere — seat.prepare must
+// see it absent, and no line word may make it early. bwrap rows skip where bwrap cannot run.
+function agyZaunFrisch(tag: string): { root: string; startRoot: string; eingang: PiZaiFenceInput; raeumAuf: () => void } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), `fleet-agy-${tag}-`)));
+  const home = join(root, "home");
+  const agentDir = join(home, ".config/claude-fleet/agy-agent");
+  const cwd = join(root, "work");
+  const own = piZaiTmpFor(realpathSync("/tmp"), cwd);
+  for (const d of [home, join(agentDir, "sessions", piSessionSlug(cwd)), cwd, join(root, "tmux"), join(root, "privat"),
+    join(root, "tmp"), join(root, "suite"), join(root, "busy"), `${own}/home`, `${own}/tmp`]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(root, "key"), "KEY");
+  return { root, startRoot: join(agentDir, "start"),
+    eingang: {
+      home, fleetDir: root, agentDir, keyFile: join(root, "key"), cwd, ownTmp: own,
+      tmuxDir: join(root, "tmux"), sockets: [], denyRoots: [join(root, "privat")], tmpRoots: [join(root, "tmp")],
+      suiteLock: join(root, "suite"), toolRoots: [], git: null, ciBusyDir: join(root, "busy"),
+      darwin: false, egressScript: null,
+    },
+    raeumAuf: () => { rmSync(root, { recursive: true, force: true }); rmSync(own, { recursive: true, force: true }); } };
+}
+
+// RUNDE 3, BLOCKER 1: the fence's self-test runs BEFORE seat.prepare builds the start parts. The own hash folder is
+// therefore bound with --ro-bind-try and made by nobody on the line: the self-test stands while the folder is absent,
+// and once the parts exist the same argument list mounts them for the real run.
+test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
+  "der Selbsttest des Zauns steht, eh die Start-Teile gebaut sind, und der echte Lauf bindet sie gefüllt", async () => {
+  await load();
+  const f = agyZaunFrisch("fresh");
+  try {
+    const eigener = "b".repeat(32);
+    const bw = piZaiBwrapArgs({ ...f.eingang, agyStart: join(f.startRoot, eigener) });
+    expect(bw).not.toBeNull();
+    expect(bw!.mkdirs.filter((d) => d.startsWith(f.startRoot))).toEqual([]);
+    // the self-test (`fleet_pz /usr/bin/true`) runs the WHOLE argument list while the parts are still absent — the old
+    // mkdirs made the folder empty here, prepare saw it and built nothing, the seat started with 0 bytes of start
+    const selftest = Bun.spawnSync(["/usr/bin/bwrap", ...bw!.args, "/usr/bin/true"],
+      { stdout: "pipe", stderr: "pipe", env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } });
+    expect(selftest.exitCode).toBe(0);
+    // seat.prepare's product: the parts land in the hash folder, then the real run mounts them read-only
+    mkdirSync(join(f.startRoot, eigener, "001"), { recursive: true });
+    writeFileSync(join(f.startRoot, eigener, "001", "GEMINI.md"), "EIGENE TEILE GANZ\n");
+    const real = Bun.spawnSync(["/usr/bin/bwrap", ...bw!.args, "/bin/sh", "-c",
+      `cat '${join(f.startRoot, eigener, "001", "GEMINI.md")}'; echo ---; ls -A '${f.startRoot}'`],
+      { stdout: "pipe", stderr: "pipe", env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } });
+    expect(real.stdout.toString()).toBe(`EIGENE TEILE GANZ\n---\n${eigener}\n`);
+  } finally { f.raeumAuf(); }
+});
+
+// RUNDE 3, BLOCKER 2: a fenced seat WITHOUT a start file (an agy lane) sees an EMPTY start root — a sibling's parts
+// do not exist in this sandbox, the agent-dir overlay shows nothing there.
+test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
+  "ein Sitz ohne Start-Datei sieht im Zaun einen leeren Start-Ordner, die Teile eines Geschwisters fehlen", async () => {
+  await load();
+  const f = agyZaunFrisch("nostart");
+  try {
+    const fremder = "a".repeat(32);
+    mkdirSync(join(f.startRoot, fremder, "001"), { recursive: true });
+    writeFileSync(join(f.startRoot, fremder, "001", "GEMINI.md"), "FREMDE TEILE");
+    const bw = piZaiBwrapArgs(f.eingang);
+    expect(bw).not.toBeNull();
+    expect(bw!.args).toContain("--tmpfs");
+    expect(bw!.args).toContain(f.startRoot);
+    expect(bw!.args.join(" ")).not.toContain(`${f.startRoot}/`);
+    const r = Bun.spawnSync(["/usr/bin/bwrap", ...bw!.args, "/bin/sh", "-c",
+      `printf 'LS='; ls -A '${f.startRoot}'; printf 'CAT='; cat '${join(f.startRoot, fremder, "001", "GEMINI.md")}'`],
+      { stdout: "pipe", stderr: "pipe", env: { LC_ALL: "C", PATH: "/usr/bin:/bin" } });
+    expect(r.stdout.toString()).toBe("LS=CAT=");
+    expect(r.stderr.toString()).toContain("No such file or directory");
+  } finally { f.raeumAuf(); }
+});
+
+// RUNDE 3, (c): the builder itself refuses an agyStart it cannot show safely — the start root itself, the trailing
+// slash whose empty basename would bind the whole root back over its tmpfs, a deeper path, a path outside, a `..` step.
+test("der Zaun lehnt einen agyStart ab, der den ganzen Start-Ordner binden könnte", async () => {
+  await load();
+  const f = agyZaunFrisch("ablehnung");
+  try {
+    // a raw `..` string, not join(): join would normalize the step away before the builder ever sees it
+    for (const schlecht of [f.startRoot, `${f.startRoot}/`, `${f.startRoot}/.`, join(f.startRoot, "c".repeat(32), "tiefer"),
+      join(f.root, "woanders"), `${f.startRoot}/${"c".repeat(32)}/../locks`]) {
+      expect(piZaiBwrapArgs({ ...f.eingang, agyStart: schlecht })).toBeNull();
+    }
+    const gut = piZaiBwrapArgs({ ...f.eingang, agyStart: join(f.startRoot, "abc123") });
+    expect(gut).not.toBeNull();
+    expect(gut!.mkdirs.filter((d) => d.startsWith(f.startRoot))).toEqual([]);
+  } finally { f.raeumAuf(); }
+});
+
+// RUNDE 3, E2E-Regression für Blocker 1 + 2: die echte `AGY_HARNESS.spawnCmd`-Zeile läuft unter `umask 022` gegen echtes
+// bwrap (mit einem frischen Start > 24 KB, dessen Hash-Ordner VORHER nicht existiert, und einmal ohne Start-Datei).
+test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
+  "AGY_HARNESS.spawnCmd end-to-end: frischer Start > 24 KB kommt ganz in 0700-Teilen an; ohne Start-Datei bleibt start/ leer", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-e2e-")));
+  const cwdA = join(root, "work-a"), cwdB = join(root, "work-b");
+  const ownA = piZaiTmpFor(realpathSync("/tmp"), cwdA), ownB = piZaiTmpFor(realpathSync("/tmp"), cwdB);
+  try {
+    const fakeHome = join(root, "home"), agentDir = join(root, "agy-agent"), stateDir = join(root, "state");
+    const ciHome = join(root, "ci"), token = join(root, "token");
+    const startDatei = join(root, "frisch1111.md"), geschwister = join(agentDir, "start", "geschwister9999", "001");
+    for (const d of [fakeHome, agentDir, stateDir, ciHome, cwdA, cwdB, geschwister]) mkdirSync(d, { recursive: true });
+    writeFileSync(token, "TOKEN\n", { mode: 0o600 });
+    writeFileSync(join(geschwister, "GEMINI.md"), "GEHEIM_GESCHWISTER\n");
+    const startInhalt = Array.from({ length: 400 }, (_, i) => `ZEILE_${String(i).padStart(4, "0")}: ${"p".repeat(80)}`).join("\n") + "\n";
+    writeFileSync(startDatei, startInhalt);
+    const gen = Bun.spawnSync([process.execPath, "-e",
+      `import { AGY_HARNESS } from ${JSON.stringify(SERVER)};`
+      + `console.log(JSON.stringify({`
+      + ` mit: AGY_HARNESS.spawnCmd({ cwd: ${JSON.stringify(cwdA)}, startDatei: ${JSON.stringify(startDatei)}, resume: false, fenceBwrap: "/usr/bin/bwrap" }),`
+      + ` ohne: AGY_HARNESS.spawnCmd({ cwd: ${JSON.stringify(cwdB)}, startDatei: null, resume: false, fenceBwrap: "/usr/bin/bwrap" }) }));`],
+      { env: { ...process.env, HOME: fakeHome, CI_HOME: ciHome, FLEET_AGY_AGENT_DIR: agentDir, FLEET_AGY_TOKEN_FILE: token,
+        FLEET_STATE_DIR: stateDir, FLEET_PI_ZAI_DENY_ROOTS: join(root, "deny") }, stdout: "pipe", stderr: "pipe" });
+    expect(gen.exitCode).toBe(0);
+    const { mit, ohne } = JSON.parse(gen.stdout.toString().trim().split("\n").at(-1)!) as { mit: string; ohne: string };
+    const probe = `/bin/sh -c 'printf "ARGC=%d\\n" "$#"; for x in "$@"; do printf "ARG=%s\\n" "$x"; done; `
+      + `printf "LS=%s\\n" "$(ls -A "${agentDir}/start" | tr "\\n" ",")"; `
+      + `if [ -e "${geschwister}/GEMINI.md" ]; then echo "SIBLING=SEEN"; else echo "SIBLING=HIDDEN"; fi' probe-agy`;
+    const lauf = (zeile: string) => Bun.spawnSync(["/bin/sh", "-c",
+      `umask 022; ${zeile.replace(/agy --model '[^']+' --dangerously-skip-permissions/, probe).replace(/exec \/bin\/[a-z]+( 9>&-)?/g, "exit 0")}`],
+      { env: { ...process.env, HOME: fakeHome }, stdout: "pipe", stderr: "pipe" });
+    // Frischer Start > 24 KB: Hash-Ordner fehlt vorher, arrive in Teilen <= 22 000 B, in Reihenfolge, 0700, Geschwister unsichtbar
+    const rMit = lauf(mit);
+    expect(rMit.exitCode).toBe(0);
+    const outMit = rMit.stdout.toString();
+    const args = outMit.split("\n").filter((l) => l.startsWith("ARG=")).map((l) => l.slice(4));
+    const ordner = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
+    expect(ordner.length).toBeGreaterThanOrEqual(2);
+    expect(ordner).toEqual([...ordner].sort());
+    const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
+    for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
+    expect(Buffer.concat(teile).toString("utf8")).toBe(startInhalt);
+    expect(outMit).toContain("LS=frisch1111,");
+    expect(outMit).toContain("SIBLING=HIDDEN");
+    expect(statSync(join(agentDir, "start", "frisch1111")).mode & 0o777).toBe(0o700);
+    // Ohne Start-Datei (z. B. agy-Lane): start/ im Zaun leer, Geschwister unsichtbar
+    const rOhne = lauf(ohne);
+    expect(rOhne.exitCode).toBe(0);
+    const outOhne = rOhne.stdout.toString();
+    expect(outOhne).toContain("ARGC=0\n");
+    expect(outOhne).toContain("LS=\n");
+    expect(outOhne).toContain("SIBLING=HIDDEN");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(ownA, { recursive: true, force: true });
+    rmSync(ownB, { recursive: true, force: true });
+  }
+});
+
+// RUNDE 2, DER BLOCKER: der Gründungsplan zeigt wieder, was der Sitz wirklich bekommt — pi's Skill-Zeile ist an mit den
+// Bytes von main, agy's Zeile sagt den Ausleihweg, codex' Zeile bleibt aus mit dem Ausleih-Satz, claude unverändert.
+describe("foundingSessionPlan: der Gründungsplan und die Skill-Zeile", () => {
+  test("pi-zai wieder wie auf main (an, 728 B); agy an mit Ausleih-Zeilen; codex aus mit dem Ausleih-Satz; claude unverändert", async () => {
+    const { foundingPlanOf, foundingSessionPlan } = await load();
+    const fp = await foundingPlanOf(ROOT, "pi-zai", "main");
+    expect(fp.ok).toBe(true);
+    if (!fp.ok) return;
+    const planFuer = async (harness: string) => {
+      const r = await foundingSessionPlan(fp.value, { rolle: "nur-ordner", ort: "repo", harness, modell: null, effort: null, schalter: {}, packs: null });
+      if (!r.ok) throw new Error(r.error);
+      return r.plan;
+    };
+    const zeile = (plan: Awaited<ReturnType<typeof planFuer>>, id: string) => plan.bausteine.find((b) => b.id === id)!;
+    const pi = await planFuer("pi-zai");
+    expect(zeile(pi, "bibliothek").zustand).toBe("an");
+    const piSkills = zeile(pi, "bibliothek-skills");
+    expect(piSkills.zustand).toBe("an");
+    expect(piSkills.bytes).toBe(728); // main's number at 32a3e4ec: the skill lines, no borrow text
+    const piText = JSON.stringify(piSkills.details);
+    expect(piText).not.toContain("borrow it at GET /api/self/context/");
+    const agy = await planFuer("agy");
+    expect(zeile(agy, "bibliothek").zustand).toBe("an");
+    const agySkills = zeile(agy, "bibliothek-skills");
+    expect(agySkills.zustand).toBe("an");
+    expect(agySkills.bytes).toBeGreaterThan(0);
+    expect(agySkills.bytes).not.toBe(piSkills.bytes);
+    const agyText = JSON.stringify(agySkills.details);
+    expect(agyText).toContain("borrow it at GET /api/self/context/");
+    // RUNDE 3 (a): the borrow lines ride INSIDE agy's start block — the plan counts them once, and the row says the
+    // delivery way agy really has (Ausleih-Zeilen, nie Skills), not "als Skills" with an empty reason
+    expect(agySkills.enthaltenIn).toBe("bibliothek");
+    const agyBibBytes = zeile(agy, "bibliothek").bytes;
+    expect(typeof agyBibBytes).toBe("number");
+    expect(agy.bytesVorAuftrag.bytes).toBe(agyBibBytes as number);
+    expect(agySkills.wort).toBe("Fleets Bibliothek als Ausleih-Zeilen");
+    expect(agySkills.satz).toContain("Ausleih-Zeilen");
+    expect(agySkills.lieferart).toEqual(["Systemprompt"]);
+    expect(agySkills.harness.gueltig).toBe(true);
+    expect(agySkills.harness.grund).toContain("Ausleih-Zeilen");
+    const codex = await planFuer("codex");
+    const codexSkills = zeile(codex, "bibliothek-skills");
+    expect(codexSkills.zustand).toBe("aus");
+    expect(codexSkills.harness.grund).toContain("GET /api/self/context");
+    const claude = await planFuer("claude");
+    expect(zeile(claude, "bibliothek-skills").zustand).toBe("an");
+    expect(JSON.stringify(zeile(claude, "bibliothek-skills").details)).not.toContain("borrow it at GET /api/self/context/");
+    // claude and pi keep their row's way: skill lines OUTSIDE the start text, counted, not contained, no family override
+    for (const [harness, bytes] of [["pi-zai", piSkills.bytes], ["claude", null]] as const) {
+      const z = zeile(await planFuer(harness), "bibliothek-skills");
+      expect(z.enthaltenIn).toBeUndefined();
+      expect(z.wort).toBe("Fleets Bibliothek als Skills");
+      expect(z.lieferart).toEqual(["Skill"]);
+      expect(z.harness.grund).toBeNull();
+      if (bytes !== null) expect(z.bytes).toBe(bytes);
     }
   });
 });

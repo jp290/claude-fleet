@@ -13,6 +13,12 @@
 //   EIN pi-Sitz bekommt DIESELBEN Dateien unter `<agent-dir>/skills/<id>/SKILL.md`, in dem Agent-Verzeichnis, das sein Adapter
 //   ihm gibt (server.ts#PI_ZAI_AGENT_DIR, #PI_DEEPSEEK_AGENT_DIR): pi nennt Name und Beschreibung im Systemprompt und lädt den
 //   Text beim Aufruf, wie Claude (docs/configuration.md und docs/skills.md des installierten Pakets). Die Fassung zeigt sie ihm.
+//   EIN agy-SITZ (beide Plattformen, id "agy") liest den Start-Block als Datei — in Teilen unter agys 24 000-Byte-Regelcap
+//   (server/agy-zustand.ts#agyStartTeileWorte) —, aber KEINE Skill-Dateien. Ein Pack, der auf Claude Code und pi eine Skill
+//   wäre, steht in seinem Start als AUSLEIH-ZEILE (leihZeile unten, Mängel 414): useWhen und die Tür, kein ganzer Text — der
+//   würde jeden Start um Zehnerpotenzen KB wachsen lassen (Fleets Starts sind 35–56 KB), und die Tür ist eine Zeile, die das
+//   fleet-self-Werkzeug des Sitzes ohnehin nennt (server/selbst-mcp.ts). Dasselbe gilt für jeden Harness ohne Start und ohne
+//   Skills (codex): seine Start-Zeile liest kein Pane, seine Ausleih-Zeilen lügen nicht.
 // Andere Harnesses lesen weder Start-Block noch Skills; sie leihen über GET /api/self/context/<id>. Ein pi-Sitz liest den
 // Start-Block über `--append-system-prompt` (server.ts#piStartDatei).
 //
@@ -25,6 +31,7 @@
 // Rein: kein Dateizugriff, kein git. Der Server misst, plant und schreibt (server.ts#seatKnowledgeFor, #seatStartFor).
 import { CONTEXT_PACK_TRIGGERS, type ContextPackCapability, type ContextPackGroup, type ContextPackMode, type ContextPackTrigger } from "../context-packs";
 import type { ContextPlanInput } from "../context-plan";
+import { harnessFamilie } from "../session-blocks";
 import { existsSync } from "node:fs";
 import { textAbschnitt, unknownAbschnitt, type FassungAbschnittEingang, type PackBeleg } from "./fassung";
 import type { SpawnBibliothek } from "./session-start";
@@ -185,11 +192,30 @@ export const SEAT_START_HEAD = "FLEET LIBRARY (server/sitz-wissen.ts): Fleet's k
 // und bun tools/pack-probe.ts kontrolle.
 export const SKILL_OEFFNEN = "When your moment matches one of their descriptions, open that skill before you act or answer, even if you think "
   + "you know: it holds what this Fleet does that a model cannot infer.";
-const headOf = (k: SeatKnowledge, withSkills = true): string => {
-  const box = boxOf(k), skills = withSkills ? skillsOf(k) : [];
+// DIE AUSLEIH-ZEILE (Mängel 414): ein Harness ohne Skill-Dateien (agy, codex) bekommt den Pack, der auf Claude Code und pi
+// eine Skill wäre, als eine Zeile mit seiner useWhen-Beschreibung und seiner Tür — kein ganzer Text (der Start wäre sonst
+// ein Vielfaches; Fleets Starts sind 35–56 KB gegen agys 24 000 Bytes je Regelordner), kein Zeiger ohne Wann (ein Zeiger
+// allein kam 0 von 13 Mal an, oben). Der Kopf des Start-Blocks nennt sie mit LEIH_OEFFNEN, jede Zeile ihre Tür.
+export const LEIH_OEFFNEN = "When your moment matches one of the descriptions below, borrow that pack before you act or answer, even if you think "
+  + "you know: it holds what this Fleet does that a model cannot infer.";
+export const leihZeile = (pack: SeatPack): string => `- ${pack.id}: ${pack.useWhen} — borrow it at GET /api/self/context/${pack.id}.`;
+// DER WEG, WIE EIN START SEINE SKILL-PACKS TRÄGT: als Skill-Dateien ("skill", Claude Code — der Kopf nennt sie), als Dateien,
+// die pi selbst listet ("ohne" — der Kopf nennt sie nicht), oder als Ausleih-Zeilen ("leih" — kein Harness hier liest eine
+// Skill-Datei: agy, codex). Rein.
+export type SkillWeise = "skill" | "ohne" | "leih";
+export const weiseVonOrt = (ort: SkillOrt | null): SkillWeise =>
+  ort === null ? "leih" : ort.art === "pi" ? "ohne" : ort.art === "claude" ? "skill" : "leih";
+/** Der Weg eines Harness ohne seinen SkillOrt (die Antwort einer Tür, die nur den Sitz kennt): dieselbe Tafel wie weiseVonOrt. */
+export const weiseFuerHarness = (harness: string | null | undefined): SkillWeise => {
+  const f = harnessFamilie(harness ?? "claude");
+  return f === "claude" ? "skill" : f === "pi" ? "ohne" : "leih";
+};
+const headOf = (k: SeatKnowledge, weise: SkillWeise = "skill"): string => {
+  const box = boxOf(k), skills = weise === "skill" ? skillsOf(k) : [], leih = weise === "leih" ? skillsOf(k) : [];
   return [SEAT_START_HEAD,
     box.length ? `In full below: ${box.map((pack) => pack.id).join(", ")}.` : "",
-    skills.length ? `As skills: ${skills.map((pack) => pack.id).join(", ")}. ${SKILL_OEFFNEN}` : ""]
+    skills.length ? `As skills: ${skills.map((pack) => pack.id).join(", ")}. ${SKILL_OEFFNEN}` : "",
+    leih.length ? `To borrow: ${leih.map((pack) => pack.id).join(", ")}. ${LEIH_OEFFNEN}` : ""]
     .filter(Boolean).join(" ");
 };
 /** Ein Pack für `packBlock`: Kennung, Quellen, Text und wer ihn diesem Start gab. */
@@ -209,12 +235,13 @@ export const packBlock = (pack: PackBlockPack): string => {
 };
 const boxBlock = (pack: SeatPack): string => packBlock(pack);
 
-/** Der Block für den Start: Kopf, dann die Box-Packs wörtlich; leer, wenn nichts zu diesem Sitz passt.
- *  `withSkills` false = ein pi-Sitz: pi listet seine Skills selbst in seinem Systemprompt (Name und Beschreibung),
- *  darum nennt der Kopf keine. */
-export function renderSeatStart(k: SeatKnowledge, withSkills = true): string {
-  if (!boxOf(k).length && !(withSkills && skillsOf(k).length)) return "";
-  return [headOf(k, withSkills), ...boxOf(k).map(boxBlock)].join("\n\n");
+/** Der Block für den Start: Kopf, dann die Box-Packs wörtlich, dann — nur auf „[Zitat entfernt]“ — die Ausleih-Zeilen; leer, wenn nichts
+ *  zu diesem Sitz passt. "skill" = Claude Code (der Kopf nennt die Skills), "ohne" = pi (pi listet seine Skills selbst in
+ *  seinem Systemprompt, darum nennt der Kopf keine), "leih" = agy und codex (keine Skill-Dateien; die Zeilen unten).
+ *  server.ts#seatStartFor leitet den Weg aus dem SkillOrt des Sitzes ab (weiseVonOrt). */
+export function renderSeatStart(k: SeatKnowledge, weise: SkillWeise = "skill"): string {
+  if (!boxOf(k).length && (weise === "ohne" || !skillsOf(k).length)) return "";
+  return [headOf(k, weise), ...boxOf(k).map(boxBlock), ...(weise === "leih" ? skillsOf(k).map(leihZeile) : [])].filter(Boolean).join("\n\n");
 }
 
 /** Der Ordner einer Belegung, bevor es sie gibt (Plan, Fassung vor dem Start): fest, damit auch der Plan-Hash die Skill-Dateien trägt. */
@@ -223,20 +250,28 @@ const skillZeile = (pack: SeatPack): string => `- ${pack.id}: ${pack.useWhen}`;
 /** Was ein Sitz aus der Bibliothek bekommt, je Weg die Packs: wörtlich im Start, als Skill (mit der Zeile, die Claude in
  *  seiner Skill-Liste sieht). Der Gründungsplan zeigt damit, was der Spawn gibt. `withSkills` false = ein Harness, der
  *  keine Skill-Dateien liest (codex, container); ein pi-Sitz liest sie als `<agent-dir>/skills/` und darum true. */
-export function seatPacks(k: SeatKnowledge, withSkills = true): { box: string[]; skills: string[]; skillListe: string } {
-  return { box: boxOf(k).map((pack) => pack.id), skills: withSkills ? skillsOf(k).map((pack) => pack.id) : [],
-    skillListe: withSkills ? skillsOf(k).map(skillZeile).join("\n") : "" };
+/** Was ein Sitz aus der Bibliothek bekommt, je Weg die Packs: wörtlich im Start, als Skill (mit der Zeile, die Claude in
+ *  seiner Skill-Liste sieht) oder — "leih", agy und codex — als Ausleih-Zeilen (leihZeile), die sein Start wirklich trägt.
+ *  Der Gründungsplan zeigt damit, was der Spawn gibt: die Ids trägt jeder der drei Wege (auch pi — seine Skill-Dateien
+ *  existieren, nur listet es sie selbst, deshalb steht "ohne" nur im Kopf des Start-Blocks, nie hier), nur der
+ *  Zeilentext wechselt: Skill-Zeile oder Ausleih-Zeile. */
+export function seatPacks(k: SeatKnowledge, weise: SkillWeise = "skill"): { box: string[]; skills: string[]; skillListe: string } {
+  const skills = skillsOf(k);
+  return { box: boxOf(k).map((pack) => pack.id), skills: skills.map((pack) => pack.id),
+    skillListe: weise === "leih" ? skills.map(leihZeile).join("\n") : skills.map(skillZeile).join("\n") };
 }
 
 /** WAS DER START EINES KINDES TRÄGT, als + Zeilen gegen ein einfaches `claude` (Systemkonzept: „What you see is what starts“): je Pack,
- *  den der Spawn in den Start schrieb, sein Weg — wörtlich im Start oder als Skill — und, wo ihn nicht die Bibliothek gab, woher er kommt
+ *  den der Spawn in den Start schrieb, sein Weg — wörtlich im Start, als Skill (Claude Code und pi lesen die Datei wirklich, „[Zitat entfernt]“
+ *  zählt hier dazu) oder als Ausleih-Zeile ("leih", agy und codex) — und, wo ihn nicht die Bibliothek gab, woher er kommt
  *  (eine Rolle, das Register des Projekts, ein Autor). Die Antwort von POST /api/self/seats/open trägt sie. Rein. */
-export function startZeilen(k: SeatKnowledge | null, rolle: { readonly name: string; readonly packs: readonly string[] } | null = null, withSkills = true): string[] {
+export function startZeilen(k: SeatKnowledge | null, rolle: { readonly name: string; readonly packs: readonly string[] } | null = null, weise: SkillWeise = "skill"): string[] {
   const woher = (pack: SeatPack): string => pack.projekt ? " · from the project's register" : pack.autor ? ` · author: ${pack.autor}` : "";
   // die Packs einer Rolle stehen in ihrem Block vor der Bibliothek (server.ts#rolleSteinBlock), und die Bibliothek lässt sie dann weg
   return [...(rolle?.packs ?? []).map((id) => `+ pack ${id} · in the start · from the role ${rolle!.name}`),
     ...(k ? boxOf(k).map((pack) => `+ pack ${pack.id} · in the start${woher(pack)}`) : []),
-    ...(k && withSkills ? skillsOf(k).map((pack) => `+ pack ${pack.id} · as a skill${woher(pack)}`) : [])];
+    ...(k && weise !== "leih" ? skillsOf(k).map((pack) => `+ pack ${pack.id} · as a skill${woher(pack)}`) : []),
+    ...(k && weise === "leih" ? skillsOf(k).map((pack) => `+ pack ${pack.id} · on borrow (GET /api/self/context/${pack.id})${woher(pack)}`) : [])];
 }
 
 /** DER KATALOG FÜRS STARTFENSTER (Owner 25.10.: „[Zitat entfernt]“): je Pack, den
@@ -281,11 +316,14 @@ export function renderSkillFile(pack: SeatPack, head: string): string {
  *  `agentDir: null` heißt: dieser pi-Adapter (pi, pi-unfenced) gibt seinem Sitz kein eigenes Agent-Verzeichnis (dort läge pi's
  *  Zuhause des Users, das Fleet nicht füllt). Seine Skills liegen dann in `ordner`, dem Ordner der Belegung in Fleets Zustand,
  *  den die Zeile mit `pi --skill` bekommt (pi findet `<id>/SKILL.md` darin rekursiv: dist/core/skills.js loadSkillsFromDirInternal);
- *  ohne `ordner` gibt es keine Datei (der Plan rechnet mit dem Platzhalter BELEGUNGSORDNER_PLATZ). `null` als Ganzes: der Harness liest weder Start-Block noch Skills (codex). */
-export type SkillOrt = { readonly art: "claude" } | { readonly art: "pi"; readonly agentDir: string | null; readonly ordner?: string | null };
+ *  ohne `ordner` gibt es keine Datei (der Plan rechnet mit dem Platzhalter BELEGUNGSORDNER_PLATZ).
+ *  `art: "agy"`: agy liest den Start-Block als Datei (in Teilen, server/agy-zustand.ts), aber keine Skill-Dateien — seine
+ *  Skill-Packs reiten als Ausleih-Zeilen im Start (Mängel 414). `null` als Ganzes: der Harness liest weder Start-Block
+ *  noch Skills (codex); auch er trägt die Ausleih-Zeilen in dem Start-Text, den er nicht liest — die Fassung sagt es ihm. */
+export type SkillOrt = { readonly art: "claude" } | { readonly art: "pi"; readonly agentDir: string | null; readonly ordner?: string | null } | { readonly art: "agy" };
 /** Der Ordner, unter dem dieses Harness seine Skills sucht; null = es liest keine (der Sitz bekommt keine Dateien). */
 const skillBasis = (ort: SkillOrt | null): string | null =>
-  ort === null ? null : ort.art === "claude" ? ".claude/skills" : ort.agentDir ? `${ort.agentDir}/skills` : ort.ordner ?? null;
+  ort === null || ort.art === "agy" ? null : ort.art === "claude" ? ".claude/skills" : ort.agentDir ? `${ort.agentDir}/skills` : ort.ordner ?? null;
 
 /** Die Skill-Dateien dieses Sitzes, Kopf und Text für beide Harnesses aus demselben Renderer: relativ zum Verzeichnis,
  *  das `--add-dir` bekommt (Claude Code), oder absolut unter `skills/` im Agent-Verzeichnis des pi-Adapters. Leer, wenn
@@ -489,11 +527,12 @@ export function mitTuerenSkill(gewaehlt: SeatKnowledge, register: SeatKnowledge)
 }
 
 /** „Wissen“ in der Fassung: der Kopf, je Box-Pack sein Text, je Skill die Zeile, die Claude in seiner Skill-Liste
- *  sieht. Die Bytes eines Abschnitts sind die, die immer im Kontext stehen; was eine Skill beim Aufruf lädt, steht im
+ *  sieht, und auf agy je Skill-Pack seine Ausleih-Zeile (Mängel 414). Die Bytes eines Abschnitts sind die, die immer im Kontext stehen; was eine Skill beim Aufruf lädt, steht im
  *  Grund. `skillsDir` ist der Ordner, den der Start mit `--add-dir` bekommt; null vor dem Start (er gehört der Belegung). `nichtWirksam`: warum der Start-Block in der
  *  laufenden Unterhaltung (noch) nicht gilt — dann sagt die Fassung nicht „wörtlich im Start“. `skillOrt`: wo die Skills
  *  dieses Harness liegen (server/sitz-wissen.ts#SkillOrt) — für Claude Code im --add-dir-Ordner, für pi in `skills/`
- *  seines Agent-Verzeichnisses oder, ohne eins (pi, pi-unfenced), im Ordner der Belegung (`pi --skill`); null = ein Harness, der weder Start-Block noch Skills liest (codex). */
+ *  seines Agent-Verzeichnisses oder, ohne eins (pi, pi-unfenced), im Ordner der Belegung (`pi --skill`); "agy" liest den
+ *  Start-Block als Teile, aber keine Skill-Dateien; null = ein Harness, der weder Start-Block noch Skills liest (codex). */
 export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsDir: string | null,
   nichtWirksamFuer?: string | ((packId: string | null) => string | undefined), skillOrt: SkillOrt | null = null): FassungAbschnittEingang[] {
   // one reason for the whole block, or one per block (null = the head): a restart for einrichten wann jetzt marks only what changes
@@ -514,13 +553,16 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
   const piBasis = claude ? null : skillBasis(skillOrt);
   const piOhneAgentDir = !claude && skillOrt?.art === "pi" && !skillOrt.agentDir;
   const skills = claude || piBasis !== null || piOhneAgentDir ? skillsOf(k) : [];
-  if (!box.length && !skills.length)
+  // EIN agy-SITZ liest den Start-Block (als Teile), aber keine Skill-Dateien: die Fassung zeigt seine Skill-Packs als
+  // die Ausleih-Zeilen, die sein Start wirklich trägt (Mängel 414), nicht als Skills, die es für ihn nicht gibt.
+  const leih = !claude && skillOrt?.art === "agy" ? skillsOf(k) : [];
+  if (!box.length && !skills.length && !leih.length)
     return [unknownAbschnitt("wissen", `kein lesbarer Pack in Fleets Bibliothek passt zu diesem Sitz (${k.tree === "fleet"
       ? "Fleet-Repo" : "anderes Repo"}, ${k.head.slice(0, 8)})`)];
   const skillsPfad = claude ? `${skillsDir ?? BELEGUNGSORDNER_PLATZ}/.claude/skills`
     : piBasis ?? BELEGUNGSORDNER_PLATZ;
   return [
-    textAbschnitt("wissen", "server/sitz-wissen.ts#renderSeatStart", headOf(k, claude), false, undefined, undefined,
+    textAbschnitt("wissen", "server/sitz-wissen.ts#renderSeatStart", headOf(k, claude ? "skill" : weiseVonOrt(skillOrt)), false, undefined, undefined,
       nw(null) ? `nicht wirksam: ${nw(null)}` : undefined),
     ...box.map((pack) => mitBeleg(k, pack.id, textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       boxBlock(pack), true, undefined, undefined, nw(pack.id) ? `nicht wirksam: ${nw(pack.id)}`
@@ -529,6 +571,9 @@ export function seatFassungAbschnitte(k: SeatKnowledge, claude: boolean, skillsD
       + pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
       skillZeile(pack), true, undefined, undefined,
       `Skill: im Kontext steht diese Beschreibung, beim Aufruf lädt sie ${groesse(Buffer.byteLength(renderSkillFile(pack, k.head)))}${geaendertZeile(pack)}`))),
+    ...leih.map((pack) => mitBeleg(k, pack.id, textAbschnitt("wissen", pack.sources.map((source) => `${quellPfad(k, source.path)} · ${source.anchor}`).join("\n"),
+      leihZeile(pack), true, undefined, undefined,
+      `auf Ausleihe: der Start trägt nur diese Zeile, den Text lädt GET /api/self/context/${pack.id}${geaendertZeile(pack)}`))),
   ];
 }
 

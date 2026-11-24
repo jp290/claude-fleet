@@ -21,7 +21,7 @@ const DEEPSEEK: SkillOrt = { art: "pi", agentDir: "/home/o/.config/claude-fleet/
 
 describe("ein pi-Sitz liest den Start-Block, seine Skills liegen in seinem Agent-Verzeichnis", () => {
   test("der Start trägt die Box-Packs wörtlich", () => {
-    const text = renderSeatStart(K, false);
+    const text = renderSeatStart(K, "ohne");
     expect(text).toContain("--- who-it-is-for (");
     expect(text).toContain("--- fleet-doors (");
     expect(text).toContain("Read this when you call a door.");
@@ -86,7 +86,7 @@ describe("ein pi-Sitz liest den Start-Block, seine Skills liegen in seinem Agent
     expect(JSON.stringify(anders)).not.toBe(JSON.stringify(plan));
   });
   test("der Plan nennt für pi dieselben Skills, die er als Datei bekommt", () => {
-    expect(seatPacks(K, true)).toEqual({ box: ["who-it-is-for", "fleet-doors"], skills: ["running-fleet"],
+    expect(seatPacks(K)).toEqual({ box: ["who-it-is-for", "fleet-doors"], skills: ["running-fleet"],
       skillListe: "- running-fleet: Bevor du landest." });
   });
   // DER ORDNER GEHÖRT DEM ADAPTER, NICHT DER BELEGUNG: das Manifest sagt, was Fleet schrieb; nur das wird geräumt

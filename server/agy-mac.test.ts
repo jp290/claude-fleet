@@ -4,7 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGY_START_TEIL_BYTES, agyMacZeile, agyStartTeileWorte } from "./agy-mac";
+import { agyMacZeile } from "./agy-mac";
+import { AGY_START_TEIL_BYTES, agyStartTeileWorte } from "./agy-zustand";
 
 const root = mkdtempSync(join(tmpdir(), "fleet-agy-mac-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

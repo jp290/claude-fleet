@@ -2,11 +2,11 @@
 // could have shaped: the seat writes its state folder inside its fence, the outer shell writing into it runs unfenced. So a link
 // the seat planted there must never carry a write of Fleet's to a file of the person, and a second seat in the folder starts nothing.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { agyZustandWorte } from "./agy-zustand";
+import { AGY_START_TEIL_BYTES, agyZustandWorte } from "./agy-zustand";
 import { fleetSelbstMcpConfig } from "./selbst-mcp";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-zustand-")));
@@ -20,7 +20,7 @@ chmodSync(join(bin, "flock"), 0o755);
 let n = 0;
 function welt() {
   const w = join(root, `w${n++}`);
-  const person = join(w, "person"), state = join(w, "agent/sessions/--w--"), cwd = join(w, "work");
+  const person = join(w, "person"), state = join(w, "agent/sessions/--w--"), cwd = join(w, "work"), startRoot = join(w, "agent/start");
   for (const d of [join(person, ".gemini/antigravity-cli"), state, join(w, "agent/locks"), cwd]) mkdirSync(d, { recursive: true });
   const token = join(person, ".gemini/antigravity-cli/antigravity-oauth-token");
   writeFileSync(token, "TOKEN-OF-THE-PERSON");
@@ -29,27 +29,110 @@ function welt() {
   writeFileSync(join(person, ".gemini/GEMINI.md"), "HIS OWN RULES");
   const start = join(w, "start.md");
   writeFileSync(start, "FLEET START");
-  const run = (o: { busy?: boolean; startDatei?: string | null; mcpJson?: string | null } = {}) => {
-    const words = agyZustandWorte({ stateDir: state, lockFile: join(w, "agent/locks/--w--.lock"), tokenFile: token, realCwd: cwd,
-      startDatei: o.startDatei === undefined ? start : o.startDatei, quote: (v) => `'${v}'`, busy: "BUSY-LINE", failed: "FAILED-LINE", shell: "true",
+  const worte = (o: { startDatei?: string | null; mcpJson?: string | null } = {}) =>
+    agyZustandWorte({ stateDir: state, lockFile: join(w, "agent/locks/--w--.lock"), tokenFile: token, realCwd: cwd,
+      startDatei: o.startDatei === undefined ? start : o.startDatei, startRoot, quote: (v) => `'${v}'`, busy: "BUSY-LINE", failed: "FAILED-LINE", shell: "true",
       mcp: { file: join(state, ".gemini/config/mcp_config.json"), json: o.mcpJson ?? null } });
-    const r = spawnSync("/bin/sh", ["-c", `${words}echo PREPARED`], { encoding: "utf8",
+  const run = (o: { busy?: boolean; startDatei?: string | null; mcpJson?: string | null } = {}) => {
+    const r = spawnSync("/bin/sh", ["-c", `${worte(o)}echo PREPARED`], { encoding: "utf8",
       env: { PATH: `${bin}:/usr/bin:/bin`, ...(o.busy ? { FLEET_TEST_LOCK_BUSY: "1" } : {}) } });
     return r.stdout;
   };
-  return { w, person, state, cwd, token, theirs, run, a: join(state, ".gemini/antigravity-cli") };
+  // a second runner that hands "$@" on as the pane line does: agy reads one --add-dir per part folder
+  const lauf = (o: { startDatei?: string | null } = {}) => {
+    const args = join(w, "args.out");
+    const r = spawnSync("/bin/sh", ["-c", `${worte(o)}printf '%s\\n' "$@" > '${args}'`], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+    return { out: `${r.stdout}${r.stderr}`, args: existsSync(args) ? readFileSync(args, "utf8").split("\n").filter(Boolean) : null };
+  };
+  return { w, person, state, cwd, token, theirs, startRoot, run, lauf, a: join(state, ".gemini/antigravity-cli"),
+    teile: (name: string): string[] => readdirSync(join(startRoot, name)).sort().map((d) => join(startRoot, name, d)) };
 }
 
 describe("agy: the state the seat could have shaped", () => {
-  test("a fresh state: token copy owner-only, the folder trusted, Fleet's start as GEMINI.md", () => {
+  test("a fresh state: token copy owner-only, the folder trusted, Fleet's start as rule folders named for agy, no GEMINI.md", () => {
     const x = welt();
     expect(x.run()).toBe("PREPARED\n");
     expect(readFileSync(join(x.a, "antigravity-oauth-token"), "utf8")).toBe("TOKEN-OF-THE-PERSON");
     expect(statSync(join(x.a, "antigravity-oauth-token")).mode & 0o077).toBe(0);
     expect(JSON.parse(readFileSync(join(x.a, "settings.json"), "utf8")).trustedWorkspaces).toEqual([x.cwd]);
-    expect(readFileSync(join(x.state, ".gemini/GEMINI.md"), "utf8")).toBe("FLEET START");
+    // Mängel 397: the start reaches agy only in part folders under agy's 24 000-byte rule cap, never as the one GEMINI.md
+    expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
+    expect(x.teile("start")).toEqual([join(x.startRoot, "start", "001")]);
+    expect(readFileSync(join(x.startRoot, "start", "001", "GEMINI.md"), "utf8")).toBe("FLEET START\n");
+    expect(statSync(join(x.startRoot, "start", "001", "GEMINI.md")).mode & 0o077).toBe(0);
     expect(x.run({ startDatei: null })).toBe("PREPARED\n");
     expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
+  });
+
+  // MÄNGEL 397 ON LINUX (the Mac's own proof in server/agy-mac.test.ts): a start far over the 24 000-byte rule cap arrives
+  // WHOLE, in parts each under the same cap the Mac uses, in order, each folder named by its own --add-dir
+  test("a start over 24 000 bytes reaches agy whole, in parts under the cap, in order, and an old whole GEMINI.md goes", () => {
+    const x = welt();
+    // umlauts are two bytes each: the cut counts bytes, not characters
+    const zeilen = Array.from({ length: 900 }, (_, i) => `Zeile ${i}: Fleets Start für einen Sitz, mit Umlauten äöü, damit Bytes zählen.`);
+    const text = `${zeilen.join("\n")}\n`;
+    const gross = join(x.w, "gross.md");
+    writeFileSync(gross, text);
+    expect(Buffer.byteLength(text)).toBeGreaterThan(3 * 24_000);
+    const { args } = x.lauf({ startDatei: gross });
+    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    expect(ordner.length).toBeGreaterThanOrEqual(4);
+    const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
+    for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
+    expect(Buffer.concat(teile).toString("utf8")).toBe(text);
+    expect(statSync(join(ordner[0]!, "GEMINI.md")).mode & 0o077).toBe(0);
+    // the state carries NO whole GEMINI.md beside the parts, not even one a seat from before the split left
+    mkdirSync(join(x.state, ".gemini"), { recursive: true });
+    writeFileSync(join(x.state, ".gemini/GEMINI.md"), "DER ALTE, BESCHNITTENE ANFANG");
+    expect(x.lauf({ startDatei: gross }).args!.filter((a) => a === "--add-dir").length).toBe(ordner.length);
+    expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
+    // a second seat with the same start reads the folders already made, and "$@" stays empty without a start
+    const vorher = ordner.map((d) => readdirSync(d).sort());
+    expect(x.lauf({ startDatei: gross }).args).toEqual(args);
+    expect(ordner.map((d) => readdirSync(d).sort())).toEqual(vorher);
+    expect(x.lauf({ startDatei: null })).toEqual({ out: "", args: [] });
+    expect(x.lauf({ startDatei: join(x.w, "fehlt.md") }).out).toContain("could not prepare this seat start");
+    expect(existsSync(join(x.startRoot, "fehlt"))).toBe(false);
+  });
+
+  // RUNDE 2 (a): ONE line longer than a part is hard-split — agy cuts a rule file over 24 000 bytes without a word, so the
+  // awk cut backs out of UTF-8 continuation bytes and every part stays valid UTF-8, in order, under the cap
+  test("a single line over 22 000 bytes is hard-split between characters, every part valid UTF-8, nothing lost", () => {
+    const x = welt();
+    const text = `${"ä".repeat(14_000)}\n${"ä".repeat(25_000)}\nnach der Langzeile.\n${"ö".repeat(30_000)}\n`;
+    const gross = join(x.w, "langzeile.md");
+    writeFileSync(gross, text);
+    expect(Buffer.byteLength(text)).toBeGreaterThan(2 * AGY_START_TEIL_BYTES);
+    const { args } = x.lauf({ startDatei: gross });
+    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    expect(ordner.length).toBeGreaterThanOrEqual(4);
+    const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
+    for (const t of teile) {
+      expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
+      expect(() => new TextDecoder("utf-8", { fatal: true }).decode(t)).not.toThrow();
+    }
+    expect(Buffer.concat(teile).toString("utf8")).toBe(text);
+    // a file whose last line carries no newline gains the one awk's print always added — as before the split
+    const ohne = join(x.w, "ohne-zeilenende.md");
+    writeFileSync(ohne, "kurz");
+    x.lauf({ startDatei: ohne });
+    expect(readFileSync(join(x.startRoot, "ohne-zeilenende", "001", "GEMINI.md"), "utf8")).toBe("kurz\n");
+  });
+
+  test("bytes, die niemand gültig teilen kann (ungültiges UTF-8): das Teilen ENDET, jeder Teil bleibt unterm Cap, nichts geht verloren (Runde 3, b)", () => {
+    const x = welt();
+    const schlecht = Buffer.alloc(25_000, 0x80); // continuation bytes, no lead byte anywhere: no valid cut exists
+    schlecht[schlecht.length - 1] = 0x0a;
+    const datei = join(x.w, "ungueltig.md");
+    writeFileSync(datei, schlecht);
+    // the old backoff walked take below 1 forever and hung the start build (probe: ETIMEDOUT); the capped backoff
+    // (3 steps, the most a valid sequence can hide) ends the part on the bad bytes, so the build ends promptly
+    const { args } = x.lauf({ startDatei: datei });
+    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    expect(ordner.length).toBeGreaterThanOrEqual(2);
+    const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
+    for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
+    expect(Buffer.concat(teile).equals(schlecht)).toBe(true);
   });
 
   test("a planted link in place of settings.json: his file stays, the seat's becomes a plain file", () => {
@@ -78,7 +161,8 @@ describe("agy: the state the seat could have shaped", () => {
     const elsewhere = join(x.w, "leak.txt");
     rmSync(join(x.a, "antigravity-oauth-token"));
     symlinkSync(elsewhere, join(x.a, "antigravity-oauth-token"));
-    rmSync(join(x.state, ".gemini/GEMINI.md"));
+    // the state writes no GEMINI.md any more (Mängel 397: the start reaches agy only in parts) — but the start-clearing
+    // rm runs on every start, and it must take a planted LINK, never the file it names
     symlinkSync(join(x.person, ".gemini/GEMINI.md"), join(x.state, ".gemini/GEMINI.md"));
     expect(x.run({ startDatei: null })).toBe("PREPARED\n");
     expect(existsSync(elsewhere)).toBe(false);

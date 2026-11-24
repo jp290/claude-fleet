@@ -41,6 +41,12 @@ export interface SessionBlock {
   // These describe no concrete delivery; hashes and UTF-8 bytes need a measured plan/receipt.
   readonly fassung: "unknown";
   readonly bytes: "unknown";
+  /** Wie diese Zeile je Harness-Familie heißt, sich erklärt und liefert, wo deren Weg vom Wort des Blocks abweicht
+   *  (agy liest keine Skill-Dateien: die Packs stehen als Ausleih-Zeilen in seinem Start, Mängel 414). Die Familie
+   *  bleibt gültig, der Plan zeigt ihren Grund statt des leeren; der Zustand und die Bytes bleiben die des Blocks.
+   *  Was der Sitz wirklich bekommt, liest der Plan am selben Kopf aus seatStartFor (server.ts#foundingSessionPlan). */
+  readonly familieAbweichung?: Readonly<Partial<Record<HarnessFamilie,
+    { readonly wort: string; readonly satz: string; readonly lieferart: SessionBlock["lieferart"]; readonly grund: string }>>>;
 }
 
 // Defaults describe the agreed target, not today's switches. Conditional defaults name their
@@ -307,7 +313,7 @@ export const SESSION_BLOCKS: readonly SessionBlock[] = [
     grenze: {"art": "frei"},
     schicht: "Fleets Register, Packs mit seat-start(-any-repo)",
     autor: ["Owner-Promotion", "Fleet"],
-    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi", "agy"], "grund": "Nur Claude, pi und agy lesen Fleets Start-Block (Claude Code als Systemprompt, pi als angehängte Datei, agy als GEMINI.md seines eigenen Zustands); andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
+    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi", "agy"], "grund": "Nur Claude, pi und agy lesen Fleets Start-Block (Claude Code als Systemprompt, pi als angehängte Datei, agy als Regelordner, je einer mit eigenem --add-dir und unter agys 24 000-Byte-Regelcap, server/agy-zustand.ts#agyStartTeileWorte); andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
     lieferart: ["Systemprompt"],
     // an in jedem Repo (server.ts#seatLibraryOn, Owner 22.10.: „[Zitat entfernt]“); was sie dort bringt, entscheiden die Auslöser im Register
     rollenDefault: {"lane": "aus", "main": "aus", "orchestratorin": "aus", "nur-ordner": {"zustand": "bedingt", "grund": "Claude, pi oder agy, und ein Pack aus Fleets Bibliothek passt zu diesem Sitz"}},
@@ -326,9 +332,14 @@ export const SESSION_BLOCKS: readonly SessionBlock[] = [
     grenze: {"art": "frei"},
     schicht: "Fleets Register, Packs mit seat-start(-any-repo)",
     autor: ["Owner-Promotion", "Fleet"],
-    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi"], "grund": "Claude Code lädt die Skills über --add-dir, pi aus skills/ im Agent-Verzeichnis seines Adapters; andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
+    harness: {"art": "eingeschraenkt", "werte": ["claude", "pi", "agy"], "grund": "Claude Code lädt die Skills über --add-dir, pi aus skills/ im Agent-Verzeichnis seines Adapters; agy trägt dieselben Packs als Ausleih-Zeilen in seinem Start (server/sitz-wissen.ts#leihZeile); andere Agenten leihen die Packs über GET /api/self/context/<id> aus."},
     lieferart: ["Skill"],
-    rollenDefault: {"lane": "aus", "main": "aus", "orchestratorin": "aus", "nur-ordner": {"zustand": "bedingt", "grund": "Claude oder pi, und ein Pack aus Fleets Bibliothek kommt als Skill"}},
+    // agy trägt die Packs als Ausleih-Zeilen in seinem Start, nie als Skills (Mängel 414): so steht die Zeile im Plan
+    familieAbweichung: { agy: { wort: "Fleets Bibliothek als Ausleih-Zeilen",
+      satz: "agy liest keine Skill-Dateien: dieselben Packs stehen als Ausleih-Zeilen in seinem Start; den Text leiht die Session über GET /api/self/context/<id>, wenn sie passt.",
+      lieferart: ["Systemprompt"],
+      grund: "agy trägt dieselben Packs als Ausleih-Zeilen in seinem Start (server/sitz-wissen.ts#leihZeile), nie als Skill-Dateien." } },
+    rollenDefault: {"lane": "aus", "main": "aus", "orchestratorin": "aus", "nur-ordner": {"zustand": "bedingt", "grund": "Claude, pi oder agy, und ein Pack aus Fleets Bibliothek kommt als Skill oder Ausleih-Zeile"}},
     source: "server.ts#seatStartFor",
     belege: ["server.ts#seatStartFor", "server/sitz-wissen.ts#seatSkillFiles", "server.ts#agentCmd"],
     breaksWithout: "Landen, Testinstanz, Agenten aufsetzen und für wen stehen dem Sitz nicht als Skill bereit; ausleihen kann er sie weiter.",
@@ -780,14 +791,17 @@ export function resolveSessionPlan(input: SessionPlanInput, messe: (zustaende: R
   const bausteine: SessionPlanBaustein[] = rows.map((row) => {
     const bedingung = bedingungOf(row);
     const enthaltenIn = messung.enthaltenIn[row.id];
+    // the family's own wording where its delivery way differs (agy: Ausleih-Zeilen, nie Skills); gültig bleibt gültig,
+    // nur die Zeile sagt ihren Weg — der Zustand, die Bytes und der Hash der Entscheidung bleiben die des Blocks
+    const abweichung = row.block.familieAbweichung?.[familie];
     return {
-      id: row.id, wort: row.wort, satz: row.block.satz, breaksWithout: row.block.breaksWithout, funktion: row.block.funktion,
+      id: row.id, wort: abweichung?.wort ?? row.wort, satz: abweichung?.satz ?? row.block.satz, breaksWithout: row.block.breaksWithout, funktion: row.block.funktion,
       frage: row.pack ? packFrage(row.pack.vorlage, seedKern(row.pack.packId)) : row.block.frage,
       ...(row.block.abschnitte ? { abschnitte: row.block.abschnitte } : {}), grenze: row.block.grenze,
-      schicht: row.block.schicht, lieferart: row.block.lieferart,
+      schicht: row.block.schicht, lieferart: abweichung?.lieferart ?? row.block.lieferart,
       zustand: zustand.get(row.id)!, quelle: gesetzt.has(row.id) ? "schalter" : "default",
       rollenDefault: defaultOf(row), ...(bedingung ? { bedingung } : {}),
-      harness: harnessOf(row),
+      harness: harnessOf(row).gueltig && abweichung ? { gueltig: true, grund: abweichung.grund } : harnessOf(row),
       schaltbar: row.block.nichtSchaltbar ? { ja: false, grund: row.block.nichtSchaltbar }
         : erzwungen(row) ? { ja: false, grund: erzwungen(row)! }
         : input.rolle === "nur-ordner" && !nativ(row) ? { ja: false, grund: "Nur Ordner liefert nur native-agents, auto-memory und Fleets Bibliothek." }

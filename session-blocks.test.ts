@@ -92,6 +92,43 @@ describe("resolveSessionPlan · Frage je Baustein", () => {
   });
 });
 
+// RUNDE 3 (a): wo der Weg einer Familie vom Wort des Blocks abweicht, sagt die Zeile im Plan den Weg, den der Sitz
+// wirklich hat — agy liest die Skill-Packs als Ausleih-Zeilen in seinem Start (Mängel 414), nie als Skills.
+describe("resolveSessionPlan · die Zeile je Familie (familieAbweichung)", () => {
+  const planFuer = (harness: string) => {
+    const r = resolveSessionPlan({ ...INPUT, harness, rolle: "nur-ordner", bedingungen: {}, schalter: {} },
+      () => ({ bytes: { bibliothek: 7514, "bibliothek-skills": 1060 }, enthaltenIn: { "bibliothek-skills": "bibliothek" } }));
+    if (!r.ok) throw new Error(r.error);
+    return r.plan;
+  };
+  const zeile = (harness: string, id: string) => planFuer(harness).bausteine.find((b) => b.id === id)!;
+  test("agy: die Zeile heißt den Ausleihweg, liefert wie der Start-Block, und nennt ihren Grund; gültig bleibt gültig", () => {
+    const sk = zeile("agy", "bibliothek-skills");
+    expect(sk.wort).toBe("Fleets Bibliothek als Ausleih-Zeilen");
+    expect(sk.satz).toContain("Ausleih-Zeilen");
+    expect(sk.lieferart).toEqual(["Systemprompt"]);
+    expect(sk.harness.gueltig).toBe(true);
+    expect(sk.harness.grund).toContain("Ausleih-Zeilen");
+    // der Zustand, die Bytes und der Hash der Entscheidung bleiben die des Blocks
+    expect(sk.zustand).toBe("an");
+    expect(sk.bytes).toBe(1060);
+    const bib = zeile("agy", "bibliothek");
+    expect(bib.wort).toBe("Fleets Bibliothek");
+    expect(bib.lieferart).toEqual(["Systemprompt"]);
+  });
+  test("claude, pi und codex bleiben, wie sie waren: Skills außerhalb des Start-Texts, codex weiter aus mit dem Ausleih-Satz", () => {
+    for (const harness of ["claude", "pi-zai", "pi"]) {
+      const sk = zeile(harness, "bibliothek-skills");
+      expect(sk.wort).toBe("Fleets Bibliothek als Skills");
+      expect(sk.lieferart).toEqual(["Skill"]);
+      expect(sk.harness).toEqual({ gueltig: true, grund: null });
+    }
+    const codex = zeile("codex", "bibliothek-skills");
+    expect(codex.harness.gueltig).toBe(false);
+    expect(codex.harness.grund).toContain("GET /api/self/context");
+  });
+});
+
 describe("validAnswer · das Fenster liest die Frage, wie der Server sie setzt", () => {
   const antwort = (bausteine: unknown[]): unknown => ({ selected: [], omitted: [], plan: { ...PLAN, bausteine }, rollen: [],
     start: { tuer: "lane", startbar: true, refusals: [] } });

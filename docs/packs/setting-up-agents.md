@@ -63,15 +63,24 @@ Whatever you hand an agent (a task, a card, a message) has at most five parts:
   may not touch, and the check that proves done: "Make search better" yields a report you can't judge; "search for a
   title returns it first, `bun test search.test.ts` green" yields one you can. The builder gets none of your
   conversation: everything it needs from it goes into the goal or a file it can read.
-- **What you need to know:** facts and pointers it can't find on its own, plus known traps.
+- **What you need to know:** facts and pointers it can't find on its own, known traps, and — when a reference
+  exists — what wins on conflict (this brief beats the reference; data boundaries and factual truth are never
+  overridden).
 - **Limit:** only if there is a real one; at a limit the builder stops and asks you.
 - **Back to:** where the result goes.
 
-It never says how to do the work.
+It never says how to do the work. Keep the rules that hold beyond this run in your setup or a pack and the brief to
+the run, so one run's specifics never poison the next.
 
 ## Before you hand it over
 
-- **Run it first.** Run every command, path and wake-up in the brief yourself.
+- **Close the start before turn one.** Put every setup file in place and run every command, path and wake-up in the
+  brief yourself; never feed extra impulses to a running seat, because a shifting start cannot be reproduced or
+  judged.
+- **Separate building-on from comparing.** When a seat extends an approved baseline, start it on that baseline;
+  when seats explore or compare, give each an isolated copy with the same raw inputs and goal, and never reference
+  code or reference pictures in a builder's start (reference pictures go to the checker), because templates pull
+  every model into the same shape.
 - **Say what it may decide.** Without that sentence, a good agent asks instead of building.
 - **Name the text it replaces.** When the result replaces a text that exists, name that text's path; a seat that
   doesn't know it finds it after its first plan.
@@ -130,10 +139,8 @@ back against the task. Three things decide whether that work is excellent:
   changed, not everything again. After two fix rounds you decide yourself and name what stays open. When the same
   defect comes back, sharpen the order rather than add a look.
 - **What must hold on every turn stands in the purpose you give, never in a skill.** A skill opens only when its
-  description names the moment, so a rule for every turn stays closed. A lead's purpose says it: you lead and show
-  something visible early; on a difficult or important task, a checker you set up yourself decides against the outcome
-  and its key aspects, with a short look after each fix and your own decision after two fix rounds. Four sentences
-  are enough.
+  description names the moment, so a rule for every turn stays closed; four or five sentences are enough (copy the
+  shelf `lead` or `checker` role text when forming your own).
 - **Sharpen the order before you give it.** Write it as the connecting piece (why, goal with done-when, what it needs
   to know, limit, back to), tight: a vague order costs a round. Agents sharpen each other's orders; when the receiver
   has work behind it, it reads the order against its conversation with `sharpen3` (when to ask: `sharpening-an-order`).
@@ -148,7 +155,7 @@ comes back is `operating-a-constellation`: choose it at the open or borrow it wi
 
 - **A checker that needs a seat of its own opens through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
-  `checker`, `researcher`), or one you formed with
+  `checker`, `researcher`, `lead`), or one you formed with
   `POST /api/self/roles` (right `role.form`, which the owner grants per seat and a child of its holder inherits; without it give `purpose` and `rechte`
   at the open). The shelf `checker` carries general code-review rules (`clean-and-effective-code`), not Fleet's own
   door rules; when checking Fleet's doors, give or borrow `security-review-of-doors` (a pack to choose: name it in `bibliothek` at the open, or
@@ -170,35 +177,40 @@ comes back is `operating-a-constellation`: choose it at the open or borrow it wi
 - **Look at a quiet seat's question before you wait longer.** A seat that shows as quiet while mail waits for it may
   be standing on a question in its pane: read it with `GET /api/self/rueckfrage`.
 
-### Two texts to start from
+## Setting up a lead vs. a worker
 
-A purpose for a lead, four sentences: "You lead this task, show something visible early, and give every seat you open
-a sharpened order with a done-when. When the task is difficult or important, you never call your own work done: you
-name the outcome and its key aspects and set up an independent checker yourself (a fresh subagent, as One agent or
-two says) to decide against them; otherwise your own probe carries it. After a fix the checker takes a short look at
-what changed, and after two fix rounds you decide yourself and name what stays open. You end a seat when its work is
-done."
+Read this when you choose which seat a piece of work gets. `GET /api/self/regal` lists the shelf roles (`stufe`,
+rights, packs, summary) and only the packs choosable in `bibliothek`, each marked `worker`, `lead` or `fleet`
+(defaults to your own folder; pass `?cwd=<path>` under your seat root for another folder, optional `?harness=<id>`).
 
-A start text for a checker's role, three sentences: "You check independently against the named outcome and its key
-aspects: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete
-defects with the input that shows each, or say that you found none and what you covered. Your first look is whole;
-after a fix you take a short look at what changed, and after two fix rounds the lead decides and names what stays
-open."
+- **The topic already has a running lead: pass the work on there.** Check `GET /api/self/constellation` and
+  `GET /api/self/overview` (your own line; seats with `overview.fleet`, such as the owner's agent or orchestrator, see
+  every live seat). If a lead for that topic may already run outside your line, ask your opener or the orchestrator
+  (`{kind: "role", role: "orchestrator"}`) instead of opening a second lead beside it.
+- **A closed single task: a worker in a shelf role.** `builder`, `checker` or `researcher`, its five-part brief, and
+  only `worker` domain packs the task needs (in Fleet's repo, pass `bibliothek: []` or a list to skip default
+  `seat-start` packs).
+- **A larger, multi-part piece: a lead.** Open `role: "lead"` in the project's own folder — and from a lead, open a
+  sub-lead only for a part that needs at least two seats and its own checker (it reports to you). The lead grounds
+  itself in the real files first, opens its own workers and checkers, and reports the verified branch tip to its opener
+  (`role: "lead"` carries `land.branch`, not `branch.passt`, so a worker's tip lands only after `passt` from the owner
+  or an opener with `branch.passt`).
 
 ## How seats start today
 
 - **A free session in its own folder:** `POST /api/slots/<n>/open` (the owner's door) with cwd, label, model and
-  effort; from a session the same open is `POST /api/self/seats/open`. Its purpose and its packs go in at the door;
-  they show as + lines in its start brief.
+  effort; from a session the same open is `POST /api/self/seats/open`. Pass library packs in `bibliothek`, never
+  `packs` — at that door `packs` is the founding-plan field. Purpose and packs show as + lines in its start brief.
 - **A branch session with a task:** `POST /api/branches/open`, or `POST /api/self/branches/open` from a session.
+  Without a role it inherits the opener's library choice and her own packs; with `role` set it inherits nothing, so
+  a pack you want there goes in `bibliothek` or in its role.
 - **Open with your own self token, never with the owner credential:** a branch session opened the other way has no
   mailbox back to you, and you none to it (the door's 409 names the rules). If the worktree holds an earlier
   conversation, the open resumes it; pass `"fresh": true` for a new start.
-- **A model from another provider:** pi, or Google's agy. Only `pi-zai` and `pi-deepseek` run inside Fleet's fence
-  (`pi-deepseek` only on Linux), and agy on Linux; `pi` and the `-unfenced` variants run with the owner's full local
-  access, so give them no tree they must not read. agy on the Mac is the person's own agy without a fence, which only
-  a Claude seat in `auto` or `bypassPermissions` brings in (`fleet-doors-seats`). Work with it in rounds: one round is one run with the task and the last verdict, and report
-  and verdict are stored as files. That is a way of working, not something Fleet does for you.
+- **A model from another provider:** `pi-zai`, `pi-deepseek` (Linux only) and `agy` on Linux run inside Fleet's fence;
+  `pi`/`-unfenced` and `agy` on the Mac run unfenced (on the Mac, a Claude seat in `auto`/`bypassPermissions` or
+  another `agy` seat opens `agy`, and `agy` opens `agy` or Claude in at most `auto`: `fleet-doors-seats`). Work in
+  rounds with brief and verdict as files.
 - **Report the cost of a pi run per run,** from pi's own usage lines: the sum of `message.usage.cost.total` over the
   assistant `message` lines of its session log; on a subscription it is 0, so report the summed `message.usage.totalTokens` beside it.
 - **A pi call with tools from a Claude session's shell is blocked by the classifier.** The owner starts it or sets

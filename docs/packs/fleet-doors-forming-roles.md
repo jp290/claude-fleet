@@ -9,7 +9,7 @@ setup file. How to send your self token and what a 409 means are in `fleet-doors
 | Door | What it is for | What opens it today |
 | --- | --- | --- |
 | `POST /api/self/roles` | Form a role of your own — a name, an address `{kind:"role", role:<id>}`, a bundle of rights and a start text with the packs it reads. | right `role.form` (no role bundle carries it; the owner grants it to your seat); self token; the bundle is never wider than your effective rights, and the refusal names the right; Fleet's own role names are refused; a role someone formed is formed anew only by the seat that formed it (slot and folder) |
-| `GET /api/self/roles` | List the roles a seat can open in: the three shelf roles built into Fleet (builder, checker, researcher) and the roles formed here. | right `seat.open` (generic, bound MAIN, Orchestratorin); self token |
+| `GET /api/self/roles` | List the roles a seat can open in: the four shelf roles built into Fleet (builder, checker, researcher, lead) and the roles formed here. | right `seat.open` (generic, bound MAIN, Orchestratorin); self token |
 | `GET /api/self/roles/<id>/datei` | Export a formed role as one setup file. | right `setup.export` (no role bundle); self token; the owner's import asks for the role's rights again |
 
 ## Forming a role
@@ -29,7 +29,7 @@ setup file. How to send your self token and what a 409 means are in `fleet-doors
   bundle as the role's.
 - **A role has an address.** A seat in a role reads mail sent to `{kind:"role", role:"<id>"}` when it is the newest
   live holder.
-- **Three kinds of role open at a door.** The three shelf roles built into Fleet (builder, checker, researcher) open
+- **Three kinds of role open at a door.** The four shelf roles built into Fleet (builder, checker, researcher, lead) open
   as they are. A role formed here opens at once. An imported role opens once the owner has confirmed its rights
   (`POST /api/k15/freigabe` on the position that carries it; a role with no rights has nothing to confirm); until
   then the door refuses it.

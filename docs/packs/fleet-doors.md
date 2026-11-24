@@ -48,7 +48,7 @@ its Bash inherits. Without Bash, paste the text.
 
 Borrow with `GET /api/self/context/<id>`:
 
-- **Seats, branches, constellation, overview, harnesses, `passt`, test instance, `rueckfrage`, subagents:** `fleet-doors-seats`. Before opening a seat, borrow `setting-up-agents`: its moment arrives only in the answer after the first `POST /api/self/seats/open` (not at `branches/open`).
+- **Seats, branches, constellation, overview, harnesses, `passt`, test instance, `rueckfrage`, subagents:** `fleet-doors-seats`. Before opening a worker or a lead, borrow `setting-up-agents` (choices: `GET /api/self/regal`; library packs go in `bibliothek`).
 - **Forming, listing, exporting roles:** `fleet-doors-forming-roles`.
 - **Saving, copying, exporting, importing agents and constellations:** `fleet-doors-setups`.
 - **Rights, handover details, `vorgaengerin`, `kanten`, packs, gifts, pages/files, concepts, history/undo, events, watches, autos, jobs, `weglassen`, `ueberlast`:** `fleet-doors-tools`.

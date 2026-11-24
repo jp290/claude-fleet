@@ -44,26 +44,26 @@ describe("das Regal von Anfang an", () => {
     expect(checker).toMatchObject({ id: "checker", rights: [] });
     expect(researcher).toMatchObject({ id: "researcher", rights: [] });
   });
-  test("GET /api/self/roles nennt auf frischem Zustand die drei: builder, checker, researcher — der Builder mit seinem Bundel, keine Bildnerin", async () => {
+  test("GET /api/self/roles nennt auf frischem Zustand die vier: builder, checker, researcher, lead — der Builder mit seinem Bundel, keine Bildnerin", async () => {
     const f = fixture();
     const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
     const self = await oeffnerin(f, env);
     const [liste] = await life(f, [as(self, get(ROLES))], env);
     expect(liste?.status).toBe(200);
     const rollen = liste?.body.roles as { id: string; name: string; rights: string[]; packs: string[]; address: { kind: string; role: string }; hash: string; von?: string }[];
-    expect(rollen.map((r) => [r.id, r.name, r.rights])).toEqual([["builder", "Builder", ["land.branch"]], ["checker", "Checker", []], ["researcher", "Researcher", []]]);
+    expect(rollen.map((r) => [r.id, r.name, r.rights])).toEqual([["builder", "Builder", ["land.branch"]], ["checker", "Checker", []], ["researcher", "Researcher", []], ["lead", "Lead", ["seat.open", "land.branch", "text.pack"]]]);
     for (const r of rollen) {
       expect(r.address).toEqual({ kind: "role", role: r.id });
       expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
       expect(r.von).toBeUndefined();
     }
-    expect(rollen.map((r) => r.packs)).toEqual([[], ["clean-and-effective-code"], ["working-in-few-calls", "researching-for-a-seat"]]);
-    // eine gebildete Rolle kommt daneben, ohne die drei zu verdrängen
+    expect(rollen.map((r) => r.packs)).toEqual([[], ["clean-and-effective-code"], ["working-in-few-calls", "researching-for-a-seat"], ["setting-up-agents"]]);
+    // eine gebildete Rolle kommt daneben, ohne die vier zu verdrängen
     await life(f, [post("/api/slots/1/rechte", { grant: ["role.form"] })], env);
     const [gebildet, nachher] = await life(f, [as(self, post(ROLES, { name: "Prüfer", text: "Du prüfst." })), as(self, get(ROLES))], env);
     expect(gebildet?.status).toBe(201);
     expect((nachher?.body.roles as { id: string; von?: string }[]).map((r) => [r.id, r.von ?? null]))
-      .toEqual([["builder", null], ["checker", null], ["researcher", null], ["prufer", "the session in slot 1"]]);
+      .toEqual([["builder", null], ["checker", null], ["researcher", null], ["lead", null], ["prufer", "the session in slot 1"]]);
   }, LIFE_DEADLINE_MS * 4);
 
   test("ein Sitz öffnet den Checker, ohne Rechte zu nennen: das Kind trägt die Rolle und startet auf „lesen“", async () => {

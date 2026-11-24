@@ -71,14 +71,16 @@ export function agyStartTeileWorte(startDatei: string, startRoot: string, quote:
     + `while (back < 3 && take > 1 && take < length(rest) && substr(rest, take + 1, 1) >= "\\200" && substr(rest, take + 1, 1) <= "\\277") { take--; back++ } `
     + `printf "%s", substr(rest, 1, take) > f; b += take; rest = substr(rest, take + 1) } }'`;
   // built in a subshell (its `exit` ends only the build, never the pane's shell), owner-only, then moved into place whole
+  // a folder without its first part is not a start (an empty hash folder would hand agy 0 bytes without a word): it goes
   return `fleet_agy_start=${ziel}; `
+    + `if [ -d "$fleet_agy_start" ] && [ ! -f "$fleet_agy_start/001/GEMINI.md" ]; then rm -rf "$fleet_agy_start"; fi; `
     + `if [ ! -d "$fleet_agy_start" ]; then fleet_agy_neu="$fleet_agy_start.neu.$$"; rm -rf "$fleet_agy_neu"; `
     + `if (umask 077; mkdir -p "$fleet_agy_neu" && ${awk} < ${quote(startDatei)} `
     + `&& for f in "$fleet_agy_neu"/*.md; do t="\${f%.md}"; mkdir "$t" && mv "$f" "$t/GEMINI.md" || exit 1; done) `
     // if another seat's build landed first, mv moves this copy INTO the finished folder: that copy goes again
     + `&& mv "$fleet_agy_neu" "$fleet_agy_start" 2>/dev/null; then rm -rf "$fleet_agy_start/\${fleet_agy_neu##*/}"; else rm -rf "$fleet_agy_neu"; fi; fi; `
     // a seat whose start did not arrive starts no agy: an agent without its start would look like one that has it
-    + `if [ ! -d "$fleet_agy_start" ]; then printf '%s\\n' '${START_FAILED}'; exec 9>&-; exec ${shell}; fi; `
+    + `if [ ! -f "$fleet_agy_start/001/GEMINI.md" ]; then printf '%s\\n' '${START_FAILED}'; exec 9>&-; exec ${shell}; fi; `
     + `set --; for p in "$fleet_agy_start"/*/; do if [ -f "$p/GEMINI.md" ]; then set -- "$@" --add-dir "\${p%/}"; fi; done; `;
 }
 

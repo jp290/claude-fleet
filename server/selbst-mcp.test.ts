@@ -213,13 +213,17 @@ describe("the fleet self doors as MCP tools", () => {
   test("the POST tools name their carrying fields and let every other field of the door through, untouched", async () => {
     const byName = Object.fromEntries(fleetSelbstTools().map((t) => [t.name, t]));
     for (const [name, fields] of [["send_message", ["to", "payload", "idempotencyKey", "replyTo"]], ["write_handover", ["intent", "pointer"]],
-      ["succeed", ["intent", "label", "carry", "model", "effort"]], ["open_seat", ["cwd", "harness", "model", "effort", "purpose", "goal", "label", "role"]]] as const) {
+      ["succeed", ["intent", "label", "carry", "model", "effort"]], ["open_seat", ["cwd", "harness", "model", "effort", "purpose", "goal", "label", "role", "bibliothek", "rechte", "subagents"]]] as const) {
       const schema = byName[name]!.inputSchema;
       expect(Object.keys(schema.properties ?? {})).toEqual([...fields]);
       expect(schema.additionalProperties).toBe(true);
     }
     expect(byName.open_seat!.inputSchema.required).toEqual(["cwd"]);
     expect(byName.open_seat!.description).toContain("setting-up-agents");
+    // BIBLIOTHEK, NICHT PACKS (Auftrag Leitung Punkt 4): das Schema nennt die drei Felder, die ein Modell sonst in
+    // `packs` steckt — die Beschreibung sagt, wohin sie gehören, und die Tür antwortet bei einem Verwechseln mit einem Satz
+    const bibliothek = (byName.open_seat!.inputSchema as { properties?: Record<string, { description?: string }> }).properties?.bibliothek;
+    expect(bibliothek?.description).toContain("never packs");
     seen.length = 0;
     const body = { cwd: "~/arbeit", rechte: { "seat.open": false }, bibliothek: ["who-it-is-for"], subagents: [], unknownField: 1 };
     await call("open_seat", body);

@@ -48,7 +48,9 @@ export const LEITUNG_ERBITTET: readonly RechtId[] = ["seat.open", "land.branch",
 
 interface RolleBau { id: string; name: string; text: string; packs: readonly string[] }
 const ROLLEN: readonly RolleBau[] = [
-  { id: "leitung", name: "Lead", packs: ["fleet-doors-setups"],
+  // SETTING-UP-AGENTS AN DER LEITUNG (Auftrag Leitung Punkt 2, Brücke 2 des Konzepts): sie führt, bevor sie ihren
+  // ersten Sitz öffnet — das Moment des Packs käme sonst erst NACH dem ersten Open.
+  { id: "leitung", name: "Lead", packs: ["fleet-doors-setups", "setting-up-agents"],
     text: "You lead this constellation. Open its builder and checker positions, give each a goal it can check, judge their reports against the diff and the check, and decide what lands. What a builder can build, a builder builds. The pack operating-a-constellation says how; it comes to you as a skill, so open it when routing a request or judging what comes back." },
 ];
 // DIE ROLLEN DES TEAMS KOMMEN AUS DEM REGAL (Stück S5): der Builder und der Checker sind Fleets eigene Regalrollen
@@ -73,7 +75,7 @@ const sitz = (id: string, name: string, role: string, reportsTo: string | null, 
  *  `building-an-agent` steht in beiden ganz im Start wie bei jedem Sitz (server/sitz-wissen.ts), weil das Einrichten von Agenten die Mitte ihrer Arbeit ist und ein bloßer Zeiger nicht geöffnet wird.
  *  Schritte für die Person und das Einheitliche für sichtbare Arbeit stehen in `showing-steps` und `thinking-it-through`; `made-with-love` kommt im Fleet-Repo von selbst und ist sonst wählbar.
  *  Da `fleet-doors` nur noch den Tür-Kern trägt, bringen Vorlagen, die Sitze öffnen oder Setups teilen, die Tür-Packs dieser Momente mit (`fleet-doors-seats`, `fleet-doors-setups`). */
-export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "fleet-doors-seats", "fleet-doors-setups", "thinking-it-through", "showing-steps"];
+export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "setting-up-agents", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "fleet-doors-seats", "fleet-doors-setups", "thinking-it-through", "showing-steps"];
 export const STANDARD_PACKS: readonly string[] = ["building-an-agent", "fleet-doors", "fleet-doors-seats", "showing-steps"];
 /** DIESE PACKS KOMMEN IN EINER VORLAGE ALS SKILL, NICHT WÖRTLICH (Orchestrator, Fixrunde 1, B/C): ein Führungs-Pack trägt 19 kB, und eine Leitung
  *  startet nicht schwerer als vor der Vereinigung. Die useWhen-Zeile steht in der Skill-Liste, den Text lädt der Sitz an seinem Moment; ein Moment

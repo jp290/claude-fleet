@@ -11,7 +11,7 @@ import type { SeatKnowledge } from "./sitz-wissen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 import { k15Freigabe } from "./k15-speicher";
 import { importiereSetup, liesShelf, pruefeSetupDatei, roleHash, roleStein, schreibShelf, setupAusRolle } from "./setup-datei";
-import { ROLLE_SCHLUESSEL, SITZ_SCHLUESSEL, geoeffnetVonZeile, geoeffneteKinder, gebildeteAufRegal, kindBeenden, unbekannteSchluessel, mitRolleRechten, neuesterInhaber, ordnerDerTuer, REGAL_ROLLEN_IDS, REGAL_ROLLEN_VON, regalRollen, rolleAusName, rolleFormen, rolleSteinDerTuer,
+import { ROLLE_SCHLUESSEL, SITZ_SCHLUESSEL, geoeffnetVonZeile, geoeffneteKinder, gebildeteAufRegal, kindBeenden, unbekannteSchluessel, mitRolleRechten, neuesterInhaber, ordnerDerTuer, REGAL_ROLLEN_IDS, REGAL_ROLLEN_VON, regalKatalog, regalKatalogAusWissen, regalRollen, rolleAusName, rolleFormen, rolleSteinDerTuer,
   seatCap, seatRoot, sitzGegenseite, type SitzTatsache } from "./selbst-sitze";
 
 const ordner: string[] = [];
@@ -279,17 +279,72 @@ describe("Runde 2 · wer die Sitze öffnete, steht im ersten Satz", () => {
 });
 
 describe("S5 · die Regalrollen", () => {
-  test("die Tür öffnet die drei auf frischem Zustand, ohne dass jemand sie bildete oder bestätigte", () => {
+  test("die Tür öffnet die vier auf frischem Zustand, ohne dass jemand sie bildete oder bestätigte", () => {
     const dir = frisch();
-    expect(REGAL_ROLLEN_IDS).toEqual(["builder", "checker", "researcher"]);
+    expect(REGAL_ROLLEN_IDS).toEqual(["builder", "checker", "researcher", "lead"]);
+    const stufeUndRechte: Record<string, [readonly string[], string]> = {
+      builder: [["land.branch"], "bauen"], checker: [[], "lesen"], researcher: [[], "lesen"],
+      lead: [["seat.open", "land.branch", "text.pack"], "bauen"] };
     for (const id of REGAL_ROLLEN_IDS) {
       const r = rolleSteinDerTuer(id, dir);
       expect(r).toMatchObject({ ok: true, von: REGAL_ROLLEN_VON });
-      if (r.ok) expect([r.stein.role.rights, r.stein.role.stufe === undefined ? null : r.stein.role.stufe]).toEqual([id === "builder" ? ["land.branch"] : [], id === "builder" ? "bauen" : "lesen"]);
+      if (r.ok) expect([r.stein.role.rights, r.stein.role.stufe === undefined ? null : r.stein.role.stufe]).toEqual([stufeUndRechte[id]![0] as RechtId[], stufeUndRechte[id]![1] as never]);
     }
     expect(rolleSteinDerTuer("gibt-es-nicht", dir)).toMatchObject({ ok: false, status: 404 });
     expect(regalRollen().map((r) => [r.id, r.packs, r.von ?? null]))
-      .toEqual([["builder", [], null], ["checker", ["clean-and-effective-code"], null], ["researcher", ["working-in-few-calls", "researching-for-a-seat"], null]]);
+      .toEqual([["builder", [], null], ["checker", ["clean-and-effective-code"], null], ["researcher", ["working-in-few-calls", "researching-for-a-seat"], null], ["lead", ["setting-up-agents"], null]]);
+  });
+  test("DER REGAL-KATALOG nennt nur die im gefragten Ordner wählbaren Packs, ohne Aliase, mit worker/lead/fleet-Marke und Rollen-Stufe/Summary", () => {
+    const fremd = regalKatalog(join(import.meta.dir, ".."), "foreign");
+    const fleet = regalKatalog(join(import.meta.dir, ".."), "fleet");
+    expect(fremd.roles.map((r) => [r.id, r.stufe, r.rights, r.packs])).toContainEqual(["lead", "bauen", ["seat.open", "land.branch", "text.pack"], ["setting-up-agents"]]);
+    expect(fremd.roles.find((r) => r.id === "checker")).toMatchObject({ stufe: "lesen", summary: expect.stringContaining("change no file") });
+    expect(fremd.roles).toHaveLength(REGAL_ROLLEN_IDS.length);
+    expect(fremd.tree).toBe("foreign");
+    expect(fleet.tree).toBe("fleet");
+    expect(fremd.packs.find((p) => p.id === "setting-up-agents")).toMatchObject({ for: "lead", useWhen: expect.stringContaining("Before you set up an agent") });
+    expect(fremd.packs.find((p) => p.id === "clean-and-effective-code")?.for).toBe("worker");
+    expect(fremd.packs.find((p) => p.id === "security-review-of-doors")?.for).toBe("fleet");
+    expect(fremd.packs.find((p) => p.id === "system-concept")?.for).toBe("fleet");
+    // Lane-/Orchestrator-Packs, persönliche Packs und alte Aliase (leiten, bauen, working-for-another-seat) erscheinen nie
+    for (const nicht of ["haltung-worker", "making-a-pack", "working-with-the-owner", "proaktiv-arbeiten", "planning-with-the-owner", "leiten", "bauen", "working-for-another-seat"]) {
+      expect(fremd.packs.some((p) => p.id === nicht)).toBe(false);
+      expect(fleet.packs.some((p) => p.id === nicht)).toBe(false);
+    }
+    // Fleet-only-Packs (`seat-start` ohne `seat-choice`) erscheinen nur im Fleet-Repo, nicht im Fremdordner
+    expect(fremd.packs.some((p) => p.id === "made-with-love")).toBe(false);
+    expect(fleet.packs.some((p) => p.id === "made-with-love")).toBe(true);
+    // regalKatalogAusWissen lässt private, importierte, persönliche, textlose und doppelte Quellen-Aliase draußen
+    const ausWissen = regalKatalogAusWissen({
+      tree: "foreign", repoRoot: "/f", head: "a".repeat(40),
+      packs: [
+        { id: "ok", useWhen: "When ok.", sources: [{ path: "docs/packs/ok.md", anchor: "# Ok" }], text: "# Ok", gruppe: "building-checking" },
+        { id: "ok-alias", useWhen: "Alias.", sources: [{ path: "docs/packs/ok.md", anchor: "# Ok" }], text: "# Ok", gruppe: "building-checking" },
+        { id: "priv", useWhen: "Private.", sources: [], text: "# P", privat: true },
+        { id: "imp", useWhen: "Imported.", sources: [], text: "# I", mitgereist: true },
+        { id: "pers", useWhen: "Personal.", sources: [], text: "# Pers", personal: true },
+        { id: "leer", useWhen: "Empty.", sources: [], text: null },
+      ],
+    });
+    expect(ausWissen.packs).toEqual([{ id: "ok", for: "worker", useWhen: "When ok." }]);
+    // ohne Register nennt der Katalog nur die Rollen
+    const ohne = regalKatalog(frisch());
+    expect(ohne.roles).toHaveLength(REGAL_ROLLEN_IDS.length);
+    expect(ohne.packs).toEqual([]);
+  });
+  test("EIN SITZ ÖFFNET KEINEN SITZ WEITER ALS SICH SELBST — auch nicht über die Rolle `lead`", () => {
+    // eine Öffnerin mit seat.open, aber ohne land.branch und text.pack (buendel none + die Zusage): die Rolle faltet ihr
+    // Bundel in die Rechte des Kindes, kindNieWeiter hält das Ergebnis an sie — nichts, was sie nicht trägt, geht durch
+    const oeffnerin: Oeffnerin = { harness: "claude", modus: null, permissions: null,
+      rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open"], buendel: "none" }, rollen: ["generic"] };
+    const stein = roleStein("lead", null);
+    if (!stein) throw new Error("lead stone missing");
+    const gefaltet = mitRolleRechten({}, stein.role, oeffnerin.rechte);
+    expect(kindNieWeiter(oeffnerin, gefaltet)).toMatchObject({ ok: false,
+      error: expect.stringContaining("rechte give land.branch, text.pack more than yours") });
+    // und wer die Rechte trägt, öffnet in der Rolle: das Bundel des Kindes bleibt innerhalb ihres eigenen
+    const freie: Oeffnerin = { harness: "claude", modus: null, permissions: null, rechte: null, rollen: ["generic"] };
+    expect(kindNieWeiter(freie, mitRolleRechten({}, stein.role, null))).toMatchObject({ ok: true });
   });
   test("ein Stein des Regals unter derselben Kennung zählt, wenn er anders ist: er wartet weiter auf die Freigabe", () => {
     const dir = frisch();

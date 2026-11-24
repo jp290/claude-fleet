@@ -4,8 +4,8 @@
 // docs/self-api.md §branches: eine Öffnerin unter einer Schranke (Klassifizierer, Sandbox, Freigabe) öffnet nur ihren eigenen
 // Harness, mit ihren Schranken oder engeren; was der Body nicht nennt, erbt das Kind von ihr. Frei öffnet nur, wer keine
 // Schranke hat: Claude Code in bypassPermissions (die Orchestratorin) oder Codex mit danger-full-access und approval never.
-import { RECHTE_BEFEHLE, befehlAn, rechteAus, type Rechte } from "../session-rechte";
-import { ohneOwnerRechte, RECHTE_NUR_DURCH_OWNER, wirksameRechte, type RechtRolle } from "./tuer-rechte";
+import { RECHTE_BEFEHLE, RECHTE_STANDARD, befehlAn, rechteAus, type Rechte } from "../session-rechte";
+import { ohneOwnerRechte, RECHTE_NUR_DURCH_OWNER, ROLLEN_BUENDEL, UEBERGABE_RECHT, wirksameMitRolle, type RechtRolle, type RolleBundel } from "./tuer-rechte";
 import type { ClaudePermissionMode } from "./session-start";
 import type { CodexPermissions } from "./types";
 
@@ -20,6 +20,9 @@ export interface Oeffnerin {
   // Die Rollenansprüche der Öffnerin, aus denselben Prädikaten wie an ihren Türen (server.ts#rechteRollen).
   // Fehlt die Angabe, gilt sie als generic — die enge Annahme, nie die weite.
   rollen?: readonly RechtRolle[];
+  // Das Rollenbundel der Öffnerin (server.ts#rolleBundelVon), wenn sie in einer Regal- oder gebildeten Rolle läuft:
+  // wirksameMitRolle liest damit ihre echten Rechte statt des Bundels `generic`.
+  rolle?: RolleBundel | null;
 }
 
 const SANDBOX = ["read-only", "workspace-write", "danger-full-access"] as const;
@@ -110,7 +113,8 @@ export function agyMacOhneEngereWahl(harness: unknown, w: { wahl: string | null;
 // (oeffnerinOf reads it as Claude's auto) and with no right it lacks. Any other harness stays refused, as before.
 const AGY_MAC_KINDER: readonly string[] = ["claude", "agy"];
 
-export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform): Antwort {
+export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform,
+  kindRolle: RolleBundel | null = null): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,
   // server.ts#PI_ZAI_FENCE_FAILED / #PI_DEEPSEEK_FENCE_FAILED). Weder pi-zai-unfenced, pi oder pi-unfenced noch ein anderer
@@ -147,16 +151,30 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
   const genannt = childBody.rechte && typeof childBody.rechte === "object" ? (childBody.rechte as { recht?: unknown }).recht : undefined;
   const nurOwner = Array.isArray(genannt) ? genannt.filter((x): x is string => typeof x === "string" && (RECHTE_NUR_DURCH_OWNER as readonly string[]).includes(x)) : [];
   if (nurOwner.length) return nein(`rechte give ${nurOwner.join(", ")} — the owner gives it to one seat through his own door; a child never gets it`);
-  const erbbar = ohneOwnerRechte(o.rechte);
-  // Server-Rechte: der Body, sonst die Zusagen der Öffnerin; ein buendel im Body ersetzt das Rollenbundel des Kindes.
+  const erbbar0 = ohneOwnerRechte(o.rechte);
+  // EIN ROLLENLOSES KIND EINER ÖFFNERIN IN EINER ROLLE (Opus-Kritik A-small): nennt der Body keine `rechte` und keine
+  // Rolle, erbt das Kind den Schnitt aus `generic` und dem echten Rollenbundel der Öffnerin (`buendel: "none"` + die
+  // gemeinsamen Rechte), statt am fehlenden `text.concept.annotation` von `lead` zu scheitern — nie weiter als sie.
+  const opener = wirksameMitRolle(o.rechte, o.rollen ?? ["generic"], o.rolle ?? null);
+  const erbbar = body.rechte === undefined && kindRolle === null && o.rolle
+    && ROLLEN_BUENDEL.generic.some((id) => !opener.has(id))
+    ? { stufe: erbbar0?.stufe ?? RECHTE_STANDARD, an: [...(erbbar0?.an ?? [])], aus: [...(erbbar0?.aus ?? [])],
+        buendel: "none" as const,
+        recht: [...opener].filter((id) => id !== UEBERGABE_RECHT && !(RECHTE_NUR_DURCH_OWNER as readonly string[]).includes(id)) }
+    : erbbar0;
+  // Server-Rechte: der Body, sonst die Zusagen der Öffnerin; ein buendel im Body oder eine Rolle des Kindes (kindRolle)
+  // bestimmt sein Bundel. Die Öffnerin zählt mit ihrem echten Rollenbundel (o.rolle, wirksameMitRolle) — auch bei raw === null,
+  // sonst gäbe eine rollenbeschränkte Öffnerin einem rollenlosen Kind das breitere Bundel `generic`.
   const raw = childBody.rechte === undefined ? erbbar : childBody.rechte;
   const r = raw === null ? null : rechteAus(raw);
   // unlesbare Rechte gehen unverändert weiter: openBoardBranch lehnt sie mit seinem eigenen Satz ab
-  if (raw !== null && r) {
-    const child = wirksameRechte(r, ["generic"]);
-    const opener = wirksameRechte(o.rechte, o.rollen ?? ["generic"]);
+  if (raw === null || r) {
+    const child = wirksameMitRolle(r, ["generic"], kindRolle);
     const weiter = [...child].filter((id) => !opener.has(id)).sort();
-    if (weiter.length) return nein(`rechte give ${weiter.join(", ")} more than yours`);
+    if (weiter.length) {
+      const ausweg = kindRolle === null && o.rolle ? ' (give it a shelf role such as builder, checker, researcher or lead, or pass rechte with buendel: "none")' : "";
+      return nein(`rechte give ${weiter.join(", ")} more than yours${ausweg}`);
+    }
   }
   // Ohne Angabe erbt das Kind die Zusagen der Öffnerin auf jedem Harness; ohne solche bleibt der Body wie er war.
   if (body.rechte === undefined && erbbar !== null) return { ok: true, body: { ...childBody, rechte: erbbar } };

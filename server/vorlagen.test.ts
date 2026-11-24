@@ -12,7 +12,7 @@ import { FLEETBOT_PACKS, FLEETBOT_PLATZ, LEAD_WITH_BUILDERS, LEITUNG_ERBITTET, S
 const pack = (id: string, text: string) => ({ id, useWhen: `When ${id}.`, sources: [{ path: `docs/packs/${id}.md`, anchor: `# ${id}` }], text, weg: "start" as const, zurWahl: true as const });
 const bibliothek = (ids: readonly string[]): SeatKnowledge => ({ tree: "fleet", repoRoot: "/fleet", head: "a".repeat(40),
   packs: ids.map((id) => pack(id, `# ${id}\n\nText of ${id}.\n`)) });
-const ALLE = ["operating-a-constellation", "fleet-doors-setups", "working-for-a-seat", "clean-and-effective-code"];
+const ALLE = ["operating-a-constellation", "fleet-doors-setups", "setting-up-agents", "working-for-a-seat", "clean-and-effective-code"];
 
 describe("vorlageDatei", () => {
   test("lead-with-builders: drei Sitze, zwei reports-to-Kanten zur Leitung; die Team-Rollen kommen aus dem Regal, mit Stufe und Modus, und die Datei besteht die Prüfung", () => {
@@ -21,11 +21,12 @@ describe("vorlageDatei", () => {
     expect(pruefeSetupDatei(JSON.parse(JSON.stringify(d)))).toEqual(d);
     expect(d.seats.map((s) => [s.id, s.start.role, s.worksWith.reportsTo ?? null])).toEqual([["lead", "leitung", null], ["builder", "builder", "lead"], ["checker", "checker", "lead"]]);
     expect(d.edges).toEqual([{ from: "builder", to: "lead", kind: "reports-to" }, { from: "checker", to: "lead", kind: "reports-to" }]);
-    // die Leitung bleibt die eigene Rolle der Vorlage, trägt aber nur die Tür-Packs wörtlich; ihr Führungs-Pack kommt als Skill über ihre Lese-Liste.
+    // die Leitung bleibt die eigene Rolle der Vorlage, trägt die Tür-Packs und setting-up-agents wörtlich (Auftrag
+    // Leitung: sie führt, bevor sie ihren ersten Sitz öffnet); ihr zweites Führungs-Pack kommt als Skill über ihre Lese-Liste.
     // Builder und Checker sind die Steine des Regals, wörtlich; der Builder trägt keinen Pack (Fixrunde 1, F): sein Rahmen kommt als Fleets Notiz
     // der ersten Nachricht, seine Bauregel steht in seinem eigenen Text.
     expect(d.roles.map((r) => [r.id, r.packs.map((p) => [p.id, p.hash])])).toEqual([
-      ["leitung", [["fleet-doors-setups", hashText("# fleet-doors-setups\n\nText of fleet-doors-setups.\n")]]], ["builder", []],
+      ["leitung", [["fleet-doors-setups", hashText("# fleet-doors-setups\n\nText of fleet-doors-setups.\n")], ["setting-up-agents", hashText("# setting-up-agents\n\nText of setting-up-agents.\n")]]], ["builder", []],
       ["checker", [["clean-and-effective-code", hashText("# clean-and-effective-code\n\nText of clean-and-effective-code.\n")]]]]);
     for (const rid of ["builder", "checker"]) {
       const stein = roleStein(rid, null);
@@ -64,6 +65,8 @@ describe("vorlageDatei", () => {
     expect(d.seats[0]!.reads.map((r) => r.id)).toEqual([...FLEETBOT_PACKS, FLEETBOT_PLATZ.id]);
     expect(FLEETBOT_PACKS).toContain("fleet-doors-seats");
     expect(FLEETBOT_PACKS).toContain("fleet-doors-setups");
+    // setting-up-agents reist mit (Auftrag Leitung Punkt 2): auch der FleetBot führt, bevor er seinen ersten Sitz öffnet
+    expect(FLEETBOT_PACKS).toContain("setting-up-agents");
     const std = vorlageDatei(STANDARD_AGENT, bibliothek([...STANDARD_PACKS, ...ALLE])) as SetupDatei;
     expect(std.seats[0]!.reads.map((r) => r.id)).toEqual([...STANDARD_PACKS, FLEETBOT_PLATZ.id]);
     expect(STANDARD_PACKS).toContain("fleet-doors-seats");
@@ -73,7 +76,7 @@ describe("vorlageDatei", () => {
     expect(vorlageDatei(SUPER_FLEETBOT, bibliothek(["fleet-doors"]))).toContain("needs the pack");
   });
   test("ein Pack, den die Bibliothek nicht hat, und eine unbekannte Vorlage sind ein Satz", () => {
-    expect(vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(["fleet-doors-setups", "clean-and-effective-code"]))).toContain("needs the pack „operating-a-constellation“");
+    expect(vorlageDatei(LEAD_WITH_BUILDERS, bibliothek(["fleet-doors-setups", "clean-and-effective-code"]))).toContain("needs the pack „setting-up-agents“");
     expect(vorlageDatei("keine", bibliothek(ALLE))).toContain(`Fleet's templates: ${VORLAGEN.map((v) => v.id).join(", ")}`);
   });
   test("der Import legt die Team-Rollen aus dem Regal auf das Regal des Empfängers — mit Stufe und Modus, ohne Freigabe (keine Rechte), und die Sitze bleiben wie sie waren", async () => {

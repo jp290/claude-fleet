@@ -300,3 +300,35 @@ describe("ein Pack für den Zaun", () => {
     expect(nurImZaun([], "agy", "darwin")).toBe(false);
   });
 });
+
+describe("eine Öffnerin in einer Rolle öffnet keinen Sitz weiter als ihr eigenes Rollenbundel (Runde 2)", () => {
+  const BUILDER_MIT_OPEN: Oeffnerin = {
+    harness: "claude", modus: "auto", permissions: null,
+    rechte: { stufe: "bauen", an: [], aus: [], recht: ["land.branch", "seat.open"] },
+    rollen: ["generic"], rolle: { id: "builder", rechte: ["land.branch"] },
+  };
+  const LEAD: Oeffnerin = {
+    harness: "claude", modus: "auto", permissions: null,
+    rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open", "land.branch", "text.pack"] },
+    rollen: ["generic"], rolle: { id: "lead", rechte: ["seat.open", "land.branch", "text.pack"] },
+  };
+  const LEAD_ROLLE = { id: "lead", rechte: ["seat.open", "land.branch", "text.pack"] as const };
+  const BUILDER_ROLLE = { id: "builder", rechte: ["land.branch"] as const };
+
+  test("builder + seat.open (ohne text.pack) darf kein Kind in Rolle lead öffnen, wohl aber builder", () => {
+    const nein = kindNieWeiter(BUILDER_MIT_OPEN, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open", "land.branch", "text.pack"] } }, "linux", LEAD_ROLLE);
+    expect(nein.ok ? "geöffnet" : nein.error).toContain("rechte give text.pack more than yours");
+    expect(kindNieWeiter(BUILDER_MIT_OPEN, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["land.branch"] } }, "linux", BUILDER_ROLLE).ok).toBe(true);
+  });
+
+  test("lead (ohne text.concept.annotation): rollenloses Kind erbt Schnitt (buendel none), explizit weiter bekommt 409 mit Ausweg; builder und sub-lead gehen durch", () => {
+    const ohneRolle = kindNieWeiter(LEAD, { cwd: "/x" }, "linux", null);
+    expect(ohneRolle.ok).toBe(true);
+    if (ohneRolle.ok) expect(ohneRolle.body.rechte).toMatchObject({ buendel: "none", recht: ["seat.open", "land.branch", "text.pack"] });
+    const nullRechte = kindNieWeiter(LEAD, { cwd: "/x", rechte: null }, "linux", null);
+    expect(nullRechte.ok ? "geöffnet" : nullRechte.error).toContain("rechte give text.concept.annotation more than yours");
+    expect(nullRechte.ok ? "geöffnet" : nullRechte.error).toContain("shelf role");
+    expect(kindNieWeiter(LEAD, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["land.branch"] } }, "linux", BUILDER_ROLLE).ok).toBe(true);
+    expect(kindNieWeiter(LEAD, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open", "land.branch", "text.pack"] } }, "linux", LEAD_ROLLE).ok).toBe(true);
+  });
+});

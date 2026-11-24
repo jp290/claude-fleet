@@ -53,7 +53,7 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
       von: "the session in slot 1" });
     expect(leer?.status).toBe(200);
     // die Liste nennt das Regal (S5) und daneben die hier gebildete Rolle
-    expect((nachher?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "prufer"]);
+    expect((nachher?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "lead", "prufer"]);
     // die Rolle reist als Setup (Schritt 4): eine Datei mit dem Rollenblock, den der Import beim neuen Owner zur Freigabe erbittet
     expect(export_?.status).toBe(200);
     expect(export_?.body).toMatchObject({ format: "fleet-setup/1", roles: [{ id: "prufer", rights: ["text.pack"] }], seats: [{ start: { role: "prufer" } }] });
@@ -69,7 +69,7 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
       as(tokenOf(f, 2), post(ROLES, PRUEFER_OHNE_RECHTE)), as(tokenOf(f, 1), get(ROLES))]);
     expect(neu?.status).toBe(201);
     expect(liste?.status).toBe(200);
-    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "prufer"]);
+    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "lead", "prufer"]);
     missing(bilden, "role.form");
     // wer nur role.form hat, bildet, aber liest nicht: die Liste ist die der Öffnenden
     missing(listeBilder, "seat.open");
@@ -162,7 +162,7 @@ describe("ein Sitz in der gebildeten Rolle", () => {
       as(eins, get(ROLES))]);
     expect([erst?.status, fremd?.status, nochmal?.status]).toEqual([201, 409, 201]);
     expect(String(fremd?.body.error)).toContain("only the seat that formed it");
-    expect((danach?.body.roles as { von?: string }[]).map((r) => r.von ?? null)).toEqual([null, null, null, "the session in slot 1"]);
+    expect((danach?.body.roles as { von?: string }[]).map((r) => r.von ?? null)).toEqual([null, null, null, null, "the session in slot 1"]);
   }, LIFE_DEADLINE_MS * 3);
 
   test("ein Sitz in der Rolle bekommt nie mehr, als seine Öffnerin hat; eine Rolle, die nicht hier gebildet wurde, öffnet die Tür nicht", async () => {
@@ -203,7 +203,7 @@ describe("Runde 2 · die Türen sagen, was sie nicht kennen, und wer eine Rolle 
       as(self, post(OPEN, { cwd: ordner(f, "ort"), bogus: true })), as(self, post(ROLES, PRUEFER))], env);
     expect([bundle?.status, bundle?.body.error]).toEqual([400, 'unknown key "bundle" — this door reads name, text, rights, packs']);
     // nichts gebildet: die Liste zeigt nur das Regal (S5)
-    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher"]);
+    expect((liste?.body.roles as { id: string }[]).map((r) => r.id)).toEqual(["builder", "checker", "researcher", "lead"]);
     expect(ort?.status).toBe(400);
     expect(String(ort?.body.error)).toContain('unknown key "bogus" — this door reads cwd, label, harness');
     expect(ok?.status).toBe(201);

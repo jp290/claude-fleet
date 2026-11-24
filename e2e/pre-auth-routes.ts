@@ -398,6 +398,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   String.raw`~ /^\/api\/self\/seats\/(\d+)\/zuruecknehmen$/`, // the opener's line takes a pack it named out of its child's NEXT start (server/pack-zuruecknehmen.ts); only removes from that list, never adds, never rights
   '= /api/self/testinstanz', // a seat brings up a test instance for acceptance from its own tree (W3b; self token, itself, a child or a sibling; serveTestinstanz)
   '= /api/self/roles',
+  '= /api/self/regal', // the shelf roles and the packs this caller can choose in bibliothek for a folder (read-only; right seat.open; server/selbst-sitze.ts#regalKatalog)
   String.raw`~ /^\/api\/self\/roles\/([^/]+)\/datei$/`,
   String.raw`~ /^\/api\/self\/setups\/([^/]+)\/datei$/`,
   '= /api/self/einrichten', // added 2026-10-24 (branch/selbst-einrichten): what the caller's OWN successor gets on top — a

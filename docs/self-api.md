@@ -1082,6 +1082,20 @@ curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H @<(printf x-fleet-self-
     vor, die weiter ist als die MAIN; Ablehnung 409, Fehlendes erbt die Zeile von ihr. Eine Lane trägt keine `rechte`,
     darum zählen dort nur Harness und Codex-Schranken. Die Owner-Türen bleiben, wie sie sind. Offen (Mangel 108): der
     Karten-Sweep füllt einen fehlenden Spawn später aus einer ROLLE-Zeile, ohne die Einreicherin zu kennen.
+- **`role` an der Branch-Tür** (Auftrag Leitung): dieselbe Rolle wie an der Ordner-Tür (Regal oder hier gebildet;
+  `server/selbst-sitze.ts#rolleSteinDerTuer`), dieselben Prüfungen — ihr Bundel faltet in die Rechte des Kindes,
+  und `kindNieWeiter` hält das Ergebnis an die Öffnerin. Ein Kind mit `role` erbt nichts: nicht die Bibliothekswahl
+  der Öffnerin, nicht ihre eigenen Packs — was der Body selbst an `bibliothek` nennt, gilt weiter. An der Owner-Tür
+  faltet `rolleAnDerOwnerTuer` (wie an `POST /api/slots/<n>/open`).
+
+## regal — `GET /api/self/regal` (die Katalog-Karte vor dem ersten Open)
+
+Eine Zeile mit dem, was ein Sitz beim Öffnen wählt: die Regalrollen mit Stufe, Rechten, Packs und erstem Satz, daneben
+nur die Packs, die der Aufrufer im gefragten Ordner wirklich in `bibliothek` nennen darf — ohne alte Aliase (gleiche
+Quelle), ohne Lane-/Orchestrator-, private/importierte/persönliche und im Fremdordner ohne Fleet-only-Packs, jeder
+markiert als `worker`, `lead` oder `fleet` (`server/selbst-sitze.ts#regalKatalogAusWissen`). Ordner-Regel: ohne
+Parameter gilt der eigene Ordner (`s.cwd`), optional `?cwd=<pfad>` (unter `seatRoot`, wie `seats/open`) und
+`?harness=<id>`. Recht `seat.open` (was Öffnen fragt, fragt das Lesen).
 
 ## setups — `POST /api/self/agenten`, `POST /api/self/agenten/:id/kopie`, `GET /api/self/setups/:id/datei`, `POST /api/self/setups/import` (seit 2026-10-30, Richtung Schritt 4)
 

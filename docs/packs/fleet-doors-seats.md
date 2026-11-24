@@ -23,7 +23,7 @@ inspect your constellation and harnesses. How to send your self token, the five 
 
 - **`POST /api/self/seats/open`:** `{"cwd": "~/arbeit/projekt", "goal": "…", "model": "<from harnesses>", "effort":
   "high", "role": "checker"}`. `cwd` is required and must exist; the door expands a leading `~/`. `role` is a shelf
-  role (`builder`, `checker`, `researcher`) or one you formed. Optional: `harness`, `model`, `effort`, `purpose`,
+  role (`builder`, `checker`, `researcher`, `lead`) or one you formed. Optional: `harness`, `model`, `effort`, `purpose`,
   `bibliothek`, `goal` or `aufgabe` (the first message, at most 4000 characters), `rechte`, `permissionMode`,
   `label`, `role`. Answer 200 with `slot`, `openedAt` and `cwd`, and the fields the table row names (`start`, and
   `packsDelivered` when you sent `packs`).
@@ -47,9 +47,12 @@ inspect your constellation and harnesses. How to send your self token, the five 
   moment arrives by itself, in the answer after the first `POST /api/self/seats/open` per occupancy (not at
   `branches/open`), so the first child's brief is written without it. In Fleet's repo a list or `false` gives
   exactly that.
-  With `role` (a role id) the child starts in a role you formed (`POST /api/self/roles`) and gets its bundle and start
+  With `role` (a role id) the child starts in a role you formed (`POST /api/self/roles`) or on Fleet's shelf
+  (`builder`, `checker`, `researcher`, `lead` — the lead reads `setting-up-agents` at its open; `GET /api/self/regal`
+  lists the shelf roles and only the packs choosable in `bibliothek` for your folder or `?cwd=<path>`) and gets its bundle and start
   text. Under a fence it is never wider than you in harness, fence and permission mode; in every case never wider in
-  rights.
+  rights. The same field works at `branches/open`, with the same checks; a child in a role inherits nothing there —
+  not your library choice, not your own packs — so its role and `bibliothek` are what it reads.
 - **On a board branch of your own git repo:**
   1. `POST /api/self/branches {"name": "Partner"}` creates the board branch (repo defaults to your folder; `branch`
      and `base` are optional). It answers `201` with `branch` (a fresh `Partner` usually gets `branch/partner`; a
@@ -66,9 +69,9 @@ inspect your constellation and harnesses. How to send your self token, the five 
 - **What either child gets:** its own start, your slot recorded as its opener, and your `goal` as its first message.
   It does not get your conversation, your purpose or your model. Without `rechte` it inherits the rights you were
   granted; `rechte` narrows them, never wider than yours (`rechte give … more than yours`).
-- **The branch door passes your knowledge on; the folder door does not.** On the branch door the child inherits your
+- **Without a role, the branch door passes your knowledge on; the folder door does not.** Without `role` on the branch door the child inherits your
   library choice and the packs you gave yourself (`Slot.selbst`) as text, shown in its start and in Info → Setup as
-  `+` lines that name you with your slot as their author ("the session in slot N"). On the folder door it inherits
+  `+` lines that name you with your slot as their author ("the session in slot N"); with `role` set it inherits none of this. On the folder door it inherits
   none of this: it starts with what your body gives it (`bibliothek`, `purpose`) and otherwise like any seat at that
   door.
 - **A personal pack never goes along.** Your own private pack, one that came with an imported file or one marked

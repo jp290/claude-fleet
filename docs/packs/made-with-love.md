@@ -26,8 +26,10 @@ through: every part is correct, and the whole has no idea behind it.
 
 ## Start from the idea, not the parts
 
-- **Say in one sentence what the view is for and what matters most in it.** Position and size follow: the most
-  important thing is the biggest and comes first. Without the sentence you sort by data model.
+- **Say what the person sees and can do — never an abstract concept to embody.** One sentence for what the view is
+  for, what matters most in it and which visible properties prove it: style metaphors and abstract themes push
+  models into decorative slop, and without the sentence you sort by data model. Position and size follow: the most
+  important thing is the biggest and comes first.
 - **When the whole feels cluttered, rebuild the layout from the sentence.** The trap: your next fix is one more line
   of explanation, one more fold or one more badge.
 - **A view that explains a whole system (what an agent gets, keeps, may) starts with its principles:** one page, each

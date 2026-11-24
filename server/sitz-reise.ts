@@ -26,6 +26,7 @@ import { agentMdText, MAX_AGENTMD_BYTES, type AgentMd } from "./agentmd";
 import { MODUS_RANG, permissionModeDerTuer, weiterAlsManual, type PermissionModeWahl } from "./eigenes-setup";
 import { fassungsHash } from "./konst-fassungen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
+import type { RolleBundel } from "./tuer-rechte";
 import type { Lauf } from "./laeufe";
 import { eigenerText, seatPacks, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
 import { liesShelf, RICHTUNG_PLATZ } from "./setup-datei";
@@ -171,7 +172,7 @@ export async function ordnerDerPosition(v: unknown, dir: string, eigene: string 
 // (`recht`): was der Owner einer Leitung bestätigte, gilt nur ihr, nicht jedem Sitz, den sie öffnet. Ein Kind ohne Position erbt weiter alles
 // (server/kind-weite.ts#kindNieWeiter), und dieselbe Regel deckelt danach auch diese Rechte.
 export async function mitSitzWerten(body: Record<string, unknown>, dir: string, eigene: string | null, selbst = false, oeffnerin?: Rechte | null):
-  Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
+  Promise<{ ok: true; body: Record<string, unknown>; rolle?: string } | { ok: false; error: string }> {
   if (body.sitz === undefined || body.sitz === null) return { ok: true, body };
   const g = await sitzPosition(body.sitz, dir, eigene, selbst);
   if ("error" in g) return { ok: false, error: g.error };
@@ -181,14 +182,15 @@ export async function mitSitzWerten(body: Record<string, unknown>, dir: string, 
     return typeof v === "string" && v ? v : undefined;
   };
   const harness = wert("agent"), model = wert("modell"), effort = wert("effort");
+  const s = g.pos.sitz === undefined || g.pos.sitz === null ? null : sitzAus(g.pos.sitz);
+  const sitzRolle = s && typeof s !== "string" ? s.rolle : undefined;
   let rechte: Rechte | null = null;
   if (oeffnerin !== undefined && body.rechte === undefined) {
-    const s = g.pos.sitz === undefined || g.pos.sitz === null ? null : sitzAus(g.pos.sitz);
     const eigen = s && typeof s !== "string" ? sitzRechte(s.darf) : null;
     if (eigen) rechte = eigen;
     else if (oeffnerin) { const { recht: _zusagen, ...ohne } = oeffnerin; rechte = ohne; }
   }
-  return { ok: true, body: { ...(harness ? { harness } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(rechte ? { rechte } : {}), ...body,
+  return { ok: true, ...(sitzRolle ? { rolle: sitzRolle } : {}), body: { ...(harness ? { harness } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(rechte ? { rechte } : {}), ...body,
     sitz: `${g.konst}/${String(g.pos.id)}` } };
 }
 
@@ -307,11 +309,12 @@ export async function geschwister(dir: string, konst: string, ohne: string): Pro
 // WAS DER SITZ AN DER TÜR DARF: die Rechte des Bodys, sonst die aus seinem Sitz-Block (schon gedeckelt, sitzDerTuer). An der Self-Tür
 // (`oeffnerin` gesetzt) geht auch das Darf aus der Datei durch dieselbe Regel wie der Body (server/kind-weite.ts#kindNieWeiter): Hat die
 // Öffnerin keine Rechte, setzt die Self-Tür die des Kindes auf null, und das Darf aus der Datei füllte sonst ungeprüft die Lücke
-export function rechteAnDerTuer(body: Rechte | null, sitz: Rechte | null, harness: string, oeffnerin: Oeffnerin | null):
+export function rechteAnDerTuer(body: Rechte | null, sitz: Rechte | null, harness: string, oeffnerin: Oeffnerin | null,
+  kindRolle: RolleBundel | null = null):
   { ok: true; rechte: Rechte | null } | { ok: false; error: string } {
   if (body || !sitz) return { ok: true, rechte: body };
   if (oeffnerin) {
-    const k = kindNieWeiter(oeffnerin, { harness, rechte: sitz });
+    const k = kindNieWeiter(oeffnerin, { harness, rechte: sitz }, undefined, kindRolle);
     if (!k.ok) return { ok: false, error: `sitz: ${k.error}` };
   }
   return { ok: true, rechte: sitz };

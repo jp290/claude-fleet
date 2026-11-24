@@ -34,12 +34,14 @@ export class MomentBuch {
   }
 }
 
-/** Das Feld `moment` einer Tür-Antwort an den Sitz, der sie rief (`harness`), oder nichts: einmal je Belegung, und nur wenn das Register
- *  für diese Tür einen trägt, der für diesen Harness gilt. */
+/** Das Feld `moment` einer Tür-Antwort an den Sitz, der sie rief (`harness`), oder nichts: einmal je Belegung, nur wenn
+ *  das Register für diese Tür einen trägt, der für diesen Harness gilt — und nicht, wenn der Sitz denselben Pack schon
+ *  wörtlich in seinem Start trägt (`schonImStart`, Opus-Kritik B5: keine Doppelung von `setting-up-agents` auf `lead`). */
 export function momentFeld(buch: MomentBuch, root: string, belegung: string, door: MomentDoor, on: MomentOn,
-  harness: string | null): { moment?: MomentLieferung } {
+  harness: string | null, schonImStart?: ReadonlySet<string>): { moment?: MomentLieferung } {
   const l = momentAus(root, { door }, on, harness);
-  return l && buch.nimm(belegung, door, on) ? { moment: l } : {};
+  if (!l || schonImStart?.has(l.pack)) return {};
+  return buch.nimm(belegung, door, on) ? { moment: l } : {};
 }
 
 /** Der getippte Abschnitt eines Ereignisses (eine Zeile) für einen Sitz mit `harness`, oder undefined. Ob es die erste Zustellung ist,

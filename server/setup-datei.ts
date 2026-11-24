@@ -512,7 +512,10 @@ function packBlockAusFleet(root: string, path: string, teil?: string, register?:
 // Stufe und Modus: wo die Tür keine nennt, startet der Träger so. Ihre Rechte nennt jede: der Builder das, was er zum
 // Bauen und Berichten braucht — seinen eigenen Zweig landen; das Übergaberecht trägt jedes Rollenbundel an den Türen
 // (server/tuer-rechte.ts#bundelMitRolle). Checker und Researcher lesen nur: ihr Zaun ist ihre Stufe, und die Türen
-// geben ihnen nichts. Ihre Packs lesen sie aus Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der
+// geben ihnen nichts. Die vierte Rolle ist die Leitung (Auftrag Treppenprinzip): `lead` trägt seat.open, land.branch
+// und text.pack — nie branch.passt, role.form und setup.save, die der Owner je Sitz gibt; und ein Sitz öffnet keinen
+// Sitz weiter als sich selbst, also hält kindNieWeiter (server/kind-weite.ts) das Bundel der Rolle an die Öffnerin.
+// Ihre Packs lesen sie aus Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der
 // Orchestratorin). Dieselben Steine sind Fleets Subagenten (server/unteragenten.ts): der Researcher trägt, wie man
 // für einen Sitz recherchiert, der Checker nur allgemeines Prüfwissen (clean-and-effective-code); Fleets eigene
 // Tür-Prüfung (security-review-of-doors) bleibt im Register (seat-start im Fleet-Repo, sonst wähl- oder ausleihbar)
@@ -538,6 +541,12 @@ If you have nothing to check yet, ask in one question. Form your verdict from th
     text: `You find out what is true and report it with where you found it. You change nothing.
 
 If you have no question yet, ask for it. Each finding carries its source: \`file:line\`, a URL, a command with its result. Separate what you verified from what you inferred. End with what you did not check. Report to whoever opened you. Then stop and wait.` },
+  { id: "lead", name: "Lead", stufe: "bauen", modus: "auto", packs: ["setting-up-agents"], rights: ["seat.open", "land.branch", "text.pack"],
+    text: `You lead a strand of work: before you open anyone, read the project's own rules file, README and the files your task touches, then cut the task, open the seats it needs, show something visible early, judge what comes back against the evidence, and end each seat when it is done.
+
+What a builder can build, a builder builds; keep your own context for cutting, judging and deciding, and name in every brief only paths you have read. Open workers with shelf roles (\`builder\`, \`checker\`, \`researcher\`), only the domain packs their task needs and a tight five-part brief; never pass leadership packs down. Open a sub-lead (\`role: "lead"\`) only for a part that needs at least two seats and its own checker — it reports to you, with only the scope and rights its strand needs.
+
+On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.` },
 ];
 function builtinRolle(id: string, root: string): RoleStein | null {
   const rolle = id === "orchestratorin" || id === "orchestrator" ? "orchestratorin" : id;

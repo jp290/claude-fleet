@@ -68,6 +68,8 @@ describe("das Register: drei Momente, jeder trifft seinen Abschnitt", () => {
     const buch = new MomentBuch();
     const fremd = join(ROOT, `.moment-leer-${process.pid}`);
     expect(momentFeld(buch, fremd, "1:1", "POST /api/self/seats/open", "first", "claude")).toEqual({});
+    // ein Sitz, der denselben Pack schon wörtlich im Start trägt (`role: „[Zitat entfernt]“`), bekommt das Moment nicht ein zweites Mal
+    expect(momentFeld(buch, ROOT, "1:2", "POST /api/self/seats/open", "first", "claude", new Set(["setting-up-agents"]))).toEqual({});
     expect(momentFeld(buch, ROOT, "1:1", "POST /api/self/seats/open", "first", "pi-zai").moment?.pack).toBe("setting-up-agents");
   });
 

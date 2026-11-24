@@ -109,8 +109,9 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
   otherwise it drops its own thread for yours (`sharpening-an-order`).
 - **A new seat gets its brief as a file.** Write it to a folder outside the repo (for a seat from another provider,
   into its own folder, the only one it can read: below), open the seat with the goal "read <path>", and pass model and effort on every open: a file has no cap like a message, the seat's successor reads it
-  again, and the checker gets the same text. Give the seat the packs its task needs (`bibliothek` at the folder door),
-  not yours.
+  again, and the checker gets the same text. Give a worker its role (`builder`, `checker`, `researcher`) and the
+  domain packs its task needs — never leadership packs (`setting-up-agents`, `operating-a-constellation`,
+  `fleet-doors-seats`); give a lead `role: "lead"`, which carries `setting-up-agents`.
 - **The brief's "Back to" names your address** and asks for one final report, then "stop and wait". Every message
   wakes its receiver, so progress notes cost both of you, and a seat that isn't told to stop looks for more work while
   it holds a place in your cap.
@@ -120,8 +121,9 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 - **Mark the owner's own data.** A message with `personal: true` reaches only an Anthropic seat, and on the Mac an agy
   seat on a Google model, and is refused for any other (`server/datengrenze.ts#traegtPersoenliches`), because the
   person's data goes to no other provider. Set it on everything about the owner's own life.
-- **Open a seat from another provider in a folder of its own.** It reads every file of its tree, and files reach it
-  without any door, so no server check holds them back: what is personal stays out of its folder. Open it with
+- **Open a seat from another provider in a folder of its own.** It reads every file of its tree without any server
+  check, so before you open or copy files into that folder, inspect text and images alike for personal names, client
+  names and local paths: what is sent out cannot be pulled back. Open it with
   `POST /api/self/seats/open` in a folder that holds only what its task needs. A branch, a worktree, a clone or a copy
   of the repository carries the tracked handovers (`HANDOFF.md`, `docs/handoffs/`), and all but a `--depth 1` clone its
   history too. From a Claude seat under a fence only the fenced seats open (`pi-zai`, `pi-deepseek` and agy on Linux), whose fence
@@ -149,12 +151,9 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
   Visible work is accepted only after someone clicked it through in a test instance (`testinstanz-abnahme`).
 - **A report is a claim until you have seen the line.** Before it reaches the owner, read the line or run the command
   behind each claim the result rests on, in one tool call.
-- **On a difficult or important task, the checker says "done", not the builder — up to two fix rounds.** Which tasks
-  those are is in `setting-up-agents` (Leading the work); any other task carries on the builder's own probe, and you
-  read its result. Before the check, name the outcome and its key aspects, and have the checker judge against them.
-  Its first look is whole; after a fix, give it back for a short look at what the fix changed. After two fix rounds,
-  you decide yourself and name what stays open. When the same defect comes back, the brief was the cause: rewrite it
-  rather than add a look.
+- **On a difficult or important task, follow the checker loop in `setting-up-agents` (Leading the work):** an
+  independent checker judges against the named outcome and its key aspects, a short look after each fix, your own
+  decision after two fix rounds; a defect that comes back means rewrite the brief, not add a look.
 - **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
 - **A red check is the builder's to fix.** The same red twice means the cut was wrong: re-cut the goal instead of a
   third round.

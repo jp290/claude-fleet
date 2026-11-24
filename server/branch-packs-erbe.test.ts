@@ -99,4 +99,33 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
     // der Zweck der Öffnerin steht nicht im Start des Kindes: er ist ihrer, nicht seines
     expect(s).not.toContain("Ein Zweck, der nur der Öffnerin gehört.");
   }, 90_000);
+
+  test("ein Kind in der Rolle `lead` erbt nichts von ihrer Öffnerin — der Rollenstein trägt seinen Start, ihre Packs gehen nicht mit", async () => {
+    const f = fixture();
+    const [b] = await life(f, [post("/api/branches", { repo: f.repo, name: "Rolle erbt nicht" }), "save"]);
+    const [o] = await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Öffnerin P", bibliothek: [...P] }), "save"]);
+    expect([b?.status, o?.status]).toEqual([201, 200]);
+    // dieselbe Öffnerin, jetzt mit role: "lead" im Body — die Regalrolle faltet ihr Bundel in die Rechte und trägt setting-up-agents wörtlich
+    const [c] = await life(f, [als(tokenOf(f, 12), post("/api/self/branches/open", { branch: String(b?.body.branch), role: "lead" })), "save"]);
+    expect(c?.status).toBe(200);
+    const s = await startOf(Number(c?.body.slot));
+    // der Rollenstein: Starttext, Rechte-Zeile und sein Pack
+    expect(s).toContain("You lead a strand of work");
+    expect(s).toContain("seat.open — open a seat");
+    expect(s).toContain("# Setting up an agent");
+    // die Wahl der Öffnerin (P) geht nicht mit: weder wörtlich noch als Skill-Zeile
+    expect(s).not.toContain("--- who-it-is-for ");
+    expect(s).not.toContain("building-an-agent");
+  }, 90_000);
+
+  test("eine vom Owner im Fremdordner geöffnete Leitung (`role: lead`) trägt Postfach-, Nachfolge- und fleet-doors-Bootstrap", async () => {
+    const f = fixture();
+    const [o] = await life(f, [post("/api/slots/12/open", { cwd: f.repo, label: "Owner Lead", role: "lead" }), "save"]);
+    expect(o?.status).toBe(200);
+    const s = await startOf(12);
+    expect(s).toContain("FLEET MAILBOX:");
+    expect(s).toContain("$FLEET_SELF_URL");
+    expect(s).toContain("FLEET SUCCESSION:");
+    expect(s).toContain("As skills: fleet-doors.");
+  }, 90_000);
 });

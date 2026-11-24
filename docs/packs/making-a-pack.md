@@ -211,8 +211,8 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
   pointer, Codex lanes mostly did (`docs/messungen/2026-10-08-pack-zeiger-gelesen.md`). If the work can't go well
   without it, give it `box` for that role, or name it in the brief.
 - Give it one cold read before it goes into a start (`writing-for-agents`, principle 10): a fresh agent says its
-  goal in one sentence, its first three acts, where it stumbled and what is missing. What it stumbles over is the
-  result.
+  goal in one sentence, its first three acts, where it stumbled, what is missing, and which generic pattern this
+  text might provoke. What it stumbles over or calls generic is the result.
 - Whether a pack helps shows only across runs that end in a check. A with-and-without comparison (same task, fresh
   sessions, only the pack varies) is the way to know; until one has run, say the benefit is unproven rather than
   claim it.

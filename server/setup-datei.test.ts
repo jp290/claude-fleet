@@ -659,7 +659,7 @@ describe("F4 · ein unveränderter Rundlauf behält seinen Hash", () => {
   });
 });
 
-describe("S5 · die drei Regalrollen und ihre Felder", () => {
+describe("S5 · die vier Regalrollen und ihre Felder", () => {
   // Die Starttexte der drei Regalrollen: der Bau nimmt sie wörtlich, geändert werden sie nur auf Wort des Owners.
   const entwuerfe: Record<string, string> = {
     builder: `You build one goal to done: on your own branch, until its check is green.
@@ -675,10 +675,20 @@ If you have nothing to check yet, ask in one question. Form your verdict from th
     researcher: `You find out what is true and report it with where you found it. You change nothing.
 
 If you have no question yet, ask for it. Each finding carries its source: \`file:line\`, a URL, a command with its result. Separate what you verified from what you inferred. End with what you did not check. Report to whoever opened you. Then stop and wait.`,
+    lead: `You lead a strand of work: before you open anyone, read the project's own rules file, README and the files your task touches, then cut the task, open the seats it needs, show something visible early, judge what comes back against the evidence, and end each seat when it is done.
+
+What a builder can build, a builder builds; keep your own context for cutting, judging and deciding, and name in every brief only paths you have read. Open workers with shelf roles (\`builder\`, \`checker\`, \`researcher\`), only the domain packs their task needs and a tight five-part brief; never pass leadership packs down. Open a sub-lead (\`role: "lead"\`) only for a part that needs at least two seats and its own checker — it reports to you, with only the scope and rights its strand needs.
+
+On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.`,
   };
-  test("der Starttext jedes der drei Steine ist bytegleich mit dem Entwurf; Stufe und Modus reisen mit", () => {
-    const stufen: Record<string, string> = { builder: "bauen", checker: "lesen", researcher: "lesen" };
-    const rechte: Record<string, readonly string[]> = { builder: ["land.branch"], checker: [], researcher: [] };
+  test("der Starttext der Leitung ist frei von jedem Projekt und bleibt bei fünf Sätzen", () => {
+    const text = roleStein("lead", null)?.role.start.text ?? "";
+    expect(text.split(/(?<=[.!?])\s+(?=[A-Z`])/).filter((s) => s.trim()).length).toBeLessThanOrEqual(5);
+  });
+  test("der Starttext jedes der vier Steine ist bytegleich mit dem Entwurf; Stufe und Modus reisen mit", () => {
+    const stufen: Record<string, string> = { builder: "bauen", checker: "lesen", researcher: "lesen", lead: "bauen" };
+    const rechte: Record<string, readonly string[]> = { builder: ["land.branch"], checker: [], researcher: [],
+      lead: ["seat.open", "land.branch", "text.pack"] };
     for (const [id, text] of Object.entries(entwuerfe)) {
       const stein = roleStein(id, null);
       expect(stein?.role.start.text).toBe(text);
@@ -689,6 +699,8 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
     expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual([]);
     expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code"]);
     expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls", "researching-for-a-seat"]);
+    // die Leitung liest setting-up-agents (Auftrag Leitung Punkt 2): sie führt, bevor sie ihren ersten Sitz öffnet
+    expect(roleStein("lead", null)?.packs.map((p) => p.id)).toEqual(["setting-up-agents"]);
   });
   test("pruefeRolle liest Stufe und Modus, lehnt Unbekanntes und bypass ab, und alte Rollen ohne die Felder hashen weiter gleich", () => {
     const stein = roleStein("checker", null);

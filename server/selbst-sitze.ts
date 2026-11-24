@@ -21,7 +21,7 @@ import type { PermissionModeWahl } from "./eigenes-setup";
 import { liesShelf, packAusBibliothek, roleHash, roleStein, schreibShelf, type RoleStein, type SetupPack, type SetupRole } from "./setup-datei";
 import { gleicheOeffnerin, istOeffnerin, LINIE_RE, type Opener } from "./opener";
 import { RECHTE_NUR_DURCH_OWNER } from "./tuer-rechte";
-import type { SeatKnowledge } from "./sitz-wissen";
+import { SEAT_TRIGGERS, type SeatKnowledge, type SeatTree } from "./sitz-wissen";
 
 /** Die Wurzel, unter der eine Session Sitze öffnet: FLEET_SELF_SEAT_ROOT, sonst das Home des Nutzers (siehe oben). */
 export function seatRoot(env: Record<string, string | undefined> = process.env): string {
@@ -118,7 +118,7 @@ export const FLEET_ROLLEN_IDS: readonly string[] = ["orchestrator", "orchestrato
   "fleet"];
 /** DIE ROLLEN, DIE FLEET VON ANFANG AN INS REGAL LEGT (Stück S5, server/setup-datei.ts#REGAL_ROLLEN): ein Sitz öffnet sie wie eine hier
  *  gebildete (der Stein liegt im Code, nichts zu bestätigen), bildet aber keine unter ihrem Namen — sonst schlüge sie den Stein des Regals aus. */
-export const REGAL_ROLLEN_IDS: readonly string[] = ["builder", "checker", "researcher"];
+export const REGAL_ROLLEN_IDS: readonly string[] = ["builder", "checker", "researcher", "lead"];
 /** Woher der Stein einer Regalrolle kommt, wie Start und Antworten ihn nennen. */
 export const REGAL_ROLLEN_VON = "built into Fleet";
 const ROLLE_ID = /^[a-z][a-z0-9-]{0,79}$/;
@@ -176,6 +176,70 @@ export const regalRollen = (): RolleAntwort[] => REGAL_ROLLEN_IDS.flatMap((id) =
   const stein = roleStein(id, null);
   return stein ? [rolleAntwort(stein.role)] : [];
 });
+
+/** DER REGAL-KATALOG (GET /api/self/regal): die eine kompakte Karte, aus der ein Sitz wählt — die Regalrollen mit
+ *  Stufe, Rechten, Packs und erstem Satz, daneben nur die Packs, die dieser Sitz im gefragten Ordner wirklich in
+ *  `bibliothek` nennen darf — ohne alte Aliase (gleiche Quelle), ohne Lane-/Orchestrator-, private/importierte/
+ *  persönliche und im Fremdordner ohne Fleet-only-Packs, jeder markiert als `worker`, `lead` oder `fleet`. Rein. */
+export type RegalPackFuer = "worker" | "lead" | "fleet";
+export interface RegalKatalog {
+  roles: { id: string; name: string; stufe: string | null; rights: RechtId[]; packs: string[]; summary: string }[];
+  packs: { id: string; for: RegalPackFuer; useWhen: string | null }[];
+  tree: SeatTree;
+}
+const FLEET_INTERNE_PACKS: ReadonlySet<string> = new Set([
+  "security-review-of-doors", "reading-transcripts", "running-as-a-stranger", "running-fleet", "testinstanz-abnahme",
+]);
+function regalPackFuer(id: string, gruppe: string | undefined): RegalPackFuer {
+  if (id === "working-in-few-calls") return "worker";
+  if (FLEET_INTERNE_PACKS.has(id) || gruppe === "in-fleet") return "fleet";
+  if (gruppe === "leading" || gruppe === "shaping-agents" || gruppe === "with-you") return "lead";
+  return "worker";
+}
+const ersterSatz = (text: string): string =>
+  (text.trim().split(/\n\s*\n/)[0] ?? "").replace(/\s+/g, " ").match(/^.*?[.!?](\s|$)/)?.[0].trim() ?? text.trim().slice(0, 160);
+const quellenSchluessel = (sources: readonly { path: string; anchor: string }[]): string =>
+  sources.map((s) => `${s.path}#${s.anchor}`).join("\0");
+const regalRollenKarte = () => REGAL_ROLLEN_IDS.flatMap((id) => {
+  const stein = roleStein(id, null);
+  if (!stein) return [];
+  const r = stein.role;
+  return [{ id: r.id, name: r.name, stufe: r.stufe ?? null, rights: [...r.rights], packs: r.packs.map((p) => p.id), summary: ersterSatz(r.start.text) }];
+});
+export function regalKatalogAusWissen(knowledge: SeatKnowledge): RegalKatalog {
+  const gesehen = new Set<string>();
+  const packs: RegalKatalog["packs"] = [];
+  for (const p of knowledge.packs) {
+    if (p.privat || p.mitgereist || p.personal === true || p.text === null) continue;
+    const key = quellenSchluessel(p.sources);
+    if (key && gesehen.has(key)) continue;
+    if (key) gesehen.add(key);
+    packs.push({ id: p.id, for: regalPackFuer(p.id, p.gruppe), useWhen: p.useWhen ?? null });
+  }
+  return { roles: regalRollenKarte(), packs, tree: knowledge.tree };
+}
+export function regalKatalog(root: string, tree: SeatTree = "foreign"): RegalKatalog {
+  const packs: RegalKatalog["packs"] = [];
+  const erlaubte = new Set<string>(SEAT_TRIGGERS[tree]);
+  const gesehen = new Set<string>();
+  try {
+    const register: unknown = JSON.parse(readFileSync(join(root, ".fleet/context-packs.json"), "utf8"));
+    if (Array.isArray(register)) {
+      for (const p of register as { id?: unknown; useWhen?: unknown; status?: unknown; personal?: unknown; triggers?: unknown; group?: unknown; sources?: unknown }[]) {
+        if (typeof p?.id !== "string" || p.status !== "active" || p.personal === true) continue;
+        if (!Array.isArray(p.triggers) || !p.triggers.some((t) => typeof t === "string" && erlaubte.has(t))) continue;
+        const srcs = Array.isArray(p.sources) ? (p.sources as { path?: unknown; anchor?: unknown }[])
+          .filter((s) => typeof s?.path === "string" && typeof s?.anchor === "string")
+          .map((s) => ({ path: s.path as string, anchor: s.anchor as string })) : [];
+        const key = quellenSchluessel(srcs);
+        if (key && gesehen.has(key)) continue;
+        if (key) gesehen.add(key);
+        packs.push({ id: p.id, for: regalPackFuer(p.id, typeof p.group === "string" ? p.group : undefined), useWhen: typeof p.useWhen === "string" ? p.useWhen : null });
+      }
+    }
+  } catch { /* kein Register hier: der Katalog nennt nur die Rollen */ }
+  return { roles: regalRollenKarte(), packs, tree };
+}
 
 /** EINE ROLLE BILDEN (Recht `role.form`): Name, Starttext, Bundel (nie weiter als die wirksamen Rechte der Bildnerin) und die Packs,
  *  die sie liest — vom Regal oder aus der Bibliothek des Sitzes. Die Tür nennt jedes Recht, das weiter wäre, und jeden Namen, der als Fleets

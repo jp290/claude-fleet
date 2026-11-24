@@ -214,9 +214,11 @@ export function fleetSelbstTools(): readonly SelbstTool[] {
     },
     {
       name: "open_seat", timeoutMs: 120_000, request: post("/api/self/seats/open"),
-      description: "Open a new seat in a folder (POST /api/self/seats/open). Give the door's body as arguments: cwd required, plus the fields below, rechte, bibliothek and the door's others. The door refuses what you may not pass, in its own words. Borrow setting-up-agents before your first open.",
+      description: "Open a new seat in a folder (POST /api/self/seats/open). Give the door's body as arguments: cwd required, plus the fields below and the door's others. Library packs go in bibliothek — never packs, which here is the founding-plan field; mixing them up answers 400 naming bibliothek. The door refuses what you may not pass, in its own words. Borrow setting-up-agents before your first open.",
       inputSchema: { type: "object", additionalProperties: true, required: ["cwd"],
-        properties: { cwd: STR, harness: STR, model: STR, effort: STR, purpose: STR, goal: STR, label: STR, role: STR } },
+        properties: { cwd: STR, harness: STR, model: STR, effort: STR, purpose: STR, goal: STR, label: STR, role: STR,
+          bibliothek: { type: "array", items: STR, description: "library packs for its start (never packs)" },
+          rechte: { type: "object", description: "the child's rights" }, subagents: { type: "array", items: STR, description: "subagent role ids, [] for none" } } },
     },
     {
       name: "borrow_pack", timeoutMs: 60_000,

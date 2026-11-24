@@ -164,4 +164,76 @@ describe("das Recht seat.open an der Ordner-Tür", () => {
     const row = slotRow(f, 2);
     expect(row.openedBy ?? null).toBeNull();
   }, LIFE_DEADLINE_MS * 3);
+
+  test("Runde 2 · rollenbeschränkte Öffnerin, gefilterter Katalog GET /api/self/regal und packs+goal-Hinweis vor dem Gründungsplan", async () => {
+    const f = fixture();
+    const fleetRepo = join(import.meta.dir, "..");
+    const proj = ordner(f, "proj");
+    const env = { FLEET_SELF_SEAT_ROOT: "/" };
+    const [br, sBuilder, sLead, sFleet] = await life(f, [
+      post("/api/branches", { repo: f.repo, name: "Rolle Grenze" }),
+      post("/api/slots/1/open", { cwd: f.repo, role: "builder" }),
+      post("/api/slots/2/open", { cwd: f.repo, role: "lead" }),
+      post("/api/slots/3/open", { cwd: fleetRepo }),
+    ], env);
+    expect([br?.status, sBuilder?.status, sLead?.status, sFleet?.status]).toEqual([201, 200, 200, 200]);
+    const [grant] = await life(f, [post("/api/slots/1/rechte", { grant: ["seat.open"] })], env);
+    expect(grant?.status).toBe(200);
+    const tBuilder = tokenOf(f, 1), tLead = tokenOf(f, 2), tFleet = tokenOf(f, 3);
+    const [
+      bSeatLead, bBranchLead, lSeatOhneRolle, lSeatNullRechte, lSeatBuilder,
+      regalFleet, regalForeign,
+      mixForeign, mixFleet, orchOhnePacks,
+    ] = await life(f, [
+      as(tBuilder, post(OPEN, { cwd: proj, role: "lead" })),
+      as(tBuilder, post("/api/self/branches/open", { branch: String(br?.body.branch), role: "lead" })),
+      as(tLead, post(OPEN, { cwd: proj })),
+      as(tLead, post(OPEN, { cwd: proj, rechte: null })),
+      as(tLead, post(OPEN, { cwd: proj, role: "builder" })),
+      as(tFleet, get("/api/self/regal")),
+      as(tFleet, get(`/api/self/regal?cwd=${encodeURIComponent(proj)}`)),
+      as(tFleet, post(OPEN, { cwd: proj, packs: ["setting-up-agents"], goal: "Do X" })),
+      as(tFleet, post(OPEN, { cwd: fleetRepo, packs: ["clean-and-effective-code"], goal: "Do X" })),
+      post("/api/slots/4/open", { cwd: fleetRepo, label: "Orchestrator", goal: "Do X" }),
+    ], env);
+    // Blocker 1 + Opus A-small: builder+seat.open hat kein text.pack → 409 an beiden Türen;
+    // lead öffnet rollenloses Kind mit Schnitt (buendel: none, kein text.concept.annotation), explizites rechte:null → 409 mit Ausweg
+    expect(bSeatLead?.status).toBe(409);
+    expect(String(bSeatLead?.body.error)).toContain("rechte give text.pack more than yours");
+    expect(bBranchLead?.status).toBe(409);
+    expect(String(bBranchLead?.body.error)).toContain("rechte give text.pack more than yours");
+    expect(lSeatOhneRolle?.status).toBe(200);
+    expect(lSeatOhneRolle?.body.rechte).toMatchObject({ buendel: "none" });
+    expect((lSeatOhneRolle?.body.rechte as { recht?: string[] })?.recht).not.toContain("text.concept.annotation");
+    // B5: lead trägt setting-up-agents schon wörtlich im Start → kein doppeltes Moment an seats/open
+    expect(lSeatOhneRolle?.body.moment).toBeUndefined();
+    expect(lSeatNullRechte?.status).toBe(409);
+    expect(String(lSeatNullRechte?.body.error)).toContain("rechte give text.concept.annotation more than yours");
+    expect(String(lSeatNullRechte?.body.error)).toContain("shelf role");
+    expect(lSeatBuilder?.status).toBe(200);
+    // Blocker 2 + B6: GET /api/self/regal filtert nach Ordner, ohne Aliase, mit for-Marke und Rollen-Stufe/Summary
+    expect([regalFleet?.status, regalForeign?.status]).toEqual([200, 200]);
+    const fleetPacks = (regalFleet?.body.packs ?? []) as { id: string; for: string }[];
+    const foreignPacks = (regalForeign?.body.packs ?? []) as { id: string; for: string }[];
+    const fleetIds = fleetPacks.map((p) => p.id);
+    const foreignIds = foreignPacks.map((p) => p.id);
+    expect(fleetIds).toContain("made-with-love");
+    expect(foreignIds).not.toContain("made-with-love");
+    expect(foreignPacks.find((p) => p.id === "clean-and-effective-code")?.for).toBe("worker");
+    expect(foreignPacks.find((p) => p.id === "setting-up-agents")?.for).toBe("lead");
+    expect(foreignPacks.find((p) => p.id === "security-review-of-doors")?.for).toBe("fleet");
+    expect(((regalForeign?.body.roles ?? []) as { id: string; stufe: string; summary: string }[]).find((r) => r.id === "checker"))
+      .toMatchObject({ stufe: "lesen", summary: expect.stringContaining("change no file") });
+    for (const nicht of ["haltung-worker", "making-a-pack", "working-with-the-owner", "leiten", "bauen", "working-for-another-seat"]) {
+      expect(fleetIds).not.toContain(nicht);
+      expect(foreignIds).not.toContain(nicht);
+    }
+    // Blocker 3: packs+goal mit Bibliotheks-Id nennt sofort bibliothek; Orchestrator+goal ohne packs nennt bibliothek nicht
+    expect(mixForeign?.status).toBe(400);
+    expect(String(mixForeign?.body.error)).toContain("bibliothek");
+    expect(mixFleet?.status).toBe(400);
+    expect(String(mixFleet?.body.error)).toContain("bibliothek");
+    expect(orchOhnePacks?.status).toBe(400);
+    expect(String(orchOhnePacks?.body.error)).not.toContain("bibliothek");
+  }, LIFE_DEADLINE_MS * 6);
 });

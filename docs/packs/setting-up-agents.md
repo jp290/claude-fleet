@@ -59,9 +59,12 @@ Whatever you hand an agent (a task, a card, a message) has at most five parts:
 
 - **Why:** who it is for and what they can do afterwards, in a sentence or two: a long why takes the attention the
   goal needs.
-- **Goal:** the result, and how anyone can tell it is done.
+- **Goal:** the result, and how anyone can tell it is done. A goal a builder can check names what it serves, what it
+  may not touch, and the check that proves done: "Make search better" yields a report you can't judge; "search for a
+  title returns it first, `bun test search.test.ts` green" yields one you can. The builder gets none of your
+  conversation: everything it needs from it goes into the goal or a file it can read.
 - **What you need to know:** facts and pointers it can't find on its own, plus known traps.
-- **Limit:** only if there is a real one.
+- **Limit:** only if there is a real one; at a limit the builder stops and asks you.
 - **Back to:** where the result goes.
 
 It never says how to do the work.
@@ -136,7 +139,9 @@ back against the task. Three things decide whether that work is excellent:
 
 The base URL, token header and five core doors are in `fleet-doors`; the doors for opening seats and branches are in
 `fleet-doors-seats`, and forming roles in `fleet-doors-forming-roles` (borrow any of them with
-`GET /api/self/context/<id>`).
+`GET /api/self/context/<id>`). Where a request goes — to you, a running seat or a new one — and how you judge what
+comes back is `operating-a-constellation`: choose it at the open or borrow it with
+`GET /api/self/context/operating-a-constellation`.
 
 - **A checker that needs a seat of its own opens through the folder door** (`POST /api/self/seats/open`) with the model and effort you chose,
   in a role when it needs rights or a start text of its own: one of the shelf roles built into Fleet (`builder`,
@@ -145,6 +150,10 @@ The base URL, token header and five core doors are in `fleet-doors`; the doors f
   at the open). The shelf `checker` carries general code-review rules (`clean-and-effective-code`), not Fleet's own
   door rules; when checking Fleet's doors, give or borrow `security-review-of-doors` (a pack to choose: name it in `bibliothek` at the open, or
   `GET /api/self/context/security-review-of-doors`).
+- **A Claude child with its library on carries Fleet's own subagents without your doing:** a researcher and a checker
+  (`fleet-researcher`, `fleet-checker`; what they read and how you choose: `fleet-doors-seats`, *Subagents across
+  harnesses*). Take them where they fit — research and checking go to them before they go to a seat of their own —
+  and pass `subagents: []` when the child needs none.
 - **Give each writer a tree of its own.** In a git repo, a board branch per seat (`POST /api/self/branches`, then
   `POST /api/self/branches/open`) keeps two writers out of each other's files; the checker reads the builder's
   branch and changes no file.

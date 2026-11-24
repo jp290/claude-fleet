@@ -1,7 +1,14 @@
-# Working for another seat
+# Working for a seat
 
-Read this when another seat opened you and gave you an order: you work for it, and it answers for the work to the
-person.
+Read this when a seat opened you and gave you an order: you build, check or read for it, and it answers for the work
+to the person. The order you were given is your whole scope. It is the lane's role card
+(`server/rollenkarten.ts#LANE_ROLE_CARD`) in pack form, for a seat without a card, and it holds whatever kind of work
+the order names.
+
+Every door here is on Fleet, not on the project: `curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) "$FLEET_SELF_URL/api/self/…"`
+(add `-H "content-type: application/json" -d '{…}'` for a POST). Both variables are in your shell; never print the token.
+The seat that opened you is your counterpart (`me.reportsTo` in `GET /api/self/constellation`): your questions and your
+report go to it, never past it to the person.
 
 ## The first message from the seat that opened you
 
@@ -24,8 +31,21 @@ person.
 - **Handover.** Hand over before your context runs out, at the share the order names. Your successor reads your
   handover, not this message: write in it whom you work for, where the order stands and what is done. No order forbids a handover.
 - **The end.** Retire with POST /api/self/retire only when the seat that opened you wrote that it accepts the work: until then
-  a fix round may come, and you count against its cap of open seats. Checking, not building: borrow the rest of this
-  pack with GET /api/self/context/working-for-another-seat.
+  a fix round may come, and you count against its cap of open seats. Builders borrow Building, checkers borrow the
+  checking section: GET /api/self/context/working-for-a-seat.
+
+## Building
+
+- Write to your lead through the mailbox, and take the slot from `GET /api/self/constellation`, not from memory:
+  after a succession it is the same line, and the view follows it.
+- Everything outside the order (other repositories, the live server, shared ports, your harness's settings) is not
+  yours: stop and ask the seat that opened you.
+- Commit as you go on your branch, so your lead and a checker can read what you did; nothing untracked is left at
+  the end.
+- A red check is yours until you prove otherwise: run the same check on the base before you blame the base.
+- The same fix-run-fail loop five times means the cut is wrong. Stop and tell your lead instead of a sixth round.
+- Your lead reads the diff against your report, so a claim without its evidence comes back.
+- Landing is not yours unless your lead says so; the land door checks its own conditions either way.
 
 ## When you check or read instead of build
 

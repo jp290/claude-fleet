@@ -6,9 +6,14 @@ for any lead. A lane neither sends messages nor opens seats: it files its result
 `fleet-doors-forming-roles`, and the brief's five parts and the lead's loop in `setting-up-agents`; this pack is the
 judgment between them.
 
+You brief, judge and decide; what a builder can build, a builder builds. You write code only where no builder can
+carry it, because your context is the team's memory and every file you read stays in it. You decide the cut and order
+of the work, how sharp a goal is, accepting or returning, and when a child ends.
+
 ## Where a request goes
 
-Ask in this order and take the first that fits.
+Ask in this order and take the first that fits. Name your answer in one line to your recipient when you act; where
+the order leaves you unsure what you would choose, ask them one sentence, with your reason.
 
 1. **Is it the owner's?** Money they haven't set aside, anything public, anything that can't be undone, a right only
    they grant, taste. It goes back to them as one question (or, if the owner doesn't talk to you, to the seat that
@@ -22,7 +27,9 @@ Ask in this order and take the first that fits.
    siblings; the orchestrator sees every seat). The send door answers with `receiverFill` too, but only after the
    sending, so it tells you what happened, not what to do. A seat that holds the context saves the whole start a
    fresh seat pays before it reads your first line. From 25 %, or with `cacheWarm` false, the seat may hand over
-   before it reads you (below), so write the order so it can be taken from the text alone.
+   before it reads you (below), so write the order so it can be taken from the text alone. A Claude seat close to
+   its handover is a poor target, because its successor starts the task fresh; a Codex seat compacts on its own, so
+   its percentage says nothing about room.
 5. **Is it breadth you won't need again?** Many reads, one answer, nothing that must outlive you: a subagent through
    your harness's own agent tool, which hands you only the answer.
 6. **Otherwise open a seat,** when the work needs another provider, other rights, another machine, more time than
@@ -77,7 +84,14 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 
 - **Choose harness and model by the work and the owner's words.** Which model takes which kind of work stands in the
   owner's corrections, because it shifts and they change it there; what this machine runs now:
-  `GET /api/self/harnesses` (`setting-up-agents`, *Who*).
+  `GET /api/self/harnesses` (`setting-up-agents`, *Who*). A builder gets information rather than a pricier model: a
+  sharp goal and the right packs beat a bigger model.
+- **Open a constellation position as itself.** `GET /api/self/constellation` lists positions nobody started as
+  `not-started`; open each with `POST /api/self/seats/open {"sitz": "<position id>", "cwd": …, "goal": …, "model": …,
+  "effort": …}`, so the child starts in that position's role, rights and permission mode, and the tree stays one
+  tree. A child without `sitz` inherits your rights, the confirmed ones included; to open it without them, pass
+  `"rechte": {"stufe": "bauen", "an": [], "aus": []}`. One builder per strand of work: two builders in one
+  worktree overwrite each other (a branch per writer: `setting-up-agents`, *The doors of leading*).
 - **Tell the owner in one line when you open a seat:** what it does and on which model, so they can change it before
   it costs much.
 
@@ -123,12 +137,16 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 - **A child at its context limit hands over,** and no brief forbids it. Its successor reads the brief file again.
   Fleet hands over Claude and pi seats; a Codex, agy or container child gets no successor from Fleet, so give it work
   that fits its context.
+- **Hand yourself over when your context is due.** Open duties stand in your handover with the slot and what each
+  child is doing. Your children keep running when you succeed: your successor is still their opener, reads the same
+  `GET /api/self/constellation` and their reports.
 - **At your cap** (`FLEET_SELF_SEAT_CAP`), the open door answers 409. End a seat whose work is done, or tell the owner
   (or the seat that opened you) what waits.
 
 ## What comes back
 
 - **Show something visible early.** Don't hold the work back until the last round before you or the owner can see it.
+  Visible work is accepted only after someone clicked it through in a test instance (`testinstanz-abnahme`).
 - **A report is a claim until you have seen the line.** Before it reaches the owner, read the line or run the command
   behind each claim the result rests on, in one tool call.
 - **On a difficult or important task, the checker says "done", not the builder — up to two fix rounds.** Which tasks
@@ -138,6 +156,9 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
   you decide yourself and name what stays open. When the same defect comes back, the brief was the cause: rewrite it
   rather than add a look.
 - **A finding has arrived only when it has an order** with "done when", or a named "not now" with its reason.
+- **A red check is the builder's to fix.** The same red twice means the cut was wrong: re-cut the goal instead of a
+  third round.
+- **Landing goes through the land door and its checks;** nothing you write to a builder replaces them.
 - **End what is done.** Tell the child to retire, or `POST /api/self/seats/<slot>/end` for a seat you opened.
 - **Keep what was missing.** Each report ends with what was missing from its start. Put it into the next brief you
   write; when it comes back a second time, propose it as a pack (`docs/packs/making-a-pack.md` says how).

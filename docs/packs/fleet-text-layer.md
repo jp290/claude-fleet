@@ -77,7 +77,7 @@ the start.
   id and the sender tell a real entry from the count.
 - **First message of a seat another seat opened.** It begins `[opened by the session in slot <n> through POST
   /api/self/seats/open — it is your counterpart in the mailbox]` (or `/api/self/branches/open` for a branch), then a section of the pack
-  `working-for-another-seat` marked `[Fleet, not part of your order: …]`, then the order itself.
+  `working-for-a-seat` marked `[Fleet, not part of your order: …]`, then the order itself.
 - **Succession brief.** The first message a successor gets: `[fleet succession] Your predecessor ended on this
   slot; you take over its work.`, its door to Fleet, what its predecessor intended, and the order to begin in. The
   Orchestratorin and a lane get their own variants.

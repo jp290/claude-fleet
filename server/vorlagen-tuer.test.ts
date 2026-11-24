@@ -115,9 +115,11 @@ describe("die Vorlage lead-with-builders", () => {
     const liest = teile.filter((t) => t.id === "liest").flatMap((t) => t.abschnitte);
     const regelAbschnitt = liest.find((a) => a.text?.includes("Every level loads in under two seconds."));
     expect(regelAbschnitt?.quelle).toBe(`${f.repo}/docs/rules.md · # Project rules`);
-    // ...und der Pack ihrer Rolle (leiten) steht daneben, einmal: der Rollenblock trägt Starttext und Rechte, der Pack steht als Pack des Sitzes
-    const leiten = liest.filter((a) => a.text?.includes("\n# Leading builders\n"));
-    expect(leiten.length).toBe(1);
+    // ...und der Pack ihrer Rolle (operating-a-constellation, früher leiten) steht daneben, einmal, als Skill-Zeile: der
+    // Rollenblock trägt Starttext und Rechte, der Pack kommt an seinem Moment und steht nicht wörtlich im Start
+    const fuehren = liest.filter((a) => a.quelle?.includes("skills/operating-a-constellation/SKILL.md"));
+    expect(fuehren.length).toBe(1);
+    expect(fuehren[0]?.text ?? "").not.toContain("\n# Operating a constellation\n");
     expect(liest.find((a) => a.quelle?.includes("gebildete Rolle"))?.text).toContain("FLEET ROLE (leitung");
   }, LIFE_DEADLINE_MS * 8);
 });

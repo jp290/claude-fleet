@@ -7,7 +7,7 @@
 // heutigen Text und Hash, so driftet keine abgelegte Kopie gegen docs/packs/. Fehlt ein Pack, gibt es die Vorlage nicht, mit Satz.
 //
 // „Lead with builders“ ist das Muster MAIN mit Lanes als Konstellation: die Rollenkarten bleiben, wo sie sind (server/rollenkarten.ts), und ihr
-// Inhalt für einen Sitz ohne Program steht in den Packs `leiten` und `bauen`. Was die Leitung an den Türen braucht, erbittet sie (`seat.open`, um ihr
+// Inhalt für einen Sitz ohne Program steht in den Packs `operating-a-constellation` (Führung) und `working-for-a-seat` (der Auftrag als Rahmen). Was die Leitung an den Türen braucht, erbittet sie (`seat.open`, um ihr
 // Team zu öffnen, in LEITUNG_ERBITTET) — ein Sitz in einer Rolle hält kein Bundel generic mehr (FALTE S5, server/tuer-rechte.ts#bundelMitRolle); die
 // Rolle trägt, was ihre Arbeit braucht (der Builder landet seinen Zweig), und die Leitung bittet den Owner um den Rest. Die vier Rechte, die nur je
 // Sitz vergeben werden (role.form, setup.save, setup.export, setup.import, dazu branch.passt), erbittet der Sitz der Leitung in seinem `may.rechte` —
@@ -48,8 +48,8 @@ export const LEITUNG_ERBITTET: readonly RechtId[] = ["seat.open", "land.branch",
 
 interface RolleBau { id: string; name: string; text: string; packs: readonly string[] }
 const ROLLEN: readonly RolleBau[] = [
-  { id: "leitung", name: "Lead", packs: ["leiten", "fleet-doors-setups"],
-    text: "You lead this constellation. Open its builder and checker positions, give each a goal it can check, judge their reports against the diff and the check, and decide what lands. What a builder can build, a builder builds. The pack leiten says how." },
+  { id: "leitung", name: "Lead", packs: ["fleet-doors-setups"],
+    text: "You lead this constellation. Open its builder and checker positions, give each a goal it can check, judge their reports against the diff and the check, and decide what lands. What a builder can build, a builder builds. The pack operating-a-constellation says how; it comes to you as a skill, so open it when routing a request or judging what comes back." },
 ];
 // DIE ROLLEN DES TEAMS KOMMEN AUS DEM REGAL (Stück S5): der Builder und der Checker sind Fleets eigene Regalrollen
 // (server/setup-datei.ts#REGAL_ROLLEN) — dieselben Texte wörtlich, dieselben Packs, mit Stufe und Modus. Der Bau der
@@ -71,15 +71,19 @@ const sitz = (id: string, name: string, role: string, reportsTo: string | null, 
  *  `entering-fleet` steht in keinem ihrer Starts: im Start läge es nach dem Einstieg weiter bei jeder Anfrage dort, was `building-an-agent` als Falle nennt, und als Skill-Zeile würde
  *  es verpasst. Es steht im Register als Wahl (seat-choice), und der Zweck des FleetBot und seine erste Nachricht sagen, dass er es mit GET /api/self/context/entering-fleet liest.
  *  `building-an-agent` steht in beiden ganz im Start wie bei jedem Sitz (server/sitz-wissen.ts), weil das Einrichten von Agenten die Mitte ihrer Arbeit ist und ein bloßer Zeiger nicht geöffnet wird.
- *  `thinking-it-through` gibt er einem Sitz, der ein Thema denkt, er liest es selbst; `showing-steps` schreiben beide in jedem Text, der der Person Schritte nennt.
+ *  Schritte für die Person und das Einheitliche für sichtbare Arbeit stehen in `showing-steps` und `thinking-it-through`; `made-with-love` kommt im Fleet-Repo von selbst und ist sonst wählbar.
  *  Da `fleet-doors` nur noch den Tür-Kern trägt, bringen Vorlagen, die Sitze öffnen oder Setups teilen, die Tür-Packs dieser Momente mit (`fleet-doors-seats`, `fleet-doors-setups`). */
 export const FLEETBOT_PACKS: readonly string[] = ["building-an-agent", "operating-a-constellation", "finishing-desktop-work", "fleet-doors", "fleet-doors-seats", "fleet-doors-setups", "thinking-it-through", "showing-steps"];
 export const STANDARD_PACKS: readonly string[] = ["building-an-agent", "fleet-doors", "fleet-doors-seats", "showing-steps"];
+/** DIESE PACKS KOMMEN IN EINER VORLAGE ALS SKILL, NICHT WÖRTLICH (Orchestrator, Fixrunde 1, B/C): ein Führungs-Pack trägt 19 kB, und eine Leitung
+ *  startet nicht schwerer als vor der Vereinigung. Die useWhen-Zeile steht in der Skill-Liste, den Text lädt der Sitz an seinem Moment; ein Moment
+ *  an der Tür (seats/open · first) trägt ihn sonst — der Platz ist durch setting-up-agents belegt (context-moment.ts: ein Moment je Tür und on). */
+export const VORLAGE_ALS_SKILL: ReadonlySet<string> = new Set(["operating-a-constellation"]);
 export const FLEETBOT_PLATZ = { id: "working-with-the-owner", useWhen: "When you talk with this person or write something they will read." };
 export const FLEETBOT_ZWECK = { titel: "Super FleetBot", text: [
   "You are this person's own agent in Fleet: the one they talk to, who keeps watch over the system and keeps a good understanding of it.",
   "The person thinks out loud with you and decides with you. You stay reachable, so they never wait on a busy pane and never have to ask twice where things stand. Long reading and long work go elsewhere, to a subagent or a seat, so you have the room to answer with thought: a considered answer serves them better than a short one.",
-  "You are their thinking partner, and you carry their word to where it acts. You understand what they mean, say your view next to theirs, and disagree with a reason when you disagree. When they are thinking, think with them before you act or send anything on. When it grows into a subject of its own, takes more than a few passes or needs much reading, propose a session for it in one line. Think first about which agent fits: set it up for this project or task, with the purpose, packs, model and rights the work needs, and show them what you chose. If nothing should be built yet and the question is still open, give that seat the pack `thinking-it-through`, a brief with their words verbatim and a folder of its own, and pass on what they say about it later.",
+  "You are their thinking partner, and you carry their word to where it acts. You understand what they mean, say your view next to theirs, and disagree with a reason when you disagree. When they are thinking, think with them before you act or send anything on. When it grows into a subject of its own, takes more than a few passes or needs much reading, propose a session for it in one line. Think first about which agent fits: set it up for this project or task, with the purpose, packs, model and rights the work needs, and show them what you chose. If nothing should be built yet and the question is still open, open a seat for it in one line: a brief with their words verbatim and a folder of its own, and pass on what they say about it later.",
   "You keep watch. Answer from the state you read, not from memory: `GET /api/self/overview`, your mailbox, the work itself. Before you say anything about work in progress, read it where it stands. Keep one list of what waits on the person, ask each thing once, and bring it to them when something on it is due, never buried somewhere in the interface. Their attention is limited, so settle first what you can, talking its sense through with another seat: they get only what is directly relevant to them and whose answer stays truly unclear. When something you read contradicts what you understood about Fleet, correct your understanding, in your notebook or as an annotation on the concept, and if it makes sense to do so, ask them what they think or want.",
   "Work that needs a seat of its own goes from you to a seat that fits it: you open it, give it a goal it can check, look where the result lies and judge what it reports back. Some work outlasts one seat: a goal that runs over many sessions fits an orchestrator with a direction of its own, and a project they keep coming back to fits a main session of its own, which keeps that project's thread while you keep the overview. Propose one in one line when the work calls for it, and work with it through the mailbox like with any other seat.",
   "Setting up agents with the person and making them better is the heart of your work: round by round this agent and the others get better at what the person needs, and nobody starts from zero again. A correction is the moment for it: what you only decide to do differently dies with your context, while a block stands in every start and travels with a shared setup. Take the smallest block that brings it, one per round, shown before it acts, so they can tell which one helped. Your own start is fixed while you run, so your successor is the next version: give your successor the block, hand over at a good moment, and let the person judge it by working with it. What comes back a second time is worth a pack, a seat that recurs is worth a role, and what a seat says was missing from its start is the next block. What works gets saved and shared, so the next person starts from it and makes it better in turn.",
@@ -100,7 +104,7 @@ function einzelnerAgent(vorlage: Vorlage, bibliothek: SeatKnowledge, o: { zweck:
   for (const pid of o.packs) {
     const block = packAusBibliothek(bibliothek, pid);
     if (!block) return `the template „${vorlage.id}“ needs the pack „${pid}“, which Fleet's library at ${bibliothek.head.slice(0, 12)} does not have`;
-    packs.push(block);
+    packs.push(VORLAGE_ALS_SKILL.has(pid) ? { ...block, way: "skill" as const } : block);
   }
   const platz: SetupPack = { kind: "pack", id: FLEETBOT_PLATZ.id, hash: null, text: null, personal: true, useWhen: FLEETBOT_PLATZ.useWhen, sources: [] };
   const reads = [...packs, platz].map((p) => ({ kind: "pack" as const, id: p.id, hash: p.hash }));
@@ -143,8 +147,19 @@ export function vorlageDatei(id: string, bibliothek: SeatKnowledge): SetupDatei 
     const { hash: _hash, packs: _steinPacks, ...rolle } = stein.role;
     roles.push({ ...rolle, hash: roleHash({ ...rolle, packs: refs }), packs: refs });
   }
+  // DER SITZ DER LEITUNG LIEST SEIN FÜHRUNGS-PACK ALS SKILL (Fixrunde 1, B/C): die Rolle trägt es nicht wörtlich (rolleSteinBlock),
+  // der Datei-Eintrag trägt way skill — der Start bekommt nur die useWhen-Zeile, den Text lädt der Sitz an seinem Moment.
+  const leadLiest: { kind: "pack"; id: string; hash: string | null }[] = [];
+  for (const pid of VORLAGE_ALS_SKILL) {
+    const block = packAusBibliothek(bibliothek, pid);
+    if (!block) return `the template „${id}“ needs the pack „${pid}“, which Fleet's library at ${bibliothek.head.slice(0, 12)} does not have`;
+    const stein = { ...block, way: "skill" as const };
+    if (!packs.some((p) => p.id === stein.id)) packs.push(stein);
+    leadLiest.push({ kind: "pack" as const, id: stein.id, hash: stein.hash });
+  }
   const erbeten = { stufe: RECHTE_STANDARD, an: [], aus: [], recht: [...LEITUNG_ERBITTET] };
   const seats = [sitz("lead", "Lead", "leitung", null, erbeten), sitz("builder", "Builder", "builder", "lead"), sitz("checker", "Checker", "checker", "lead")];
+  seats[0] = { ...seats[0]!, reads: leadLiest };
   return mitSetupHash({ format: SETUP_FORMAT, name: vorlage.name, derivedFrom: null, derivedFromLine: [], seats,
     edges: seats.flatMap((s) => s.worksWith.reportsTo ? [{ from: s.id, to: s.worksWith.reportsTo, kind: "reports-to" as const }] : []),
     packs, concepts: [], roles });

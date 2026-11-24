@@ -24,7 +24,7 @@ describe("bigUnitsFor: welche großen Units ein Diff schuldet", () => {
     expect(bigUnitsFor(["docs/packs/setting-up-agents.md"], tree).run).toEqual(FIVE);
   });
   test("dynamisch gebaute Pfade schulden ihren ganzen Ordner: Regal-Packs wie Proben", () => {
-    expect(bigUnitsFor(["docs/packs/bauen.md"], tree).run).toEqual(FIVE);
+    expect(bigUnitsFor(["docs/packs/researching-for-a-seat.md"], tree).run).toEqual(FIVE);
     expect(bigUnitsFor(["docs/packs/proben/korrektur-satz.md"], tree).run).toEqual(FIVE);
   });
   test("ohne geänderten Pfad keine", () => {

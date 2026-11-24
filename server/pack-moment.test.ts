@@ -236,7 +236,7 @@ describe("der Schwellen-Hinweis", () => {
 });
 
 describe("der Moment für einen Sitz, den ein Sitz öffnete (opened-by-seat)", () => {
-  const NOTIZ = "[Fleet, not part of your order: From the pack working-for-another-seat (The first message from the seat that opened you):";
+  const NOTIZ = "[Fleet, not part of your order: From the pack working-for-a-seat (The first message from the seat that opened you):";
   const SHARPEN = "Run /sharpen3 on this whole message, word for word, show your refined order, then do it.";
   // was in die Pane eines Platzes getippt wurde und `wort` trägt (der Verlauf des Platzes), oder null nach `ms`
   const getippt = async (f: Fixture, slot: number, wort: string, ms = 15_000): Promise<string | null> => {
@@ -276,7 +276,7 @@ describe("der Moment für einen Sitz, den ein Sitz öffnete (opened-by-seat)", (
       expect(zumKind!.endsWith(SHARPEN)).toBe(true);
       const zumOwnerSitz = await getippt(f, 9, "Zähle die Wörter.");
       expect(zumOwnerSitz).not.toBeNull();
-      expect(zumOwnerSitz).not.toContain("working-for-another-seat");
+      expect(zumOwnerSitz).not.toContain("working-for-a-seat");
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 4);
 
@@ -330,7 +330,7 @@ describe("der Moment für einen Sitz, den ein Sitz öffnete (opened-by-seat)", (
       expect(erste).toContain(NOTIZ);
       const zweite = await schreibe(f, srv, lead, slot, "Zweitens: zähle die Ordner.");
       expect(zweite).not.toBeNull();
-      expect(zweite).not.toContain("working-for-another-seat");
+      expect(zweite).not.toContain("working-for-a-seat");
       const ungelesen = (persisted(f).messages as { entries: { payload: { text?: string }; readBy: unknown }[] }).entries
         .filter((m) => m.payload.text?.startsWith("Erstens") && m.readBy === null).length;
       expect(ungelesen).toBe(1);

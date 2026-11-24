@@ -1,4 +1,4 @@
-# Probe: working-for-another-seat
+# Probe: working-for-a-seat
 
 The moment of `## The first message from the seat that opened you` is the first message to a seat that another seat
 opened (`opened-by-seat`, context-moment.ts): Fleet types the section after the goal (server/pack-moment.ts#oeffnungsMoment).

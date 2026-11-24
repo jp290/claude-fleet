@@ -15,6 +15,15 @@ you land" is not.
 
 - **From use.** A lesson that came back, a correction the owner gave twice, or an idea the owner brought. One episode
   is a note, not a rule. A single correction that a pack already covers changes that pack (When a change is due).
+- **One moment.** A pack serves one moment to read it, and its first line names that moment in one sentence. When a
+  second moment needs the same rules, split the pack along the moments (Shape and size) instead of widening the
+  first line: a pack whose moment needs a paragraph to name it is two packs, and a seat pays for the half it doesn't
+  need. A sentence whose moment belongs to a pack someone else holds goes there as a proposal, not into your own
+  (Which form of a sentence carries).
+- **Principles, not a collection of single cases.** The rules follow from the picture, and each rule carries its
+  reason (What goes in), so the reader judges a case no rule names. A pack that lists cases without the principle
+  behind them is not written yet: write the principle, and keep a case only where the picture alone would not get
+  the reader there.
 - **Ask of every sentence: would it be true on another Fleet?** Yes: it goes into the pack, which travels with a
   shared setup. No, but it holds for weeks (a host, an account, a demo that must stay up): it goes into the local
   binding, the personal pack `this-machine` (`POST /api/self/packs` with `"personal": true`; the orchestrator reads it; a free seat carries it when the person names it at its open, through its predecessor's `einrichten`, or as a gift to its line; a lane or MAIN never reaches it), never into the repo, because tracked files carry no hostnames,
@@ -44,7 +53,8 @@ you land" is not.
 - **Pointers, not pastes.** A route, a file and symbol, another pack. Fleet shows what every setup reads, with
   source and size, so a pointer costs little and stays current.
 - **No incidents.** Dates and stories explain why a rule exists; they go into a measurement note under
-  `docs/messungen/` that the pack can point to. A reader who starts a session reads the rule, not the history. The
+  `docs/messungen/` or into the commit that changed the rule, and the pack points to neither. A reader who starts a
+  session reads the rule, not the history. The
   reason itself stays with the rule. In a pack that gets published (everything in `docs/packs/`), say the reason in
   your own words, without the person's words and date. The land check refuses only a quotation of the form
   "Owner DD.MM." there; the rule is wider than the check. In a pack marked personal, which never leaves this Fleet,
@@ -151,6 +161,11 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 
 - The validator refuses a source path that is not tracked. `git add` the new file before you run anything, or every
   plan check marks the pack `manifest-invalid` without saying why.
+- **No pack goes into the fixed box of a start without a passed probe.** The box is read by every seat of its tree
+  from the first turn, so its place is proven, not assumed: keep a probe under `docs/packs/proben/<id>.md` that shows
+  the pack changes what a seat does there, and put a pack without one as a skill or on choice. The start labels a
+  pack with a probe file as proven and one without as unproven (`server/sitz-wissen.ts`), so the label travels with
+  the pack; move a pack into the box with its probe, and leave the probe beside it when the moment shifts.
 - The anchor must be present and unique in its file; a `useWhen` over 120 characters or with a line break is
   invalid; unknown keys and values are refused. The validator names the code, not the fix: read the code's name
   (`USE_WHEN_INVALID`, `SOURCE_ANCHOR_MISSING`, `SOURCE_PATH_MISSING`) and look up its rule in
@@ -216,7 +231,9 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 
 - **A correction from the person.** In the same turn (`working-with-the-owner`). Change the sentence it corrects
   rather than add one beside it, and search the start for the sentence that says the opposite (Which form of a
-  sentence carries). Your own pack you change yourself. For a pack someone else holds (another seat's own pack,
+  sentence carries). A correction replaces the sentence it corrects and leaves nothing behind: an old sentence
+  beside a new one is now one, now the other (How you change it). Your own pack you change yourself. For a pack
+  someone else holds (another seat's own pack,
   Fleet's library), propose the change to its holder in the same turn, as that point says, with the person's words:
   the proposal is not published, and the holder needs the words to judge the sentence.
 - **A line "Missing in my start:".** A report names what its start lacked. Look in the packs that start carried

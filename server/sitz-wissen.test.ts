@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { sectionAt } from "../context-sections";
 import { CONTEXT_PACK_TRIGGERS } from "../context-packs";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
-import { AUTO_MODUS_PACKS, FRUEHER_VON_SELBST, listeMitWegen, packIdsDerListe, wegImStart, SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, packWahlEintraege, seatContextFacts, seatFassungAbschnitte,
+import { AUTO_MODUS_PACKS, FRUEHER_VON_SELBST, listeMitWegen, packIdsDerListe, wegImStart, renderSeatStart, wegEinerNeuenWahl, SEAT_BOX, SEAT_START_HEAD, SKILL_AUF_CLAUDE, TUEREN_PACKS, bibliothekBeimSpawn, bibliothekDerTuer, bibliothekGewaehlt, bibliothekNichtWirksam, mitTuerenSkill, packAuswahlFehlt, packWahlEintraege, seatContextFacts, seatFassungAbschnitte,
   seatPacks, seatSkillFiles, seatSkillsVerwaist, skillAufrufe, wegeDerWahl, type PackWeg, type SeatKnowledge } from "./sitz-wissen";
 
 const ROOT = realpathSync(join(import.meta.dir, ".."));
@@ -519,7 +519,8 @@ describe("einzelne Packs aus Fleets Bibliothek", () => {
   // im Fleet-Repo kommt die sanfte als Skill (seat-start), und wer die harte wählt, bekommt sie statt der sanften, wörtlich im Start
   test("sanfte und harte Fassung: beide nur auf Wahl (Strang CE), und gewählt ersetzt die harte die sanfte wörtlich im Start", async () => {
     const zurWahl = register.filter((p) => p.triggers.includes("seat-choice"));
-    const hart = zurWahl.find((p) => (p as RegisterPack & { statt?: string }).statt);
+    // das Paar des Tests: die sanfte und die harte Fassung (die Aliase der vereinten Packs tragen auch ein statt, doch deren Moment ist ein anderer)
+    const hart = zurWahl.find((p) => p.id === "no-longer-humans-hard");
     if (!hart) throw new Error("kein Pack mit statt im Register");
     const sanft = (hart as RegisterPack & { statt: string }).statt;
     expect(erwartet(false)).not.toContain(sanft);
@@ -692,5 +693,35 @@ describe("Der Weg eines gewählten Packs ist eine Wahl (Strang CE)", () => {
     const r = bibliothekDerTuer({ bibliothek: ["a", { id: "b", way: "skill" }] }, null, "owner");
     expect(r.ok && r.wahl).toEqual(["a", "b"]);
     expect(r.ok && r.genannt).toEqual({ b: "skill" });
+  });
+});
+
+// EIN ALTER NAME BLEIBT LESBAR (Fixrunde 1, I): die Aliase der vereinten Packs liefern am Start den Text ihres Trägers,
+// das `statt` nimmt den Träger heraus (kein Doppel), und `leiten` legt seine 19 kB nie wörtlich in den Start-Block —
+// eine neue Wahl kommt als Skill, wie Strang CE sie für Pack-Packs wählt.
+describe("Ein alter Name bleibt lesbar: die Aliase der vereinten Packs am Start", () => {
+  // wie readRegisterPacks ihn setzt: ein Pack zur Wahl trägt zurWahl und, außer in FRUEHER_VON_SELBST, den Weg start
+  const aliasWissen = (): SeatKnowledge => {
+    const ids = ["bauen", "working-for-another-seat", "working-for-a-seat", "leiten", "operating-a-constellation"];
+    return { tree: "fleet", repoRoot: ROOT, head: "h", packs: ids.map((id) => {
+      const p = pack(id);
+      return { id, useWhen: p.useWhen, sources: p.sources, text: textOf(id), zurWahl: true as const, weg: "start" as const };
+    }) };
+  };
+  test("ein gespeicherter Name (bauen) startet mit dem Text des Trägers working-for-a-seat, und der Träger selbst bleibt heraus", () => {
+    const g = bibliothekGewaehlt(aliasWissen(), ["bauen"], [], true, {}, [], true, {});
+    const sp = seatPacks(g);
+    expect(sp.box).toEqual(["bauen"]);
+    expect(sp.box).not.toContain("working-for-a-seat");
+    expect(renderSeatStart(g)).toContain(textOf("working-for-a-seat"));
+  });
+  test("leiten kommt nie wörtlich in den Box-Block: eine neue Wahl liest es als Skill, und statt nimmt operating heraus", () => {
+    const k = aliasWissen();
+    expect(wegEinerNeuenWahl(k, k.packs.find((p) => p.id === "leiten")!)).toBe("skill");
+    const g = bibliothekGewaehlt(k, ["leiten"], [], true, {}, [], true, wegeDerWahl({}, ["leiten"], k));
+    const sp = seatPacks(g);
+    expect(sp.skills).toContain("leiten");
+    expect(sp.box).not.toContain("operating-a-constellation");
+    expect(renderSeatStart(g)).not.toContain(textOf("operating-a-constellation"));
   });
 });

@@ -666,9 +666,9 @@ describe("S5 · die drei Regalrollen und ihre Felder", () => {
 
 If you have no goal yet, ask for it in one question. Before you change anything, write the list of checkable statements that say what done means, each with an id, and which check proves them. The check at the end is that list. Look once from the side of whoever meets the result. The same fix-run-fail loop five times means the cut is wrong: stop and say so.
 
-If a seat opened you, your questions and your report go to it (\`me.reportsTo\` in \`GET /api/self/constellation\`). If the person did, answer them in your pane.
+If a seat opened you, your questions and your report go to it through POST /api/self/messages, its slot from \`me.reportsTo\` in \`GET /api/self/constellation\`; if the person did, answer them in your pane. Everything outside the goal (other repositories, the live server, shared ports, your harness's settings) means stop and ask. A red check is yours until proven otherwise: run it on the base first. Your lead reads the diff against your report.
 
-Commit as you go. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.`,
+Commit as you go; nothing untracked is left at the end. Landing is not yours unless your lead says so. Report what changed, the list with each point's result, the check's tail word for word and what is still open. Then stop and wait.`,
     checker: `You check independently against the named outcome and its key aspects: your own examples, your own oracle, never the author's tests, and you change no file. You report concrete defects with the input that shows each, or say that you found none and what you covered. Your first look is whole; after a fix you take a short look at what changed, and after two fix rounds the lead decides and names what stays open.
 
 If you have nothing to check yet, ask in one question. Form your verdict from the code and your own probe, then read the builder's report. Hold it against the list of checkable statements, one line per point. Report to whoever opened you. Then stop and wait.`,
@@ -686,7 +686,7 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
     }
   });
   test("die Steine lesen ihre Packs aus Fleets eigenem Regal: fehlt ein Pack, fehlt der Stein", () => {
-    expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual(["bauen"]);
+    expect(roleStein("builder", null)?.packs.map((p) => p.id)).toEqual([]);
     expect(roleStein("checker", null)?.packs.map((p) => p.id)).toEqual(["clean-and-effective-code"]);
     expect(roleStein("researcher", null)?.packs.map((p) => p.id)).toEqual(["working-in-few-calls", "researching-for-a-seat"]);
   });

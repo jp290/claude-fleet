@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 16980,
+    "estimatedBytes": 18019,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -287,7 +287,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 11193,
+    "estimatedBytes": 11187,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -516,54 +516,28 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 17724,
+    "estimatedBytes": 19784,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
   },
   {
     "id": "leiten",
-    "useWhen": "When you lead a constellation: open builders, have their work checked, give checkable goals, judge reports.",
+    "useWhen": "When you lead a constellation: the pack operating-a-constellation, under its earlier id.",
     "group": "leading",
     "reason": "Leads builders and a checker: goals they can check, reports it judges, what lands.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": [
-      "seat-choice"
-    ],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
-      {
-        "id": "leiten.text",
-        "path": "docs/packs/leiten.md",
-        "anchor": "# Leading builders",
-        "sorte": "anleitung",
-        "positions": {
-          "lane": "ausleihe",
-          "main": "ausleihe",
-          "orchestratorin": "ausleihe"
-        }
-      }
+      { "id": "leiten.text", "path": "docs/packs/operating-a-constellation.md", "anchor": "# Operating a constellation", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
-    "requiredCapabilities": [
-      "tracked-source-read"
-    ],
-    "harnesses": [
-      "claude",
-      "pi",
-      "pi-zai",
-      "pi-deepseek",
-      "pi-zai-unfenced",
-      "pi-unfenced",
-      "container",
-      "codex",
-      "agy"
-    ],
-    "modes": [
-      "read-only",
-      "mutating"
-    ],
-    "estimatedBytes": 6344,
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "statt": "operating-a-constellation",
+    "estimatedBytes": 19784,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -584,53 +558,6 @@
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
     "estimatedBytes": 4194,
-    "evidence": "tree-anchor",
-    "owner": "owner",
-    "status": "active"
-  },
-  {
-    "id": "bauen",
-    "useWhen": "When a lead opened you to build one goal and you report to it: scope, questions, the report.",
-    "group": "for-a-lead",
-    "reason": "Builds the one goal its lead gave it and reports back once.",
-    "scope": "repo-contract",
-    "audience": "agent",
-    "triggers": [
-      "seat-choice"
-    ],
-    "hardness": "guidance",
-    "sources": [
-      {
-        "id": "bauen.text",
-        "path": "docs/packs/bauen.md",
-        "anchor": "# Building for a lead",
-        "sorte": "anleitung",
-        "positions": {
-          "lane": "ausleihe",
-          "main": "ausleihe",
-          "orchestratorin": "ausleihe"
-        }
-      }
-    ],
-    "requiredCapabilities": [
-      "tracked-source-read"
-    ],
-    "harnesses": [
-      "claude",
-      "pi",
-      "pi-zai",
-      "pi-deepseek",
-      "pi-zai-unfenced",
-      "pi-unfenced",
-      "container",
-      "codex",
-      "agy"
-    ],
-    "modes": [
-      "read-only",
-      "mutating"
-    ],
-    "estimatedBytes": 2496,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -775,55 +702,8 @@
     "status": "active"
   },
   {
-    "id": "researching-for-a-seat",
-    "useWhen": "When a seat sent you to find something out and it will act on your answer.",
-    "group": "for-a-lead",
-    "reason": "Finds out what another seat needs to know, each finding with its source and date.",
-    "scope": "repo-contract",
-    "audience": "agent",
-    "triggers": [
-      "seat-choice"
-    ],
-    "hardness": "guidance",
-    "sources": [
-      {
-        "id": "researching-for-a-seat.text",
-        "path": "docs/packs/researching-for-a-seat.md",
-        "anchor": "# Researching for a seat",
-        "sorte": "anleitung",
-        "positions": {
-          "lane": "ausleihe",
-          "main": "ausleihe",
-          "orchestratorin": "ausleihe"
-        }
-      }
-    ],
-    "requiredCapabilities": [
-      "tracked-source-read"
-    ],
-    "harnesses": [
-      "claude",
-      "pi",
-      "pi-zai",
-      "pi-deepseek",
-      "pi-zai-unfenced",
-      "pi-unfenced",
-      "container",
-      "codex",
-      "agy"
-    ],
-    "modes": [
-      "read-only",
-      "mutating"
-    ],
-    "estimatedBytes": 518,
-    "evidence": "tree-anchor",
-    "owner": "owner",
-    "status": "active"
-  },
-  {
-    "id": "working-for-another-seat",
-    "useWhen": "When another seat opened you and gave you an order: scope, questions, the one report, then wait.",
+    "id": "working-for-a-seat",
+    "useWhen": "When a seat opened you and gave you an order: scope, questions, the one report, then wait.",
     "group": "for-a-lead",
     "reason": "Works for the seat that opened it: the order as its scope, one question, one report.",
     "scope": "repo-contract",
@@ -833,42 +713,57 @@
       "anchor": "## The first message from the seat that opened you",
       "on": "first"
     },
-    "triggers": [
-      "seat-choice"
-    ],
+    "triggers": ["seat-choice"],
     "hardness": "guidance",
     "sources": [
-      {
-        "id": "working-for-another-seat.text",
-        "path": "docs/packs/working-for-another-seat.md",
-        "anchor": "# Working for another seat",
-        "sorte": "anleitung",
-        "positions": {
-          "lane": "ausleihe",
-          "main": "ausleihe",
-          "orchestratorin": "ausleihe"
-        }
-      }
+      { "id": "working-for-a-seat.text", "path": "docs/packs/working-for-a-seat.md", "anchor": "# Working for a seat", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
-    "requiredCapabilities": [
-      "tracked-source-read"
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "estimatedBytes": 4712,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "working-for-another-seat",
+    "useWhen": "When a seat opened you and gave you an order: the pack working-for-a-seat, under its earlier id.",
+    "group": "for-a-lead",
+    "reason": "Works for the seat that opened it: the order as its scope, one question, one report.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "working-for-another-seat.text", "path": "docs/packs/working-for-a-seat.md", "anchor": "# Working for a seat", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
-    "harnesses": [
-      "claude",
-      "pi",
-      "pi-zai",
-      "pi-deepseek",
-      "pi-zai-unfenced",
-      "pi-unfenced",
-      "container",
-      "codex",
-      "agy"
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "statt": "working-for-a-seat",
+    "estimatedBytes": 4712,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "bauen",
+    "useWhen": "When a seat opened you to build one goal: the pack working-for-a-seat, under its earlier id.",
+    "group": "for-a-lead",
+    "reason": "Builds the one goal its lead gave it and reports back once.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": ["seat-choice"],
+    "hardness": "guidance",
+    "sources": [
+      { "id": "bauen.text", "path": "docs/packs/working-for-a-seat.md", "anchor": "# Working for a seat", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
     ],
-    "modes": [
-      "read-only",
-      "mutating"
-    ],
-    "estimatedBytes": 3168,
+    "requiredCapabilities": ["tracked-source-read"],
+    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
+    "modes": ["read-only", "mutating"],
+    "statt": "working-for-a-seat",
+    "estimatedBytes": 4712,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -948,7 +843,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 9349,
+    "estimatedBytes": 9375,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -989,7 +884,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 22700,
+    "estimatedBytes": 24333,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1010,6 +905,53 @@
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
     "estimatedBytes": 3530,
+    "evidence": "tree-anchor",
+    "owner": "owner",
+    "status": "active"
+  },
+  {
+    "id": "researching-for-a-seat",
+    "useWhen": "When a seat sent you to find something out and it will act on your answer.",
+    "group": "for-a-lead",
+    "reason": "Finds out what another seat needs to know, each finding with its source and date.",
+    "scope": "repo-contract",
+    "audience": "agent",
+    "triggers": [
+      "seat-choice"
+    ],
+    "hardness": "guidance",
+    "sources": [
+      {
+        "id": "researching-for-a-seat.text",
+        "path": "docs/packs/researching-for-a-seat.md",
+        "anchor": "# Researching for a seat",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
+    ],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex",
+      "agy"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
+    "estimatedBytes": 518,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1109,7 +1051,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 17185,
+    "estimatedBytes": 17179,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1288,14 +1230,41 @@
     "reason": "Thinks a question through with you before anything is built, and keeps the record.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-choice"],
+    "triggers": [
+      "seat-choice"
+    ],
     "hardness": "guidance",
     "sources": [
-      { "id": "thinking-it-through.text", "path": "docs/packs/thinking-it-through.md", "anchor": "# Thinking it through", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+      {
+        "id": "thinking-it-through.text",
+        "path": "docs/packs/thinking-it-through.md",
+        "anchor": "# Thinking it through",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
     ],
-    "requiredCapabilities": ["tracked-source-read"],
-    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
-    "modes": ["read-only", "mutating"],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex",
+      "agy"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
     "estimatedBytes": 779,
     "evidence": "tree-anchor",
     "owner": "owner",
@@ -1308,14 +1277,41 @@
     "reason": "Writes every step you take in Fleet in bold on its own line.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-choice"],
+    "triggers": [
+      "seat-choice"
+    ],
     "hardness": "guidance",
     "sources": [
-      { "id": "showing-steps.text", "path": "docs/packs/showing-steps.md", "anchor": "# Showing steps", "sorte": "anleitung", "positions": { "lane": "ausleihe", "main": "ausleihe", "orchestratorin": "ausleihe" } }
+      {
+        "id": "showing-steps.text",
+        "path": "docs/packs/showing-steps.md",
+        "anchor": "# Showing steps",
+        "sorte": "anleitung",
+        "positions": {
+          "lane": "ausleihe",
+          "main": "ausleihe",
+          "orchestratorin": "ausleihe"
+        }
+      }
     ],
-    "requiredCapabilities": ["tracked-source-read"],
-    "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
-    "modes": ["read-only", "mutating"],
+    "requiredCapabilities": [
+      "tracked-source-read"
+    ],
+    "harnesses": [
+      "claude",
+      "pi",
+      "pi-zai",
+      "pi-deepseek",
+      "pi-zai-unfenced",
+      "pi-unfenced",
+      "container",
+      "codex",
+      "agy"
+    ],
+    "modes": [
+      "read-only",
+      "mutating"
+    ],
     "estimatedBytes": 384,
     "evidence": "tree-anchor",
     "owner": "owner",

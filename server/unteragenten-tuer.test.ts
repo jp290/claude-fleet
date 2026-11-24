@@ -64,7 +64,7 @@ describe("Fleets Rollen als Subagenten eines Claude-Sitzes", () => {
       as(f, 1, post("/api/self/seats/open", { cwd: kind, subagents: ["lane"] })),
       as(f, 1, post("/api/self/seats/open", { cwd: f.repo, label: "ohne", subagents: [] })), "save"], env);
     expect(kindAntwort?.status).toBe(200);
-    expect(kindAntwort?.body.start as string[]).toEqual(expect.arrayContaining(["+ subagent fleet-builder (role Builder, built into Fleet): + pack bauen"]));
+    expect(kindAntwort?.body.start as string[]).toEqual(expect.arrayContaining(["+ subagent fleet-builder (role Builder, built into Fleet): no packs"]));
     const k = Number(kindAntwort?.body.slot);
     expect(agenten(f, k)).toEqual(["fleet-builder.md"]);
     // Fleets stehende Rollen (lane, main, Orchestratorin) gibt keine Tür einem Subagenten

@@ -57,7 +57,7 @@ describe("das Regal von Anfang an", () => {
       expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
       expect(r.von).toBeUndefined();
     }
-    expect(rollen.map((r) => r.packs)).toEqual([["bauen"], ["clean-and-effective-code"], ["working-in-few-calls", "researching-for-a-seat"]]);
+    expect(rollen.map((r) => r.packs)).toEqual([[], ["clean-and-effective-code"], ["working-in-few-calls", "researching-for-a-seat"]]);
     // eine gebildete Rolle kommt daneben, ohne die drei zu verdrängen
     await life(f, [post("/api/slots/1/rechte", { grant: ["role.form"] })], env);
     const [gebildet, nachher] = await life(f, [as(self, post(ROLES, { name: "Prüfer", text: "Du prüfst." })), as(self, get(ROLES))], env);

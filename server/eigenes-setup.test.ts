@@ -4,7 +4,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eigenesSetup, eigenesSetupGewaehlt, listCutFrom, toolsDerTuer, werkzeugSchemaSatz, PERMISSION_MODES, permissionModeDerTuer, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles } from "./eigenes-setup";
-import { weglassenDerTuer, weglassenStart, weglassenZeilen } from "./weglassen";
+import { weglassenDerTuer, weglassenFuerHarness, weglassenStart, weglassenZeilen } from "./weglassen";
 
 const ordner: string[] = [];
 afterEach(() => { for (const d of ordner.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -94,6 +94,15 @@ describe("Teile aus ~/.claude weglassen", () => {
     // die Liste mcp heißt verbieten, sie wählt nichts: sie speichert sich ohne selbstMcp, und beide zusammen bleiben zusammen
     expect(weglassenDerTuer({ mcp: ["playwright"] })).toEqual({ ok: true, wahl: { mcp: ["playwright"] } });
     expect(weglassenDerTuer({ mcp: ["playwright"], selbstMcp: true })).toEqual({ ok: true, wahl: { mcp: ["playwright"], selbstMcp: true } });
+    // harness filtering: Claude keeps all fields; Codex and agy keep only MCP choices; other harnesses keep none
+    const full = { claudeMd: true as const, hooks: true as const, selbstMcp: true as const, mcp: ["fleet-self"] };
+    expect(weglassenFuerHarness(full, "claude")).toEqual(full);
+    expect(weglassenFuerHarness(full, "codex")).toEqual({ selbstMcp: true, mcp: ["fleet-self"] });
+    expect(weglassenFuerHarness(full, "agy")).toEqual({ selbstMcp: true, mcp: ["fleet-self"] });
+    expect(weglassenFuerHarness({ claudeMd: true, hooks: true }, "codex")).toBeNull();
+    expect(weglassenFuerHarness({ claudeMd: true, hooks: true }, "agy")).toBeNull();
+    expect(weglassenFuerHarness(full, "pi")).toBeNull();
+    expect(weglassenFuerHarness(null, "claude")).toBeNull();
   });
 });
 

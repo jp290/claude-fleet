@@ -87,3 +87,17 @@ export function weglassenZeilen(w: Weglassen | null, kurz: (pfad: string) => str
     w.dateien?.length ? `dateien: ${w.dateien.map(kurz).join(", ")}` : null,
   ].filter((z): z is string => z !== null);
 }
+
+// Keep only the fields a harness actually reads: Claude reads all weglassen fields, Codex and agy read only the MCP
+// selection (fleetSelbstEintrag), and other harnesses read none. Pure so open, reload and succession stay aligned.
+export function weglassenFuerHarness(w: Weglassen | null, harnessId: string): Weglassen | null {
+  if (!w) return null;
+  if (harnessId === "claude") return w;
+  if (harnessId !== "codex" && harnessId !== "agy") return null;
+  const mcp: { -readonly [K in "selbstMcp" | "mcp" | "mcpServers"]?: Weglassen[K] } = {
+    ...(w.selbstMcp ? { selbstMcp: true as const } : {}),
+    ...(w.mcp?.length ? { mcp: [...w.mcp] } : {}),
+    ...(w.mcpServers ? { mcpServers: true as const } : {}),
+  };
+  return Object.keys(mcp).length ? mcp : null;
+}

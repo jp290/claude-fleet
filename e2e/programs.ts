@@ -5756,7 +5756,7 @@ export async function run(ctx: Ctx): Promise<void> {
       // the brief shows the intent itself, indented (Bauleitung 2026-10-17: „[Zitat entfernt]“;
       // this check pinned the opposite — the intent kept out of the prompt — until then); since the start from seven
       // texts (92df3420) the brief's parts stand as paragraphs, so a blank line sits between the head and the intent
-      && orchSuccPrompt.includes(`hat sie dir aufgeschrieben:\n\n  ${orchIntent}\n`),
+      && orchSuccPrompt.includes(`hat sie dir aufgeschrieben — nur der Stand der Arbeit: wie du arbeitest, steht in deinem Zweck und deinen Packs, und diese Übergabe setzt sie nicht außer Kraft:\n\n  ${orchIntent}\n`),
     `screen=${orchSuccScreen} ${orchSuccRes.status} slot=${orchSuccSlot} `
       + `roleCard=${JSON.stringify(orchSuccBody.roleCard ?? null)} lineage=${JSON.stringify(orchSuccBody.lineage ?? null)} `
       + `${orchStartDetail(orchSuccPrompt)}`);

@@ -1,6 +1,6 @@
 // DIE FLEET-SELBST-TÜREN ALS MCP-WERKZEUGE (Strang „fleet-self als MCP“, Richtung Schritt 13: kein Token in einer
 // Prozesszeile; Schritt 3: ein Sitz findet seine Türen). Ein kleiner stdio-MCP-Server, den ein Harness als Kind startet:
-// elf Werkzeuge, jedes ruft GENAU die bestehende Selbst-Tür (docs/self-api.md) und gibt ihre Antwort wörtlich zurück,
+// vierzehn Werkzeuge, jedes ruft GENAU die bestehende Selbst-Tür (docs/self-api.md) und gibt ihre Antwort wörtlich zurück,
 // auch eine Abweisung. Der Server hat keine Rechte eigener Art — die Tür bleibt der Ort, an dem geprüft wird.
 // DAS TOKEN: der Server liest FLEET_SELF_TOKEN und FLEET_SELF_URL aus seiner eigenen Umgebung (die Pane exportiert beide,
 // server/selbst-zeile.ts#selfExport; agy zieht sein Kind hinter dem Zaun auf, server.ts#AGY_HARNESS). Es steht so nie in
@@ -158,6 +158,13 @@ function endSeatRequest(a: Args): Anfrage {
   return { method: "POST", path: `/api/self/seats/${a.slot}/end`, body: a.openedAt === undefined ? {} : { openedAt: a.openedAt } };
 }
 
+function einrichtenRequest(a: Args): Anfrage {
+  if (a.action !== undefined && a.action !== "get" && a.action !== "set") return { refuse: "action is one of get, set" };
+  const body = without(a, "action");
+  if (a.action === "get" || (a.action === undefined && Object.keys(body).length === 0)) return { method: "GET", path: "/api/self/einrichten" };
+  return { method: "POST", path: "/api/self/einrichten", body };
+}
+
 function watchRequest(a: Args): Anfrage {
   const action = a.action ?? "watch";
   if (action === "watch") {
@@ -169,8 +176,8 @@ function watchRequest(a: Args): Anfrage {
   return action === "ack" ? { method: "POST", path: `/api/self/events/${a.eventId}/ack`, body: {} } : { method: "GET", path: `/api/self/events/${a.eventId}` };
 }
 
-/** Die elf Werkzeuge: Status, Post lesen, Post senden, Übergabe schreiben, Nachfolge, Sitz öffnen, ein Pack leihen —
- *  und hinzu (v2) die Lese-Türen, ein Kind beenden, die eigene Seite, ein Watch. Jedes ruft GENAU eine bestehende
+/** Die vierzehn Werkzeuge: Status, Post lesen, Post senden, Übergabe schreiben, Nachfolge, Sitz öffnen, ein Pack leihen —
+ *  und hinzu (v2) die Lese-Türen, ein Kind beenden, die eigene Seite, ein Watch, und (v3) die Vorgängerin lesen, das eigene Setup einrichten, ein Pack schreiben. Jedes ruft GENAU eine bestehende
  *  Selbst-Tür; keins trägt ein Recht. Beschreibungen samt Feldbeschreibungen zusammen unter 4 KB
  *  (server/selbst-mcp.test.ts hält das fest). Die POST-Schemas nennen die tragenden Felder und lassen jedes weitere
  *  Feld der Tür durch (additionalProperties). */
@@ -241,6 +248,26 @@ export function fleetSelbstTools(): readonly SelbstTool[] {
       description: "Wait on a completion fact (POST /api/self/watch): kind lane, merge, audit, deploy or job, plus target and the door's fields; idleSec defaults to 0. ack (POST /api/self/events/<id>/ack) or read an event you got: action with eventId. Ack what you read.",
       inputSchema: { type: "object", additionalProperties: true, properties: { action: { type: "string", enum: ["watch", "ack", "read"] },
         kind: STR, target: { ...STR, description: "slot, or job id" }, idleSec: { type: "integer", minimum: 0 }, eventId: { type: "string", pattern: EVENT_ID_RE.source } } },
+    },
+    // Succession grounding and self-setup doors so fenced seats can read their predecessor, write packs and configure their successor without shell HTTP.
+    {
+      name: "vorgaengerin", timeoutMs: 30_000,
+      description: "Read your predecessor's last two large answers (GET /api/self/vorgaengerin), with ts and handoverWrittenAt. Takes no arguments.",
+      inputSchema: { type: "object", properties: {} },
+      request: () => ({ method: "GET", path: "/api/self/vorgaengerin" }),
+    },
+    {
+      name: "einrichten", timeoutMs: 30_000, request: einrichtenRequest,
+      description: "Read or set your successor's setup (/api/self/einrichten): action get (or empty) reads current/next setup and borrowed packs; set (or fields below) updates purpose, packs, ohne, subagents, optional wann, why.",
+      inputSchema: { type: "object", additionalProperties: true, properties: { action: { type: "string", enum: ["get", "set"] },
+        purpose: { description: "text or null" }, packs: { type: "array" }, ohne: { type: "array", items: STR },
+        subagents: { description: "role ids or null" }, wann: STR, why: STR } },
+    },
+    {
+      name: "write_pack", timeoutMs: 30_000, request: post("/api/self/packs"),
+      description: "Write or update a context pack of your own (POST /api/self/packs): id (kebab-id), useWhen (one line), text (markdown), optional why, personal.",
+      inputSchema: { type: "object", additionalProperties: true, required: ["id", "useWhen", "text"],
+        properties: { id: STR, useWhen: STR, text: STR, why: STR, personal: { type: "boolean" } } },
     },
   ];
 }

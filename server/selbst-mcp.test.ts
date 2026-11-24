@@ -36,6 +36,9 @@ const door = Bun.serve({
     if (u.pathname === "/api/self/seite" && req.method === "PUT" && (body as { title?: unknown } | null)?.title === undefined)
       return new Response('{"error":"a page needs its title"}', { status: 400 });
     if (u.pathname === "/api/self/messages" && req.method === "POST") return new Response('{"ok":true,"id":"m-1"}', { status: 200 });
+    if (u.pathname === "/api/self/vorgaengerin" && req.method === "GET") return new Response('{"predecessor":{"slot":1},"answers":[{"ts":"2026-01-01T00:00:00Z","chars":240,"text":"done"}]}', { status: 200, headers: { "content-type": "application/json" } });
+    if (u.pathname === "/api/self/packs" && req.method === "POST" && (body as { id?: unknown } | null)?.id === "reserved-id")
+      return new Response('{"error":"pack reserved-id belongs to Fleet register"}', { status: 400 });
     return new Response(verbatim, { status: 200, headers: { "content-type": "application/json" } });
   },
 });
@@ -96,24 +99,24 @@ const call = async (name: string, args?: unknown): Promise<{ content?: { text: s
 };
 
 describe("the fleet self doors as MCP tools", () => {
-  test("exactly eleven tools, the seven old ones first; every description, field descriptions included, together under 4 KB", () => {
+  test("exactly fourteen tools, the eleven old ones first; every description, field descriptions included, together under 4 KB", () => {
     const tools = fleetSelbstTools();
     expect(tools.map((t) => t.name)).toEqual(["status", "read_messages", "send_message", "write_handover", "succeed", "open_seat", "borrow_pack",
-      "inspect", "end_seat", "page", "watch"]);
+      "inspect", "end_seat", "page", "watch", "vorgaengerin", "einrichten", "write_pack"]);
     const fieldWords = (o: unknown): number => o === null || typeof o !== "object" ? 0
       : Object.entries(o).reduce((n, [k, v]) => n + (k === "description" && typeof v === "string" ? Buffer.byteLength(v, "utf8") : fieldWords(v)), 0);
     const bytes = tools.reduce((n, t) => n + Buffer.byteLength(t.description, "utf8") + fieldWords(t.inputSchema), 0);
     expect(bytes).toBeLessThan(4096);
   });
 
-  test("initialize answers the asked protocol version; the eleven carry name, description and schema", async () => {
+  test("initialize answers the asked protocol version; all fourteen carry name, description and schema", async () => {
     const init = one(await ask(rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } })));
     expect(init.result ? (init.result as { protocolVersion?: string }).protocolVersion : undefined).toBe("2025-06-18");
     const initOld = one(await ask(rpc("initialize", { protocolVersion: "2099-01-01" })));
     expect(initOld.result ? (initOld.result as { protocolVersion?: string }).protocolVersion : undefined).toBe("2025-06-18");
     const list = one(await ask(rpc("tools/list")));
     const tools = (list.result as { tools?: { name: string; description: string; inputSchema: unknown }[] })?.tools ?? [];
-    expect(tools.length).toBe(11);
+    expect(tools.length).toBe(14);
     for (const t of tools) { expect(t.description.length).toBeGreaterThan(0); expect((t.inputSchema as { type?: string }).type).toBe("object"); }
   });
 
@@ -348,6 +351,38 @@ describe("the fleet self doors as MCP tools", () => {
       { action: "ack", eventId: "a?b" }, { action: "ack", eventId: "x".repeat(65) }, { action: "unwatch" }])
       expect((await call("watch", args)).isError).toBe(true);
     expect(seen.length).toBe(0);
+  });
+
+  test("vorgaengerin, einrichten and write_pack call their self doors and forward answers and refusals verbatim", async () => {
+    seen.length = 0;
+    const prev = await call("vorgaengerin");
+    expect(prev.isError).toBe(false);
+    expect(seen[0]).toMatchObject({ method: "GET", path: "/api/self/vorgaengerin", token: TOKEN });
+    expect(prev.structuredContent).toMatchObject({ predecessor: { slot: 1 } });
+
+    seen.length = 0;
+    await call("einrichten", {});
+    await call("einrichten", { action: "get" });
+    await call("einrichten", { purpose: "Stay brief.", packs: ["my-pack"], why: "owner rule" });
+    await call("einrichten", { action: "set", ohne: ["who-it-is-for"], subagents: null });
+    expect(seen.map((x) => [x.method, x.path, x.body])).toEqual([
+      ["GET", "/api/self/einrichten", null],
+      ["GET", "/api/self/einrichten", null],
+      ["POST", "/api/self/einrichten", { purpose: "Stay brief.", packs: ["my-pack"], why: "owner rule" }],
+      ["POST", "/api/self/einrichten", { ohne: ["who-it-is-for"], subagents: null }],
+    ]);
+    seen.length = 0;
+    expect((await call("einrichten", { action: "drop" })).isError).toBe(true);
+    expect(seen.length).toBe(0);
+
+    seen.length = 0;
+    const packBody = { id: "my-rules", useWhen: "When checking work.", text: "# My rules\n\nCheck first.", why: "keep rule", personal: false };
+    const written = await call("write_pack", packBody);
+    expect(written.isError).toBe(false);
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/self/packs", body: packBody });
+    const refused = await call("write_pack", { id: "reserved-id", useWhen: "x", text: "# x" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content?.[0]?.text).toBe('{"error":"pack reserved-id belongs to Fleet register"}');
   });
 
   test("THE TOKEN STAYS HIDDEN: not in the process line, not in any output byte", () => {

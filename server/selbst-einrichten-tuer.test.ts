@@ -3,7 +3,7 @@
 // zeigt jede neue Zeile als + gegenüber der Vorgängerin (src/start-brief.ts#gegenVorgaengerin). Gemessen an der Zeile, mit der tmux die Pane
 // startete, an GET /api/sessions und an der Fassung derselben Session. Die Fixture ist ein fremdes Repo, also eigenes Setup (Bibliothek aus).
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gegenVorgaengerin, type Fassung } from "../src/start-brief";
 import { type Answer, branchTestkit, type Fixture, get, LIFE_DEADLINE_MS, persisted, post } from "./branches-testkit";
@@ -256,5 +256,48 @@ describe("einrichten auf einem Harness ohne Fleets Systemprompt", () => {
     const ordner = join(f.state, "sitz-skills", `1-${openedAt}`);
     expect(readFileSync(join(ordner, PACK.id, "SKILL.md"), "utf8")).toContain(PACK.text);
     expect(readFileSync(join(ordner, "fleet-doors", "SKILL.md"), "utf8")).toContain("# Fleet's doors");
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("a pi seat preserves its opening purpose, bibliothek and pack ways across succession", async () => {
+    const f = fixture();
+    if (!existsSync(join(BIN, "pi-bash"))) symlinkSync("/bin/bash", join(BIN, "pi-bash"));
+    writeFileSync(join(BIN, "pi"), `#!${join(BIN, "pi-bash")}\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
+    const purpose = "You are the lead. Delegate implementation to builders.";
+    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, harness: "pi", purpose, bibliothek: ["fleet-doors", "system-concept"] }), "save"]);
+    offen(opened);
+    const before = (persisted(f).slots as Record<string, { agentMd?: { text?: string }; bibliothek?: unknown; bibliothekWege?: unknown }>)["1"];
+    expect(before?.agentMd?.text).toBe(purpose);
+    expect(before?.bibliothek).toEqual(["fleet-doors", "system-concept"]);
+    expect(before?.bibliothekWege).toEqual({ "fleet-doors": "skill", "system-concept": "skill" });
+
+    const [nachfolge] = await life(f, [als(selfToken(f, 1), post("/api/self/succeed", {})), "save"], kurz);
+    expect(nachfolge?.status).toBeLessThan(300);
+    const after = (persisted(f).slots as Record<string, { agentMd?: { text?: string }; bibliothek?: unknown; bibliothekWege?: unknown }>)["1"];
+    expect(after?.agentMd?.text).toBe(purpose);
+    expect(after?.bibliothek).toEqual(["fleet-doors", "system-concept"]);
+    expect(after?.bibliothekWege).toEqual({ "fleet-doors": "skill", "system-concept": "skill" });
+    const line = startzeile(f, f.repo);
+    const file = /--append-system-prompt '([^']+)'/.exec(line)?.[1];
+    expect(file).toBeTruthy();
+    expect(readFileSync(file!, "utf8")).toContain(purpose);
+  }, LIFE_DEADLINE_MS * 4);
+
+  test("a codex seat preserves weglassen.selbstMcp across open and succession and drops claude-only weglassen fields", async () => {
+    const f = fixture();
+    if (!existsSync(join(BIN, "codex-bash"))) symlinkSync("/bin/bash", join(BIN, "codex-bash"));
+    writeFileSync(join(BIN, "codex"), `#!${join(BIN, "codex-bash")}\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
+    const env = { ...kurz, FLEET_HARNESS_RESUME: "codex" };
+    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, harness: "codex", weglassen: { selbstMcp: true, claudeMd: true } }), "save"], env);
+    offen(opened);
+    const beforeOpenedAt = (persisted(f).slots as Record<string, { openedAt?: number }>)["1"]?.openedAt;
+    expect((persisted(f).slots as Record<string, { weglassen?: unknown }>)["1"]?.weglassen).toEqual({ selbstMcp: true });
+    expect(startzeile(f, f.repo)).toContain("mcp_servers.fleet-self.command=");
+
+    const [nachfolge] = await life(f, [als(selfToken(f, 1), post("/api/self/succeed", {})), "save"], env);
+    expect(nachfolge?.status === 200 || (nachfolge?.status === 500 && !!nachfolge?.body.debt)).toBe(true);
+    const afterSlot = (persisted(f).slots as Record<string, { openedAt?: number; weglassen?: unknown }>)["1"];
+    expect(afterSlot?.openedAt).not.toBe(beforeOpenedAt);
+    expect(afterSlot?.weglassen).toEqual({ selbstMcp: true });
+    expect(startzeile(f, f.repo)).toContain("mcp_servers.fleet-self.command=");
   }, LIFE_DEADLINE_MS * 4);
 });

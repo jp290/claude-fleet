@@ -388,7 +388,7 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       const uebergabe = "UEBERGABE-GANZ Stand: Teil 1 gebaut und committet.\nAls Nächstes: Teil 2 ansehen, dann Teil 3.";
       expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: uebergabe } })).status).toBe(200);
       const r = await nachfolge(srv, a.token, { label: "Bau", carry: "ERSTER-SCHRITT erst den Stand lesen" });
-      expect(r.brief).toContain("What your predecessor intended and what comes next, it wrote down for you:");
+      expect(r.brief).toContain("What your predecessor intended and what comes next, it wrote down for you — work state only: how you work stands in your purpose and packs, and this handover does not override them:");
       for (const zeile of uebergabe.split("\n")) expect(r.brief).toContain(`  ${zeile}`);
       expect(r.brief).toContain("The first thing your predecessor would do next:\nERSTER-SCHRITT erst den Stand lesen");
       // die Notiz hinter dem Brief zeigt auf den Abschnitt der Übergabe, nicht auf die Zeile darüber (dort steht der erste Schritt)
@@ -407,6 +407,28 @@ describe("der Brief sagt, was er weiß, und lässt nichts aus, was die Übergabe
       const r = await nachfolge(srv, a.token, { label: "Bau", carry: "NUR-DER-SCHRITT" });
       expect(r.brief).toContain("Your predecessor wrote no handover, only its first step, which stands at the end of this brief.");
       expect(r.brief.endsWith("The first thing your predecessor would do next:\nNUR-DER-SCHRITT")).toBe(true);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  test("a mail id named in carry is listed under named mail in the succession brief and held across the handover", async () => {
+    const f = fixture();
+    const srv = await serve(f, FAST);
+    try {
+      const a = await sitz(srv, f, 1, "a"), b = await sitz(srv, f, 2, "b");
+      const sent = await srv.call("/api/self/messages", { self: b.token, body: { to: { kind: "session", slot: 1, openedAt: a.openedAt },
+        payload: { kind: "text", text: "CARRY-MAIL-ORDER verify the export" }, idempotencyKey: "carry-mail-1" } });
+      expect(sent.status).toBe(200);
+      const id = (sent.body.message as { id: string }).id;
+      expect((await srv.call(`/api/self/messages/${id}/read`, { self: a.token, body: {} })).status).toBe(200);
+      await Bun.sleep(20);
+      // standing handover written after the read without naming the mail id; carry names its 8-char prefix
+      expect((await srv.call("/api/self/handover", { self: a.token, body: { intent: "Standing state only." } })).status).toBe(200);
+      const r = await nachfolge(srv, a.token, { carry: `First answer mail ${id.slice(0, 8)}` });
+      expect(r.brief).toContain("The handover names this mail:");
+      expect(r.brief).toContain(`- ${id} `);
+      expect(r.brief).toContain("CARRY-MAIL-ORDER verify the export");
+      const held = (persisted(f).messagesHeld as { slot: number; ids: string[] }[] | undefined)?.find((h) => h.slot === 1)?.ids ?? [];
+      expect(held).toContain(id);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

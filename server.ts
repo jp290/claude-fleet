@@ -345,7 +345,7 @@ import { konstellationDerTuer, type SitzBild } from "./server/konstellation-aus-
 import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/konstellation-sicht";
 import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type ZweigFakt } from "./server/lagebild";
 import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, liesGebildete, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalRollen, rolleAnDerOwnerTuer, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
-import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
+import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenFuerHarness, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
 
@@ -13675,7 +13675,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   s.bibliothekWege = h.id === "claude" || pi ? bibliothekWege : {}; // ...and the way per chosen pack, resolved at the door (Strang CE)
   s.notizbuchWahl = h.id === "claude" ? notizbuchWahl : null; // ...nor its choice of notebook
   s.permissionMode = h.id === "claude" ? permissionMode : null; // ...nor its choice of permission mode
-  s.weglassen = h.id === "claude" ? weglassen : null; // ...nor what it left out of ~/.claude
+  s.weglassen = weglassenFuerHarness(weglassen, h.id); // Claude reads all fields; Codex and agy read only the MCP selection (fleet-self)
   s.autoModeEnvironment = h.id === "claude" ? autoModeEnvironment : null; // ...nor its choice of the classifier's environment
   s.klassifizierer = h.id === "claude" && klassifizierer?.length ? [...klassifizierer] : null; // ...nor the person's classifier entries
   s.tools = h.id === "claude" ? tools : null; // ...nor its choice of built-in tools
@@ -18153,7 +18153,8 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // nobody; the same read after the kill would be a handover built on a slot already emptied.
   // ...and the moment it was read: a mail typed to the pane after this and before the kill is not in the brief, so the end must not take it from the
   // successor (endePostfachVersuch leaves it unread)
-  const briefMail = briefMailFor(s, draft.intent, opts.standingAt, Date.now(), opts.mailWindowToo);
+  // Scan both intent and carry for named mail ids so mail referenced only in carry is also listed and held.
+  const briefMail = briefMailFor(s, [draft.intent, carry].filter(Boolean).join("\n") || null, opts.standingAt, Date.now(), opts.mailWindowToo);
   // ...and held from here on: first for the predecessor that still stands, after the open for the successor that reads the brief
   holdBriefMail(s.id, predecessorIdentity.openedAt, briefMail.mail.map((m) => m.id));
   successionBriefAt.set(s.id, { openedAt: predecessorIdentity.openedAt, at: Date.now(), held: new Set() });
@@ -18209,18 +18210,21 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
   // ...and what it may do: server rights travel on every harness, the four switches are neutralised on a
   // non-Claude successor instead of being applied to a harness that does not read them (Owner 2026-10-26)
   const carriedRechte = rechteFuerHarness(s.rechte, harnessOf(harness).id);
-  const carriedAgentMd = harnessOf(harness).id === "claude" ? s.agentMd : null;
-  const carriedSitz = harnessOf(harness).id === "claude" ? s.sitz : null;
+  // Preserve start-file fields (typed purpose, imported seat, library choice and pack ways) for every harness that reads a start file (Claude, pi, agy), and MCP weglassen for Codex and agy.
+  const zielId = harnessOf(harness).id;
+  const zielStartDatei = zielId === "claude" || startAlsDatei(zielId);
+  const carriedAgentMd = zielId === "claude" || (startAlsDatei(zielId) && s.agentMd?.getippt === true) ? s.agentMd : null;
+  const carriedSitz = zielStartDatei ? s.sitz : null;
   // ...without a pack its opener named and then took back for this start (server/pack-zuruecknehmen.ts)
-  const carriedBibliothek = harnessOf(harness).id === "claude" ? bibliothekDerNachfolge(s.bibliothek, s.selbst) : null;
+  const carriedBibliothek = zielStartDatei ? bibliothekDerNachfolge(s.bibliothek, s.selbst) : null;
   // ...and the way per chosen pack beside the list it belongs to (Strang 1b, Prüferin D1), read now: the kill below clears the slot's map
   const carriedWege = carriedBibliothek !== null ? { ...s.bibliothekWege } : {};
-  const carriedNotizbuch = harnessOf(harness).id === "claude" ? s.notizbuchWahl : null;
-  const carriedPermissionMode = harnessOf(harness).id === "claude" ? s.permissionMode : null;
-  const carriedWeglassen = harnessOf(harness).id === "claude" ? s.weglassen : null;
-  const carriedUmgebung = harnessOf(harness).id === "claude" ? s.autoModeEnvironment : null;
-  const carriedKlassifizierer = harnessOf(harness).id === "claude" ? s.klassifizierer : null;
-  const carriedTools = harnessOf(harness).id === "claude" ? s.tools : null;
+  const carriedNotizbuch = zielId === "claude" ? s.notizbuchWahl : null;
+  const carriedPermissionMode = zielId === "claude" ? s.permissionMode : null;
+  const carriedWeglassen = weglassenFuerHarness(s.weglassen, zielId);
+  const carriedUmgebung = zielId === "claude" ? s.autoModeEnvironment : null;
+  const carriedKlassifizierer = zielId === "claude" ? s.klassifizierer : null;
+  const carriedTools = zielId === "claude" ? s.tools : null;
   // ...and the limit its door remembered, on every harness: the opener's mode and the import mark don't change with the agent
   const carriedGrenze = s.modusGrenze;
   // ...and the agent it was opened from, while the successor runs what that agent chose (a switch of harness, model or effort is another setup)
@@ -25944,7 +25948,7 @@ const fassungSlotDerOeffnungOhneRegeln = (basis: Slot, eingang: OeffnungEingang)
     model: eingang.model, harness: eingang.harness, effort: eingang.effort, browser: false, webSearch: false, remote: claude && eingang.remote === true,
     // Server-Rechte gelten auf JEDEM Harness; Agent-MD und Bibliothek tragen Claude und pi, die übrigen
     // Setup-Wahlen fallen auf einem anderen Harness weg (Owner 2026-10-26).
-    rechte: eingang.rechte, agentMd: claude || pi ? eingang.agentMd : null, sitz: claude ? eingang.sitz ?? null : null, bibliothek: claude || pi ? eingang.bibliothek : null, bibliothekWege: claude || pi ? eingang.bibliothekWege ?? {} : {}, notizbuchWahl: claude ? eingang.notizbuchWahl ?? null : null, permissionMode: claude ? eingang.permissionMode ?? null : null, weglassen: claude ? eingang.weglassen ?? null : null,
+    rechte: eingang.rechte, agentMd: claude || pi ? eingang.agentMd : null, sitz: claude || pi ? eingang.sitz ?? null : null, bibliothek: claude || pi ? eingang.bibliothek : null, bibliothekWege: claude || pi ? eingang.bibliothekWege ?? {} : {}, notizbuchWahl: claude ? eingang.notizbuchWahl ?? null : null, permissionMode: claude ? eingang.permissionMode ?? null : null, weglassen: weglassenFuerHarness(eingang.weglassen ?? null, harnessOf(eingang.harness).id),
     autoModeEnvironment: claude ? eingang.autoModeEnvironment ?? null : null, klassifizierer: claude && eingang.klassifizierer?.length ? [...eingang.klassifizierer] : null, tools: claude ? eingang.tools ?? null : null, agent: eingang.agent ?? null, rolleStein: eingang.rolleStein ?? null, zustellung: null, lauf: null, openedBy: eingang.oeffner ?? null,
     ...(eingang.selbst !== undefined ? { selbst: eingang.selbst } : {}),
     packMcp: claude ? [...eingang.packMcp] : [], permissions: null, context: null, container: null, containerContext: null, taskId: null, originId: null,
@@ -52541,7 +52545,7 @@ if (existsSync(file)) {
         s.permissionMode = pmw.ok && hOf.id === "claude" ? pmw.wahl : null;
         // ...with the switch only the child cut sets (weglassen.mcpServers, server/kindsitz-schnitt.ts), which no door takes
         const wgl = weglassenDerTuer((v as { weglassen?: unknown }).weglassen, true);
-        s.weglassen = wgl.ok && hOf.id === "claude" ? wgl.wahl : null;
+        s.weglassen = wgl.ok ? weglassenFuerHarness(wgl.wahl, hOf.id) : null;
         s.selbst = slotSelbstGeladen((v as { selbst?: unknown }).selbst);
         const ame = (v as { autoModeEnvironment?: unknown }).autoModeEnvironment;
         s.autoModeEnvironment = typeof ame === "boolean" && hOf.id === "claude" ? ame : null;

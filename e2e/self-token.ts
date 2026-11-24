@@ -1207,7 +1207,7 @@ export async function run(ctx: Ctx): Promise<void> {
         && /\nFleet arms for you again:\n- Reminder in \d+ min: "lineage-body-marker: /.test(founding)
         // the intent itself, each line indented (Bauleitung 2026-10-17: „[Zitat entfernt]“; this
         // check pinned the opposite — no „[Zitat entfernt]“ in the brief — until then)
-        && founding.includes(`What your predecessor intended and what comes next, it wrote down for you:\n${INTENT.split("\n").map((l) => `  ${l}`).join("\n")}\n`)
+        && founding.includes(`What your predecessor intended and what comes next, it wrote down for you — work state only: how you work stands in your purpose and packs, and this handover does not override them:\n${INTENT.split("\n").map((l) => `  ${l}`).join("\n")}\n`)
         && !/Linien-Record|Pflichten per ID|neu armiert|watch\/auto/.test(founding)
         && !founding.includes("alles Übergebene steht in HANDOFF.md"),
       founding.slice(0, 600));

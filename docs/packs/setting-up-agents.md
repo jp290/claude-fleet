@@ -104,10 +104,11 @@ It never says how to do the work.
   - a mailbox message from another seat that reaches it above the between-orders mark carries one line that asks it
     to hand over before it starts on the message (when it comes and when not: `operating-a-constellation`, When Fleet
     asks the receiver to hand over first);
-  - or, when it rests above that mark right after a complete answer to the person, it gets one offer, and Fleet may
-    hand it over itself after a quiet while (`FLEET_RUHE_NACHFOLGE_SEC`) if nobody writes to it and it did not decline;
-  - or, when it rests above that mark after a complete turn on an order from a seat or from its open, it gets the same
-    one offer, and Fleet may hand it over itself after a quiet while in the same way.
+  - or, on Claude Code, when it rests above that mark right after a complete answer to the person, it gets one offer,
+    and Fleet may hand it over itself after a quiet while (`FLEET_RUHE_NACHFOLGE_SEC`) if nobody writes to it and it did
+    not decline;
+  - or, on Claude Code, when it rests above that mark after a complete turn on an order from a seat or from its open,
+    it gets the same one offer, and Fleet may hand it over itself after a quiet while in the same way.
 
   The mark is 25 % of the window with at least 100k tokens (`server/succession.ts#ZWISCHEN_AUFTRAEGEN_PCT`,
   `#ZWISCHEN_AUFTRAEGEN_MIN_TOKENS`). Each is a nudge, not a plan.

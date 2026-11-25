@@ -29,6 +29,8 @@ inspect your constellation and harnesses. How to send your self token, the five 
   `packsDelivered` when you sent `packs`).
 - **Pass `model` and `effort` every time you open a seat:** a child without them runs a default you did not choose.
   Take both from `GET /api/self/harnesses`, which lists each harness's models and effort levels.
+- **Give every agy seat a folder of its own:** agy takes one seat per folder, and the door refuses a second agy seat
+  in a folder another one holds (a subfolder will do).
 - **Tell a seat you opened to retire when its work is done.** It ends itself with `POST /api/self/retire`; until
   then it counts against your cap of live seats.
 

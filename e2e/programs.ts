@@ -4430,11 +4430,13 @@ export async function run(ctx: Ctx): Promise<void> {
       && w.id === directBody.message?.id && w.slot === orchFree) === true,
     JSON.stringify(directPosition.position?.waitingOnMe));
   await restartSrv({ FLEET_INBOX_NUDGE_MS: "1000", FLEET_BACKLOG_NUDGE_IDLE_MS: "0" });
-  try { await until(() => nudgeCount() >= beforeNudge + 1, { timeoutMs: 20_000, stepMs: 100,
-    what: "one postfach send audit for direct orchestrator message" }); } catch { /* asserted below */ }
   const directPromptCount = async (): Promise<number> => (await plogRead()).filter((e) =>
     e.slot === orchFree && e.openedAt === readState().slots?.[String(orchFree)]?.openedAt
       && e.text.startsWith("[fleet message]")).length;
+  // the send audit row is written inside sendText, the prompt log row after it returns (postfachHandlers#delivered),
+  // so the wait holds for both: reading the log the moment the audit row appears was the race of run 1125195830-0bf25244
+  try { await until(async () => nudgeCount() >= beforeNudge + 1 && await directPromptCount() >= 1, { timeoutMs: 20_000, stepMs: 100,
+    what: "one postfach send audit and its prompt for direct orchestrator message" }); } catch { /* asserted below */ }
   const firstMessagePrompts = await directPromptCount();
   await Bun.sleep(1200);
   check("message escalation: MAIN addresses the unique Orchestrator, whose own view holds the message and whose slot gets one postfach send with its full text on the tick",

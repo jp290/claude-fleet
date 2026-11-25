@@ -496,7 +496,7 @@ export async function checkCodexSpawnFixtures(source: string,
       waitForSlotTeardown: async () => { if (fixture.joined) Object.assign(slot, { cwd: null, openedAt: 0 }); await barrier("teardown"); },
       waitForSlotSpawn: () => barrier("spawn"), assertProgramFoundingTargetOpen: () => {},
       repoCanon: (p: string) => p, assertGameMakerTreeOpen: () => {}, openSlotIntents: new Set(),
-      harnessOf: () => ({ id: "codex", allowsLanes: true, singleton: false }), harnessFamilie, startAlsDatei, rechteFuerHarness, weglassenFuerHarness,
+      harnessOf: () => ({ id: "codex", allowsLanes: true, singleton: false }), agyOrdnerBelegt: () => null, harnessFamilie, startAlsDatei, rechteFuerHarness, weglassenFuerHarness,
       permissionsOf: () => ({ ok: true, permissions: { sandbox: "danger-full-access", approval: "never" } }),
       slotOpeningGuard: (target: Record<string, unknown>) => {
         const expected = JSON.stringify([target.cwd, target.openedAt, target.selfToken, target.permissions]);
@@ -720,7 +720,7 @@ export async function checkCodexSpawnFixtures(source: string,
     const effects: string[] = [];
     const scope = {
       sameSuccessionOccupant: () => slot.openedAt === 10 && slot.selfToken === "old-fixture-token",
-      harnessOf: () => ({ id: "codex" }),
+      harnessOf: () => ({ id: "codex" }), agyOrdnerBelegt: () => null,
       codexSpawnSupport: async () => {
         if (fixture.name === "replaced-during-support") Object.assign(slot, { cwd: "/foreign", openedAt: 99, selfToken: "foreign" });
         return fixture.support;
@@ -750,6 +750,33 @@ export async function checkCodexSpawnFixtures(source: string,
       checkFixture(`Codex succession proceeds on ${fixture.name}`, result.ok && effects.join(",") === "kill,open", `effects=${effects}`);
     }
   }
+  {
+    const slot = { id: 17, cwd: "/shared" as string | null, openedAt: 10, selfToken: "old-fixture-token" };
+    const effects: string[] = [];
+    const agyMsg = "agy takes one seat per folder, and slot 1 (Halter) holds /shared: open this seat in a folder of its own (a subfolder will do), or end that seat first";
+    const scope = {
+      sameSuccessionOccupant: () => slot.openedAt === 10 && slot.selfToken === "old-fixture-token",
+      harnessOf: () => ({ id: "agy" }), agyOrdnerBelegt: () => agyMsg,
+      json: (value: unknown, status: number) => new Response(JSON.stringify(value), { status }),
+      slotTeardownInflight: new Map(), slotSpawnInflight: new Map(), laneSpawn: new Set([17]), restarting: new Set(),
+      killSlot: async () => { effects.push("kill"); Object.assign(slot, { cwd: null, openedAt: 0 }); },
+      SUCCESSION_RESPAWN_FAIL_LATCH: null, SUCCESSION_AFTER_KILL_OCCUPANT_LATCH: null,
+      audit: () => {}, rebindLaneAnchors: () => {}, ownSetting: () => null, nachBriefEntschieden: () => {},
+    };
+    const respawn = new Function("scope", `with (scope) { ${respawnCode}; return respawnInPlace; }`)(scope) as
+      (s: unknown, predecessor: unknown, rail: string, stranded: unknown, target: unknown,
+        open: () => Promise<FixtureOpenResult>, onLost: () => Promise<void>, onRefused: () => Promise<void>) => Promise<{ ok: true } | { ok: false; response: Response }>;
+    const result = await respawn(slot, { slot: 17, cwd: "/shared", openedAt: 10, selfToken: "old-fixture-token" }, "fixture", {},
+      { cwd: "/shared", model: null, harness: "agy" },
+      async () => { effects.push("open"); return { superseded: false, modelSupport: null, occupant: { ...slot } }; },
+      async () => { effects.push("lost"); },
+      async () => { effects.push("refused"); });
+    const body: unknown = !result.ok ? await result.response.json() : null;
+    checkFixture("agy folder conflict in respawnInPlace refuses before killSlot and runs onRefused",
+      !result.ok && result.response.status === 409 && effects.join(",") === "refused" && slot.cwd === "/shared"
+        && !!body && typeof body === "object" && "error" in body && body.error === agyMsg,
+      `status=${result.ok ? 200 : result.response.status}; effects=${effects}; cwd=${slot.cwd}`);
+  }
 
   const lostAt = source.indexOf("async function respawnLost(");
   const lostEnd = source.indexOf("\n}\n", lostAt);
@@ -766,7 +793,7 @@ export async function checkCodexSpawnFixtures(source: string,
     const scope = {
       sameSuccessionOccupant: () => slot.cwd === predecessor.cwd && slot.openedAt === predecessor.openedAt
         && slot.selfToken === predecessor.selfToken,
-      harnessOf: () => ({ id: "codex" }), codexSpawnSupport: async () => available,
+      harnessOf: () => ({ id: "codex" }), agyOrdnerBelegt: () => null, codexSpawnSupport: async () => available,
       TmuxNewSessionUnavailable: class extends Error {}, GameMakerTreeConflict: class extends Error {},
       json: (value: unknown, status: number) => new Response(JSON.stringify(value), { status }),
       slotTeardownInflight: new Map(), restarting: new Set(), laneSpawn: laneReservations, slotSpawnInflight: spawns,
@@ -879,6 +906,7 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const existsSync=()=>true,statSync=()=>({mode:384,isDirectory:()=>true});
       const occupantStreamPath=()=>"/stream",occupantStreamStagePath=()=>"/stage",legacyStreamPath=()=>"/legacy";
       const console={log:()=>{}};
+      const agyOrdnerBelegt=()=>null;
       ${ensure}
       const resolve=(v)=>v,expandCwd=(v)=>v,NO_BOX={};
       // t | event | exclusive owner

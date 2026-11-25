@@ -331,4 +331,28 @@ describe("eine Öffnerin in einer Rolle öffnet keinen Sitz weiter als ihr eigen
     expect(kindNieWeiter(LEAD, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["land.branch"] } }, "linux", BUILDER_ROLLE).ok).toBe(true);
     expect(kindNieWeiter(LEAD, { rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open", "land.branch", "text.pack"] } }, "linux", LEAD_ROLLE).ok).toBe(true);
   });
+
+  test("lead öffnet Konstellations-Position ohne eigene Rolle (ausSitz): Schnitt statt 409, ohne Owner-Zusagen, nie weiter als lead (auch in bypass oder auf pi-zai)", () => {
+    // mitSitzWerten füllt rechte = { stufe, an, aus } (ohne recht, ohne buendel): ohne ausSitz 409, mit ausSitz buendel none + Rollenbundel
+    const roh = { cwd: "/x", rechte: { stufe: "bauen", an: [], aus: [] } };
+    expect(kindNieWeiter(LEAD, roh, "linux", null).ok).toBe(false);
+    const ausSitz = kindNieWeiter(LEAD, roh, "linux", null, true);
+    expect(ausSitz.ok).toBe(true);
+    if (ausSitz.ok) expect(ausSitz.body.rechte).toEqual({ stufe: "bauen", an: [], aus: [], buendel: "none", recht: ["seat.open", "land.branch", "text.pack"] });
+    // Extra Owner-Zusage am Lead (branch.passt) wandert nicht über das Rollenbundel in die Position
+    const leadMitPasst: Oeffnerin = { ...LEAD, rechte: { stufe: "bauen", an: [], aus: [], recht: ["seat.open", "land.branch", "text.pack", "branch.passt"] } };
+    const ohneZusage = kindNieWeiter(leadMitPasst, roh, "linux", null, true);
+    expect(ohneZusage.ok).toBe(true);
+    if (ohneZusage.ok) expect((ohneZusage.body.rechte as { recht?: string[] })?.recht).toEqual(["seat.open", "land.branch", "text.pack"]);
+    // Auch eine Leitung in bypass oder auf pi-zai gibt der Position kein text.concept.annotation mit
+    for (const o of [{ ...LEAD, modus: "bypassPermissions" }, { ...LEAD, harness: "pi-zai" }]) {
+      const r = kindNieWeiter(o, roh, "linux", null, true);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.body.rechte).toMatchObject({ buendel: "none", recht: ["seat.open", "land.branch", "text.pack"] });
+    }
+    // Weiteres Darf der Position (Schalter landen oder eigenes Recht fleet.deploy / text.concept.annotation) bleibt 409
+    expect(kindNieWeiter(LEAD, { cwd: "/x", rechte: { stufe: "landen", an: [], aus: [] } }, "linux", null, true).ok).toBe(false);
+    expect(kindNieWeiter(LEAD, { cwd: "/x", rechte: { stufe: "bauen", an: [], aus: [], recht: ["fleet.deploy"] } }, "linux", null, true).ok).toBe(false);
+    expect(kindNieWeiter(LEAD, { cwd: "/x", rechte: { stufe: "bauen", an: [], aus: [], recht: ["text.concept.annotation"] } }, "linux", null, true).ok).toBe(false);
+  });
 });

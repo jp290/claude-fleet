@@ -172,7 +172,7 @@ export async function ordnerDerPosition(v: unknown, dir: string, eigene: string 
 // (`recht`): was der Owner einer Leitung bestätigte, gilt nur ihr, nicht jedem Sitz, den sie öffnet. Ein Kind ohne Position erbt weiter alles
 // (server/kind-weite.ts#kindNieWeiter), und dieselbe Regel deckelt danach auch diese Rechte.
 export async function mitSitzWerten(body: Record<string, unknown>, dir: string, eigene: string | null, selbst = false, oeffnerin?: Rechte | null):
-  Promise<{ ok: true; body: Record<string, unknown>; rolle?: string } | { ok: false; error: string }> {
+  Promise<{ ok: true; body: Record<string, unknown>; rolle?: string; rechteAusSitz?: true } | { ok: false; error: string }> {
   if (body.sitz === undefined || body.sitz === null) return { ok: true, body };
   const g = await sitzPosition(body.sitz, dir, eigene, selbst);
   if ("error" in g) return { ok: false, error: g.error };
@@ -190,7 +190,7 @@ export async function mitSitzWerten(body: Record<string, unknown>, dir: string, 
     if (eigen) rechte = eigen;
     else if (oeffnerin) { const { recht: _zusagen, ...ohne } = oeffnerin; rechte = ohne; }
   }
-  return { ok: true, ...(sitzRolle ? { rolle: sitzRolle } : {}), body: { ...(harness ? { harness } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(rechte ? { rechte } : {}), ...body,
+  return { ok: true, ...(sitzRolle ? { rolle: sitzRolle } : {}), ...(rechte ? { rechteAusSitz: true as const } : {}), body: { ...(harness ? { harness } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(rechte ? { rechte } : {}), ...body,
     sitz: `${g.konst}/${String(g.pos.id)}` } };
 }
 
@@ -314,8 +314,10 @@ export function rechteAnDerTuer(body: Rechte | null, sitz: Rechte | null, harnes
   { ok: true; rechte: Rechte | null } | { ok: false; error: string } {
   if (body || !sitz) return { ok: true, rechte: body };
   if (oeffnerin) {
-    const k = kindNieWeiter(oeffnerin, { harness, rechte: sitz }, undefined, kindRolle);
+    const k = kindNieWeiter(oeffnerin, { harness, rechte: sitz }, undefined, kindRolle, true);
     if (!k.ok) return { ok: false, error: `sitz: ${k.error}` };
+    const gefaltet = rechteAus(k.body.rechte);
+    if (gefaltet) return { ok: true, rechte: gefaltet };
   }
   return { ok: true, rechte: sitz };
 }

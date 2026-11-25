@@ -2,8 +2,9 @@
 // Owners (server.ts#openSeatInFolder), dieselbe Deckelung wie die Branch-Tür (server/kind-weite.ts#kindNieWeiter). Jede Probe geht
 // mit der Self-Token einer Session durch einen Server in eigenem Prozess (server/branches-testkit.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
 
 const { fixture, life, serve, cleanup } = branchTestkit();
@@ -236,4 +237,95 @@ describe("das Recht seat.open an der Ordner-Tür", () => {
     expect(orchOhnePacks?.status).toBe(400);
     expect(String(orchOhnePacks?.body.error)).not.toContain("bibliothek");
   }, LIFE_DEADLINE_MS * 6);
+
+  test("Auftrag H Punkt 2: lead öffnet eine Konstellations-Position ohne eigene Rolle im Rahmen seiner Rechte, nie weiter", async () => {
+    const f = fixture();
+    const proj = ordner(f, "konst-kind");
+    const env = { FLEET_SELF_SEAT_ROOT: wurzel(f) };
+    // Gespeicherte Konstellation mit drei Positionen ohne eigene Rolle: ohne eigenes Darf, engeres Darf (lesen), weiteres Darf (landen, vom Owner bestätigt)
+    const speicher = {
+      version: 1,
+      fassungen: [],
+      packs: [],
+      profile: [],
+      konstellationen: [{
+        id: "k-lead",
+        name: "Lead-Team",
+        positionen: [
+          {
+            id: "leitung",
+            name: "Leitung",
+            sitz: { liest: [], persoenlich: [], darf: { rechte: null, modus: "auto" }, rolle: "lead", notizbuch: null },
+          },
+          {
+            id: "mitarbeiter",
+            name: "Mitarbeiter",
+            sitz: { liest: [], persoenlich: [], darf: { rechte: null, modus: "auto" }, notizbuch: null },
+          },
+          {
+            id: "leser",
+            name: "Leser",
+            sitz: { liest: [], persoenlich: [], darf: { rechte: { stufe: "lesen", an: [], aus: [] }, modus: "auto" }, notizbuch: null },
+          },
+          {
+            id: "zu-weit",
+            name: "ZuWeit",
+            sitz: { liest: [], persoenlich: [], darf: { rechte: { stufe: "landen", an: [], aus: [] }, modus: "auto", bestaetigt: true }, notizbuch: null },
+          },
+          {
+            id: "deploy-recht",
+            name: "DeployRecht",
+            sitz: { liest: [], persoenlich: [], darf: { rechte: { stufe: "bauen", an: [], aus: [], recht: ["fleet.deploy"] }, modus: "auto", bestaetigt: true }, notizbuch: null },
+          },
+        ],
+      }],
+    };
+    // Konstellation in SPEICHER_DATEI ablegen, dann den Lead-Sitz darin öffnen
+    writeFileSync(join(f.state, SPEICHER_DATEI), JSON.stringify(speicher));
+    const [br, sLead] = await life(f, [
+      post("/api/branches", { repo: f.repo, name: "Konst Branch" }),
+      post("/api/slots/1/open", { cwd: f.repo, role: "lead", sitz: "k-lead/leitung" }),
+    ], env);
+    expect([br?.status, sLead?.status]).toEqual([201, 200]);
+    // Extra Owner-Zusage am Lead (branch.passt) darf nicht in eine Position ohne eigenes Darf durchsickern
+    const [grant] = await life(f, [post("/api/slots/1/rechte", { grant: ["branch.passt"] })], env);
+    expect(grant?.status).toBe(200);
+    const tLead = tokenOf(f, 1);
+
+    const [sitzSeat, sitzBranch, sitzLeser, sitzZuWeit, sitzDeploy, sitzNullRechte] = await life(f, [
+      as(tLead, post(OPEN, { cwd: proj, sitz: "mitarbeiter" })),
+      as(tLead, post("/api/self/branches/open", { branch: String(br?.body.branch), sitz: "mitarbeiter" })),
+      as(tLead, post(OPEN, { cwd: proj, sitz: "leser" })),
+      as(tLead, post(OPEN, { cwd: proj, sitz: "zu-weit" })),
+      as(tLead, post(OPEN, { cwd: proj, sitz: "deploy-recht" })),
+      as(tLead, post(OPEN, { cwd: proj, sitz: "mitarbeiter", rechte: null })),
+    ], env);
+
+    // Position ohne Rolle und ohne eigenes Darf geht an beiden Selbst-Türen durch, mit buendel: "none", ohne text.concept.annotation und ohne Owner-Zusage branch.passt
+    expect(sitzSeat?.status).toBe(200);
+    expect(sitzSeat?.body.rechte).toMatchObject({ buendel: "none" });
+    const seatRechte = (sitzSeat?.body.rechte as { recht?: string[] })?.recht ?? [];
+    expect(seatRechte).not.toContain("text.concept.annotation");
+    expect(seatRechte).not.toContain("branch.passt");
+    expect(seatRechte).toEqual(expect.arrayContaining(["seat.open", "land.branch", "text.pack"]));
+
+    expect(sitzBranch?.status).toBe(200);
+    expect(sitzBranch?.body.rechte).toMatchObject({ buendel: "none" });
+    const branchRechte = (sitzBranch?.body.rechte as { recht?: string[] })?.recht ?? [];
+    expect(branchRechte).not.toContain("text.concept.annotation");
+    expect(branchRechte).not.toContain("branch.passt");
+
+    // Engeres eigenes Darf (lesen) geht durch, ebenfalls mit buendel: "none" und nie weiter als lead
+    expect(sitzLeser?.status).toBe(200);
+    expect(sitzLeser?.body.rechte).toMatchObject({ stufe: "lesen", buendel: "none" });
+    expect((sitzLeser?.body.rechte as { recht?: string[] })?.recht ?? []).not.toContain("text.concept.annotation");
+
+    // Weiteres Darf (landen oder fleet.deploy) und explizites rechte: null bleiben 409
+    expect(sitzZuWeit?.status).toBe(409);
+    expect(String(sitzZuWeit?.body.error)).toContain("landen");
+    expect(sitzDeploy?.status).toBe(409);
+    expect(String(sitzDeploy?.body.error)).toContain("fleet.deploy");
+    expect(sitzNullRechte?.status).toBe(409);
+    expect(String(sitzNullRechte?.body.error)).toContain("text.concept.annotation");
+  }, LIFE_DEADLINE_MS * 4);
 });

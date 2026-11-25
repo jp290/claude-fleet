@@ -10134,7 +10134,7 @@ async function openSeatFromSelf(s: Slot, req: Request): Promise<Response> {
     const mitSitz = await mitSitzWerten(ag.tuer.body, STATE_DIR, s.sitz?.konst ?? null, true, ohneMarke(s.rechte));
     if (!mitSitz.ok) return json({ error: mitSitz.error }, 400);
     const kind = kindNieWeiter(oeffnerinOf(s), rolle ? mitRolleRechten(mitSitz.body, rolle.stein.role, ohneMarke(s.rechte)) : mitSitz.body,
-      undefined, kindRolleBundel(rolle, mitSitz.rolle));
+      undefined, kindRolleBundel(rolle, mitSitz.rolle), !rolle && mitSitz.rechteAusSitz === true);
     if (!kind.ok) return json({ error: kind.error }, 409);
     const free = freeSessionSlot("main");
     if (!free) return json({ error: sessionLimitError() ?? "no free slot — open it again when a place is free" }, 409);
@@ -12967,6 +12967,11 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     if (cause === "heal") return;
     throw new Error(po.error);
   }
+  const agyBelegt = agyOrdnerBelegt(s.id, occupant.cwd, occupant.harness);
+  if (agyBelegt) {
+    if (cause === "heal") return;
+    throw new Error(agyBelegt);
+  }
   const entrySpawn = slotSpawnInflight.get(s.id);
   if (entrySpawn) { await entrySpawn; return; }
   const name = sess(s.id);
@@ -13035,6 +13040,11 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     const concurrentSpawn = slotSpawnInflight.get(s.id);
     if (concurrentSpawn) { await concurrentSpawn; return; }
     if (!sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
+    const agyBelegtSpaet = agyOrdnerBelegt(s.id, occupant.cwd, occupant.harness);
+    if (agyBelegtSpaet) {
+      if (cause === "heal") return;
+      throw new Error(agyBelegtSpaet);
+    }
     let spawn: Promise<void>;
     spawn = (async () => {
       let projectDocMaxBytes: number | undefined;
@@ -13534,6 +13544,21 @@ async function halteGespawnt(s: Slot, anlass: FassungAnlass, cause: string): Pro
 }
 
 
+// ONE agy SEAT PER FOLDER (server/agy-mac.ts; the Linux fence alike, one lock per real folder): a second seat's line starts no agy and
+// leaves a plain shell behind the door's 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen). Shared by
+// openSlot and every path that ends a seat/pane before opening one in its place (respawnInPlace, handleOwnerSucceed, switchLaneHarness,
+// restartLaneSessionSelbst, restart, wake, ensureSlot), so the refusal always comes before anything is ended; this slot itself holds none against itself.
+function agyOrdnerBelegt(slotId: number, cwdRaw: string, harness: string | null): string | null {
+  if (harnessOf(harness).id !== "agy") return null;
+  const cwd = resolve(expandCwd(cwdRaw));
+  const real = realpathLoose(cwd);
+  const halter = slots.find((other) => other.id !== slotId && other.cwd && harnessOf(other.harness).id === "agy" && realpathLoose(other.cwd) === real);
+  return halter
+    ? `agy takes one seat per folder, and slot ${halter.id}${halter.label ? ` (${halter.label})` : ""} holds ${cwd}: `
+      + "open this seat in a folder of its own (a subfolder will do), or end that seat first"
+    : null;
+}
+
 // `harness`/`effort` default to null — the claude adapter — and that default is the DISPATCHER'S
 // BOLT: pi has no permission layer (PI_HARNESS.note), and whether an unattended lane may run
 // without one is an owner decision not yet made. tickDispatch passes no `spawn`, and dispatchTask
@@ -13658,15 +13683,9 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
       throw new Error(`harness ${h.id} permits only one active slot`);
     singletonSpawn.add(h.id); // synchronous: closes the two-owner-tabs race before the first await
   }
-  // ONE agy SEAT PER FOLDER (server/agy-mac.ts; the Linux fence alike, one lock per real folder): a second seat's line starts no agy and
-  // leaves a plain shell behind the door's 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen). Refused
-  // before anything is torn down, naming the seat that holds the folder; this slot itself (its restart, its succession) holds none against itself
-  if (h.id === "agy") {
-    const real = realpathLoose(cwd);
-    const halter = slots.find((other) => other.id !== s.id && other.cwd && harnessOf(other.harness).id === "agy" && realpathLoose(other.cwd) === real);
-    if (halter) throw new Error(`agy takes one seat per folder, and slot ${halter.id}${halter.label ? ` (${halter.label})` : ""} holds ${cwd}: `
-      + "open this seat in a folder of its own (a subfolder will do), or end that seat first");
-  }
+  // ONE agy SEAT PER FOLDER (agyOrdnerBelegt): refused before anything is torn down, naming the seat that holds the folder
+  const agyBelegt = agyOrdnerBelegt(s.id, cwd, h.id);
+  if (agyBelegt) throw new Error(agyBelegt);
   // Detach before the teardown below, so a recycled slot's tasks carry THIS reason —
   // killSlot's own detach would otherwise get there first and file the abort under
   // "lane closed before landing".
@@ -14187,7 +14206,9 @@ async function wakeSlot(s: Slot, via: "owner" | "delivery"): Promise<WakeResult>
   if (!sleep) return { ok: true, woke: false, resumed: null };
   const wake = (async (): Promise<WakeResult> => {
     const occupant = slotStreamOccupant(s);
-    if (!occupant) return { ok: false, reason: "slot not active" };
+    if (!occupant || !s.cwd) return { ok: false, reason: "slot not active" };
+    const agyBelegt = agyOrdnerBelegt(s.id, s.cwd, s.harness);
+    if (agyBelegt) return { ok: false, reason: agyBelegt };
     s.sleeping = null;
     saveState();
     try {
@@ -16754,6 +16775,9 @@ async function respawnInPlace(s: Slot, predecessor: SuccessionPredecessorIdentit
   // owner had just emptied. Asked synchronously right before the call, so nothing can slip between.
   if (slotTeardownInflight.has(s.id) || restarting.has(s.id))
     return refused(json({ error: "the predecessor is already being ended or restarted by another act — nothing was handed over and nothing is reopened" }, 409));
+  // ONE agy SEAT PER FOLDER: refused synchronously before killSlot ends the predecessor, so the slot never ends empty
+  const agyBelegt = agyOrdnerBelegt(s.id, target.cwd, target.harness);
+  if (agyBelegt) return refused(json({ error: agyBelegt }, 409));
   const ownLaneReservation = laneSpawn.has(s.id); // the caller holds this reservation through the respawn
   // THE OWNER'S SETTING IS THE LINE'S (server/succession.ts): read in the last synchronous step before
   // the kill, so an owner PATCH that landed while the brief was built is the one that rides on
@@ -17764,6 +17788,9 @@ async function restartLaneSessionSelbst(s: Slot, r: LaneRestart): Promise<Respon
   // WHICH CONVERSATION LEAVES, read before openSlot clears sessionId — never guessed afterwards
   const seats: LaneSeat[] = [...s.laneSeats,
     { openedAt: priorOpenedAt, handedAt: Date.now(), sessionId: seatSessionId(s.sessionId), cwd }].slice(-LANE_SEATS_MAX);
+  // ONE agy SEAT PER FOLDER: refused before laneSpawn/openSlot, so the predecessor stays running and the caller gets the refusal's sentence (409)
+  const agyBelegt = agyOrdnerBelegt(s.id, cwd, r.harness);
+  if (agyBelegt) return json({ error: agyBelegt }, 409);
   // the slot briefly has no cwd inside openSlot's teardown; without this reservation the dispatch
   // tick could read it as free and found a different lane into it mid-handover.
   laneSpawn.add(s.id);
@@ -17936,6 +17963,8 @@ async function switchLaneHarness(s: Slot, req: Request): Promise<Response> {
     return json({ error: "a session restart is already running on this lane — retry after it settles" }, 409);
   const ref = s.worktree;
   const expected: SuccessionPredecessorIdentity = { slot: s.id, openedAt: s.openedAt, cwd: s.cwd, selfToken: s.selfToken };
+  const agyBelegt = agyOrdnerBelegt(s.id, expected.cwd, ho.harness);
+  if (agyBelegt) return json({ error: agyBelegt }, 409);
   const from = spawnName(s.harness, s.model, s.effort);
   const to = spawnName(ho.harness, mo.model, eo.effort);
   // the continuation's facts, read from the tree BEFORE the pane is recycled
@@ -18668,6 +18697,8 @@ async function handleOwnerSucceed(s: Slot, stillWanted: (() => string | null) | 
     const boundKey = bound.map((p) => p.id).join(",");
     if (bound.length && pick && harnessOf(pick.harness).id !== harnessOf(s.harness).id)
       return json({ error: "a Program MAIN's successor keeps its agent — only model and effort can change here", reason: "program-harness" }, 409);
+    const agyBelegt = agyOrdnerBelegt(s.id, predecessorIdentity.cwd, bound.length ? s.harness : pick ? pick.harness : s.harness);
+    if (agyBelegt) return json({ error: agyBelegt }, 409);
     const standing = liveStandingHandover(s);
     if (standing?.pointer && !(await lineagePointerCommitted(predecessorIdentity.cwd, standing.pointer)))
       return no(ownerSucceedNo(409, "pointer-uncommitted", "the standing handover's pointer no longer names a committed, clean file — the session writes it again; nothing was handed over"));
@@ -58311,7 +58342,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!mitSitz.ok) return json({ error: mitSitz.error }, 400);
       // the child is never wider than its opener (server/kind-weite.ts, Befund F4)
       const kind = kindNieWeiter(oeffnerinOf(s), rolle ? mitRolleRechten(mitSitz.body, rolle.stein.role, ohneMarke(s.rechte)) : mitSitz.body,
-        undefined, kindRolleBundel(rolle, mitSitz.rolle));
+        undefined, kindRolleBundel(rolle, mitSitz.rolle), !rolle && mitSitz.rechteAusSitz === true);
       if (!kind.ok) return json({ error: kind.error }, 409);
       return await openBoardBranch(kind.body, s, "self", ag.tuer,
         rolle ? { bezug: rolleBezug(rolle.stein, rolle.von), modus: rolle.stein.role.modus ?? null } : null);
@@ -63019,6 +63050,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (slotMatch[2] === "wake") {
         if (!s.cwd) return json({ error: "slot not active" }, 400);
         if (!s.sleeping && !slotWakeInflight.has(s.id)) return json({ error: "slot is not asleep", reason: "awake" }, 409);
+        const agyBelegt = agyOrdnerBelegt(s.id, s.cwd, s.harness);
+        if (agyBelegt) return json({ error: agyBelegt }, 409);
         const w = await wakeSlot(s, "owner");
         if (!w.ok) return json({ error: `wake failed: ${w.reason}` }, 502);
         return json({ ok: true, resumed: w.resumed, sessionId: s.sessionId });
@@ -63029,6 +63062,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         if (s.sleeping || slotWakeInflight.has(s.id)) return json({ error: "slot is asleep — POST /api/slots/:id/wake brings it back" }, 409);
         if (slotTeardownInflight.has(s.id)) return json({ error: "slot is stopping" }, 409);
         if (restarting.has(s.id)) return json({ error: "a restart is already in flight" }, 409);
+        const agyBelegt = agyOrdnerBelegt(s.id, s.cwd, s.harness);
+        if (agyBelegt) return json({ error: agyBelegt }, 409);
         const body = await readJson(req);
         guard();
         const selected = slotPermissionsOf(s);
@@ -63051,6 +63086,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           const target = await existingTmuxTarget(sess(occupant.slot));
           if (!target || !sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id))
             return json({ error: "slot pane unavailable or changed during restart" }, 409);
+          const agyBelegtSpaet = agyOrdnerBelegt(s.id, occupant.cwd, occupant.harness);
+          if (agyBelegtSpaet) return json({ error: agyBelegtSpaet }, 409);
           const stopped = await tmux("kill-pane", "-t", target.paneId);
           if (stopped.code !== 0 || !sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id))
             return json({ error: "slot changed while restart stopped its pane" }, 409);

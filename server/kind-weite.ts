@@ -5,7 +5,7 @@
 // Harness, mit ihren Schranken oder engeren; was der Body nicht nennt, erbt das Kind von ihr. Frei öffnet nur, wer keine
 // Schranke hat: Claude Code in bypassPermissions (die Orchestratorin) oder Codex mit danger-full-access und approval never.
 import { RECHTE_BEFEHLE, RECHTE_STANDARD, befehlAn, rechteAus, type Rechte } from "../session-rechte";
-import { ohneOwnerRechte, RECHTE_NUR_DURCH_OWNER, ROLLEN_BUENDEL, UEBERGABE_RECHT, wirksameMitRolle, type RechtRolle, type RolleBundel } from "./tuer-rechte";
+import { bundelMitRolle, ohneOwnerRechte, RECHTE_NUR_DURCH_OWNER, ROLLEN_BUENDEL, UEBERGABE_RECHT, wirksameMitRolle, type RechtRolle, type RolleBundel } from "./tuer-rechte";
 import type { ClaudePermissionMode } from "./session-start";
 import type { CodexPermissions } from "./types";
 
@@ -114,7 +114,7 @@ export function agyMacOhneEngereWahl(harness: unknown, w: { wahl: string | null;
 const AGY_MAC_KINDER: readonly string[] = ["claude", "agy"];
 
 export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platform: string = process.platform,
-  kindRolle: RolleBundel | null = null): Antwort {
+  kindRolle: RolleBundel | null = null, ausSitz = false): Antwort {
   // Die eine Ausnahme (Owner 2026-10-29): eine Claude-Öffnerin öffnet auch einen GEZÄUNTEN pi-Sitz, pi-zai (GLM) oder pi-deepseek
   // (beide im selben bwrap-Zaun, nur ihr Worktree beschreibbar; schlägt der Selbsttest des Zauns fehl, startet pi nicht,
   // server.ts#PI_ZAI_FENCE_FAILED / #PI_DEEPSEEK_FENCE_FAILED). Weder pi-zai-unfenced, pi oder pi-unfenced noch ein anderer
@@ -156,8 +156,8 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
   // Rolle, erbt das Kind den Schnitt aus `generic` und dem echten Rollenbundel der Öffnerin (`buendel: "none"` + die
   // gemeinsamen Rechte), statt am fehlenden `text.concept.annotation` von `lead` zu scheitern — nie weiter als sie.
   const opener = wirksameMitRolle(o.rechte, o.rollen ?? ["generic"], o.rolle ?? null);
-  const erbbar = body.rechte === undefined && kindRolle === null && o.rolle
-    && ROLLEN_BUENDEL.generic.some((id) => !opener.has(id))
+  const rolleSchmaler = kindRolle === null && !!o.rolle && ROLLEN_BUENDEL.generic.some((id) => !opener.has(id));
+  const erbbar = body.rechte === undefined && rolleSchmaler
     ? { stufe: erbbar0?.stufe ?? RECHTE_STANDARD, an: [...(erbbar0?.an ?? [])], aus: [...(erbbar0?.aus ?? [])],
         buendel: "none" as const,
         recht: [...opener].filter((id) => id !== UEBERGABE_RECHT && !(RECHTE_NUR_DURCH_OWNER as readonly string[]).includes(id)) }
@@ -165,8 +165,20 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
   // Server-Rechte: der Body, sonst die Zusagen der Öffnerin; ein buendel im Body oder eine Rolle des Kindes (kindRolle)
   // bestimmt sein Bundel. Die Öffnerin zählt mit ihrem echten Rollenbundel (o.rolle, wirksameMitRolle) — auch bei raw === null,
   // sonst gäbe eine rollenbeschränkte Öffnerin einem rollenlosen Kind das breitere Bundel `generic`.
-  const raw = childBody.rechte === undefined ? erbbar : childBody.rechte;
-  const r = raw === null ? null : rechteAus(raw);
+  // Kommen `rechte` aus einer Konstellations-Position ohne eigene Rolle (`ausSitz`, server/sitz-reise.ts#mitSitzWerten),
+  // erbt sie ohne eigenes `buendel` denselben Schnitt aus `generic` und dem Rollenbundel der Öffnerin (ohne ihre
+  // Owner-Zusagen), behält aber eigene `recht`-Einträge der Position, damit die Schranke unten weiter jeden Überschuss abweist.
+  let raw = childBody.rechte === undefined ? erbbar : childBody.rechte;
+  let r = raw === null ? null : rechteAus(raw);
+  let gefaltetAusSitz = false;
+  if (ausSitz && rolleSchmaler && r && !r.buendel) {
+    const basis = new Set(bundelMitRolle(o.rechte, o.rollen ?? ["generic"], o.rolle ?? null));
+    const schnitt = ROLLEN_BUENDEL.generic.filter((id) => id !== UEBERGABE_RECHT
+      && !(RECHTE_NUR_DURCH_OWNER as readonly string[]).includes(id) && basis.has(id));
+    r = { ...r, buendel: "none", recht: [...new Set([...(r.recht ?? []), ...schnitt])] };
+    raw = r;
+    gefaltetAusSitz = true;
+  }
   // unlesbare Rechte gehen unverändert weiter: openBoardBranch lehnt sie mit seinem eigenen Satz ab
   if (raw === null || r) {
     const child = wirksameMitRolle(r, ["generic"], kindRolle);
@@ -176,13 +188,14 @@ export function kindNieWeiter(o: Oeffnerin, body: Record<string, unknown>, platf
       return nein(`rechte give ${weiter.join(", ")} more than yours${ausweg}`);
     }
   }
+  const ergebnisBody = gefaltetAusSitz ? { ...childBody, rechte: r } : childBody;
   // Ohne Angabe erbt das Kind die Zusagen der Öffnerin auf jedem Harness; ohne solche bleibt der Body wie er war.
   if (body.rechte === undefined && erbbar !== null) return { ok: true, body: { ...childBody, rechte: erbbar } };
   // Die vier Schalter bleiben Claude Codes, und eine Öffnerin ohne Schranke gibt ihre eigenen weiter wie bisher. Ein agy-Sitz am Mac
   // vergleicht sie wie eine Claude-Öffnerin: sein Claude-Kind bekommt keinen Schalter freier, als Fleet ihn für ihn festhält.
-  if (ohneSchranke(o) || (o.harness !== "claude" && !agyOeffnet)) return sp;
+  if (ohneSchranke(o) || (o.harness !== "claude" && !agyOeffnet)) return gefaltetAusSitz ? { ok: true, body: ergebnisBody } : sp;
   if (body.rechte === undefined) return { ok: true, body: { ...childBody, rechte: erbbar } };
   const schalter = body.rechte === null ? null : r;
   const weiter = body.rechte === null || schalter ? RECHTE_BEFEHLE.filter((b) => freiheit(schalter, b.id) > freiheit(o.rechte, b.id)) : [];
-  return weiter.length ? nein(`rechte give ${weiter.map((b) => b.id).join(", ")} more than yours`) : sp;
+  return weiter.length ? nein(`rechte give ${weiter.map((b) => b.id).join(", ")} more than yours`) : gefaltetAusSitz ? { ok: true, body: ergebnisBody } : sp;
 }

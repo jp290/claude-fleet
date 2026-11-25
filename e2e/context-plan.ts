@@ -1879,6 +1879,7 @@ async function ownerSuccessionPermissionsChecks(check: ContextPlanCheck): Promis
       transcriptPayload: async () => { seen.reads!.tail++; return { source: null, entries: [] }; },
       lineagePointerCommitted: async () => true, audit: () => {},
       cacheStateOf: () => ({ state: cache }), successionSummary: async () => { seen.reads!.summary++; return summary; },
+      agyOrdnerBelegt: () => null,
       spawnName: (h: string | null, m: string | null, e: string | null) => `${h ?? "claude"}/${m ?? "default"}/${e ?? ""}`,
       // the keepCache latch is a test hook that stands still without FLEET_TEST_KEEP_CACHE_LATCH — so here
       waitForKeepCacheTestLatch: async () => {},

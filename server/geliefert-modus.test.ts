@@ -135,8 +135,10 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
         s.rechte = { ...(s.rechte ?? { stufe: "bauen", an: [], aus: [] }), recht: s.rechte?.recht?.includes("overview.fleet") ? [] : ["overview.fleet"] };
         bewege = false;
       } };
-    const nimm = async (door, harness, slot, cwd, a, shown, vorher) => {
-      const neu = await warte(async () => { const z = await zustand(slot); return starts(cwd).length > vorher && z?.geliefert?.openedAt === z?.openedAt ? z : null; });
+    // alt: the start the record named before the act, for a door that keeps the occupancy (jetzt): its stand-in can appear before the
+    // spawn writes the new record, and the old record carries the same openedAt, so the wait also needs the record to have moved on
+    const nimm = async (door, harness, slot, cwd, a, shown, vorher, alt = null) => {
+      const neu = await warte(async () => { const z = await zustand(slot); return starts(cwd).length > vorher && z?.geliefert?.openedAt === z?.openedAt && (alt === null || z?.geliefert?.start !== alt) ? z : null; });
       // the jetzt restart and a moved start hold again after the spawn: wait until the held file names the spawn's hash or time runs out
       await warte(async () => { const z = await zustand(slot); const h = z && holeFassung(STATE, slot, z.openedAt); return h && h.fassung.geliefert?.hash === z.geliefert?.hash; }, 3000);
       const z = await zustand(slot);
@@ -204,8 +206,9 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       if (harness === "claude") {
         const self2 = (await zustand(slot))?.selfToken;
         bewege = bewegt && cwd; n = starts(cwd).length;
+        const alt = (await zustand(slot))?.geliefert?.start ?? null;
         const j = await call("POST", "/api/self/einrichten", { purpose: "Arbeite an der Probe " + tag + ".", wann: "jetzt" }, self2);
-        await nimm("jetzt", harness, slot, cwd, j, null, n);
+        await nimm("jetzt", harness, slot, cwd, j, null, n, alt);
       }
       // BRANCH: the board's branch door opens a worktree seat
       const name = "Probe " + tag;

@@ -141,11 +141,22 @@ export function agyFehlerAus(schirm: string, gemaltUm: number): AnbieterFehler |
 //   feld       text Fleet cannot tell as its own stands unsent in its input field of a quiet seat; mail waits behind it
 //   unlesbar   Fleet's look at its screen hangs: nothing above can be seen (maengel 101)
 //   zaun       a fenced pi seat whose read fence could not be built or failed its self-test: its agent never started (maengel 157)
+//   ungestartet an agy seat whose spawn line started no agy and left a plain shell, saying why in one line of its own (the
+//              folder held by another agy seat, the folder lock, no agy installed, a folder path the line cannot carry); the door
+//              that opened it had answered 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen)
 //   anbieter   the agent gave up on its provider's API error — usage limit, overload, expired login — and sits still (maengel 9:
 //              "API errors never reported"; the night of 22.11., three pi-zai seats stood hours on Z.ai's 429, unseen)
-export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "anbieter";
+export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "ungestartet" | "anbieter";
 // the one line the spawn of a fenced pi seat prints instead of starting pi (server.ts#PI_ZAI_FENCE_FAILED and its siblings)
 export const ZAUN_GESCHEITERT_RE = /^pi-[a-z-]+: pi was NOT started - its read fence\b/m;
+// the one line an agy seat's spawn prints instead of starting agy (server/agy-mac.ts, server.ts#agyPrepare, #AGY_CWD_REFUSED), at
+// column 0 — agy itself indents every row it paints, so a quoted line never matches; the reason is the line's own words before it
+const AGY_UNGESTARTET_RE = /^agy: ([^\n]+?) - agy not started\b/m;
+export const AGY_ORDNER_BELEGT_RE = /^another agy seat runs in this folder\b/;
+export function agyUngestartetAus(schirm: string): string | null {
+  const m = AGY_UNGESTARTET_RE.exec(schirm);
+  return m ? m[1].trim().slice(0, 200) : null;
+}
 
 // What the presence and the screen say together; null = it does not stand on anything of these. `frageGelesen`: the
 // screen showed the permission question (warte-hinweis.ts#rueckfrageAufSchirm), `vertrauen`: the trust question — both
@@ -170,9 +181,10 @@ export function stehSchritt(prev: StehEpisode | undefined, openedAt: number, art
   if (art === null) return { episode: undefined, melden: false };
   // the words alone tell the round: a reset follows from them (Z.ai's clock, agy's duration from the pane's last paint), and
   // the stand keeps the reset its first look computed
-  const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art && (art !== "anbieter" || prev.fehler === detail?.fehler);
+  const mitWorten = art === "anbieter" || art === "ungestartet";
+  const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art && (!mitWorten || prev.fehler === detail?.fehler);
   const ep = dieselbe ? prev : { openedAt, art, seit: now, gemeldet: false,
-    ...(art === "anbieter" && detail ? { fehler: detail.fehler, resetAt: detail.resetAt } : {}) };
+    ...(mitWorten && detail ? { fehler: detail.fehler, resetAt: detail.resetAt } : {}) };
   if (ep.gemeldet || !kannMelden || now - ep.seit < meldenMs) return { episode: ep, melden: false };
   return { episode: { ...ep, gemeldet: true }, melden: true };
 }
@@ -187,6 +199,7 @@ export const STEH_SATZ: Record<StehArt, { text: string; owner: boolean }> = {
   feld: { text: "Unsent text stands in its input field — messages wait until it is sent or cleared", owner: true },
   unlesbar: { text: "Fleet cannot read its screen — it may be standing unseen", owner: false },
   zaun: { text: "Not started — its read fence could not be built, so its agent never ran", owner: false },
+  ungestartet: { text: "Not started — its agent never ran, the pane is a plain shell; end it and open it again", owner: false },
   anbieter: { text: "Stuck on its provider’s API error — it does not go on by itself; retry or switch the model in the terminal", owner: true },
 };
 
@@ -195,6 +208,10 @@ export const STEH_SATZ: Record<StehArt, { text: string; owner: boolean }> = {
 const ANBIETER_SATZ_MAX = 70;
 export function stehSatz(v: { art: StehArt; seit?: number; fehler?: string | null; resetAt?: number | null }): { text: string; owner: boolean } {
   const satz = STEH_SATZ[v.art];
+  // agy's own reason, and what helps: a folder another agy seat holds takes no second one
+  if (v.art === "ungestartet" && v.fehler) return AGY_ORDNER_BELEGT_RE.test(v.fehler)
+    ? { text: "Not started — another agy seat holds this folder, and agy takes one seat per folder; end it and open it in a folder of its own", owner: false }
+    : { text: `Not started — its agent never ran: “${v.fehler}”; end it and open it again once that is fixed`, owner: false };
   if (v.art !== "anbieter" || !v.fehler) return satz;
   const zeichen = [...v.fehler];
   const fehler = zeichen.length > ANBIETER_SATZ_MAX ? zeichen.slice(0, ANBIETER_SATZ_MAX).join("") + "…" : v.fehler;
@@ -211,6 +228,7 @@ const STEH_WORAUF: Record<StehArt, string> = {
   feld: "with unsent text in its input field that Fleet cannot tell as its own, so Fleet presses nothing; deliveries to it wait until the field is empty",
   unlesbar: "unseen: Fleet's look at its screen does not return",
   zaun: "without its agent: its read fence could not be built or failed its self-test, so pi was never started; the door that opened it answered 200",
+  ungestartet: "without its agent: agy was never started and the pane is a plain shell; the door that opened it answered 200",
   anbieter: "on its provider's API error, which it does not retry by itself",
 };
 
@@ -224,12 +242,16 @@ export function stehHinweisText(o: { slot: number; label: string | null; art: St
   const min = Math.floor((o.now - o.seit) / 60_000);
   const worauf = o.art === "anbieter" && o.fehler
     ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${zeitpunkt(o.resetAt, o.now)}` : ""}`
+    : o.art === "ungestartet" && o.fehler ? `${STEH_WORAUF[o.art]}; its pane says: "${o.fehler}"`
     : STEH_WORAUF[o.art];
   const kopf = `[fleet · standing notice] Slot ${o.slot}${o.label ? ` (${o.label})` : ""} has been standing since ${uhr(o.seit)} (${min} min) `
     + `${worauf}. Fleet types nothing more there. `;
   const tun = o.art === "composer" ? "Pressing Enter in that pane sends it."
     : o.art === "feld" ? "In that pane, send the text with Enter or clear it."
     : o.art === "zaun" ? "The seat has to be closed and opened again once its fence can be built; its pane says why."
+    : o.art === "ungestartet" ? (o.fehler && AGY_ORDNER_BELEGT_RE.test(o.fehler)
+      ? "agy takes one seat per folder: end this seat and open it again in a folder of its own; a subfolder will do."
+      : "End this seat and open it again once what its pane names is fixed.")
     : o.art === "anbieter" ? (o.resetAt ? "Past the named reset, sending it on again in that pane goes through; sooner, switch the model."
       : "In that pane, send it on again or switch the model.")
     : "Someone has to choose in that pane.";

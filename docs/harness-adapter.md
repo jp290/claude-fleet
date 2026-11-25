@@ -1270,7 +1270,9 @@ pi's `PI_CODING_AGENT_DIR` und ein Schlüssel in der Umgebung fehlen. Lässt sic
 (`server/agy-zustand.ts`) und traut darin nichts: ein Ordner, der ein Link ist, wird ersetzt, jede Datei entsteht neben
 ihrem Namen und wird darüber umbenannt, so dass ein vom Sitz gelegter Link nie einen Schreibvorgang zu einer Datei der
 Person trägt. Ein Ordner hat einen agy-Sitz zugleich: die äußere Shell hält `flock` auf
-`agy-agent/locks/<slug>.lock`, ein zweiter Sitz im selben Ordner startet kein agy und sagt es. Ein Arbeitsordner mit
+`agy-agent/locks/<slug>.lock`. Einen zweiten agy-Sitz im selben Ordner weist schon die Tür ab und nennt den Sitz, der ihn
+hält (`server.ts#openSlot`); hält ein Prozess außerhalb Fleets die Sperre, startet der Sitz kein agy, und Board und Öffner
+erfahren es binnen einer Minute (Stand `ungestartet`, `src/stehen.ts`). Ein Arbeitsordner mit
 einem Zeichen außerhalb der Startzeile (nur Buchstaben, Ziffern, Leerzeichen und `_ . @ + - /`) startet kein agy.
 Der Zustand gehört dem Ordner: eine spätere Belegung desselben Ordners liest die Gespräche der früheren.
 
@@ -1321,7 +1323,7 @@ trotzdem an, denn die Postfach-Zustellung fragt den Harness nicht (`POSTFACH_GAT
   nirgends, die `settings.json` der Person blieb gleich.
 - Fortsetzen: `--continue` nimmt das letzte Gespräch DIESES Arbeitsordners. Darum hat ein Ordner einen agy-Sitz
   zugleich: die äußere Shell hält eine Sperre auf `agy-agent/locks/<slug>.lock` (perl `flock` auf fd 9, macOS hat kein
-  `flock`), ein zweiter Sitz im selben Ordner startet kein agy und sagt es. Öffnet die Person agy selbst im selben Ordner,
+  `flock`); einen zweiten agy-Sitz im selben Ordner weist die Tür ab, wie auf Linux. Öffnet die Person agy selbst im selben Ordner,
   setzt ein Neustart des Sitzes ihr letztes Gespräch dort fort.
 - Chat-Eingabe: Einfügen mit Bracketed Paste und Enter wird beantwortet; die Fußzeile `? for shortcuts` ist dieselbe wie
   auf Linux.

@@ -3,9 +3,10 @@
 // stand-in claude paints what the test writes to its file and, while a marker file stands beside it, empties its field on Enter.
 // Claude Code's presence file is written by the test under the kit's HOME, as 2.1.325 writes it. The tick's clock is set (`warte`).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { postfachFleetNoteKey } from "./postfach-zustellen";
+import { piSessionSlug } from "./pi-zai-fence";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
 import { LEERLAUF } from "./warte-hinweis.fixtures";
 
@@ -302,6 +303,54 @@ describe("a seat that stands says so", () => {
     expect(m[0]!.payload.text).toContain("Individual quota reached");
     expect(m[0]!.payload.text).toContain("the limit resets at");
     expect([geschrieben(r[9]), steht(r[10], A.slot)]).toEqual([0, null]);
+  }, LIFE_DEADLINE_MS * 4);
+
+  // 25.11.: an agy lead opened two agy checkers in its own folder; both doors answered 200, both panes stayed plain shells
+  // (`agy: another agy seat runs in this folder … - agy not started.`), and nothing on the board said so
+  test.skipIf(process.platform !== "darwin")("an agy seat that cannot start: the door refuses a second one in a held folder; one whose line starts no agy is on the board at once, its opener told", async () => {
+    const f = fixture();
+    const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo), FLEET_SELF_SEAT_CAP: "6" };
+    const [leit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Leitung", permissionMode: "bypassPermissions",
+      rechte: { stufe: "bauen", an: [], aus: [] } }), "save"], env);
+    expect(leit?.status).toBe(200);
+    const geteilt = join(dirname(f.repo), "geteilt"), unter = join(geteilt, "unter"), gesperrt = join(dirname(f.repo), "gesperrt");
+    for (const d of [unter, gesperrt]) mkdirSync(d, { recursive: true });
+    // the folder lock held from outside, as a pane Fleet no longer counts would hold it: the seat's own line meets it and starts no agy
+    const sperre = join(KIT_HOME, ".config", "claude-fleet", "agy-agent", "locks", `${piSessionSlug(realpathSync(gesperrt))}.lock`);
+    mkdirSync(dirname(sperre), { recursive: true });
+    const halter = Bun.spawn(["/usr/bin/perl", "-MFcntl=:flock", "-e", "open(F, '>>', $ARGV[0]) or die; flock(F, LOCK_EX) or die; $| = 1; print qq(held\\n); sleep 600", sperre],
+      { stdout: "pipe" });
+    try {
+      await halter.stdout.getReader().read();
+      const auf = (cwd: string, label: string) => ({ ...post("/api/self/seats/open", { cwd, harness: "agy", label, goal: "Prüfe." }), token: null, self: tokenOf(f, 1) });
+      const r = await life(f, [auf(geteilt, "Erster"), auf(geteilt, "Zweiter"), auf(unter, "Unten"), auf(gesperrt, "Gesperrt"), "save"], env);
+      expect([r[0]?.status, r[2]?.status, r[3]?.status]).toEqual([200, 200, 200]);
+      const erster = Number(r[0]?.body.slot);
+      // the second seat in the held folder: no 200, a refusal naming the seat that holds it and what helps
+      expect(r[1]?.status).toBe(400);
+      expect(String(r[1]?.body.error)).toContain(`agy takes one seat per folder, and slot ${erster} (Erster) holds ${geteilt}`);
+      expect(String(r[1]?.body.error)).toContain("open this seat in a folder of its own (a subfolder will do), or end that seat first");
+      const G = Number(r[3]?.body.slot);
+      const s = await life(f, [
+        { datei: join(TMP, "pause"), text: "", ms: 2500 },       // 0: the pane prints its line
+        { ausgabe: G, vorMs: 120_000 },                          // 1
+        { warte: -W }, get("/api/sessions"),                     // 2, 3
+        { warte: 0 },                                            // 4: told once, not again
+      ], env);
+      expect(geschrieben(s[2])).toBe(1);
+      expect(geschrieben(s[4])).toBe(0);
+      const rows = s[3]?.body.slots as (Row & { steht?: { fehler?: string } })[] | undefined;
+      expect(rows?.find((x) => x.id === G)?.steht).toMatchObject({ art: "ungestartet", fehler: "another agy seat runs in this folder and holds its conversation" });
+      // the seats that started stand on nothing
+      expect([steht(s[3], erster), steht(s[3], Number(r[2]?.body.slot))]).toEqual([null, null]);
+      const m = hinweise(f);
+      expect(m.map((x) => x.to)).toEqual([{ kind: "session", slot: 1, openedAt: expect.any(Number) }]);
+      expect(m[0]!.payload.text).toContain(`Slot ${G} (Gesperrt) has been standing since`);
+      expect(m[0]!.payload.text).toContain("the door that opened it answered 200");
+      expect(m[0]!.payload.text).toContain("open it again in a folder of its own");
+    } finally {
+      halter.kill();
+    }
   }, LIFE_DEADLINE_MS * 4);
 
   // other providers' models run only on the Workhorse: the Mac refuses pi-zai-unfenced at the door (harnessOffReason), so this runs on Linux

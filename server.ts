@@ -273,7 +273,7 @@ import { createTranscriptPush } from "./server/transcript-push";
 import { AGY_RUECKFRAGE_SPERRE_RE, AGY_RUECKFRAGE_TASTE, agyRueckfrageAufSchirm, agyRueckfrageDialog, transkriptSchwanz, type AgyRueckfrageDialog } from "./server/agy-rueckfrage";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
-import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
+import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
@@ -2168,7 +2168,9 @@ const AGY_DEFAULT_MODEL = "gemini-4-neon-high";
 const AGY_MODEL_RE = /^gemini-4-(?:neon-(?:low|medium|high|xhigh)|argon-(?:low|medium|high)|hydrogen-(?:low|medium|high|xhigh))$/;
 const AGY_MODEL_ERR = "one of: gemini-4-neon-low|medium|high|xhigh, gemini-4-argon-low|medium|high, gemini-4-hydrogen-low|medium|high|xhigh";
 // No apostrophe by construction: they sit inside single-quoted shell words.
-const AGY_FENCE_FAILED = "agy: agy was NOT started - its read fence (bwrap) is missing or failed its self-test. "
+// Every line by which an agy start gives up ends its reason with " - agy not started." (src/stehen.ts#agyUngestartetAus reads it
+// as the stand `ungestartet`: one sentence on the board, the opener told; server/agy-ungestartet.test.ts holds every such line to it)
+const AGY_FENCE_FAILED = "agy: its read fence (bwrap) is missing or failed its self-test - agy not started. "
   + "This pane is a plain shell, not an agent.";
 const AGY_CWD_REFUSED = "agy: the working folder path has a character a start line cannot carry (only letters, digits, space and _ . @ + - /) - agy not started.";
 const AGY_COMMS = PI_ZAI_BWRAP ? ["agy", "bwrap"] : ["agy"];
@@ -2224,7 +2226,7 @@ const AGY_HARNESS: Harness = {
     // fd 9 is the outer shell's lock on that state (server/agy-zustand.ts), never agy's
     const weiter = o.resume ? (o.sessionId && agyIdOk(o.sessionId) ? ` --conversation '${o.sessionId}'` : " --continue") : "";
     const cmd = `agy --model '${model}' --dangerously-skip-permissions${weiter} "$@" ${AGY_FD_CLOSE}`;
-    const keyError = `agy: missing or empty agy token file: ${AGY_TOKEN_FILE}`;
+    const keyError = `agy: missing or empty agy token file ${AGY_TOKEN_FILE} - agy not started. This pane is a plain shell.`;
     const guard = `${PATH_EXPORT}if [ ! -s '${AGY_TOKEN_FILE}' ]; then printf '%s\\n' '${keyError}'; exec ${SHELL}; fi; `;
     if (!piFenceBwrapFor(o)) {
       console.error(`agy: no bwrap fence on this host for ${o.cwd} - agy not started`);
@@ -13655,6 +13657,15 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
       && harnessOf(other.harness).id === h.id))
       throw new Error(`harness ${h.id} permits only one active slot`);
     singletonSpawn.add(h.id); // synchronous: closes the two-owner-tabs race before the first await
+  }
+  // ONE agy SEAT PER FOLDER (server/agy-mac.ts; the Linux fence alike, one lock per real folder): a second seat's line starts no agy and
+  // leaves a plain shell behind the door's 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen). Refused
+  // before anything is torn down, naming the seat that holds the folder; this slot itself (its restart, its succession) holds none against itself
+  if (h.id === "agy") {
+    const real = realpathLoose(cwd);
+    const halter = slots.find((other) => other.id !== s.id && other.cwd && harnessOf(other.harness).id === "agy" && realpathLoose(other.cwd) === real);
+    if (halter) throw new Error(`agy takes one seat per folder, and slot ${halter.id}${halter.label ? ` (${halter.label})` : ""} holds ${cwd}: `
+      + "open this seat in a folder of its own (a subfolder will do), or end that seat first");
   }
   // Detach before the teardown below, so a recycled slot's tasks carry THIS reason —
   // killSlot's own detach would otherwise get there first and file the abort under
@@ -55228,8 +55239,9 @@ const stehGesehen = new Map<number, number>();
 function stehView(s: Slot, now: number): { art: StehArt; seit: number; fehler?: string; resetAt?: number | null } | null {
   const ep = stehEpisoden.get(s.id);
   if (!(ep && ep.openedAt === s.openedAt && now - ep.seit >= STEH_BOARD_MS && now - (stehGesehen.get(s.id) ?? 0) <= 3 * WARTE_TICK_MS)) return null;
-  // the provider stand carries the error's own words and the reset its pane named, for the board's sentence
-  return ep.art === "anbieter" && ep.fehler ? { art: ep.art, seit: ep.seit, fehler: ep.fehler, resetAt: ep.resetAt ?? null }
+  // the provider stand carries the error's own words and the reset its pane named, for the board's sentence; an agy seat that
+  // never started carries its pane's reason
+  return (ep.art === "anbieter" || ep.art === "ungestartet") && ep.fehler ? { art: ep.art, seit: ep.seit, fehler: ep.fehler, resetAt: ep.resetAt ?? null }
     : { art: ep.art, seit: ep.seit };
 }
 // where Claude Code writes its presence files: the claude home the seats run under (FLEET_CLAUDE_HOME on a test instance with
@@ -55377,9 +55389,12 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
           if (cap === "laeuft" || cap.code !== 0 || slotFrom(s.id) !== s) continue;
           const a = warteAdresse(s);
           const fehler = fremdId === "agy" ? agyFehlerAus(cap.out, s.lastOutput > 0 ? s.lastOutput : Date.now()) : anbieterFehlerAus(cap.out);
-          const piArt: StehArt | null = ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : fehler ? "anbieter" : null;
-          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" ? 0 : WARTE_HINWEIS_MS,
-            warteKannMelden(a), fehler ? { fehler: fehler.text, resetAt: fehler.resetAt } : undefined);
+          // AN agy SEAT WHOSE LINE STARTED NO agy (25.11., two agy checkers an agy lead opened in its own folder): the line says why
+          // and leaves a plain shell; told at once, like the pi seat whose fence failed
+          const ungestartet = fremdId === "agy" ? agyUngestartetAus(cap.out) : null;
+          const piArt: StehArt | null = ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : ungestartet ? "ungestartet" : fehler ? "anbieter" : null;
+          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" || piArt === "ungestartet" ? 0 : WARTE_HINWEIS_MS,
+            warteKannMelden(a), ungestartet ? { fehler: ungestartet, resetAt: null } : fehler ? { fehler: fehler.text, resetAt: fehler.resetAt } : undefined);
           if (steh.episode) stehEpisoden.set(s.id, steh.episode); else stehEpisoden.delete(s.id);
           stehGesehen.set(s.id, Date.now());
           if (steh.melden && steh.episode) written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${s.openedAt}:${steh.episode.art}:${steh.episode.seit}`,

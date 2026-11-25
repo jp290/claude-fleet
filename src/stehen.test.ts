@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben } from "../server/getippt";
-import { SAFEGUARD_RE, STEH_SATZ, agyFehlerAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
+import { SAFEGUARD_RE, STEH_SATZ, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
 
 // the shape 2.1.325 writes (one live file, read 16.11.), cwd and name shortened
 const DATEI = JSON.stringify({ pid: 4242, sessionId: "00000000-aaaa", cwd: "/x", startedAt: 1, kind: "interactive", tmux: "s4:@474.%474",
@@ -205,6 +205,32 @@ describe("the sentences", () => {
     expect(hinweis).toContain("its pane says the limit resets at 10:19");
     expect(stehHinweisText({ slot: 3, label: null, art: "anbieter", seit: 0, now: 0 }))
       .toContain("on its provider's API error, which it does not retry by itself. Fleet types nothing more there.");
+  });
+});
+
+describe("an agy seat whose line started no agy", () => {
+  // the lines the spawn prints in place of agy (server/agy-mac.ts, server.ts#agyPrepare), as the pane shows them under the shell's prompt
+  const BELEGT = "agy: another agy seat runs in this folder and holds its conversation - agy not started. This pane is a plain shell.";
+  const FEHLT = "agy: agy is not installed on this Mac (no agy on PATH) - agy not started. This pane is a plain shell.";
+  test("the pane's own line is read, with its reason; a quoted line or a living agy is none", () => {
+    expect(agyUngestartetAus(`${BELEGT}\nperson@mac agy-probe %\n`)).toBe("another agy seat runs in this folder and holds its conversation");
+    expect(agyUngestartetAus(`${FEHLT}\n$ \n`)).toBe("agy is not installed on this Mac (no agy on PATH)");
+    // agy indents every row it paints: the same words quoted in a reply are no stand
+    expect(agyUngestartetAus(`  ${BELEGT}\n\n${"─".repeat(20)}\n>\n${"─".repeat(20)}\n? for shortcuts\n`)).toBeNull();
+    expect(agyUngestartetAus(`? for shortcuts         auto · Gemini 4 Neon · low\n`)).toBeNull();
+  });
+  test("its stand carries the reason, is told at once, and the board says what helps", () => {
+    const reason = agyUngestartetAus(BELEGT)!;
+    const s = stehSchritt(undefined, 7, "ungestartet", 1000, 0, true, { fehler: reason, resetAt: null });
+    expect([s.melden, s.episode?.fehler]).toEqual([true, reason]);
+    const satz = stehSatz({ art: "ungestartet", fehler: reason }).text;
+    expect(satz).toContain("another agy seat holds this folder");
+    expect(satz).toContain("open it in a folder of its own");
+    expect(stehSatz({ art: "ungestartet", fehler: "agy is not installed on this Mac (no agy on PATH)" }).text).toContain("“agy is not installed on this Mac");
+    const hinweis = stehHinweisText({ slot: 9, label: "Kaltprüfung", art: "ungestartet", seit: 0, now: 0, fehler: reason });
+    expect(hinweis).toContain("Slot 9 (Kaltprüfung)");
+    expect(hinweis).toContain("the door that opened it answered 200");
+    expect(hinweis).toContain("open it again in a folder of its own");
   });
 });
 

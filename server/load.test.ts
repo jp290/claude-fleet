@@ -574,7 +574,7 @@ describe("agy: die Startzeile", () => {
   test("ohne bwrap startet kein agy, und die Zeile sagt es", async () => {
     const { AGY_HARNESS } = await load();
     const line = AGY_HARNESS.spawnCmd({ ...base, fenceBwrap: null });
-    expect(line).toContain("agy: agy was NOT started");
+    expect(line).toContain("agy: its read fence (bwrap) is missing or failed its self-test - agy not started.");
     expect(line).not.toContain("fleet_pz");
     expect(line).not.toContain("agy --model");
   });

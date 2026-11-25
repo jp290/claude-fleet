@@ -163,4 +163,40 @@ describe("Eine Nachricht, die nicht zugestellt werden kann, sagt warum", () => {
       // und der Sitz schläft weiter: die Sendetür hat ihn nicht geweckt
       expect((persisted(f).slots as Record<string, { sleeping?: unknown }>)[String(B)]?.sleeping).toBeTruthy();
     }, LIFE_DEADLINE_MS * 3);
+
+  // Mangel 155 (Z 168) mit Z 305: wird ein gebündelter Eintrag erst beim Ausliefern des Bündels vom Tor
+  // aufgehalten (nachdem die Pane beim Einreihen noch frei war), trägt der Eintrag „not-delivered“ für
+  // Board und Absender — und nach Ankunft ist die Sperre wieder leer.
+  test("(f) gebündelter Weg: Tor schließt nach dem Einreihen — der Eintrag trägt `not-delivered` für den Absender und leert sich bei Ankunft",
+    async () => {
+      const f = await dreiSitze(lebt);
+      const getippt = `${join(FRAMES, seat(f, B).cwd.split("/").slice(-3).join("_"))}.getippt`;
+      const pause = (ms: number) => ({ until: join(lebt.TMP, "gibt-es-nie"), ms });
+      const r = await lebt.life(f, [
+        post(`/api/slots/${B}/zustellung`, { zustellung: "gebuendelt" }),                                       // 0
+        { ausgabe: B, vorMs: 10_000 },                                                                          // 1: frei beim Senden und Einreihen
+        schreib(f, A, B, "f1", "Gebündelt bei besetzter Pane"),                                                 // 2
+        { postfach: true },                                                                                     // 3: im Bündel (Frist 1 s)
+        { ausgabe: B, vorMs: 0 },                                                                               // 4: Pane wird beschäftigt
+        pause(1600),                                                                                            // 5: Bündelfrist läuft am Tor busy ab
+        as(f, A, get("/api/self/messages")),                                                                    // 6: Absender liest eigenen Ausgang
+        { ausgabe: B, vorMs: 10_000 },                                                                          // 7: Pane wieder frei
+        { until: getippt, enthaelt: "Gebündelt bei besetzter Pane", ms: 8000 },                                 // 8: Bündel liefert im nächsten Versuch
+        pause(1500), "save",                                                                                    // 9: Annahme-Lesung + vergissPostfachHindernisse abschließen
+        as(f, A, get("/api/self/messages")),                                                                    // 10: Absender sieht Sperre nach Ankunft wieder leer
+      ], { FLEET_POSTFACH_FENSTER_SEC: "0", FLEET_DELIVERY_BUNDLE_SEC: "1", FLEET_REPORT_DECISION_IDLE_MS: "3000", FLEET_ACCEPT_WAIT_MS: "200" });
+      expect([r[0]?.status, r[2]?.status, r[6]?.status, r[8]?.status, r[10]?.status]).toEqual([200, 200, 200, 200, 200]);
+      // beim Senden war kein Hindernis bekannt
+      expect(r[2]?.body.delivery).toBeUndefined();
+      // als das Bündel am busy-Tor abgewiesen wurde, sah der Absender „not-delivered“ auf seinem Ausgang
+      const sentId = (r[2]?.body.message as { id?: string } | undefined)?.id;
+      const absenderSicht = ((r[6]?.body.entries as Row[] | undefined) ?? []).find((m) => m.id === sentId);
+      expect([absenderSicht?.delivery?.state, absenderSicht?.delivery?.gate, absenderSicht?.delivery?.tor, absenderSicht?.delivery?.slot])
+        .toEqual(["not-delivered", "busy", "idle", B]);
+      // nach Ankunft ist die Nachricht getippt und die Sperre für Absender und Platte wieder weg
+      expect(readFileSync(getippt, "utf8")).toContain("Gebündelt bei besetzter Pane");
+      const nachherSicht = ((r[10]?.body.entries as Row[] | undefined) ?? []).find((m) => m.id === sentId);
+      expect(nachherSicht?.delivery).toBeUndefined();
+      expect(rowOf(f, r[2]).delivery).toBeUndefined();
+    }, LIFE_DEADLINE_MS * 5);
 });

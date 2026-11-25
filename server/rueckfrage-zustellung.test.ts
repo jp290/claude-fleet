@@ -389,4 +389,34 @@ describe("eine Pane an der Rechte-Frage bekommt nichts getippt", () => {
     expect(String(antwort?.body.error)).toBe("the pane is in copy mode (someone is scrolling it) — leave copy mode, then read again — nothing typed");
     expect(existsSync(`${S.frame}.getippt`)).toBe(false);
   }, LIFE_DEADLINE_MS * 3);
+
+  // Mangel 291 (Z 302): ein gebündelter Eintrag an einer blockierenden Anzeige wird gehalten (delivery_bundle_refused),
+  // nicht verworfen (delivery_bundle_dropped), und kommt nach der Antwort ohne erneutes Einreihen an.
+  test("ein gebündelter Eintrag an der Rechte-Frage wird gehalten statt verworfen und kommt nach der Antwort an", async () => {
+    const f = fixture();
+    const [, lead] = await life(f, [post("/api/branches", { repo: f.repo, name: "Leitung" }),
+      post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" })]);
+    const L = opened(lead);
+    const [, seat] = await life(f, [post("/api/branches", { repo: f.repo, name: "Sitz" }),
+      { ...post("/api/branches/open", { repo: f.repo, branch: "branch/sitz" }), self: tokenOf(f, L.slot) }]);
+    const S = opened(seat);
+    const getippt = `${S.frame}.getippt`;
+
+    const r = await life(f, [
+      post(`/api/slots/${S.slot}/zustellung`, { zustellung: "gebuendelt" }),                                    // 0
+      zeige(S.frame, WRITE_FRAGE),                                                                             // 1
+      { ...post("/api/self/messages", { to: { kind: "session", slot: S.slot },
+        payload: { kind: "text", text: "Gebündelt hinter Frage: muss warten." }, idempotencyKey: "k-buendel-1" }),
+        token: null, self: tokenOf(f, L.slot) },                                                               // 2
+      { ausgabe: S.slot, vorMs: 10_000 }, { postfach: true }, pause(2500),                                     // 3–5: Bündelfrist (1 s) läuft an der Frage ab
+      zeige(S.frame, FERTIG), { until: getippt, enthaelt: "Gebündelt hinter Frage: muss warten.", ms: 8000 },  // 6–7: ohne zweiten Postfach-Takt
+    ], { FLEET_POSTFACH_FENSTER_SEC: "0", FLEET_DELIVERY_BUNDLE_SEC: "1" });
+    expect([r[0]?.status, r[2]?.status, r[7]?.status]).toEqual([200, 200, 200]);
+    expect(readFileSync(getippt, "utf8")).toContain("Gebündelt hinter Frage: muss warten.");
+    const rows = readFileSync(join(f.state, "audit.jsonl"), "utf8").split("\n").filter(Boolean)
+      .map((l) => JSON.parse(l) as { event: string; slot?: number; reason?: string })
+      .filter((x) => x.slot === S.slot && (x.event === "delivery_bundle_refused" || x.event === "delivery_bundle_dropped"));
+    expect(rows.some((x) => x.event === "delivery_bundle_refused" && String(x.reason).includes("gate=blocked-screen:"))).toBe(true);
+    expect(rows.some((x) => x.event === "delivery_bundle_dropped")).toBe(false);
+  }, LIFE_DEADLINE_MS * 3);
 });

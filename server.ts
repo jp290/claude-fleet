@@ -285,6 +285,7 @@ import { beendeteVersuche, postfachVersuchRow, prunePostfachVersuch, rememberPos
   restorePostfachVersuche, getippteZeiten, vergangeneVersuche, verlasseVersuch, type BeendeterVersuch, type PostfachVersuchMapRow } from "./server/postfach-versuche";
 import { dieselbeSperre, loescheSperre, postfachHindernis,
   type PostfachGate, type PostfachHindernis } from "./server/postfach-befund";
+import { parkedSendsForDisk, restoreParkedSends } from "./server/parked-sends";
 import { RECALL_KINDS, deliveredInField, recall, type RecallKind, type RecallResult } from "./server/recall";
 import { answerStep, checkAnswer, goStep, keyShownIn, parseAskScreen, pressArgs, PRESSED, readStep, typeArgs, type AskResult, type AskStep, type FragePane } from "./server/frage";
 import { lineTail, switchCommand, watchSwitch, type ModelSwitch, type SwitchField } from "./server/model-switch";
@@ -7088,6 +7089,7 @@ function stateSnapshot(): string {
     repoBases, repoWorkers, ...(Object.keys(repoChecks).length ? { repoChecks } : {}),
     ...(Object.keys(landZusagen).length ? { landZusagen } : {}), repoLaneCaps, shelved, ...retiredCandidateState, ...(Object.keys(worktreeNotes).length ? { worktreeNotes } : {}), ...(branchBook.length ? { branches: branchBook } : {}), ...(kantenBook.length ? { kanten: kantenGestutzt(kantenBook, Date.now()) } : {}), ...(notesAdoptedAt !== null ? { branchNotesAdoptedAt: notesAdoptedAt } : {}),
     landPending: Object.fromEntries(landPending), mainDirectPreflights,
+    ...(parkedSendsForDisk(parkedSends).length ? { parkedSends: parkedSendsForDisk(parkedSends) } : {}),
     // the stall sensor's clock (tickStallSensor) — only once it ever ran, so a state file of a
     // fleet that never stood stuck carries no new key
     ...(stallSensor.detected || Object.keys(stallSensor.repos).length ? { stallSensor } : {}),
@@ -14518,6 +14520,14 @@ function sendFailureDelivery(e: unknown): "SendRefused" | "SendNotAccepted" | "s
   if (e instanceof SendNotAccepted) return "SendNotAccepted";
   return "send-failed";
 }
+function sendRefusalVerdict(e: unknown): { gate: DeliveryGate; detail?: string } | undefined {
+  if (e instanceof SendAgentNotAlive) return { gate: "not-alive", detail: e.agent };
+  if (e instanceof SendRefused) {
+    const m = /^gate=(kill-switch|harness|not-alive|blocked-screen|quiet-hours|busy)(?:: (.*))? — nothing typed$/.exec(e.message);
+    if (m) return { gate: m[1] as DeliveryGate, ...(m[2] ? { detail: m[2] } : {}) };
+  }
+  return undefined;
+}
 // --- B3 · THE SEND LEDGER ------------------------------------------------------------------------
 // Every byte Fleet types into a pane is spent from the RECEIVER's context, and until this row
 // existed the most expensive channel of all — the owner /send — wrote nothing anywhere: the Fable
@@ -15212,7 +15222,7 @@ function transcriptTookTurn(s: Slot, typed: string, since: number): boolean {
 type SendTextOptions = { path: SendPath; rollbackOwnPayload?: true; requireAgent?: true;
   senders?: readonly SlotStreamOccupant[];
   deliveryClass?: DeliveryClass; subscribedWatch?: true; beforeSend?: (receiver: Slot) => Promise<void>;
-  onRefused?: (receiver: Slot) => Promise<void>; address?: DeliveryAddress; bypassQueue?: true;
+  onRefused?: (receiver: Slot, verdict?: { gate: DeliveryGate; detail?: string }) => Promise<void>; address?: DeliveryAddress; bypassQueue?: true;
   eventIds?: readonly string[]; paneInboxNotice?: string; reportId?: string; inboxId?: string;
   programEventId?: string; beforePaste?: (receiver: Slot) => void;
   timing?: (phase: string, ms: number) => void;
@@ -15457,6 +15467,7 @@ async function flushDeliveryBundle(key: string, immediate?: ImmediateDelivery): 
     if (!entries.length && !immediate) { deliveryBundles.delete(key); return; }
     const recipientOpenedAt = s.openedAt;
     let ownerGateBlocked = false;
+    let refusedGate: { gate: DeliveryGate; detail?: string } | undefined;
     // when a busy gate refused, the earliest moment it can open: the pane quiet for the idle threshold
     let busyHorizon = 0;
     let sent: { acceptance: Acceptance } | undefined;
@@ -15525,6 +15536,7 @@ async function flushDeliveryBundle(key: string, immediate?: ImmediateDelivery): 
       }
       if (!gate.ok && entries.length) {
         const reason = `gate=${gate.gate}${gate.detail ? `: ${gate.detail}` : ""} — nothing typed`;
+        refusedGate = { gate: gate.gate, ...(gate.detail ? { detail: gate.detail } : {}) };
         if (gate.gate === "busy") busyHorizon = s.lastOutput + idleMs;
         if (immediate?.options.path === "owner") {
           ownerGateBlocked = true;
@@ -15532,9 +15544,10 @@ async function flushDeliveryBundle(key: string, immediate?: ImmediateDelivery): 
         }
         if (gate.gate === "not-alive") {
           const agent = await paneAgentAt(sess(s.id), commsFor(s));
+          refusedGate = { gate: "not-alive", detail: agent === "no-pane" ? "no-pane" : "no-agent" };
           throw new DeliveryGateDropped(`gate=${agent === "no-pane" ? "no-pane" : "no-agent"} — nothing typed`);
         }
-        if (gate.gate === "blocked-screen" || gate.gate === "harness") throw new DeliveryGateDropped(reason);
+        if (gate.gate === "harness") throw new DeliveryGateDropped(reason);
         throw new SendRefused(reason);
       }
       if (!entries.length && !immediate) { deliveryBundles.delete(key); return; }
@@ -15565,14 +15578,15 @@ async function flushDeliveryBundle(key: string, immediate?: ImmediateDelivery): 
       for (const entry of entries) entry.resolve({ acceptance });
       if (immediate) sent = { acceptance };
     } catch (error) {
+      const verdict = refusedGate ?? sendRefusalVerdict(error);
       if (error instanceof DeliveryGateDropped || error instanceof SendAgentNotAlive) {
         const reason = error instanceof SendAgentNotAlive ? `gate=${error.agent} — nothing typed` : error.message;
         for (const entry of entries) {
-          try { await entry.options.onRefused?.(s); }
+          try { await entry.options.onRefused?.(s, verdict); }
           catch (rollbackError) { logError("bundleDropRollback", rollbackError); }
           entry.reject(error);
         }
-        if (immediate) await immediate.options.onRefused?.(s);
+        if (immediate) await immediate.options.onRefused?.(s, verdict);
         audit("delivery_bundle_dropped", s.id, `${key} ${reason}`,
           { count: entries.length, reason, deliveryClass: immediate ? "sofort" : "buendelbar",
             ...deliveryAuditCache(s) });
@@ -15589,10 +15603,10 @@ async function flushDeliveryBundle(key: string, immediate?: ImmediateDelivery): 
           if (Number.isFinite(rider.bundle.dueAt)) rider.bundle.dueAt = bundleDeadline(rider.bundle, s, Date.now());
         }
         for (const entry of entries) {
-          try { await entry.options.onRefused?.(s); }
+          try { await entry.options.onRefused?.(s, verdict); }
           catch (rollbackError) { logError("bundleRefusalRollback", rollbackError); }
         }
-        if (immediate && !ownerGateBlocked) await immediate.options.onRefused?.(s);
+        if (immediate && !ownerGateBlocked) await immediate.options.onRefused?.(s, verdict);
         if (Number.isFinite(bundle.dueAt)) bundle.dueAt = bundleDeadline(bundle, s, Date.now());
         audit("delivery_bundle_refused", s.id, `${key} ${error.message}`,
           { count: entries.length, reason: error.message, deliveryClass: immediate ? "sofort" : "buendelbar",
@@ -15979,7 +15993,7 @@ async function sendText(s: Slot, given: string, submit: boolean, options: SendTe
     else if (stuckDeliveryProbes.get(s.id) === probeId) stuckDeliveryProbes.delete(s.id);
     auditSend(s, options.path, pasted, sendFailureDelivery(e), options.deliveryClass, options.reportId,
       options.inboxId, options.programEventId);
-    if (e instanceof SendRefused) await options.onRefused?.(s);
+    if (e instanceof SendRefused) await options.onRefused?.(s, sendRefusalVerdict(e));
     throw e;
   }
 }
@@ -24199,7 +24213,7 @@ async function tickAutos(): Promise<void> {
     const now = Date.now();
     let dirty = false;
     for (const a of autos) {
-      if (!a.enabled || now < a.nextAt || pendingAutoSends.has(a.id)) continue;
+      if (!a.enabled || now < a.nextAt || pendingAutoSends.has(a.id) || fleetSendParked(`auto:${a.id}`)) continue;
       const s = slotFrom(a.slot);
       if (!s?.cwd) {
         a.enabled = false;
@@ -24303,7 +24317,7 @@ async function tickAutos(): Promise<void> {
             ? parkFleetSend(recipient, occupied, a.text, { key: `auto:${a.id}`,
               send: (current) => sendText(current, a.text, true, { path: "auto", deliveryClass: "sofort",
                 requireAgent: true, address: { kind: "slot", id: current.id }, beforeSend: async () => {
-                  if (!autos.includes(a)) throw new DeliveryCancelled(`auto ${a.id} was deleted before paste`);
+                  if (!a.enabled || !autos.includes(a)) throw new DeliveryCancelled(`auto ${a.id} was cancelled before paste`);
                 } }),
               onDelivered: (current) => {
                 const sentAt = Date.now();
@@ -24313,12 +24327,20 @@ async function tickAutos(): Promise<void> {
                 a.lastRun = sentAt;
                 a.lastResult = "sent";
                 audit("auto_fire", current.id, `${a.id} parked`);
+                advanceAuto(a, sentAt);
+                saveState();
+              },
+              onSettled: (delivery, reason) => {
+                if (!a.enabled || !autos.includes(a)) return;
+                const at = Date.now();
+                a.lastResult = `${delivery === "uncertain" ? "failed" : "skipped"} — ${reason}`.slice(0, 160);
+                audit("auto_skip", a.slot, a.lastResult);
+                advanceAuto(a, at);
                 saveState();
               } }) : "not a one-shot behind an occupied composer";
           if (occupied && parked === null) {
             a.lastResult = `parked — composer occupied (${occupied.chars} chars); typed once it is empty`;
             audit("auto_skip", a.slot, a.lastResult);
-            advanceAuto(a, Date.now());
           } else if (!(e instanceof DeliveryCancelled)) {
             a.lastResult = `failed: ${e instanceof Error ? e.message : e}`.slice(0, 120);
             audit("auto_skip", a.slot, a.lastResult);
@@ -32150,6 +32172,9 @@ async function tickMessageNudge(): Promise<void> {
       const openedAt = s.openedAt;
       const key = `${session}|${unreadIds.join(",")}`;
       const prior = messageNudgeTried.get(s.id);
+      const deliveredIds = new Set(prior?.key.startsWith(`${session}|`)
+        ? prior.key.slice(session.length + 1).split(",").filter(Boolean) : []);
+      const unnudgedIds = unreadIds.filter((id) => !deliveredIds.has(id));
       // WHAT IS LEFT HERE IS THE BUNDLED ANNOUNCEMENT, not the message text. Messages addressed to a
       // session, a lane or a role are delivered with their full text by tickPostfachZustellung; this
       // tick sees only Program-addressed rows (including those an unbound Program escalated to the
@@ -32161,7 +32186,11 @@ async function tickMessageNudge(): Promise<void> {
       const bundled = !direct && DELIVERY_BUNDLE_SEC > 0;
       const verdict = await canDeliver(s, { now, idleMs: direct ? REPORT_DECISION_IDLE_MS : bundled ? 0 : BACKLOG_IDLE_MS,
         ...(direct ? { harness: false, quietHours: false } : { quietHours: !bundled }) });
-      if (!verdict.ok || !s.cwd || s.openedAt !== openedAt || backlogSessionKey(s) !== session) continue;
+      if (!verdict.ok) {
+        if (unnudgedIds.length) await merkePostfachHindernis(s, unnudgedIds, verdict);
+        continue;
+      }
+      if (!s.cwd || s.openedAt !== openedAt || backlogSessionKey(s) !== session) continue;
       const currentIds = messages.entries.filter((m) => m.readBy === null && !isDirectPostfachTarget(m.to)
         && messageInboundFor(s, m)).map((m) => m.id).sort();
       if (currentIds.join(",") !== unreadIds.join(",")) continue;
@@ -32183,13 +32212,24 @@ async function tickMessageNudge(): Promise<void> {
             ...(direct ? { deliveryClass: "sofort" as const, address: { kind: "slot" as const, id: s.id },
               bypassQueue: true, beforePaste: checkRecipient } : {}),
             bundleGate: { idleMs: BACKLOG_IDLE_MS },
-            beforeSend: async (current) => checkRecipient(current) });
+            beforeSend: async (current) => checkRecipient(current),
+            onRefused: async (current, v) => {
+              if (!unnudgedIds.length) return;
+              const gate = v ?? await (async () => {
+                const c = await canDeliver(current, { now: Date.now(), idleMs: direct ? REPORT_DECISION_IDLE_MS : BACKLOG_IDLE_MS,
+                  ...(direct ? { harness: false, quietHours: false } : {}), wake: false });
+                return c.ok ? undefined : c;
+              })();
+              if (gate) await merkePostfachHindernis(current, unnudgedIds, gate);
+            } });
           const delivered = (current: Slot, acceptance: Acceptance): void => {
             const sentAt = Date.now();
             messageNudgeTried.set(current.id, { key, lastAt: sentAt });
+            const cleared = vergissPostfachHindernisse(unreadIds);
             current.history = [...current.history, { text, ts: sentAt, source: "fleet" as const }].slice(-MAX_HISTORY);
             saveHistory(current);
             logPrompt(current, text, "auto", sentAt, undefined, acceptance);
+            if (cleared) void saveStateNow().catch((e: unknown) => logError("messageNudgeReceipt", e));
           };
           try {
             const { acceptance } = await sendText(s, text, true, { ...options(), path: "inbox-nudge" });
@@ -32429,6 +32469,7 @@ interface PostfachHandlers {
   text: string;
   checkRecipient: (current: Slot) => void;
   delivered: (current: Slot, acceptance: Acceptance) => void;
+  refused: (current: Slot, verdict?: { gate: PostfachGate; detail?: string }) => Promise<void>;
   parked: (send: (current: Slot) => Promise<{ acceptance: Acceptance }>) =>
     (current: Slot) => Promise<{ acceptance: Acceptance }>;
   recipient: () => Slot;
@@ -32445,6 +32486,13 @@ function postfachHandlers(s: Slot, plan: PostfachPlan, session: string, openedAt
       || !stillThere(current))
       throw new DeliveryCancelled(`Postfach for slot ${s.id} changed before paste`);
     recipient = current;
+  };
+  const refused = async (current: Slot, verdict?: { gate: PostfachGate; detail?: string }): Promise<void> => {
+    const v = verdict ?? await (async () => {
+      const c = await canDeliver(current, { now: Date.now(), ...POSTFACH_GATE, wake: false });
+      return c.ok ? undefined : c;
+    })();
+    if (v) await merkePostfachHindernis(current, ids, v);
   };
   const delivered = (current: Slot, acceptance: Acceptance): void => {
     const sentAt = Date.now();
@@ -32477,7 +32525,7 @@ function postfachHandlers(s: Slot, plan: PostfachPlan, session: string, openedAt
         throw e;
       }
     };
-  return { text, checkRecipient, delivered, parked, recipient: () => recipient };
+  return { text, checkRecipient, delivered, refused, parked, recipient: () => recipient };
 }
 
 // DIRECT (the behaviour before this setting): the one-minute postfach window, then the same short
@@ -32498,7 +32546,8 @@ async function zustellePostfachDirekt(s: Slot, plan: PostfachPlan, session: stri
   const options = (requireAgent = false): SendTextOptions => ({ path: "postfach", rollbackOwnPayload: true,
     deliveryClass: "sofort", address: { kind: "slot", id: s.id }, bypassQueue: true,
     ...(requireAgent ? { requireAgent: true as const } : {}),
-    beforePaste: h.checkRecipient, beforeSend: async (current) => h.checkRecipient(current) });
+    beforePaste: h.checkRecipient, beforeSend: async (current) => h.checkRecipient(current),
+    onRefused: h.refused });
   void (async () => {
     try {
       const { acceptance } = await sendText(s, h.text, true, options());
@@ -32529,11 +32578,13 @@ function zustellePostfachGebuendelt(s: Slot, plan: PostfachPlan, session: string
   // a parked resend has waited long enough: it goes alone and now, not through another bundle
   const parkedOptions = (): SendTextOptions => ({ path: "postfach", rollbackOwnPayload: true,
     deliveryClass: "sofort", address: { kind: "slot", id: s.id }, bypassQueue: true, requireAgent: true,
-    beforePaste: h.checkRecipient, beforeSend: async (current) => h.checkRecipient(current) });
+    beforePaste: h.checkRecipient, beforeSend: async (current) => h.checkRecipient(current),
+    onRefused: h.refused });
   void sendText(s, h.text, true, { path: "postfach", rollbackOwnPayload: true,
     deliveryClass: "buendelbar", address: { kind: "slot", id: s.id },
     bundleGate: { harness: false, quietHours: false, idleMs: REPORT_DECISION_IDLE_MS },
-    beforeSend: async (current) => h.checkRecipient(current) })
+    beforeSend: async (current) => h.checkRecipient(current),
+    onRefused: h.refused })
     .then(({ acceptance }) => h.delivered(h.recipient(), acceptance))
     .catch((e: unknown) => {
       // the entry did not reach the bundle (or the bundle dropped it): offer the same messages again
@@ -33938,6 +33989,8 @@ type ParkedFleetSend = {
   send: (receiver: Slot) => Promise<{ acceptance: Acceptance }>;
   // what the caller does after an accepted paste (history, prompt log, its own "sent" mark)
   onDelivered: (receiver: Slot, acceptance: Acceptance) => void;
+  // what the caller does when a parked send ends without confirmed delivery (dropped or uncertain)
+  onSettled?: (delivery: "dropped" | "uncertain", reason: string) => void;
   // one entry per subject: a tick that would re-offer the same notice reads this instead
   key: string;
 };
@@ -33992,6 +34045,11 @@ function settleParked(p: ParkedSend, delivery: ParkedSettled["delivery"], reason
   if (parkedSettled.length > PARKED_SETTLED_KEEP) parkedSettled.splice(0, parkedSettled.length - PARKED_SETTLED_KEEP);
   audit("send_parked", p.occupant.slot, `${p.sendId} ${delivery}: ${reason.slice(0, 120)}`,
     { phase: "end", delivery, holds: p.holds, heldMs: at - p.parkedAt });
+  if (delivery !== "delivered" && p.fleet?.onSettled) {
+    try { p.fleet.onSettled(delivery, reason); }
+    catch (err) { logError("parkedFleetSettled", err); }
+  }
+  if (!p.fleet) void saveStateNow().catch((e: unknown) => logError("parkedSettleSave", e));
 }
 
 // the receipt of a parked send, live or settled; null when this process never parked it
@@ -34029,15 +34087,19 @@ function fleetEventParked(event: FleetEvent):
 async function tickParkedSends(): Promise<void> {
   if (parkedTickBusy || !parkedSends.length) return;
   parkedTickBusy = true;
+  let ownerDirty = false;
   try {
     const now = Date.now();
     // endings first, for every entry: a pin that no longer matches or a deadline that passed
     for (const p of [...parkedSends]) {
       const s = slots.find((x) => x.id === p.occupant.slot);
-      if (!s || !sameSlotStreamOccupant(s, p.occupant))
+      if (!s || !sameSlotStreamOccupant(s, p.occupant)) {
         settleParked(p, "dropped", "the receiver occupant ended or was replaced — never typed into the new one");
-      else if (now >= p.deadlineAt)
+        if (!p.fleet) ownerDirty = true;
+      } else if (now >= p.deadlineAt) {
         settleParked(p, "dropped", `expired — the composer stayed occupied for ${Math.round((now - p.parkedAt) / 1000)} s`);
+        if (!p.fleet) ownerDirty = true;
+      }
     }
     // then ONE attempt per slot, oldest first: a later text never overtakes an earlier one
     for (const slotId of [...new Set(parkedSends.map((p) => p.occupant.slot))]) {
@@ -34060,6 +34122,7 @@ async function tickParkedSends(): Promise<void> {
         saveHistory(s);
         logPrompt(s, p.text, "owner", ts, p.sendId, acceptance === "unobservable" ? "unobserved" : "sent");
         settleParked(p, "delivered", "the composer was free and Fleet typed into it", acceptance);
+        ownerDirty = true;
       } catch (e) {
         // the caller's own check said its subject is gone (row answered, auto deleted, role moved):
         // nothing was typed, and nothing ever will be for this entry
@@ -34072,6 +34135,7 @@ async function tickParkedSends(): Promise<void> {
           if (e instanceof SendComposerOccupied) p.draftChars = e.chars;
           p.holds++;
           p.nextProbeAt = Date.now() + holdBackoffMs(p.holds);
+          if (!fleet) ownerDirty = true;
           continue;
         }
         // typed in part or not accepted: the /send route's uncertain case, and it is never retried —
@@ -34079,8 +34143,10 @@ async function tickParkedSends(): Promise<void> {
         logPrompt(s, p.text, fleet ? "auto" : "owner", Date.now(), p.sendId, "uncertain");
         settleParked(p, "uncertain", `send outcome uncertain: ${String(e instanceof Error ? e.message : e).slice(0, 160)}`,
           e instanceof SendNotAccepted ? e.acceptance : undefined);
+        if (!fleet) ownerDirty = true;
       }
     }
+    if (ownerDirty) await saveStateNow();
   } finally {
     parkedTickBusy = false;
   }
@@ -52948,6 +53014,10 @@ if (existsSync(file)) {
             // land at boot with an `undefined` where the note promises an attribution.
             prov: { ...(v as LandPending).prov,
               actor: loadLandActor(((v as LandPending).prov as Partial<LandProvenance>).actor) } });
+    if (stateOwner === null) {
+      parkedSends.splice(0, parkedSends.length,
+        ...restoreParkedSends((persisted as { parkedSends?: unknown }).parkedSends, PARKED_SEND_MAX_PER_SLOT));
+    }
   } catch {
     // MOVE the damaged file under its OWN name, never copy it over .bak: saveState writes .bak from
     // the last file that PARSED, so one save with the damaged file still at STATE_FILE would destroy
@@ -62444,6 +62514,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           const at = Date.now();
           const capped = parkSend(lane, { sendId, receiver, text: message, submit: true,
             parkedAt: at, deadlineAt: at + PARKED_SEND_TTL_DEFAULT_MS, draftChars: e.chars });
+          if (!capped) await saveStateNow();
           return json({ ok: true, comment: c, delivery: capped ? "refused" : "parked",
             ...(capped ? { reason: capped } : { receipt: parkedReceipt(sendId) }) }, capped ? 200 : 202);
         }
@@ -63269,6 +63340,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
               draftChars: e.chars });
             if (capped) return json({ error: `${e.message}; not parked — ${capped}`,
               receipt: { sendId, at, delivery: "refused", receiver } }, 409);
+            await saveStateNow();
             return json({ ok: true, receipt: parkedReceipt(sendId) }, 202);
           }
           if (e instanceof SendRefused || e instanceof DeliveryCancelled)

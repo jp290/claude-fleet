@@ -347,3 +347,84 @@ describe("Postfach-Takt: ein geparkter Versand hinter dem Entwurf des Owners", (
     });
   }
 });
+
+describe("tickMessageNudge: Hindernis nur an noch nicht angekündigten Nachrichten", () => {
+  const compiledNudge = transpile([
+    ...takt,
+    section("let messageNudgeBusy =", "// THE POSTFACH ITSELF:"),
+  ]);
+
+  test("nach erfolgreichem Nudge für a markiert ein busy-Tor für [a,b] nur b als not-delivered, nie wieder a", async () => {
+    const now = Date.now();
+    const slot: Occupant = { id: 29, cwd: "/fixture/main", openedAt: 100, sessionId: "session-a",
+      worktree: {}, lastOutput: now - 10_000, label: "MAIN", history: [], zustellung: "direkt" };
+    type NudgeRow = Message & { delivery?: { state: string; gate: string; tor: string; slot: number } };
+    const rows: NudgeRow[] = [{
+      id: "a", at: now - 60_000, readBy: null,
+      payload: { kind: "text", text: "erste Program-Nachricht" },
+      to: { kind: "program", id: "p1" }, from: { kind: "role", role: "orchestrator" },
+    }];
+    let gate: { ok: false; gate: string } | null = null;
+    let sendRefusal: ((s: Occupant, v?: { gate: string }) => Promise<void>) | null = null;
+    const deps = {
+      slots: [slot], messages: { entries: rows },
+      backlogSessionKey: (s: Occupant) => s.sessionId ?? `unbound:${s.selfToken ?? ""}`,
+      messageInboundFor: () => true,
+      pendingMessageNudges: new Set<number>(),
+      messageNudgeTried: new Map<number, { key: string; lastAt: number }>(),
+      POSTFACH_WINDOW_MS: 0, POSTFACH_MAX_CHARS: 8_000, POSTFACH_TICK_MS: 10_000,
+      INBOX_NUDGE_COOLDOWN_MS: 600_000, BACKLOG_IDLE_MS: 300_000, DELIVERY_BUNDLE_SEC: 0,
+      mitOffenemMoment: (_s: unknown, plan: unknown) => plan,
+      REPORT_DECISION_IDLE_MS: 3_000,
+      canDeliver: async () => gate ?? ({ ok: true as const }),
+      sendText: async (cur: Occupant, _text: string, _submit: boolean,
+        options: { onRefused?: (s: Occupant, v?: { gate: string }) => Promise<void> }) => {
+        if (sendRefusal) {
+          const fn = sendRefusal;
+          sendRefusal = null;
+          await options.onRefused?.(cur, { gate: "busy" });
+          await fn(cur);
+          throw new SendRefused("gate=busy — nothing typed");
+        }
+        return { acceptance: "observed" as const };
+      },
+      SendRefused, SendNotAccepted, SendComposerOccupied, DeliveryCancelled,
+      sendFailureDelivery: (e: unknown) => e instanceof SendRefused ? "SendRefused"
+        : e instanceof SendNotAccepted ? "SendNotAccepted" : "send-failed",
+      parkFleetSend: () => "no room", parkedSends: [] as { fleet?: { key: string } }[],
+      logError: () => {}, logPrompt: () => {},
+      stampMessageRead: () => false, saveStateNow: async () => {}, saveHistory: () => {}, MAX_HISTORY: 100,
+      POSTFACH_VERSUCH_FILE: "/fixture/postfach-versuche.jsonl", appendEvent: async () => {},
+    };
+    const api = new Function("deps", `with (deps) { ${compiledNudge}\nreturn { tickMessageNudge }; }`)(deps) as {
+      tickMessageNudge: () => Promise<void>;
+    };
+
+    // 1. Nudge für a kommt an
+    await api.tickMessageNudge();
+    await Bun.sleep(5);
+    expect(rows[0]!.delivery).toBeUndefined();
+
+    // 2. b kommt dazu, Pane wird busy am canDeliver-Tor -> nur b trägt not-delivered, a bleibt leer
+    rows.push({
+      id: "b", at: now - 1_000, readBy: null,
+      payload: { kind: "text", text: "zweite Program-Nachricht" },
+      to: { kind: "program", id: "p1" }, from: { kind: "role", role: "orchestrator" },
+    });
+    gate = { ok: false, gate: "busy" };
+    await api.tickMessageNudge();
+    await Bun.sleep(5);
+    expect(rows[0]!.delivery).toBeUndefined();
+    expect([rows[1]!.delivery?.state, rows[1]!.delivery?.gate]).toEqual(["not-delivered", "busy"]);
+
+    // 3. Auch im onRefused-Pfad (nach canDeliver, beim Senden abgewiesen) bleibt a leer und nur b trägt die Sperre
+    delete rows[1]!.delivery;
+    gate = null;
+    sendRefusal = async () => {};
+    await api.tickMessageNudge();
+    await Bun.sleep(5);
+    const bAfter = rows[1] as NudgeRow;
+    expect(rows[0]!.delivery).toBeUndefined();
+    expect([bAfter.delivery?.state, bAfter.delivery?.gate]).toEqual(["not-delivered", "busy"]);
+  });
+});

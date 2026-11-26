@@ -9,6 +9,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { tmuxTestSocket } from "./tmux-testsocket";
 
 const ROOT = join(import.meta.dir, "..");
 const TMUX_DIR = dirname(Bun.which("tmux") ?? "/usr/bin/tmux");
@@ -248,12 +249,16 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
     Bun.spawnSync(["tmux", "-L", process.env.FLEET_SOCK, "kill-server"]);
     process.exit(0);
   `;
+  // its tmux in a folder of its own, held up the way srv holds the live server (server/tmux-testsocket.ts)
+  const T = tmuxTestSocket("geliefert", { sock: `geliefert${process.pid}${ohneVergleich ? "o" : "m"}`, legacy: /^geliefert\d+[om]$/ });
+  T.hold();
   const proc = Bun.spawn([process.execPath, "--no-env-file", "-e", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe",
     env: { PATH: `${bin}:${TMUX_DIR}:/usr/local/bin:/usr/bin:/bin`, HOME: join(d, "home"), SHELL: "/bin/sh", FLEET_HOST: "127.0.0.1",
-      FLEET_PORT: ohneVergleich ? "8796" : "8795", FLEET_SOCK: `geliefert${process.pid}${ohneVergleich ? "o" : "m"}`, FLEET_STATE_DIR: join(d, "state"),
+      FLEET_PORT: ohneVergleich ? "8796" : "8795", FLEET_SOCK: T.sock, ...T.env, FLEET_STATE_DIR: join(d, "state"),
       FLEET_CMD: "claude", FLEET_CLAUDE_PROJECTS_DIR: join(d, "home", ".claude", "projects"), FIX_REPO: repo,
       FLEET_SELF_SEAT_ROOT: d, FLEET_MERGE_IDLE_MS: "500", FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_DISPATCH_REPO: realpathSync(repo), ...(process.env.GELIEFERT_KEEP ? { GELIEFERT_KEEP: "1" } : {}) } });
   const code = await Promise.race([proc.exited, Bun.sleep(280_000).then(() => { proc.kill("SIGKILL"); return -1; })]);
+  T.close();
   if (process.env.GELIEFERT_KEEP) writeFileSync(join(d, "child.log"), (await new Response(proc.stdout).text()) + "\n---\n" + (await new Response(proc.stderr).text()));
   if (code !== 0) throw new Error(`exit ${code}: ` + ((await new Response(proc.stderr).text()).slice(-3000)));
   schmutz = existsSync(out + ".d1.json") ? JSON.parse(readFileSync(out + ".d1.json", "utf8")) : null;

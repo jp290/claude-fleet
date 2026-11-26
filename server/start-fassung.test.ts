@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { tmuxTestSocket } from "./tmux-testsocket";
 import { baueFassung, textAbschnitt, type FassungEingang } from "./fassung";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { FASSUNG_ORDNER, halteFassung, holeFassung } from "./start-fassung";
@@ -144,11 +145,15 @@ const LISTENSCHNITT = [
 const runServer = async (script: string, dir: string, env: Record<string, string> = {}): Promise<{ code: number; stdout: string; stderr: string }> => {
   mkdirSync(join(dir, "home", ".config", "claude-fleet"), { recursive: true });
   writeFileSync(join(dir, "home", ".config", "claude-fleet", "listenschnitt.json"), JSON.stringify(LISTENSCHNITT));
+  // each child's tmux in a folder of its own, held up the way srv holds the live server (server/tmux-testsocket.ts)
+  const T = tmuxTestSocket("startfassung", { legacy: /^startfassung\d+$/ });
+  T.hold();
   const proc = Bun.spawn([process.execPath, "--no-env-file", "-e", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe",
     env: { PATH: `${TMUX_DIR}:/usr/local/bin:/usr/bin:/bin`, HOME: join(dir, "home"), SHELL: "/bin/sh", FLEET_HOST: "127.0.0.1", FLEET_PORT: "8793",
-      FLEET_SOCK: `startfassung${process.pid}`, FLEET_STATE_DIR: join(dir, "state"), FLEET_CMD: "claude",
+      FLEET_SOCK: T.sock, ...T.env, FLEET_STATE_DIR: join(dir, "state"), FLEET_CMD: "claude",
       FLEET_CLAUDE_PROJECTS_DIR: join(dir, "home", ".claude", "projects"), FIX_REPO: join(dir, "repo"), ...env } });
   const code = await Promise.race([proc.exited, Bun.sleep(150_000).then(() => { proc.kill("SIGKILL"); return -1; })]);
+  T.close();
   return { code, stdout: await new Response(proc.stdout).text(), stderr: await new Response(proc.stderr).text() };
 };
 
@@ -435,7 +440,6 @@ describe("gezeigt = laufend für jeden Start, den das Fenster macht", () => {
   let laeufe: Record<string, Lauf> = {};
   let abbruch = "";
   afterAll(() => {
-    Bun.spawnSync(["tmux", "-L", `startfassung${process.pid}`, "kill-server"]);
     rmSync(dir, { recursive: true, force: true });
   });
   beforeAll(async () => {

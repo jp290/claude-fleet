@@ -12,6 +12,7 @@ import { join } from "node:path";
 import fixtures from "./frage.fixtures.json";
 import * as real from "./frage";
 import { readFrame } from "./live-state";
+import { tmuxTestSocket } from "./tmux-testsocket";
 import type { AskQuestion, AskStep, FragePane, QuestionAnswer } from "./frage";
 
 const F = fixtures.frames as Record<string, string>;
@@ -501,19 +502,19 @@ async function claims(f: Frage): Promise<Claims> {
   // the arguments the door hands tmux, run on a real tmux with `cat` behind it: what cat gets is what he typed
   await run("the keys tmux is given type his text exactly, a dash first and a semicolon last included", async () => {
     if (!Bun.which("tmux")) return null;
-    const sock = `frage-typed-${process.pid}`;
-    const file = join(tmpdir(), `${sock}.out`);
-    const tmux = async (...a: string[]): Promise<void> => { const p = Bun.spawn(["tmux", "-L", sock, ...a], { stdout: "ignore", stderr: "ignore" }); await p.exited; };
+    // a server of its own in a folder of its own (server/tmux-testsocket.ts); a start that fails says tmux's stderr
+    const T = tmuxTestSocket("frage-typed", { legacy: /^frage-typed-\d+$/ });
+    const file = join(T.dir, "typed.out");
     const BS = String.fromCharCode(92);
     const texts = [...TYPED, `a${BS};`, `a${BS}${BS};`, `x${BS}${BS}y`, `b${BS}`, "#{pane_id};", "日本;", ";;"];
+    let got: string[];
     try {
-      await tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "200", "-y", "10", `cat > ${file}`);
+      T.start("t", ["-x", "200", "-y", "10", `cat > ${file}`], ["-f", "/dev/null"]);
       await Bun.sleep(300);
-      for (const t of texts) { await tmux(...f.typeArgs("t", t)); await tmux("send-keys", "-t", "t", "Enter"); }
+      for (const t of texts) { T.run(...f.typeArgs("t", t)); T.run("send-keys", "-t", "t", "Enter"); }
       await Bun.sleep(300);
-    } finally { await tmux("kill-server"); }
-    const got = readFileSync(file, "utf8").split("\n");
-    rmSync(file, { force: true });
+      got = readFileSync(file, "utf8").split("\n");
+    } finally { T.close(); }
     const i = texts.findIndex((t, k) => got[k] !== t);
     return i < 0 ? null : `typed ${JSON.stringify(texts[i])}, the pane got ${JSON.stringify(got[i])}`;
   });

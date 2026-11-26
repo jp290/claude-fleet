@@ -8,12 +8,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { composerArrival } from "../composer";
+import { tmuxTestSocket } from "../server/tmux-testsocket";
 
 const dir = mkdtempSync(join(tmpdir(), "fake-pi-paste-"));
-const sock = `fakepi${process.pid}`;
+// a tmux server of its own in a folder of its own: tmux leaves its socket file behind, and close() takes the folder
+const T = tmuxTestSocket("fakepi", { legacy: /^fakepi\d+$/ });
 const state = join(dir, "state");
 const turns = `${state}.turns`;
-const tmux = (...args: string[]) => Bun.spawnSync(["tmux", "-L", sock, ...args], { stdin: "pipe" });
+const tmux = T.run;
 const payload = [
   "[fleet-ereignis 1/2 · ca2109541459a1f34854108e]",
   "[fleet] post-land audit [event ca2109541459a1f34854108e] reached terminal result=green.",
@@ -32,7 +34,7 @@ const read = (f: string): string => existsSync(f) ? readFileSync(f, "utf8") : ""
 const sentTurns = (): string[] => read(turns).split(/\n===TURN \d+===\n/).slice(1);
 // die Zeilen zwischen den letzten zwei Linien des Bildschirms: der Composer, wie der Server ihn liest
 const composerRows = (): string[] => {
-  const rows = new TextDecoder().decode(tmux("capture-pane", "-p", "-t", "pi").stdout).split("\n");
+  const rows = tmux("capture-pane", "-p", "-t", "pi").out.split("\n");
   const rules = rows.flatMap((r, i) => r.startsWith("────") ? [i] : []);
   return rules.length < 2 ? [] : rows.slice(rules.at(-2)! + 1, rules.at(-1)!);
 };
@@ -44,18 +46,19 @@ beforeAll(async () => {
   const cc = Bun.spawnSync([process.env.CC ?? "cc", "-o", join(dir, "pi"), join(dir, "fake-pi.c")]);
   if (cc.exitCode !== 0) throw new Error(`fake-pi.c compiles: ${cc.stderr.toString()}`);
   writeFileSync(join(dir, "mode"), "normal\n");
-  tmux("new-session", "-d", "-s", "pi", "-x", "200", "-y", "50",
-    "-e", `FLEET_E2E_COMPOSER_MODE=${join(dir, "mode")}`, "-e", `FLEET_E2E_COMPOSER_STATE=${state}`, join(dir, "pi"));
+  T.start("pi", ["-x", "200", "-y", "50",
+    "-e", `FLEET_E2E_COMPOSER_MODE=${join(dir, "mode")}`, "-e", `FLEET_E2E_COMPOSER_STATE=${state}`, join(dir, "pi")]);
   if (!await until(() => read(state).startsWith("ready"))) throw new Error("the stand-in came up");
-  const load = Bun.spawnSync(["tmux", "-L", sock, "load-buffer", "-b", "fleet", "-"], { stdin: new TextEncoder().encode(payload) });
-  if (load.exitCode !== 0) throw new Error("load-buffer");
+  const load = Bun.spawnSync(["tmux", "-L", T.sock, "load-buffer", "-b", "fleet", "-"], { stdin: new TextEncoder().encode(payload),
+    stderr: "pipe", env: { ...process.env, ...T.env } });
+  if (load.exitCode !== 0) throw new Error(`load-buffer: ${load.stderr.toString().trim()}`);
   tmux("paste-buffer", "-p", "-b", "fleet", "-t", "pi");
   await until(() => read(state).endsWith(payload), 3000);
   await Bun.sleep(200);
 }, 20_000);
 
 afterAll(() => {
-  tmux("kill-server");
+  T.close();
   rmSync(dir, { recursive: true, force: true });
 });
 

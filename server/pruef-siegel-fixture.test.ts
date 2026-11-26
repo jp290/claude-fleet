@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SHARD_UNITS } from "../e2e/ctx";
 import { einheitenAusQuelltext } from "./pruef-siegel";
+import { tmuxTestSocket } from "./tmux-testsocket";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleet-siegel-fixture-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -40,10 +41,13 @@ test("ein Server aus einer Kopie des Checkouts OHNE e2e/ startet und antwortet (
   // a HOME of its own: a server under the caller's HOME writes the trust of the folders it opens into the caller's ~/.claude.json (ci/claude-json-unberuehrt.ts)
   env.HOME = join(base, "home");
   mkdirSync(env.HOME, { recursive: true });
-  writeFileSync(join(state, "fleet.json"), JSON.stringify({ sock: `siegelfix${process.pid % 1000}`, token: "fixture-token", slots: {}, tasks: [], events: [] }));
+  // its tmux in a folder of its own, held up the way srv holds the live server (server/tmux-testsocket.ts)
+  const T = tmuxTestSocket("siegelfix", { sock: `siegelfix${process.pid % 1000}`, legacy: /^siegelfix\d+$/ });
+  T.hold();
+  writeFileSync(join(state, "fleet.json"), JSON.stringify({ sock: T.sock, token: "fixture-token", slots: {}, tasks: [], events: [] }));
   const server = Bun.spawn([process.execPath, "server.ts"], { cwd: kopie, stdout: "pipe", stderr: "pipe",
-    env: { ...env, FLEET_HOST: "127.0.0.1", FLEET_PORT: String(port), FLEET_STATE_DIR: state, FLEET_TOKEN: "fixture-token", FLEET_CMD: "true",
-      FLEET_SOCK: `siegelfix${process.pid % 1000}`, FLEET_REPO_DIR: kopie } });
+    env: { ...env, ...T.env, FLEET_HOST: "127.0.0.1", FLEET_PORT: String(port), FLEET_STATE_DIR: state, FLEET_TOKEN: "fixture-token", FLEET_CMD: "true",
+      FLEET_SOCK: T.sock, FLEET_REPO_DIR: kopie } });
   try {
     let status = 0;
     const until = Date.now() + 25_000;
@@ -57,7 +61,8 @@ test("ein Server aus einer Kopie des Checkouts OHNE e2e/ startet und antwortet (
     expect(status).toBe(200);
   } finally {
     server.kill();
-    Bun.spawnSync(["tmux", "-L", `siegelfix${process.pid % 1000}`, "kill-server"]);
+    await Promise.race([server.exited, Bun.sleep(5000)]);
+    T.close();
   }
 }, 60_000);
 

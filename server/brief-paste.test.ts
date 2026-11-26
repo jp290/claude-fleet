@@ -8,11 +8,13 @@
 // Zeile der Pane.
 //
 // Die Shell läuft mit leerer Umgebung (env -i, PATH ins Leere) in einem eigenen Ordner: was der Brief als Befehl
-// nennt, findet sie nicht, und was er umleitet, landet im Wegwerf-Ordner. Der tmux-Server hat einen eigenen Socket.
+// nennt, findet sie nicht, und was er umleitet, landet im Wegwerf-Ordner. Der tmux-Server hat einen eigenen Socket in einem eigenen
+// Ordner (server/tmux-testsocket.ts).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tmuxTestSocket } from "./tmux-testsocket";
 
 const ROOT = join(import.meta.dir, "..");
 const PROBE = "echo PROBE-$((40+2))";
@@ -105,11 +107,10 @@ await Bun.write(process.env.OUT, JSON.stringify(typed));
 interface Typed { header: string | null; text: string }
 let dir = "";
 let variants: Record<string, Typed> = {};
-const SOCK = `brief-paste-${process.pid}`;
-const tmux = (...args: string[]) => {
-  const r = Bun.spawnSync(["tmux", "-L", SOCK, ...args], { stdout: "pipe", stderr: "pipe" });
-  return { code: r.exitCode, out: r.stdout.toString() };
-};
+// one tmux server for every variant, held up between them (server/tmux-testsocket.ts: a server whose last session closed refuses the
+// next new-session for a moment with "server exited unexpectedly")
+const T = tmuxTestSocket("brief-paste", { legacy: /^brief-paste-\d+$/ });
+const tmux = T.run;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "brief-paste-"));
@@ -128,10 +129,11 @@ beforeAll(async () => {
   const stderr = await new Response(proc.stderr).text();
   if (code !== 0) throw new Error(`variant build failed (${code}): ${stderr.slice(-1500)}`);
   variants = JSON.parse(readFileSync(out, "utf8"));
+  T.hold();
 }, 75_000);
 
 afterAll(() => {
-  tmux("kill-server");
+  T.close();
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -141,9 +143,10 @@ async function typeIntoZsh(name: string, t: Typed): Promise<string | null> {
   const session = `v${Math.random().toString(36).slice(2, 10)}`;
   const home = join(dir, "sh", session);
   mkdirSync(home, { recursive: true });
-  const started = tmux("new-session", "-d", "-s", session, "-x", "220", "-y", "60", "-c", home,
-    "env", "-i", `HOME=${home}`, "PATH=/nonexistent", "TERM=xterm-256color", "PS1=READY%# ", "PS2=%_> ", "/bin/zsh", "-f");
-  if (started.code !== 0) throw new Error(`tmux new-session failed for ${name}`);
+  try {
+    T.start(session, ["-x", "220", "-y", "60", "-c", home,
+      "env", "-i", `HOME=${home}`, "PATH=/nonexistent", "TERM=xterm-256color", "PS1=READY%# ", "PS2=%_> ", "/bin/zsh", "-f"]);
+  } catch (e) { throw new Error(`${name}: ${(e as Error).message}`); }
   const screen = () => tmux("capture-pane", "-p", "-J", "-S", "-", "-t", session).out;
   const until = async (re: RegExp, ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) if (re.test(screen())) return true;
@@ -152,10 +155,10 @@ async function typeIntoZsh(name: string, t: Typed): Promise<string | null> {
   try {
     if (!(await until(/READY[%#] $/m, 5000))) throw new Error(`zsh never showed its prompt for ${name}`);
     const buf = `b-${session}`;
-    const load = Bun.spawn(["tmux", "-L", SOCK, "load-buffer", "-b", buf, "-"], { stdin: "pipe" });
+    const load = Bun.spawn(["tmux", "-L", T.sock, "load-buffer", "-b", buf, "-"], { stdin: "pipe", stderr: "pipe", env: { ...process.env, ...T.env } });
     load.stdin.write(t.text);
     await load.stdin.end();
-    if ((await load.exited) !== 0) throw new Error(`load-buffer failed for ${name}`);
+    if ((await load.exited) !== 0) throw new Error(`load-buffer failed for ${name}: ${(await new Response(load.stderr).text()).trim()}`);
     if (t.header) tmux("send-keys", "-t", session, "-l", t.header);
     tmux("paste-buffer", "-p", "-d", "-b", buf, "-t", session);
     await Bun.sleep(150);

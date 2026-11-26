@@ -17,6 +17,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdi
   statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { killIfSame, processIdentity, type ProcessIdentity } from "../server/proc";
 import { spawnSync } from "node:child_process";
 import { BASE, ROOT, check, get, post } from "./harness";
 import { driveMerge, openLane, seedRepo, type Lane } from "./lane-helpers";
@@ -83,6 +84,9 @@ const REMOTE_TOTAL_CHECKS = REMOTE_PRE_TRAIL_CHECKS + 9;
 export async function reapChecks(check: (name: string, ok: boolean, detail?: string) => void): Promise<void> {
   const base = mkdtempSync(`${tmpdir()}/hd-reap-`);
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // the orphan of each run by its identity as first read (maengel 438): the reap under test ends it, and its bare pid may name
+  // another process by the time the finally below runs
+  const orphans = new Map<string, ProcessIdentity | null>();
   try {
     for (const ending of ["abort", "timeout", "exit"] as const) {
       const runDir = `${base}/run-${ending}`, tree = `${runDir}/tree`, tmp = `${runDir}/tmp`;
@@ -106,6 +110,7 @@ export async function reapChecks(check: (name: string, ok: boolean, detail?: str
         ? [...readFileSync(`${tree}/tmux.pids`, "utf8").trim().split(" "), readFileSync(`${tree}/orphan.pid`, "utf8").trim()].map(Number)
         : [];
       const started = pids.length === 3 && pids.every((p) => p > 0 && alive(p));
+      orphans.set(ending, pids.length === 3 ? processIdentity(pids[2]!) : null);
       if (ending === "abort") ctl.abort();
       const trigger = ending === "abort" ? Date.now() : ending === "timeout" ? called + timeoutMs : ready;
       const ran = await running;
@@ -128,7 +133,7 @@ export async function reapChecks(check: (name: string, ok: boolean, detail?: str
       spawnSync("tmux", ["-L", `hdreap${process.pid}${ending}`, "kill-server"], { stdio: "ignore" });
       // a tmux server ended by a signal leaves its socket FILE: this probe's own, by its own name
       rmSync(`${process.env.TMUX_TMPDIR ?? "/tmp"}/tmux-${process.getuid?.()}/hdreap${process.pid}${ending}`, { force: true });
-      try { process.kill(Number(readFileSync(`${base}/run-${ending}/tree/orphan.pid`, "utf8")), 9); } catch { /* gone */ }
+      killIfSame(orphans.get(ending) ?? null, 9);
     }
     rmSync(base, { recursive: true, force: true });
   }

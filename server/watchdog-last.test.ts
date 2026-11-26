@@ -6,11 +6,16 @@
 import { afterAll, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { killIfSame, type ProcessIdentity } from "./proc";
 
+const PROC = join(import.meta.dir, "proc.ts");
 const STANDIN = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+const { processIdentity } = await import(${JSON.stringify(PROC)});
 const n = (existsSync("boots") ? Number(readFileSync("boots", "utf8")) : 0) + 1;
 writeFileSync("boots", String(n));
 writeFileSync("fleet.pid", process.pid + "\\n");
+// its identity beside its pid, for the test's afterAll only (watchdog.sh reads fleet.pid as it is)
+writeFileSync("fleet.pid.id", JSON.stringify(processIdentity(process.pid)));
 if (n > 1) await Bun.sleep(Number(process.env.SLOW_BOOT_MS));
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.FLEET_PORT),
   fetch: async () => { if (existsSync("hang") && n === 1) await new Promise(() => {}); return new Response("ok"); } });
@@ -25,8 +30,9 @@ const tmuxOf = (c: Case, ...a: string[]) => Bun.spawnSync(["tmux", "-L", c.sock,
 afterAll(() => {
   for (const c of cases) {
     try { c.wd.kill(9); } catch { /* gone */ }
-    // the stand-in this test started, by the pid it wrote
-    try { const p = Number(readFileSync(join(c.dir, "fleet.pid"), "utf8")); if (p > 0) process.kill(p, 9); } catch { /* gone */ }
+    // the stand-in the watchdog started last, by the identity it wrote beside its pid (maengel 438): the pid alone may name another
+    // process by now, the stand-in having been killed and respawned
+    try { killIfSame(JSON.parse(readFileSync(join(c.dir, "fleet.pid.id"), "utf8")) as ProcessIdentity, 9); } catch { /* none written */ }
     tmuxOf(c, "kill-server");
     rmSync(c.dir, { recursive: true, force: true });
   }

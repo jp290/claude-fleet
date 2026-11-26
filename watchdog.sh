@@ -276,10 +276,17 @@ proc_table() {
   ( ps -A -o pid= -o ppid= -o args= 2>/dev/null | awk -v q="'" '{ seat = ($0 ~ ("FLEET_SELF_MARK=" q "[0-9a-f]+" q "; *export FLEET_SELF_SLOT=" q "[0-9]+" q) \
       || $0 ~ ("FLEET_SELF_TOKE" "N=" q "[^" q " ]+" q "; *export FLEET_SELF_SLOT=" q "[0-9]+" q)) ? 1 : 0
       print $1, $2, seat }' > "$PROC_T.w" && mv "$PROC_T.w" "$PROC_T" ) &
-  pt=$!; end=$(( $(date +%s) + 3 )) # by the clock: one `sleep 0.1` round costs about 0.2 s here
+  # the timer child by its start as well as its number (maengel 438): once it ended, its pid may name another process
+  pt=$!; pt_born=$(LC_ALL=C ps -p "$pt" -o lstart= 2>/dev/null); end=$(( $(date +%s) + 3 )) # by the clock: one `sleep 0.1` round costs about 0.2 s here
   while [ ! -f "$PROC_T" ] && [ "$(date +%s)" -lt "$end" ] && kill -0 "$pt" 2>/dev/null; do sleep 0.1; done
   if [ -f "$PROC_T" ]; then wait "$pt" 2>/dev/null; return 0; fi
-  pkill -P "$pt" 2>/dev/null; kill "$pt" 2>/dev/null; wait "$pt" 2>/dev/null; rm -f "$PROC_T.w"; return 1
+  pt_now=$(LC_ALL=C ps -p "$pt" -o lstart= 2>/dev/null)
+  if [ -n "$pt_born" ] && [ "$pt_now" = "$pt_born" ]; then pkill -P "$pt" 2>/dev/null; kill "$pt" 2>/dev/null
+  # no start to compare (ps failed, as it can under the load that slowed ps -A): a pid seen alive within these 3 s is still the
+  # child's, far less time than the counter needs to come round to it; two starts that differ name another process, and the
+  # child has ended, so the wait below returns at once
+  elif { [ -z "$pt_born" ] || [ -z "$pt_now" ]; } && kill -0 "$pt" 2>/dev/null; then pkill -P "$pt" 2>/dev/null; kill "$pt" 2>/dev/null; fi
+  wait "$pt" 2>/dev/null; rm -f "$PROC_T.w"; return 1
 }
 panes_of() { awk -v p="$1" '$2 == p' "$PROC_T" | wc -l | tr -cd '0-9'; }
 seats_of() { awk -v p="$1" '$2 == p && $3 == 1' "$PROC_T" | wc -l | tr -cd '0-9'; }

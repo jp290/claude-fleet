@@ -9,9 +9,11 @@ import { REAL_SEAT_WAIT_MS, liveRealSeats, psLstart, realSeatGateFrom, realSeatR
 
 const SCRIPT = join(import.meta.dir, "..", "testinstanz-claude.sh");
 const root = mkdtempSync(join(tmpdir(), "ti-echte-sitze-"));
-const started: number[] = [];
+// the processes this file started, by their handles (maengel 438): a bare pid of one that already ended (killed in a test, its TTL
+// up, a `sleep 1`) may name another process by afterAll; the handle knows its process ended, and until Bun reaps it the pid stays taken
+const started: Bun.Subprocess[] = [];
 afterAll(() => {
-  for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+  for (const p of started) if (p.exitCode === null && p.signalCode === null) try { p.kill(9); } catch { /* already gone */ }
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -45,7 +47,7 @@ function call(r: Rig, args: string[], token: string | null = "tok-new", slot = "
 async function seat(r: Rig, token: string, slot: string): Promise<number> {
   const p = Bun.spawn(["sh", SCRIPT, ...AUTO_LINE], { cwd: r.dir, env: { ...r.env, PWD: r.dir, FLEET_SELF_TOKEN: token, FLEET_SELF_SLOT: slot },
     stdout: "ignore", stderr: "ignore" });
-  started.push(p.pid);
+  started.push(p);
   for (let i = 0; i < 100 && !existsSync(join(r.log, String(p.pid))); i++) await Bun.sleep(20);
   return p.pid;
 }
@@ -298,7 +300,7 @@ describe("MUSS 2 — a succession at the cap does not lose its seat: the door wa
     mkdirSync(reg, { recursive: true });
     writeFileSync(join(base, ".real-armed"), "");
     const other = Bun.spawn(["sleep", "30"]), dying = Bun.spawn(["sleep", "1"]);
-    started.push(other.pid);
+    started.push(other);
     for (const [p, w] of [[other.pid, "Slot 15"], [dying.pid, "Slot 14 (Vorgänger)"]] as const)
       writeFileSync(join(reg, `${p}.seat`), `pid=${p}\nbirth=${psLstart(p)}\ndir=/x\nwhere=${w}\n`);
     const t0 = Date.now();
@@ -314,7 +316,7 @@ describe("SOLLTE 3 — the registry lock is never taken from a live holder", () 
     writeFileSync(join(r.seats, ".lock", "pid"), String(process.pid));
     const p = Bun.spawn(["sh", SCRIPT, ...AUTO_LINE], { cwd: r.dir, env: { ...r.env, PWD: r.dir, FLEET_SELF_TOKEN: "tok-l", FLEET_SELF_SLOT: "13" },
       stdout: "ignore", stderr: "ignore" });
-    started.push(p.pid);
+    started.push(p);
     await Bun.sleep(6500);
     expect(realStarts(r)).toEqual([]);
     const dead = Bun.spawn(["true"]);
@@ -334,7 +336,7 @@ describe("down ends every real seat of its instance, and what the seat started (
     const port = probe.port; probe.stop(true);
     writeFileSync(join(dir, "testinstanz.state"), `src=${SRC}\nport=${port}\nsock=fleettidown${process.pid}\ndir=${dir}\nrealSeats=1\n`);
     const seatProc = Bun.spawn(["sh", "-c", "sleep 60 & wait"]);
-    started.push(seatProc.pid);
+    started.push(seatProc);
     await Bun.sleep(200);
     const child = Number(Bun.spawnSync(["pgrep", "-P", String(seatProc.pid)]).stdout.toString().trim());
     writeFileSync(join(reg, `${seatProc.pid}.seat`), `pid=${seatProc.pid}\nbirth=${psLstart(seatProc.pid)}\ndir=${dir}\nwhere=${dir} Slot 14\n`);

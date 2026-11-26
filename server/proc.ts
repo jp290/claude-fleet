@@ -133,3 +133,33 @@ export async function killProcessTree(
   try { p.kill(sig); } catch { /* already gone */ }
   for (const kid of kids) { try { process.kill(kid, sig); } catch { /* already gone */ } }
 }
+
+// --- a process by more than its number --------------------------------------------------------
+// A pid is only a number: once its process has ended and been reaped, the next process may get it, and under load the counter
+// wraps within minutes (26.11.: about 14 000 pids in 30 s on the Mac, where it wraps at 99 999). A kill by a number kept over
+// time can then end a stranger, a seat's pane included (maengel 438). The identity is the pid with its start time and its
+// program, read by `ps` as server.ts#processBirthFingerprint reads the start (LC_ALL=C, so the English names hold). The
+// program name, never the command line: a pane's command line carries its credentials. Between the check and the kill lie a
+// few milliseconds, too short for the counter to come round to the same number again.
+export interface ProcessIdentity { pid: number; birth: string; comm: string }
+const BIRTH_RE = /^([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}) +(\S.*)$/;
+export function processIdentity(pid: number): ProcessIdentity | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  let p: ReturnType<typeof Bun.spawnSync>;
+  try { p = Bun.spawnSync(["ps", "-o", "lstart=", "-o", "comm=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "ignore" }); }
+  catch { return null; }
+  if (p.exitCode !== 0) return null;
+  const m = BIRTH_RE.exec(new TextDecoder().decode(p.stdout).trim());
+  return m ? { pid, birth: m[1]!.replace(/\s+/g, " "), comm: m[2]!.trim() } : null;
+}
+/** Does the pid still name the process that was recorded? */
+export function isSameProcess(id: ProcessIdentity | null): boolean {
+  if (!id) return false;
+  const now = processIdentity(id.pid);
+  return now !== null && now.birth === id.birth && now.comm === id.comm;
+}
+/** Sends `sig` only to the process recorded: a pid that now names another process, or none, is left alone. True when it sent. */
+export function killIfSame(id: ProcessIdentity | null, sig: NodeJS.Signals | number): boolean {
+  if (!id || !isSameProcess(id)) return false;
+  try { process.kill(id.pid, sig); return true; } catch { return false; }
+}

@@ -245,7 +245,9 @@ const dir = mkdtempSync("/tmp/fleet-ueberlast-");
 const MARK = `fleet-ueberlast-${process.pid}-${Date.now()}`;
 const started: Bun.Subprocess[] = [];
 afterAll(() => {
-  for (const p of started) { try { process.kill(-p.pid, 9); } catch { /* own group gone */ } try { p.kill(9); } catch { /* gone */ } }
+  // the group by its leader's number only while Bun has not reaped the leader (maengel 438): until then the number is taken; after
+  // it, it may lead another process's group, and what of this test is left carries the mark the sweep below finds
+  for (const p of started) if (p.exitCode === null && p.signalCode === null) { try { process.kill(-p.pid, 9); } catch { /* own group gone */ } try { p.kill(9); } catch { /* gone */ } }
   // what this test started and is still there, by its mark (never a name pattern of anything else)
   for (const p of parsePs(Bun.spawnSync(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "uid=", "-o", "rss=", "-o", "etime=", "-o", "args="]).stdout.toString()))
     if (p.args.includes(MARK)) { try { process.kill(p.pid, 9); } catch { /* gone */ } }

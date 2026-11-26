@@ -128,7 +128,12 @@ C: deckelt den einzigen unbegrenzten Posten im Budget.
   denen das Board keine zeigte) und machte die Decke zur Wette auf die Aktivität der Flotte. Der
   Poll trägt jetzt nur den Schnitt des 📥-Panels, projiziert (`src/opsevents.ts#opsPollRow`), und
   diese Hälfte hält ein Formcheck statt einer Bytesumme: null unprojizierte Zeilen, jede unter
-  2 KiB. Die volle Spur liegt hinter `GET /api/events`.
+  2 KiB. Die volle Spur liegt hinter `GET /api/events`. **Seit 2026-11-24 ohne absolute Decke:**
+  im ganzen Lauf am Mac las der Körper 16 219 B, das Modul allein 8 761 B auf demselben Code; der
+  Rest waren Lanes, Autos, Helfer-Geräte, Programme und Aufgaben anderer Module. Der Check wiegt
+  jetzt den Digest der Probe (unter 512 B) und dass keine gepflanzte Zeile außerhalb von `events`
+  mitfährt. Die Größe eines festen 16-Slot-Boards misst `e2e/bytes.ts` an einer Fixture
+  und hält dort seit 2026-11-24 die absolute Decke als Tor (Basis 7 906 B, Decke 8 697 B; `docs/neuaufbau/maengel.md` Zeile 422).
 - Zwei fremde Lanes waren am 2026-07-26 in `server.ts` unterwegs (Hunks bei 4755–4819
   und 6008–6029). Keine Überschneidung mit den Regionen oben, aber 6029 liegt nur ~79
   Zeilen vor dem `websocket: {`-Block von B/C — beim Landen hinschauen.

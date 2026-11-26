@@ -25,6 +25,15 @@ for (const agent of ["claude", "pi", "agy"])
   writeFileSync(join(BIN, agent), `#!/bin/sh\nf="${ARGV}/slot-$FLEET_SELF_SLOT"\npwd > "$f.tmp"\n`
     + `for a in "$@"; do printf '%s\\0' "$a" >> "$f.tmp"; done\nmv "$f.tmp" "$f"\nexec sleep 600\n`, { mode: 0o755 });
 
+// ON THE MAC A pi SEAT OPENS NO CHILD (server/kind-weite.ts#spawnNieWeiter, since 20.11.): pi runs there without Fleet's fence,
+// and only the person's own door starts one. So the pi opener's half of an inheritance test has one true answer here, the
+// refusal, and nothing opened can carry the opener's personal pack; off the Mac the child opens and its start is read.
+const MAC = process.platform === "darwin";
+const piKindAmMac = (k: Answer | undefined): void => {
+  if (!MAC) { expect([k?.status, k?.body.error]).toEqual([200, undefined]); return; }
+  expect([k?.status, k?.body.slot]).toEqual([409, undefined]);
+  expect(String(k?.body.error)).toContain("on this Mac only the person's own door starts it");
+};
 // was der Sitz wirklich liest: der angehängte Systemprompt, inline (Claude Code) oder in der Datei, die die Zeile nennt
 const startOf = async (slot: number): Promise<string> => {
   const file = join(ARGV, `slot-${slot}`);
@@ -339,10 +348,12 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
     const [kPi, kClaude] = await life(f, [
       as(f, 13, post("/api/self/branches/open", { branch: String(bPi?.body.branch) })),
       as(f, 12, post("/api/self/branches/open", { branch: String(bClaude?.body.branch) })), "save"]);
-    expect([kPi?.status, kClaude?.status, kPi?.body.error]).toEqual([200, 200, undefined]);
+    piKindAmMac(kPi);
+    expect(kClaude?.status).toBe(200);
     const sClaude = await startOf(Number(kClaude?.body.slot));
     expect(sClaude).toContain("--- fleet-doors (");
     expect(sClaude).not.toContain("endet auf 4711");
+    if (MAC) return;
     const sPi = await startOf(Number(kPi?.body.slot));
     expect(sPi).toContain("--- fleet-doors (");
     expect(sPi).not.toContain("endet auf 4711");
@@ -404,8 +415,10 @@ describe("die übrigen Türen", () => {
     const [kPi, kClaude] = await life(f, [
       as(f, 13, post("/api/self/branches/open", { branch: String(bPi?.body.branch) })),
       as(f, 12, post("/api/self/branches/open", { branch: String(bClaude?.body.branch) })), "save"]);
-    expect([kPi?.status, kClaude?.status]).toEqual([200, 200]);
+    piKindAmMac(kPi);
+    expect(kClaude?.status).toBe(200);
     expect(await startOf(Number(kClaude?.body.slot))).not.toContain("endet auf 4711");
+    if (MAC) return;
     const sPi = await startOf(Number(kPi?.body.slot));
     expect(sPi).toContain("--- fleet-doors (");
     expect(sPi).not.toContain("endet auf 4711");
@@ -717,8 +730,7 @@ describe("die eine Regel liest, was der eigene Start trägt (fix-4)", () => {
 
 // DER agy-SITZ AM MAC AN DEN TÜREN: er liest den Platz der Person und schreibt Claude-Sitzen ohne Kante, und sie ihm; ein pi-Sitz bleibt an
 // der Grenze. Am Mac ist agy der eigene agy der Person (server.ts#AGY_MAC_HARNESS) und liest Fleets Start aus den --add-dir-Ordnern;
-// auf Linux ist agy gezäunt und bekommt nichts Persönliches (die reine Regel oben).
-const MAC = process.platform === "darwin";
+// auf Linux ist agy gezäunt und bekommt nichts Persönliches (die reine Regel oben). MAC steht oben.
 describe("der agy-Sitz am Mac an den Türen", () => {
   const ID = "working-with-the-owner";
   // the borrow runs in the NEXT server life: the restored agy seat keeps the library its open named (loadPersistedState), so a pack

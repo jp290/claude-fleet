@@ -37,8 +37,10 @@ export async function run(ctx: Ctx): Promise<void> {
   check("delete auto", (await post(`/api/autos/${aBusyJ.auto.id}/delete`, {})).ok);
   const sess2 = (await (await get("/api/sessions")).json()) as { autos: { id: string }[] };
   check("deleted auto gone", !sess2.autos.some((a) => a.id === aBusyJ.auto.id));
-  // persistence probe: far-future one-shot on slot 2, checked again after the restart section
-  const aPersist = await post("/api/slots/2/autos", { text: "auto-persist-probe", inSec: 3600 });
+  // persistence probe: far-future one-shot on slot 2, checked again after the restart section. A day, not an hour: on the
+  // Mac the whole suite runs 112 min, and more than an hour lay between this line and the restart check, so the probe had
+  // fired and was spent when it was read ("after restart: schedule persisted" red on 23.11.); the perpetual one below too
+  const aPersist = await post("/api/slots/2/autos", { text: "auto-persist-probe", inSec: 86_400 });
   const aPersistJ = (await aPersist.json()) as { auto: { id: string } };
   check("create persistence-probe auto", aPersist.ok && !!aPersistJ.auto?.id);
   ctx.aPersistId = aPersistJ.auto.id;
@@ -62,7 +64,7 @@ export async function run(ctx: Ctx): Promise<void> {
     !!perp && perp.enabled === true && perp.runsLeft === 1 && perp.lastResult === "sent" && perp.perpetual === true, JSON.stringify(perp));
   check("a perpetual auto is still killable (delete succeeds)", (await post(`/api/autos/${aPerpJ.auto?.id}/delete`, {})).ok);
   if (aCtlJ.auto) await post(`/api/autos/${aCtlJ.auto.id}/delete`, {});
-  const aPerpPersist = await post("/api/slots/2/autos", { text: "perp-persist-probe", inSec: 3600, everySec: 3600, perpetual: true });
+  const aPerpPersist = await post("/api/slots/2/autos", { text: "perp-persist-probe", inSec: 86_400, everySec: 3600, perpetual: true });
   const aPerpPersistJ = (await aPerpPersist.json()) as { auto?: { id: string } };
   check("create perpetual persistence-probe", aPerpPersist.ok && !!aPerpPersistJ.auto?.id);
   ctx.aPerpPersistId = aPerpPersistJ.auto?.id ?? "";

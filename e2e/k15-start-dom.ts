@@ -960,26 +960,37 @@ export async function runK15StartDom(sourceRoot: string, artifacts?: string,
     };
     // THE PRESS GOES TO A POINT, taken once the target holds still under it (the window repaints on its own late answers);
     // a press whose click never reached the target is pressed again, a disabled target fires none by design
-    const pointOf = (expr: string) => evaluate<{ x: number; y: number; disabled: boolean } | null>(`new Promise((ok) => {
-      const until = Date.now() + 5000; let last = '';
+    // a target that never holds still names why (the last frame's point, what the point hit, how many
+    // frames it moved): k15 start DOM 390 „open-phone“ was red this way in 1 of 3 whole Mac runs on
+    // 7c7338465 and once in the dom module alone, with nothing to say what kept it moving
+    const pointOf = (expr: string) => evaluate<{ x: number; y: number; disabled: boolean; miss?: unknown } | null>(`new Promise((ok) => {
+      const until = Date.now() + 5000; let last = ''; let moved = 0, frames = 0, why = null;
       const step = () => {
+        frames++;
         let e = null; try { e = (${expr}); } catch {}
-        if (!e) { if (Date.now() > until) return ok(null); return requestAnimationFrame(step); }
+        if (!e) { why = { gone: true, frames }; if (Date.now() > until) return ok({ miss: why }); return requestAnimationFrame(step); }
         e.scrollIntoView({ block: 'center', inline: 'nearest' }); const r = e.getBoundingClientRect();
         const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 }, at = p.x + ',' + p.y, hit = document.elementFromPoint(p.x, p.y);
         if (at === last && hit && e.contains(hit) && r.width > 0) { window.__want = e; window.__hit = false; return ok({ ...p, disabled: !!e.closest(':disabled') }); }
-        if (Date.now() > until) return ok(null); last = at; requestAnimationFrame(step); };
+        if (at !== last) moved++;
+        const hn = (h) => h ? h.tagName + (h.id ? '#' + h.id : '') + (typeof h.className === 'string' && h.className ? '.' + h.className.trim().split(/\\s+/).slice(0, 3).join('.') : '') : null;
+        why = { at, last, moved, frames, w: Math.round(r.width), h: Math.round(r.height), hit: hn(hit), hitUp: hit && hit.parentElement ? hn(hit.parentElement) : null, inside: !!(hit && e.contains(hit)) };
+        if (Date.now() > until) return ok({ miss: why }); last = at; requestAnimationFrame(step); };
       step(); })`);
     const press = async (expr: string, how: "mouse" | "touch") => {
       for (let attempt = 1; ; attempt++) {
         const at = await pointOf(expr);
-        if (!at) throw new Error(`no click target that holds still: ${expr.slice(0, 160)}`);
+        if (!at || at.miss) throw new Error(`no click target that holds still: ${expr.slice(0, 160)} ${JSON.stringify(at?.miss ?? null)}`);
         if (how === "mouse") {
           await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
           for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
         } else {
-          await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
-          await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          // the pair says its own time, lifted 30 ms after the touch: a finger's tap is under 250 ms
+          // (docs/design/liquid-glass.md §4, a longer press does nothing), and on a loaded Mac the
+          // protocol's round trip between the two alone passed that: 274 ms on the pill, the island stayed shut
+          const t = Date.now();
+          await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }], timestamp: t / 1000 });
+          await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: (t + 30) / 1000 });
         }
         await evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
         if (at.disabled || await evaluate<boolean>("window.__hit === true")) return;

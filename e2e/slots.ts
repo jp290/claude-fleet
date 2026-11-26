@@ -9372,7 +9372,9 @@ type GlassTouch = "touchStart" | "touchMove" | "touchEnd" | "touchCancel";
 interface GlassDriver {
   open(): Promise<void>;
   evaluate<T>(expression: string): Promise<T>;
-  touch(type: GlassTouch, at: GlassPt): Promise<void>;
+  // atMs: the moment the event says it happened (epoch ms), where the engine's protocol takes one (Chromium's timestamp);
+  // without it the event carries the moment it arrived
+  touch(type: GlassTouch, at: GlassPt, atMs?: number): Promise<void>;
   // the engine's WHOLE tap: in WebKit Playwright's tap, which sends a click after the touchend as iOS
   // does (a raw touch stream sends none); in Chromium the touch pair, whose gesture adds the click
   tap(at: GlassPt): Promise<void>;
@@ -9475,13 +9477,17 @@ async function glassChromium(serve: GlassServe, init: string, scratch: string): 
       if (r.exceptionDetails) throw new Error("page threw: " + JSON.stringify(r.exceptionDetails).slice(0, 300));
       return (r.result as { value: T }).value;
     },
-    async touch(type, at) {
+    async touch(type, at, atMs) {
       const lifted = type === "touchEnd" || type === "touchCancel";
-      await send("Input.dispatchTouchEvent", { type, touchPoints: lifted ? [] : [{ x: at.x, y: at.y, id: 1 }] });
+      await send("Input.dispatchTouchEvent", { type, touchPoints: lifted ? [] : [{ x: at.x, y: at.y, id: 1 }],
+        ...(atMs === undefined ? {} : { timestamp: atMs / 1000 }) });
     },
+    // the pair says its own time, lifted 30 ms after the touch: a finger's tap is under 250 ms, and on a loaded Mac the
+    // protocol's round trip between the two alone passed that, so the island saw a press, not a tap (2 of 5 runs alone)
     async tap(at) {
-      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y, id: 1 }] });
-      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const t = Date.now();
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y, id: 1 }], timestamp: t / 1000 });
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: (t + 30) / 1000 });
     },
     async resize(width, height) { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 3, mobile: true }); },
     async type(text) { await send("Input.insertText", { text }); },
@@ -9641,7 +9647,12 @@ export async function runGlassIslandDom(sourceRoot: string, opts: { artifacts?: 
       const box = (sel: string) => ev<Box>(`window.__g.box(document.querySelector(${JSON.stringify(sel)}))`);
       const state = () => ev<State>("window.__g.state()");
       const shot = async (name: string) => { if (opts.artifacts) await d.shot(resolve(opts.artifacts, `${engine}-${name}.png`)); };
-      const tapAt = async (at: GlassPt, holdMs = 30) => { await d.touch("touchStart", at); await Bun.sleep(holdMs); await d.touch("touchEnd", at); await pause(120); };
+      // a tap says its own time where the engine takes one (Chromium), as the flick below does: lifted holdMs after the touch,
+      // whatever the protocol's round trip on a loaded host adds (it passed the 250 ms of a tap, and the island stayed shut)
+      const tapAt = async (at: GlassPt, holdMs = 30) => {
+        const t = Date.now();
+        await d.touch("touchStart", at, t); await Bun.sleep(holdMs); await d.touch("touchEnd", at, t + holdMs); await pause(120);
+      };
       // one finger: down at `from`, then each step (dx, dy from the start, an optional wait before it), then up
       const swipe = async (from: GlassPt, steps: { dx: number; dy?: number; wait?: number }[], end: GlassTouch = "touchEnd") => {
         await d.touch("touchStart", from);
@@ -9836,6 +9847,8 @@ export async function runGlassIslandDom(sourceRoot: string, opts: { artifacts?: 
         const nothing = async (name: string, run: () => Promise<void>) => {
           await run();
           await pause(700);
+          // a side the gesture moved springs back to shut; read once it rests (a loaded host's spring outlasted the 700 ms)
+          await wait(settled, 2000);
           const s = await state();
           const ok = !s.open && !s.sessions && !s.info && s.target === before.target;
           say(`${name}: nothing opens, the island stays shut`, ok, { ...s, swipe: await ev<string>("document.querySelector('#mtop').dataset.swipe ?? ''") });
@@ -9858,9 +9871,19 @@ export async function runGlassIslandDom(sourceRoot: string, opts: { artifacts?: 
         // arrive at 0.35 px/ms — liquid-glass.md Messfalle 3). The speed the island measured is read,
         // not assumed: a slow delivery is retried, and every try must follow the rule — open exactly
         // when it arrived faster than 0.4 px/ms
+        // The flick says its own time where the protocol takes one (Chromium): touchStart now, 24 px 30 ms later (0.8 px/ms),
+        // lifted 10 ms after. Without it the speed was the protocol's round trip: on a loaded Mac four tries arrived at
+        // 0.16–0.27 px/ms and none was fast, so the fast half of the rule was never tried. WebKit takes no timestamp and keeps
+        // the round trip, with its retries
+        const flick = async () => {
+          const t = Date.now();
+          await d.touch("touchStart", centre, t);
+          await d.touch("touchMove", { x: centre.x + 24, y: centre.y }, t + 30);
+          await d.touch("touchEnd", { x: centre.x + 24, y: centre.y }, t + 40);
+        };
         const flicks: { opened: boolean; v: number; dx: number }[] = [];
         for (let i = 0; i < 4; i++) {
-          await swipe(centre, [{ dx: 24 }]);
+          await flick();
           await wait(settled, 2000);
           const sw = JSON.parse(await ev<string>("document.querySelector('#mtop').dataset.swipe ?? '{}'")) as { v?: number; dx?: number };
           flicks.push({ opened: (await state()).sessions, v: sw.v ?? 0, dx: sw.dx ?? 99 });
@@ -10186,15 +10209,37 @@ export async function runRightsDom(o: { base: string; token: string; repo: strin
         await shot(width, "frei");
         // a repaint keeps the reading position: the column scrolled to its end stays there
         // (src/board.ts#renderBoard reads the position before the first section is built).
-        const keep = await evaluate<{ before: number; after: number; max: number; rebuilt: boolean } | null>(`new Promise((ok) => {
+        // DIAGNOSIS (lauf 3 on 27eb9e73c: before 171.25, after 161.25, max 171): before the repaint,
+        // at the swap (the first mutation, after paintBoard's scroll restore) and at the read — the
+        // column's scroll and client sizes, what runs over its right edge (`over`, column px), each
+        // git structure's drawn/real width (`gs`), the sections whose height moved, and how many
+        // repaints fell in the window. That red was a git structure drawn 320 wide in 301
+        // (src/gitstruktur.ts#gsFitAfterSwap): its sideways scrollbar took 10 px of the height.
+        const KEEP_JS = `new Promise((ok) => {
           const bb = document.querySelector('#boardbody'); if (!bb) return ok(null);
-          bb.scrollTop = bb.scrollHeight; const before = bb.scrollTop; let fin = false;
-          const done = (rebuilt) => { if (fin) return; fin = true; mo.disconnect(); ok({ before, after: bb.scrollTop, max: bb.scrollHeight - bb.clientHeight, rebuilt }); };
-          const mo = new MutationObserver(() => setTimeout(() => done(true), 50)); mo.observe(bb, { childList: true });
-          setTimeout(() => done(false), 8000); })`);
+          const r2 = (v) => Math.round(v * 100) / 100;
+          const nm = (c) => (c.className || c.tagName).toString().slice(0, 32) + (c.dataset && c.dataset.tab ? '#' + c.dataset.tab : '');
+          const hs = (p) => [...p.children].map((c) => [nm(c), r2(c.getBoundingClientRect().height)]);
+          const snap = () => ({ top: r2(bb.scrollTop), sh: bb.scrollHeight, ch: bb.clientHeight, sw: bb.scrollWidth, cw: bb.clientWidth, over: (() => { const B = bb.getBoundingClientRect(), k = B.width / (bb.offsetWidth || 1), R = B.left + (bb.clientLeft + bb.clientWidth) * k; return [...bb.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > R + 0.5 && !(e.parentElement && e.parentElement !== bb && e.parentElement.getBoundingClientRect().right > R + 0.5)).slice(0, 4).map((e) => (e.className && e.className.baseVal !== undefined ? e.tagName + '.' + e.className.baseVal : e.tagName + '.' + e.className) + ':' + r2((e.getBoundingClientRect().right - R) / k)); })(), gs: [...bb.querySelectorAll('svg.gss')].map((g) => g.getAttribute('width') + '/' + g.parentElement.clientWidth), secs: [...bb.children].map((c) => [nm(c), r2(c.getBoundingClientRect().height), hs(c)]) });
+          const moved = (a, b) => b.secs.map(([k, h, inn], i) => {
+            const o = a.secs[i]; if (o && o[0] === k && Math.abs(o[1] - h) < 0.5) return null;
+            const inner = o && o[0] === k ? inn.map(([kk, hh], j) => { const oo = o[2][j]; return oo && oo[0] === kk && Math.abs(oo[1] - hh) < 0.5 ? null : kk + ':' + (oo ? oo[1] : '-') + '>' + hh; }).filter(Boolean).slice(0, 6) : [];
+            return i + ':' + k + ':' + (o ? o[1] : '-') + '>' + h + (inner.length ? ' [' + inner.join(' ') + ']' : ''); }).filter(Boolean).slice(0, 8);
+          bb.scrollTop = bb.scrollHeight; const before = bb.scrollTop; const pre = snap(); let fin = false; let swap = null; let muts = 0;
+          const done = (rebuilt) => { if (fin) return; fin = true; mo.disconnect(); const read = snap();
+            ok({ before, after: bb.scrollTop, max: bb.scrollHeight - bb.clientHeight, rebuilt,
+              dbg: swap ? { muts, sh: [pre.sh, swap.sh, read.sh], top: [pre.top, swap.top, read.top], ch: [pre.ch, swap.ch, read.ch], sw: [pre.sw, swap.sw, read.sw], cw: [pre.cw, swap.cw, read.cw], over: [pre.over, swap.over, read.over], gs: [pre.gs, swap.gs, read.gs], preToSwap: moved(pre, swap), swapToRead: moved(swap, read) } : undefined }); };
+          const mo = new MutationObserver(() => { muts++; if (swap) return; swap = snap(); setTimeout(() => done(true), 50); }); mo.observe(bb, { childList: true });
+          setTimeout(() => done(false), 8000); })`;
+        const keep = await evaluate<{ before: number; after: number; max: number; rebuilt: boolean; dbg?: unknown } | null>(KEEP_JS);
         facts.keep = keep;
         claims["board: a repaint keeps the reading position — the column scrolled to its end, under the rights block, stays where it was"] =
           !!keep && keep.rebuilt && keep.before > 0 && Math.abs(keep.after - Math.min(keep.before, keep.max)) <= 1;
+        // the cause of that red, said as what the person sees: no sideways scrollbar in Info, before
+        // the repaint, at its swap or after it (a structure drawn wider than its column made one)
+        const kd = keep?.dbg as { sw: number[]; cw: number[] } | undefined;
+        claims["board: the Info column never runs over sideways — before a repaint, at its swap and after it"] =
+          !!kd && kd.sw.length === 3 && kd.sw.every((w, i) => w <= kd.cw[i]!);
         // --- a lane
         claims["PROBE: the Info opens on the lane"] = await openOn(width, height, lane.slot);
         const laneBlock = await evaluate<string>(`${RB}?.innerText ?? ''`);

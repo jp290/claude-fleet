@@ -348,6 +348,7 @@ import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type Z
 import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, liesGebildete, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalKatalog, regalKatalogAusWissen, regalRollen, rolleAnDerOwnerTuer, rolleBezug, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenFuerHarness, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
+import { amKopfGelesen, amKopfLeeren, type AmKopfLesung } from "./server/am-kopf";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
 
 // WAS EINE BELEGUNG SCHON BEKAM (server/pack-moment.ts): ein Moment kommt einmal je Platz und Öffnung; eine Nachfolgerin hat einen frischen Kontext
@@ -47716,12 +47717,32 @@ const CONTEXT_MANIFEST_MAX_SOURCE_BYTES = 8_388_608; // server.ts itself passed 
 // The three outcomes are kept apart because collapsing them would make a manifest that EXISTS but
 // is too large read as one that was never declared — a silent skip, which this carrier never does.
 type BlobAtHead = { readonly kind: "absent" } | { readonly kind: "unread" } | { readonly kind: "bytes"; readonly text: string };
-async function showAtHead(repoRoot: string, head: string, path: string, maxBytes: number): Promise<BlobAtHead> {
-  const size = await gitRead(repoRoot, "cat-file", "-s", `${head}:${path}`);
-  if (size.code !== 0 || !/^\d+$/.test(size.out)) return { kind: "absent" };
-  if (Number(size.out) > maxBytes) return { kind: "unread" };
-  const blob = await gitRead(repoRoot, "show", `${head}:${path}`);
-  return blob.code === 0 ? { kind: "bytes", text: blob.out } : { kind: "unread" };
+// ONE BLOB AT A COMMIT, as both readers need it (showAtHead trimmed, the register's texts raw): its size and its raw bytes up to
+// CONTEXT_MANIFEST_MAX_SOURCE_BYTES, read once per root and commit sha (server/am-kopf.ts). Kept only what is a fact of the commit: the
+// bytes, or a size over the bound; an absent path or a show that failed is asked again, and `fest` tells the asker which it was.
+// `merken` false reads past the store: a path a caller names (POST /api/self/program-context-packs) is no register source and stays out
+type BlobAmKopf = { size: number | null; raw: string | null };
+function blobAmKopf(repoRoot: string, head: string, path: string, merken = true): Promise<AmKopfLesung<BlobAmKopf>> {
+  const lies = async (): Promise<AmKopfLesung<BlobAmKopf>> => {
+    const size = await gitRead(repoRoot, "cat-file", "-s", `${head}:${path}`);
+    if (size.code !== 0 || !/^\d+$/.test(size.out)) return { wert: { size: null, raw: null }, fest: false };
+    const n = Number(size.out);
+    if (n > CONTEXT_MANIFEST_MAX_SOURCE_BYTES) return { wert: { size: n, raw: null }, fest: true };
+    const blob = await gitReadRaw(repoRoot, "show", `${head}:${path}`);
+    return blob.code === 0 ? { wert: { size: n, raw: blob.out }, fest: true, bytes: n } : { wert: { size: n, raw: null }, fest: false };
+  };
+  return merken ? amKopfGelesen(repoRoot, head, path, lies) : lies();
+}
+// trimmed, as gitRead gives it; a bound above the blob reader's own would need a read it does not keep
+async function showAtHeadFest(repoRoot: string, head: string, path: string, maxBytes: number, merken = true): Promise<{ blob: BlobAtHead; fest: boolean }> {
+  if (maxBytes > CONTEXT_MANIFEST_MAX_SOURCE_BYTES) throw new Error(`showAtHead: bound ${maxBytes} above CONTEXT_MANIFEST_MAX_SOURCE_BYTES`);
+  const { wert: blob, fest } = await blobAmKopf(repoRoot, head, path, merken);
+  if (blob.size === null) return { blob: { kind: "absent" }, fest };
+  if (blob.size > maxBytes || blob.raw === null) return { blob: { kind: "unread" }, fest };
+  return { blob: { kind: "bytes", text: blob.raw.trim() }, fest };
+}
+async function showAtHead(repoRoot: string, head: string, path: string, maxBytes: number, merken = true): Promise<BlobAtHead> {
+  return (await showAtHeadFest(repoRoot, head, path, maxBytes, merken)).blob;
 }
 
 // The ids a repository's manifest declares at `dir`'s HEAD, for the founding window's repo card
@@ -47786,37 +47807,52 @@ async function treeListingAt(dir: string, commit: string): Promise<TreeListing> 
   return { ok: tracked.code === 0, trackedPaths, blobShas, blobModes };
 }
 
+// `fest`: every read the plan rests on is a fact of the commit (the listing, the manifest or its absence from the tree, each source);
+// false, a memo of it (seatKnowledgeFor, projektPacksFor) asks again
 async function repoManifestContextPlan(repoRoot: string, head: string,
   facts: Omit<ContextPlanInput, "sourceTree">): Promise<{ repoPlan: ContextPlan; blobShas: ReadonlyMap<string, string>;
-    blobModes: ReadonlyMap<string, string>; manifest: ContextManifestRead }> {
-  const raw = await showAtHead(repoRoot, head, CONTEXT_MANIFEST_PATH, CONTEXT_MANIFEST_MAX_BYTES);
+    blobModes: ReadonlyMap<string, string>; manifest: ContextManifestRead; fest: boolean }> {
+  const { blob: raw, fest: manifestFest } = await showAtHeadFest(repoRoot, head, CONTEXT_MANIFEST_PATH, CONTEXT_MANIFEST_MAX_BYTES);
   const manifest: ContextManifestRead = raw.kind === "unread"
     ? { kind: "invalid", detail: "manifest could not be read at head within its byte bound" }
     : readContextManifest(raw.kind === "bytes" ? raw.text : null);
 
   // It runs even with no manifest: the Fleet seeds still need their version.
-  const { trackedPaths, blobShas, blobModes } = await treeListingAt(repoRoot, head);
-  if (manifest.kind === "absent") return { repoPlan: { selected: [], omitted: [] }, blobShas, blobModes, manifest };
+  const { ok, trackedPaths, blobShas, blobModes } = await treeListingAt(repoRoot, head);
+  // a manifest git did not give is a fact only when the tree has none
+  let fest = ok && (manifestFest || !trackedPaths.has(CONTEXT_MANIFEST_PATH));
+  if (manifest.kind === "absent") return { repoPlan: { selected: [], omitted: [] }, blobShas, blobModes, manifest, fest };
 
   const sourceBytes = new Map<string, string>();
   if (manifest.kind === "packs") {
     for (const path of manifest.referencedPaths) {
       if (!trackedPaths.has(path)) continue;
-      const bytes = await showAtHead(repoRoot, head, path, CONTEXT_MANIFEST_MAX_SOURCE_BYTES);
+      const { blob: bytes, fest: quelleFest } = await showAtHeadFest(repoRoot, head, path, CONTEXT_MANIFEST_MAX_SOURCE_BYTES);
       // A source Fleet did not read stays OUT of the facts: the validator then reports the anchor
       // as unchecked, which the plan turns into a named omission rather than a hopeful delivery.
       if (bytes.kind === "bytes") sourceBytes.set(path, bytes.text);
+      if (!quelleFest) fest = false;
     }
   }
-  return { repoPlan: planRepoContext({ manifest, repo: { trackedPaths, sourceBytes }, facts }), blobShas, blobModes, manifest };
+  return { repoPlan: planRepoContext({ manifest, repo: { trackedPaths, sourceBytes }, facts }), blobShas, blobModes, manifest, fest };
 }
 
 const seatKnowledgeMemo = { head: null as string | null, byKey: new Map<string, ReturnType<typeof readRegisterPacks>>() };
+// one source of the register at a commit, raw as the borrow door reads it (blobAmKopf): null when it is absent, too large or unread;
+// `fest` as blobAmKopf says it, and a path the commit's tree has no blob at is absent as a fact
+const registerQuelle = (root: string, head: string, path: string, blobShas: ReadonlyMap<string, string>): Promise<{ text: string | null; fest: boolean }> =>
+  blobAmKopf(root, head, path).then((b) => ({ text: b.wert.raw, fest: b.fest || !blobShas.has(path) }));
+// a start built cold: the register's packs and the commit's reads forgotten (the check that a warm start is the cold one byte for
+// byte); `nurPacks` keeps the reads, as a seat in another harness leaves them
+function seatStartMemosLeeren(nurPacks = false): void {
+  seatKnowledgeMemo.head = null; seatKnowledgeMemo.byKey.clear();
+  if (!nurPacks) amKopfLeeren();
+}
 // `facts`: the plan's facts when they are not a seat's of Fleet's library — the register of a seat's own repo is read as a lane reads it (projektPacksFor)
 async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree, harness: string | null, borrow: boolean,
   facts: Omit<ContextPlanInput, "sourceTree"> = seatContextFacts(tree, harness, borrow)): Promise<{ plan: ContextPlan;
-  blobShas: ReadonlyMap<string, string>; blobModes: ReadonlyMap<string, string>; packs: SeatKnowledge["packs"] }> {
-  const { repoPlan: geplant, blobShas, blobModes, manifest } = await repoManifestContextPlan(fleetRoot, head, facts);
+  blobShas: ReadonlyMap<string, string>; blobModes: ReadonlyMap<string, string>; packs: SeatKnowledge["packs"]; fest: boolean }> {
+  const { repoPlan: geplant, blobShas, blobModes, manifest, fest: planFest } = await repoManifestContextPlan(fleetRoot, head, facts);
   // A PACK FOR FENCED SEATS ONLY (server/kind-weite.ts#nurImZaun) is not this seat's when it runs here without Fleet's fence (agy on the
   // Mac): the plan leaves it out as harness-unsupported, so its start, the borrow door and the Fassung read the same answer
   const zaunPacks = new Set((manifest.kind === "packs" ? manifest.packs : []).flatMap((raw) => raw && typeof raw === "object"
@@ -47838,12 +47874,12 @@ async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree
   // raw, as the borrow door reads it (contextBorrowRoute): the size here is what a borrow delivers
   const root = fleetRoot;
   const paths = [...new Set(plan.selected.flatMap((pack) => Array.isArray(pack.sources) ? pack.sources.map((source) => source.path) : []))];
-  const texts = new Map(await Promise.all(paths.map(async (path): Promise<[string, string | null]> => {
-    const size = await gitRead(root, "cat-file", "-s", `${head}:${path}`);
-    const blob = size.code === 0 && /^\d+$/.test(size.out) && Number(size.out) <= CONTEXT_MANIFEST_MAX_SOURCE_BYTES
-      ? await gitReadRaw(root, "show", `${head}:${path}`) : null;
-    return [path, blob?.code === 0 ? blob.out : null];
-  })));
+  // ...and once per commit (server/am-kopf.ts): the next harness at the same head reads them from there
+  const gelesen = await Promise.all(paths.map(async (path) => ({ path, ...await registerQuelle(root, head, path, blobShas) })));
+  const texts = new Map(gelesen.map((x): [string, string | null] => [x.path, x.text]));
+  // ...and whether the start rests only on facts of the commit: a read git did not answer (a timeout, shared by a harness starting beside it) shapes
+  // this start, but its memo must not keep it until the head moves
+  const fest = planFest && gelesen.every((x) => x.fest);
   const packs: SeatKnowledge["packs"][number][] = [];
   for (const pack of plan.selected) {
     if (!Array.isArray(pack.sources)) continue;
@@ -47867,7 +47903,7 @@ async function readRegisterPacks(fleetRoot: string, head: string, tree: SeatTree
       ...(wahl?.zurWahl ? { ...(FRUEHER_VON_SELBST[tree].has(pack.id) ? {} : { weg: "start" as const }), zurWahl: true as const,
         ...(wahl.statt ? { statt: wahl.statt } : {}) } : {}) });
   }
-  return { plan, blobShas, blobModes, packs };
+  return { plan, blobShas, blobModes, packs, fest };
 }
 // FLEETS WISSEN FÜR EINEN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts): Fleets Register an dem Commit, auf dem
 // Fleets eigener Ordner steht (HEAD, auch losgelöst wie im Merge-Check), nicht am Repo des Sitzes, damit ein Sitz
@@ -47888,9 +47924,12 @@ async function seatKnowledgeFor(cwd: string, harness: string | null, borrow = fa
   if (seatKnowledgeMemo.head !== head) { seatKnowledgeMemo.head = head; seatKnowledgeMemo.byKey.clear(); }
   let reading = seatKnowledgeMemo.byKey.get(key);
   if (!reading) {
-    reading = readRegisterPacks(fleetRoot, head, tree, harness, borrow);
-    seatKnowledgeMemo.byKey.set(key, reading);
-    reading.catch(() => { if (seatKnowledgeMemo.byKey.get(key) === reading) seatKnowledgeMemo.byKey.delete(key); });
+    const neu = readRegisterPacks(fleetRoot, head, tree, harness, borrow);
+    reading = neu;
+    seatKnowledgeMemo.byKey.set(key, neu);
+    // a start a failed read shaped is handed out, not kept (readRegisterPacks#fest): the next start asks git again
+    const forget = () => { if (seatKnowledgeMemo.byKey.get(key) === neu) seatKnowledgeMemo.byKey.delete(key); };
+    neu.then((r) => { if (!r.fest) forget(); }, forget);
   }
   const { plan, blobShas, blobModes, packs: registerPacks } = await reading;
   const packs: SeatKnowledge["packs"][number][] = [...registerPacks];
@@ -47943,8 +47982,11 @@ async function projektPacksFor(cwd: string, harness: string | null): Promise<{ p
   let reading = projektPacksMemo.get(key);
   if (!reading) {
     if (projektPacksMemo.size > 32) projektPacksMemo.clear();
-    reading = readRegisterPacks(repoRoot, head, "foreign", harness, false, { harness, mode: DISPATCH_CONTEXT_MODE,
-      triggers: DISPATCH_CONTEXT_TRIGGERS, capabilities: DISPATCH_CONTEXT_CAPABILITIES }).then(({ plan, packs }) => {
+    const gelesen = readRegisterPacks(repoRoot, head, "foreign", harness, false, { harness, mode: DISPATCH_CONTEXT_MODE,
+      triggers: DISPATCH_CONTEXT_TRIGGERS, capabilities: DISPATCH_CONTEXT_CAPABILITIES });
+    // as seatKnowledgeFor: a start a failed read shaped is not kept
+    gelesen.then((r) => { if (!r.fest && projektPacksMemo.get(key) === reading) projektPacksMemo.delete(key); }, () => {});
+    reading = gelesen.then(({ plan, packs }) => {
       const zeilen = packs.filter((pack) => !PROJEKT_PACK_ID.test(pack.id))
         .map((pack) => `− pack ${pack.id.slice(0, 40)}${pack.id.length > 40 ? "…" : ""}: the project's register names an id of more than 40 characters or other signs — left out`);
       return { zeilen, packs: packs.filter((pack) => PROJEKT_PACK_ID.test(pack.id)).map((pack): SeatPack => {
@@ -57566,7 +57608,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           for (const source of sources) {
             const path: unknown = typeof source === "object" && source !== null && "path" in source ? source.path : undefined;
             if (typeof path !== "string" || sourceBytes.has(path) || !listing.trackedPaths.has(path)) continue;
-            const blob = await showAtHead(repoRoot, head, path, CONTEXT_MANIFEST_MAX_SOURCE_BYTES);
+            // read past the store (blobAmKopf#merken): these are the caller's paths, not a register's, and would stay until the head moves
+            const blob = await showAtHead(repoRoot, head, path, CONTEXT_MANIFEST_MAX_SOURCE_BYTES, false);
             if (blob.kind === "bytes") sourceBytes.set(path, blob.text);
           }
         }
@@ -63543,4 +63586,4 @@ if (process.stdout.isTTY) {
 export { settleLostChecks, armeEinrichtenJetzt, foundingPlanOf, foundingSessionPlan, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, AGY_MAC_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
-  appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };
+  appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, seatStartMemosLeeren, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

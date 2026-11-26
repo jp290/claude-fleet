@@ -326,7 +326,7 @@ export async function run(ctx: Ctx): Promise<void> {
   {
     const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
     type SvSlot = { id: number; stalled: boolean; stalledSince: number | null; doneLooking: boolean;
-      observed: boolean; lastOutput: number };
+      observed: boolean; lastOutput: number; git?: { ahead: number } | null };
     const svAll = async (): Promise<SvSlot[]> =>
       ((await (await fetch(BASE + "/api/steward/sessions",
         { headers: { authorization: `Bearer ${svTok}` } })).json()) as { slots: SvSlot[] }).slots;
@@ -446,11 +446,19 @@ export async function run(ctx: Ctx): Promise<void> {
     spawnSync("git", ["-C", sl.cwd, "commit", "-qm", "the stalled lane produces work"]);
     let after: SvSlot | undefined;
     try {
-      await until(async () => { after = await svSlot(sl.slot); return after?.stalled === false; },
+      // wait for what the check reads, not for half of it: `stalled` alone also goes false on fresh
+      // pane output (its clock clause) before Fleet's git read has seen the commit, and then
+      // `stalledSince` is still set and the poll below still says stalled (lauf 3 on 27eb9e73c,
+      // idleMs 91, git.ahead 0). `stalledSince` turns null only once a non-clock clause fails.
+      // The clause meant here is the commit (`git.ahead > 0`), not a dead pane or a failed git read.
+      await until(async () => {
+        after = await svSlot(sl.slot);
+        return after?.stalled === false && after?.stalledSince === null && (after?.git?.ahead ?? 0) > 0;
+      },
         { timeoutMs: 40_000, stepMs: 1000, what: `slot s${sl.slot} to clear stalled` });
     } catch (e) { if (!(e instanceof UntilTimeout)) throw e; }
     check("stalled clears itself once the lane has committed something (level-triggered, never latched)",
-      after?.stalled === false && after?.stalledSince === null, JSON.stringify(after));
+      after?.stalled === false && after?.stalledSince === null && (after?.git?.ahead ?? 0) > 0, JSON.stringify(after));
     // the SECOND half of the carrier proof, and the one that keeps the first from being a payload
     // that simply always says `stalled`: the same lane one commit later violates the `git.ahead===0`
     // clause, and the poll must drop BOTH keys for it while the row itself stays.

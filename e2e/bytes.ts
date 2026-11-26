@@ -8,10 +8,18 @@ import { perfRebuild, perfRebuilds, REBUILD_SURFACES } from "../src/perfmarks";
 // after the lands of 15e946f3 (live lane view in src/board.ts) and b60f83c2 (composer drafts)
 // outgrew the 2026-10-05 ceilings on main itself. The table is a report, not a gate: a value past
 // its ceiling prints, it does not turn red. Bun.gzipSync is the compression used by server/transport.ts.
+// THE SESSIONS ROW IS A GATE since 2026-11-24 (defect row 422, the Orchestratorin's word): the payload
+// budget in e2e/tasks.ts now weighs only the rows its probe adds, because in a whole run the board it
+// polled carried what other modules left (16 219 B against 8 761 B alone), so this fixed board is the
+// one absolute ceiling of the poll every open tab reads every 2 s. Recaptured on main e092d4c95 with
+// this branch: 7 906 B inside ./e2e-isolated.sh (FLEET_E2E_MODULES=bytes), 7 821 B alone (the
+// wrapper's instance name and env), after the first tick. The 6 190 B of 2026-10-06 grew by fields
+// that each argued their bytes against the old 14 KiB headroom. The ceiling is +10 % as above:
+// ~790 B, about three occupied slot facts' worth of new fields across 16 rows.
 export const BYTE_BUDGETS = [
   { scenario: "app.js gzip", baseline: 396941, ceiling: 436636 },
   { scenario: "index.html raw", baseline: 376719, ceiling: 414391 },
-  { scenario: "/api/sessions 16 slots, no events", baseline: 6190, ceiling: 6809 },
+  { scenario: "/api/sessions 16 slots, no events", baseline: 7906, ceiling: 8697 },
   { scenario: "transcript after=0, 24 fixed turns", baseline: 5921, ceiling: 6514 },
 ] as const;
 
@@ -21,7 +29,15 @@ export async function run(check: ByteCheck): Promise<void> {
   const fx = await scratchInstance();
   try {
     const bundle = join(fx.dir, "public/app.js");
-    const sessionsResponse = await fx.get("/api/sessions");
+    // THE BOARD AFTER ITS FIRST TICK: deployGap, bundleStale and deployFactsAt are null on a fresh boot and filled by the
+    // first tick (357 B together, measured 2026-11-24): a poll in that window read 7 464 B, every later one 7 821 B. The
+    // gate below weighs the board a phone polls, so it reads once the tick has run (bounded; the check names a timeout).
+    let sessionsResponse = await fx.get("/api/sessions");
+    for (const until = Date.now() + 10_000; Date.now() < until;) {
+      if ((await sessionsResponse.clone().json() as { deployFactsAt?: unknown }).deployFactsAt != null) break;
+      await Bun.sleep(250);
+      sessionsResponse = await fx.get("/api/sessions");
+    }
     const sessions = await sessionsResponse.json() as { slots: { cwd: string | null }[]; events?: unknown; tasks: unknown[] };
     const transcriptResponse = await fx.get("/api/slots/1/transcript?after=0");
     const transcriptRaw = await transcriptResponse.text();
@@ -46,6 +62,9 @@ export async function run(check: ByteCheck): Promise<void> {
     const table = ["Sessions paths normalized: scratch prefixes → /fleet-byte-fixture; events excluded. Transcript source is the fixed filename.", "scenario | basis B | value B | difference B | ceiling B",
       ...rows.map((r) => `${r.scenario} | ${r.baseline} | ${r.value} | ${r.difference >= 0 ? "+" : ""}${r.difference} | ${r.ceiling}`)].join("\n");
     console.log(table);
+    const board = rows[2]!;
+    check("bytes: the fixed 16-slot board's sessions poll stays under its ceiling, events aside",
+      board.value <= board.ceiling, `${board.value} B against ${board.ceiling} B (basis ${board.baseline} B)`);
     for (const surface of REBUILD_SURFACES) {
       const before = perfRebuilds()[surface]; perfRebuild(surface);
       const single = perfRebuilds()[surface] - before;

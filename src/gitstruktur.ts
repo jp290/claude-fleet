@@ -466,6 +466,21 @@ const gsAfterPaint: (() => void)[] = [];
 export const gsRestoreAfterPaint = (): void => {
   for (const fn of gsAfterPaint.splice(0)) fn();
 };
+// THE WIDTH AT THE SWAP: a structure is first drawn while it is still detached, so at the guess
+// GS_DEFAULT_WIDTH (320), and the ResizeObserver puts the column's real width in only at a later
+// rendering step. Until then the drawing stood wider than its column (320 in 301 at 1200 px, zoom
+// 0.8), the column carried a sideways scrollbar that took 10 px of its height, and when the
+// observer came late the reading position at the column's end slid by those 10 px on the next
+// tick (e2e/slots.ts rights DOM, lauf 3 on 27eb9e73c). board.ts#paintBoard calls this right after
+// its swap and BEFORE it puts the reading position back, so the column the position is put into
+// already has its final width.
+const gsFit: (() => void)[] = [];
+// the width each repo's structure last stood at: a fresh build is drawn at it instead of the guess,
+// so on a steady tick the fit below has nothing to redraw
+const gsLastWidth = new Map<string, number>();
+export const gsFitAfterSwap = (): void => {
+  for (const fn of gsFit.splice(0)) fn();
+};
 
 export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   const { open } = ui;
@@ -547,9 +562,13 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } });
   };
   const sel = ui.sel && ui.panel ? rowOf(ui.sel) : null;
+  let drawnWidth = 0, drawnGap = 0;
   const draw = (gapPx: number) => {
     sesBySlot.clear(); gBySlot.clear();
-    const L = gitLayout(m, { width: wrap.clientWidth || GS_DEFAULT_WIDTH, gap: sel ? { after: sel, h: gapPx } : undefined });
+    const live = wrap.clientWidth;
+    if (live) gsLastWidth.set(m.repo, live);
+    const L = gitLayout(m, { width: live || gsLastWidth.get(m.repo) || GS_DEFAULT_WIDTH, gap: sel ? { after: sel, h: gapPx } : undefined });
+    drawnWidth = L.width; drawnGap = gapPx;
     s.setAttribute("viewBox", `0 0 ${L.width} ${L.height}`);
     s.setAttribute("width", String(L.width));
     s.setAttribute("height", String(L.height));
@@ -643,6 +662,12 @@ export function gitStructure(m: GsModel, ui: GsUi): HTMLElement {
   ro.observe(wrap);
   if (panel) ro.observe(panel);
   box.appendChild(wrap);
+  gsFit.push(() => {
+    const w = wrap.isConnected ? wrap.clientWidth : 0;
+    // the width, and the menu's gap with it: the build's first draw had none (draw(0))
+    const gap = panel ? panel.offsetHeight + 10 : 0;
+    if (w && (w !== drawnWidth || gap !== drawnGap)) draw(gap);
+  });
   // THE CARD AT THE COMMIT (see gsRestoreAfterPaint and the module note): board.ts calls the flush
   // right after its swap; this structure answers whether the pointer rests on one of its circles
   wirePointer();
@@ -739,7 +764,10 @@ export const GS_CSS = `
   #board .gss .gst rect { fill: var(--q-live); }
   #board .gss .gst text { fill: var(--chat-mute); font-size: inherit; font-family: var(--mono, monospace); }
   #board .gscard { position: absolute; z-index: 5; width: max-content; max-width: 220px; padding: 6px 9px; border: 1px solid var(--chat-edge);
-    border-radius: 6px; background: var(--chat-surface); color: var(--chat-mute); font-size: 0.85em; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+    border-radius: 6px; background: var(--chat-surface); color: var(--chat-mute); font-size: 0.85em; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+    /* the card is words, never a target: where it stood under the pointer it took the pointer from its own circle, the
+       circle's mouseleave hid it, the pointer was on the circle again and it came back, every few ms while the pointer rested */
+    pointer-events: none; }
   #board .gscard b { display: block; color: var(--chat-ink); font-weight: 600; }
   #board .gscard.on > div:nth-last-child(2) { color: var(--q-live); }
   #board .gscard > div:last-child { margin-top: 3px; color: var(--chat-faint); }

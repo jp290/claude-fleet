@@ -7,7 +7,7 @@ import { popover } from "./popover";
 import { openK15Entwurf } from "./k15-lader";
 import { boardBranch, boardRepo, branchBusy, branchCharge, loadBranches, lookedLine, mayCheck,
   checkCommandField, chooseLandForm, onPlacesChanged, restartSession, startCheck, startSession } from "./branchcard";
-import { GS_CSS, GS_WORD, distanceLine, gitModel, gitStructure, gsRestoreAfterPaint, headWords, mergeCheckLine, rowOf, sessionRepo, type GsCard, type GsHead, type GsModel, type GsWord } from "./gitstruktur";
+import { GS_CSS, GS_WORD, distanceLine, gitModel, gitStructure, gsFitAfterSwap, gsRestoreAfterPaint, headWords, mergeCheckLine, rowOf, sessionRepo, type GsCard, type GsHead, type GsModel, type GsWord } from "./gitstruktur";
 import type { BranchView, CheckRunRow } from "./protocol";
 import { askRisk } from "./dialog";
 import { Shell, openShell } from "./shell";
@@ -1687,6 +1687,7 @@ function paintBoardEmpty(): void {
   perfRebuild("renderBoard");
   const next = [...plaTop, ...(er ? [er] : []), ...(mach ? [mach] : []), arbeitsorteSection(null, null), ...plaQuiet, el("div", "bempty bnopane", "Pick a pane to see its session.")];
   boardBody.replaceChildren(...next);
+  gsFitAfterSwap();
   boardBody.scrollTop = y0;
 }
 function paintBoard(r: BoardReads): void {
@@ -1806,6 +1807,8 @@ function paintBoard(r: BoardReads): void {
   }
   perfRebuild("renderBoard");
   boardBody.replaceChildren(...nodes);
+  // the git structures take the column's real width before the position goes back (src/gitstruktur.ts#gsFitAfterSwap)
+  gsFitAfterSwap();
   boardBody.scrollTop = y;
   const opened = popScroll && !isMobile() ? boardBody.querySelector<HTMLElement>(".bpop") : null;
   if (opened) { popScroll = false; opened.scrollIntoView({ block: "nearest" }); }

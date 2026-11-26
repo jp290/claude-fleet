@@ -10,6 +10,7 @@ import { planContext, planProgramContext, readPrivatePack, resolvePrivatePack } 
 import { CONTEXT_MANIFEST_MAX_BYTES, planRepoContext, readContextManifest, stampObservedSourceHashes, taskContextTriggers } from "../context-manifest";
 import { KONZEPT_ROOT_ENV } from "../konzept-ledger";
 import { appendEventStrict, readLedger } from "../server/persist";
+import { amKopfGelesen } from "../server/am-kopf";
 import type { ContextPlanCheck } from "./context-plan";
 
 // FIXTURE TWIN of session-blocks.ts#harnessFamilie: the borrow probe needs the pi fallback's condition, but
@@ -168,7 +169,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       DISPATCH_CONTEXT_MODE: "mutating", DISPATCH_CONTEXT_TRIGGERS: ["always"], DISPATCH_CONTEXT_CAPABILITIES: [...CONTEXT_PACK_CAPABILITIES],
       CONTEXT_MANIFEST_PATH: ".fleet/context-packs.json", CONTEXT_MANIFEST_MAX_BYTES, CONTEXT_MANIFEST_MAX_SOURCE_BYTES: 4_194_304,
       gitRead: async (dir: string, ...args: string[]) => { const r = await gitRaw(dir, ...args); return { ...r, out: r.out.trim() }; },
-      gitReadRaw: gitRaw, appendEventStrict, readLedger, CONTEXT_BORROW_FILE: borrowFile, CONTEXT_RECEIPT_FILE: receiptFile,
+      gitReadRaw: gitRaw, amKopfGelesen, appendEventStrict, readLedger, CONTEXT_BORROW_FILE: borrowFile, CONTEXT_RECEIPT_FILE: receiptFile,
       MEMORY_RECEIPTS_MAX: 20, SERVER_BOOT_AT: 1, privatePackResolutions: new WeakMap(), KONZEPT_ROOT: null,
       // the probe's occupant is a lane: never a seat without a standing role (server.ts#isSeat, server/sitz-wissen.ts)
       isSeat: () => false, borgtWieSitz: () => false,
@@ -183,7 +184,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
       harnessFamilie, startAlsDatei, seatKnowledgeFor: async () => { throw new Error("fixture has no Fleet library"); },
     };
     const functions = [fn("secretEq", auth), fn("resolveSelfPrincipal", auth), ...["sessionIdMatchOf", "mainUnboundError", "boundProgramsForMain", "mainBindingOf", "ownProgramsPhrase", "boundProgramForMain", "waveRowsOf",
-      "memoryScopeFor", "contextCatalogFor", "contextBorrowRoute", "contextLedgersFor", "memorySourcesView", "treeListingAt", "showAtHead", "repoManifestContextPlan",
+      "memoryScopeFor", "contextCatalogFor", "contextBorrowRoute", "contextLedgersFor", "memorySourcesView", "treeListingAt", "blobAmKopf", "showAtHeadFest", "showAtHead", "repoManifestContextPlan",
       "declaredSourceHash", "privatePackResolutionOf", "contextReceiptSelections"].map((name) => fn(name))].join("\n");
     const refusal = source.slice(source.indexOf("const memoryRefusal ="), source.indexOf("async function memoryScopeFor"));
     const compiled = new Bun.Transpiler({ loader: "ts" }).transformSync(`${refusal}\n${functions}`);

@@ -517,18 +517,23 @@ cpSync(src, dst, { recursive: true, filter: (path) => {
       }
       const stateDir = `${tiHome}/fleet-testinstanz-${spawnSync("cksum", { input: tiSource, encoding: "utf8" }).stdout?.split(" ")[0]}`;
       const ownHost = spawnSync("sh", ["-c", `for t in /usr/local/bin/tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale tailscale; do a=$("$t" ip -4 2>/dev/null | head -1) && [ -n "$a" ] && { echo "$a"; exit; }; done; echo 127.0.0.1`], { encoding: "utf8" }).stdout.trim();
-      const healthMode = `${FIXROOT}/http-mode`, healthReady = `${FIXROOT}/http-ready`;
+      const healthMode = `${FIXROOT}/http-mode`, healthReady = `${FIXROOT}/http-ready`, healthServed = `${FIXROOT}/http-served`;
       writeFileSync(healthMode, "failed");
-      const httpChild = spawn("python3", ["-u", "-c", `import socket,time,pathlib
-s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('0.0.0.0',${tiPort}));s.listen(4)
-pathlib.Path(${JSON.stringify(healthReady)}).write_text('ready')
-while True:
-    c,_=s.accept();c.recv(4096)
-    mode=pathlib.Path(${JSON.stringify(healthMode)}).read_text()
-    if mode=='timeout': time.sleep(2)
-    elif mode=='redirect': c.sendall(b'HTTP/1.1 302 Found\\r\\nLocation: http://example.invalid/forbidden\\r\\nContent-Length: 0\\r\\n\\r\\n')
-    else: c.sendall(b'HTTP/1.1 503 Unavailable\\r\\nContent-Length: 0\\r\\n\\r\\n')
-    c.close()
+      writeFileSync(healthServed, "");
+      // The listener is bun, as a real instance is. Until 23.11. it was python3, and on the Mac (Homebrew python 3.15
+      // behind Tailscale) every connection to the own tailnet address arrived dead: recv raised ENOTCONN, the
+      // listener exited on the first probe, and its unreaped zombie still passed `kill -0` — so `failed` was green
+      // by accident and redirect/timeout read `unknown` (maengel.md row 336). A bun listener on the same address
+      // answers. Each request it takes is written to http-served, so a mode is green only when the listener took it.
+      const httpChild = spawn(process.execPath, ["-e", `const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+Bun.serve({ port: ${tiPort}, hostname: "0.0.0.0", async fetch() {
+  const mode = readFileSync(${JSON.stringify(healthMode)}, "utf8");
+  appendFileSync(${JSON.stringify(healthServed)}, mode + "\\n");
+  if (mode === "timeout") await Bun.sleep(2000);
+  return mode === "redirect" ? new Response("", { status: 302, headers: { location: "http://example.invalid/forbidden" } })
+    : new Response("", { status: 503 });
+} });
+writeFileSync(${JSON.stringify(healthReady)}, "ready");
 `]);
       try {
         const deadline = Date.now() + 5000;
@@ -548,8 +553,9 @@ while True:
             const data = JSON.parse(status.stdout) as { state?: string; procStatus?: string; httpStatus?: string; identity?: string };
             check(`testinstanz real procAlive+HTTP ${mode} is distinct and bounded`, status.status === 0 && data.state === expected
               && data.procStatus === "alive" && data.identity === "matched" && data.httpStatus === (mode === "timeout" ? "timeout" : "failed")
-              && !status.stdout.includes("SYNTHETIC_HTTP_TOKEN") && readFileSync(`${stateDir}/testinstanz.state`, "utf8") === saved,
-              `state=${data.state}; proc=${data.procStatus}; http=${data.httpStatus}`);
+              && !status.stdout.includes("SYNTHETIC_HTTP_TOKEN") && readFileSync(`${stateDir}/testinstanz.state`, "utf8") === saved
+              && readFileSync(healthServed, "utf8").split("\n").includes(mode),
+              `state=${data.state}; proc=${data.procStatus}; http=${data.httpStatus}; served=${readFileSync(healthServed, "utf8").trim().replaceAll("\n", ",")}`);
           }
           const foreign = spawn("sleep", ["60"]);
           try {

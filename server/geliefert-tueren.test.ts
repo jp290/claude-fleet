@@ -42,6 +42,11 @@ let laeufe: Lauf[] = [];
 let schmutz: { erst: number; erstFehler: string | null; dann: number; dannFehler: string | null; vorschauSchmutzig: boolean;
   aussen: number; aussenFehler: string | null; vorschauAussen: boolean } | null = null;
 let abbruch = "";
+// ON THE MAC A pi SEAT OPENS NO SEAT (server/kind-weite.ts#spawnNieWeiter, since 20.11.): pi runs there without Fleet's fence and only
+// the person's own door starts one. The self-seat door of the pi round therefore answers with that refusal and spawns nothing; its
+// answers are kept here and checked as such, and the door's hash rows cover pi there only off the Mac.
+const MAC = process.platform === "darwin";
+let macPiSitz: { status: number; error: string | null; slot: number; spawned: boolean }[] = [];
 const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   const d = mkdtempSync(join(dir, ohneVergleich ? "ohne-" : "mit-"));
   const bin = join(d, "bin"), rec = join(d, "rec"), repo = join(d, "repo");
@@ -113,7 +118,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       return b;
     };
     const audits = (slot) => { try { return readFileSync(STATE + "/audit.jsonl", "utf8").split("\\n").filter((l) => l.includes("start_geliefert_bewegt") && l.includes('"slot":' + slot)).length; } catch { return -1; } };
-    const laeufe = [];
+    const laeufe = [], macPi = [];
     // the mover: between the held Fassung and the spawn's line, the slot's server rights change; the line names them on both harnesses
     let bewege = false, bewegeNachSpawn = false;
     // the second mover acts after the spawn, before the succession's later hold: that hold must name what the spawn handed over (Prüfer 3, D1)
@@ -173,7 +178,10 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       bewege = bewegt && kcwd; n = starts(kcwd).length;
       const k = await call("POST", "/api/self/seats/open", { cwd: kcwd, harness, goal: ZIEL }, self);
       const kslot = Number(k.body?.slot ?? 0); platz = Math.max(platz, kslot);
-      await nimm("self-seat", harness, kslot, kcwd, k, null, n);
+      // on the Mac a pi seat opens no seat (server/kind-weite.ts#spawnNieWeiter): the door's answer is the refusal, and nothing spawns
+      if (harness === "pi" && process.platform === "darwin") { macPi.push({ status: k.status, error: k.body?.error ?? null, slot: kslot, spawned: starts(kcwd).length > n });
+        await Bun.write(${JSON.stringify(out)} + ".mac.json", JSON.stringify(macPi)); }
+      else await nimm("self-seat", harness, kslot, kcwd, k, null, n);
       // RESTART, HEAL, WAKE of the open seat
       bewege = bewegt && cwd; n = starts(cwd).length;
       await nimm("restart", harness, slot, cwd, await call("POST", "/api/slots/" + slot + "/restart", {}), null, n);
@@ -249,6 +257,7 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   if (process.env.GELIEFERT_KEEP) writeFileSync(join(d, "child.log"), (await new Response(proc.stdout).text()) + "\n---\n" + (await new Response(proc.stderr).text()));
   if (code !== 0) throw new Error(`exit ${code}: ` + ((await new Response(proc.stderr).text()).slice(-3000)));
   schmutz = existsSync(out + ".d1.json") ? JSON.parse(readFileSync(out + ".d1.json", "utf8")) : null;
+  if (!ohneVergleich) macPiSitz = existsSync(out + ".mac.json") ? JSON.parse(readFileSync(out + ".mac.json", "utf8")) : [];
   return JSON.parse(readFileSync(out, "utf8")) as Lauf[];
 };
 
@@ -263,7 +272,8 @@ const schuld = (l: Lauf, bewegt: boolean): Record<string, unknown> => ({
 const erwartet = (l: Lauf, bewegt: boolean) => ({ door: l.door, harness: l.harness, bewegt, error: null, heldIsSpawned: true, startIsFile: true, shownIsHeld: true, noticed: true });
 
 // the doors each run must cover, per harness (jetzt is a Claude Code door: pi has no restart in the same conversation)
-const TUEREN = { claude: ["open", "self-seat", "restart", "heal", "succession", "jetzt", "branch"], pi: ["open", "self-seat", "restart", "heal", "succession", "branch"] };
+const TUEREN = { claude: ["open", "self-seat", "restart", "heal", "succession", "jetzt", "branch"],
+  pi: ["open", ...(MAC ? [] : ["self-seat"]), "restart", "heal", "succession", "branch"] };
 
 describe("der gehaltene Hash ist der, der läuft — an jeder Tür, Claude und pi", () => {
   test("die Läufe", async () => {
@@ -326,7 +336,7 @@ describe("der gehaltene Hash ist der, der läuft — an jeder Tür, Claude und p
   // they hold the start before the goal is delivered (checker 3b, D2), so the running Fassung carries it along
   test("die Aufgabe an der Öffnen- und der Sitz-Tür ist das Ziel, wie zugestellt: Kopf, dann die Nachricht mit dem Ziel", () => {
     const mit = gruppiere(laeufe).ruhig.filter((l) => l.door === "open" || l.door === "self-seat");
-    expect(mit.length).toBe(4);
+    expect(mit.length).toBe(MAC ? 3 : 4);
     for (const l of mit) expect({ door: l.door, harness: l.harness, kopf: (l.aufgabe ?? "").startsWith("[fleet-delivery · "), ziel: (l.aufgabe ?? "").includes(ZIEL) })
       .toEqual({ door: l.door, harness: l.harness, kopf: true, ziel: true });
   });
@@ -335,6 +345,11 @@ describe("der gehaltene Hash ist der, der läuft — an jeder Tür, Claude und p
     // ...and an @-import that leaves the repo resolves from where the worktree stands, so its first Start opens too (D7)
     expect(schmutz).toEqual({ erst: 200, erstFehler: null, dann: 200, dannFehler: null, vorschauSchmutzig: false,
       aussen: 200, aussenFehler: null, vorschauAussen: false });
+  });
+
+  test.if(MAC)("am Mac öffnet ein pi-Sitz keinen Sitz: die Sitz-Tür lehnt in beiden Runden ab, und nichts startet", () => {
+    expect(macPiSitz.map((a) => ({ status: a.status, satz: String(a.error).includes("on this Mac only the person's own door starts it"),
+      slot: a.slot, spawned: a.spawned }))).toEqual([0, 1].map(() => ({ status: 409, satz: true, slot: 0, spawned: false })));
   });
 
   test("ohne den Vergleich wird genau diese Prüfung rot, an jeder Tür", async () => {

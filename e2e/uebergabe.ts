@@ -280,6 +280,12 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
         fits: !!br && br.left >= -0.5 && br.right <= innerWidth + 0.5 && document.documentElement.scrollWidth <= innerWidth
           && (!info || (br.left >= info.left - 0.5 && br.right <= info.right + 0.5))
           && [...b.querySelectorAll('*')].every((x) => x.getBoundingClientRect().right <= br.right + 0.5),
+        // WHAT RAN OVER, for a red to name its cause: once in a whole Mac run (24.11., state still, 390 px) fits was false and
+        // the detail could not say why; alone it stayed green 35 times (plain, under load, at every hour of the clock)
+        edges: { block: br ? [Math.round(br.left), Math.round(br.right)] : null, info: info ? [Math.round(info.left), Math.round(info.right)] : null,
+          scrollWidth: document.documentElement.scrollWidth, innerWidth,
+          over: br ? [...b.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > br.right + 0.5).slice(0, 6)
+            .map((x) => x.tagName + '.' + (x.getAttribute('class') ?? '') + ' right ' + Math.round(x.getBoundingClientRect().right) + ' "' + (x.textContent ?? '').slice(0, 40) + '"') : [] },
       } : null }; })()`;
     type Btn = { t: string; on: boolean; dflt: boolean; d: boolean };
     type Line = { id: string | null; k: string | null; v: string | null; stat: string | null; why: string | null; grey: boolean; x: boolean };

@@ -16,6 +16,7 @@ import { MODEL_REGISTER, modelsForHarness, piSeatProvider } from "../model-regis
 import { piHomeLockCleanup, piSessionSlug, piZaiTmpFor, piZaiBwrapArgs, type PiZaiFenceInput } from "./pi-zai-fence";
 import { AGY_START_TEIL_BYTES } from "./agy-zustand";
 import { seatFassungAbschnitte } from "./sitz-wissen";
+import { amKopfAus, amKopfGelesen, amKopfStand, type AmKopfLesung } from "./am-kopf";
 
 const ROOT = join(import.meta.dir, "..");
 const SERVER = join(ROOT, "server.ts");
@@ -542,7 +543,8 @@ describe("agy: die Startzeile", () => {
     // no mkdirs on the hash folder: the parts are built AFTER the fence's self-test, while the folder is absent — a
     // mkdir here ran before prepare and left it empty, so awk never ran and a fresh seat started with 0 bytes (r3, B1)
     const mk = /mkdir -p ([^&]*?) && \(umask/.exec(mit)?.[1] ?? "";
-    expect(mk).toContain(`'${agentDir}/sessions/${piSessionSlug(cwd)}'`);
+    // the slug is the RESOLVED folder's (piSessionSlug(realCwd)), as the trust line above: macOS's temp folder is /var → /private/var
+    expect(mk).toContain(`'${agentDir}/sessions/${piSessionSlug(realpathSync(cwd))}'`);
     expect(mk).not.toContain(`'${agentDir}/start/${"b".repeat(32)}'`);
     const ohne = AGY_HARNESS.spawnCmd({ ...base });
     expect(ohne).toContain(`'--tmpfs' '${agentDir}/start'`);
@@ -1559,6 +1561,81 @@ describe("seatStartFor: der Start, den agy und codex bekommen", () => {
     expect(pi.text).not.toContain("To borrow");
     expect(pi.files.length).toBeGreaterThan(0);
   });
+
+  // MÄNGEL 432: the register's sources are kept per root and commit (server/am-kopf.ts), so a harness after the first reads them from
+  // there. Its start must be the cold one byte for byte: built cold, then warm after ANOTHER harness filled the sources (the live case)
+  test("a start built from the kept sources is the cold start byte for byte, for each harness", async () => {
+    const { seatStartFor, seatStartMemosLeeren } = await load();
+    const harnesses = ["claude", "codex", "pi-zai", "pi-deepseek", "agy"];
+    for (const h of harnesses) {
+      seatStartMemosLeeren();
+      amKopfAus(true); // cold: every source read from git, nothing kept
+      let kalt: string;
+      try { kalt = JSON.stringify(await seatStartFor(ROOT, h, null, false, null, null, [], true)); } finally { amKopfAus(false); }
+      seatStartMemosLeeren();
+      await seatStartFor(ROOT, harnesses.find((x) => x !== h)!, null, false, null, null, [], true);
+      seatStartMemosLeeren(true); // the register's packs read anew, its sources kept
+      const warm = JSON.stringify(await seatStartFor(ROOT, h, null, false, null, null, [], true));
+      expect({ h, gleich: warm === kalt, bytes: warm.length }).toEqual({ h, gleich: true, bytes: kalt.length });
+    }
+    // one head for Fleet's root, and the warm builds were served from it
+    const stand = amKopfStand().filter((x) => x.root === ROOT);
+    expect(stand.map((x) => ({ eins: true, gelesen: x.reads > 0 }))).toEqual([{ eins: true, gelesen: true }]);
+  }, 60_000);
+
+  // ...and a start a failed read shaped is not kept: a harness that joins another's read shares its timeout, and the memo kept that start until
+  // the head moved (Mängel 432). Here the start joins a read of one register source that git does not answer, then asks again
+  test("a start that joined a failed read of a source is not kept: the next start reads it again and is the cold one", async () => {
+    const { seatStartFor, seatStartMemosLeeren } = await load();
+    const head = Bun.spawnSync(["git", "-C", ROOT, "rev-parse", "HEAD"]).stdout.toString().trim();
+    const quelle = "docs/packs/working-in-few-calls.md";
+    seatStartMemosLeeren();
+    amKopfAus(true);
+    let kalt: string;
+    try { kalt = JSON.stringify(await seatStartFor(ROOT, "claude", null, false, null, null, [], true)); } finally { amKopfAus(false); }
+    seatStartMemosLeeren();
+    // the read in flight that the start joins: it fails the moment the start awaits it (its second `then`; the store's own is the first)
+    type Blob = AmKopfLesung<{ size: number | null; raw: string | null }>;
+    let thens = 0;
+    let auf!: (x: Blob) => void;
+    const offen = new Promise<Blob>((r) => { auf = r; });
+    const lesung = { then: (a: never, b: never) => { if (++thens >= 2) auf({ wert: { size: null, raw: null }, fest: false }); return offen.then(a, b); } };
+    void amKopfGelesen(ROOT, head, quelle, () => lesung as unknown as Promise<Blob>);
+    const geteilt = JSON.stringify(await seatStartFor(ROOT, "claude", null, false, null, null, [], true));
+    expect({ gefehlt: geteilt !== kalt, gewartet: thens >= 2 }).toEqual({ gefehlt: true, gewartet: true });
+    const danach = JSON.stringify(await seatStartFor(ROOT, "claude", null, false, null, null, [], true));
+    expect({ gleich: danach === kalt, bytes: danach.length }).toEqual({ gleich: true, bytes: kalt.length });
+  }, 60_000);
+
+  // the same for the register of a seat's own repo (projektPacksFor): a source whose object git cannot read, then can
+  test("a start in a project whose source git could not read is not kept: once git reads it, the next start carries the pack", async () => {
+    const { seatStartFor } = await load();
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "fleet-projekt-fest-")));
+    const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(["git", "-C", repo, ...args], { env });
+      if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout.toString().trim();
+    };
+    try {
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(repo, "docs"), { recursive: true }); mkdirSync(join(repo, ".fleet"), { recursive: true });
+      writeFileSync(join(repo, "docs/probe.md"), "# Probe fest\nZEICHEN-DER-PROBE-QUELLE\n");
+      writeFileSync(join(repo, ".fleet/context-packs.json"), JSON.stringify([{ id: "probe-fest", scope: "repo-contract", audience: "agent", triggers: ["always"],
+        hardness: "hard", sources: [{ id: "probe-fest.text", path: "docs/probe.md", anchor: "# Probe fest" }], requiredCapabilities: ["tracked-source-read"],
+        harnesses: ["claude"], modes: ["read-only", "mutating"], estimatedBytes: 40, evidence: "tree-anchor", owner: "owner", status: "active" }]));
+      git("add", "-A"); git("commit", "-q", "-m", "probe");
+      const sha = git("rev-parse", "HEAD:docs/probe.md");
+      const objekt = join(repo, ".git/objects", sha.slice(0, 2), sha.slice(2));
+      // the source's object away: the tree names the path, git gives no bytes for it
+      writeFileSync(objekt + ".weg", readFileSync(objekt)); rmSync(objekt);
+      const ohne = JSON.stringify(await seatStartFor(repo, "claude", null, false, null, null, [], true));
+      expect(ohne).not.toContain("ZEICHEN-DER-PROBE-QUELLE");
+      writeFileSync(objekt, readFileSync(objekt + ".weg")); rmSync(objekt + ".weg");
+      const mit = JSON.stringify(await seatStartFor(repo, "claude", null, false, null, null, [], true));
+      expect(mit).toContain("ZEICHEN-DER-PROBE-QUELLE");
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  }, 60_000);
 });
 
 // RUNDE 2 (b), an echtem bwrap: der Zaun eines agy-Sitzes zeigt die EIGENEN Start-Teile und maskiert den geteilten

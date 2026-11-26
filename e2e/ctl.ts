@@ -634,6 +634,12 @@ await import(pathToFileURL(process.argv[2]).href);
     const selfPost = (tok: string, path: string, body: unknown) => fetch(`${BASE}/api/self/${path}`,
       { method: "POST", headers: { "content-type": "application/json", "x-fleet-self-token": tok }, body: JSON.stringify(body) });
     const watched = await openLane(REPO, "line-record");
+    // the watched lane stays unfinished until the succession has read the watch: openLane leaves it
+    // alive, clean and one commit ahead, so it turned done-looking after 1.5 s of rest
+    // (AUTO_REVIEW_IDLE_MS), the watch spent itself into an event for the predecessor, and the record
+    // rightly carried an inbox row instead of the watch (lauf 3 on 7c7338465, a loaded Mac). An
+    // uncommitted edit fails the clean-tree clause (lane-signals.ts#DONE_LOOKING_RULES).
+    await Bun.write(`${watched.cwd}/line-record.txt`, "line-record work\nstill being written\n");
     const pred = (await slotRows()).find((x) => x.cwd === null)?.id ?? 0;
     const predOpened = pred ? await post(`/api/slots/${pred}/open`, { cwd: REPO, label: "line-before" }) : null;
     const predTok = predOpened?.ok ? await selfTokenOf(pred) : "";

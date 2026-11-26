@@ -94,9 +94,13 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
     expect([b?.status, o?.status]).toEqual([201, 200]);
     const antworten = await life(f, [...["pi-zai-unfenced", "pi", "pi-unfenced", "codex"].map((harness) =>
       als(tokenOf(f, 12), post("/api/self/branches/open", { branch: String(b?.body.branch), harness }))), "save"], ZAUN);
+    // on the Mac the three unfenced pi harnesses meet the stricter refusal first (server/kind-weite.ts#kindNieWeiter, since 20.11.):
+    // there only the person's own door starts one; codex, and all four off the Mac, are not the opener's
     for (const [i, harness] of ["pi-zai-unfenced", "pi", "pi-unfenced", "codex"].entries()) {
       expect(antworten[i]?.status).toBe(409);
-      expect(String(antworten[i]?.body.error)).toContain(`harness ${harness} is not yours (claude)`);
+      expect(String(antworten[i]?.body.error)).toContain(process.platform === "darwin" && harness !== "codex"
+        ? `harness ${harness} runs another provider's model without Fleet's fence; on this Mac only the person's own door starts it`
+        : `harness ${harness} is not yours (claude)`);
     }
   }, 90_000);
 

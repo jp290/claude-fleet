@@ -23,7 +23,9 @@ function rig(o: { armed?: boolean; standIns?: string[]; cap?: number; expiresIn?
   for (const d of [join(dir, "bin"), seats, owner, log]) mkdirSync(d, { recursive: true });
   // the fake real claude: writes its HOME and argv, then stays as the same pid (exec) like the real one does
   const fake = join(base, "fake-claude");
-  writeFileSync(fake, `#!/bin/sh\n{ echo "HOME=$HOME"; for a in "$@"; do echo "$a"; done; echo "USER=\${USER-unset}"; } > '${log}'/$$\nexec /bin/sleep 30\n`, { mode: 0o755 });
+  // …and names it only once it is whole (written aside, then moved): seat() waits for the name, and on a loaded Mac a log read the moment it
+  // appeared held HOME and half the line, no USER (the whole unit suite on d27937f96)
+  writeFileSync(fake, `#!/bin/sh\n{ echo "HOME=$HOME"; for a in "$@"; do echo "$a"; done; echo "USER=\${USER-unset}"; } > '${log}'/.$$ && mv '${log}'/.$$ '${log}'/$$\nexec /bin/sleep 30\n`, { mode: 0o755 });
   // the idle stand-in the wrapper execs for a fixture seat
   writeFileSync(join(dir, "bin", "claude-agent"), `#!/bin/sh\necho idle > '${log}'/idle-$$\n`, { mode: 0o755 });
   if (o.armed ?? true) writeFileSync(join(dir, "bin", ".real-armed"), "");

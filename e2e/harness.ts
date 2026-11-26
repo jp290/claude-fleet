@@ -542,11 +542,17 @@ export async function srvEnv(varName: string): Promise<{ readable: boolean; valu
 // the game-maker family. Two failures in one: an undeclared dependency, and a probe that could
 // not run reporting as the thing it was measuring.
 //
-// The stand-in is now `sleep` reached through a symlink NAMED codex — one path on both platforms,
+// The stand-in is a system binary (`sleep` then, `cat` now) reached through a symlink NAMED codex — one path on both platforms,
 // no branch, and no weakening: the pane holds a real live process, and the name the probe finds
 // is the harness's own rather than node's borrowed one. `comm` is taken from the exec path on
 // both (measured: Linux answers `codex`, macOS answers the full symlink path, which
 // paneAgentAt's `split("/").pop()` reduces to the same word).
+//
+// THE STAND-IN READS ITS INPUT, as a real harness does. Since 23.11. the symlink points at `cat`, which plantScreen
+// runs with its output to /dev/null on a tty without line editing (`stty -icanon`); the tty still echoes what is
+// typed, so the screen is the same as before. `sleep` never read: macOS keeps at most about 1 KB of unread input in a
+// pane (MAX_INPUT/MAX_CANON 1024, Linux 4096) and drops the rest unechoed, so a founding brief over 1 KB lost its carry
+// on the Mac (maengel.md rows 333 and 410). Codex and Claude Code read their pane raw and have no such limit.
 let standInPath: string | null = null;
 export function standInBin(): string {
   if (standInPath) return standInPath;
@@ -555,8 +561,8 @@ export function standInBin(): string {
   const dir = `${tmpdir()}/fleet-e2e-standin-${process.pid}`;
   mkdirSync(dir, { recursive: true });
   const bin = `${dir}/codex`;
-  const target = Bun.which("sleep");
-  if (!target) throw new Error("no `sleep` on PATH — the codex pane stand-in cannot be built");
+  const target = Bun.which("cat");
+  if (!target) throw new Error("no `cat` on PATH — the codex pane stand-in cannot be built");
   try { symlinkSync(target, bin); } catch { /* an earlier call in this run built it */ }
   standInPath = bin;
   return bin;
@@ -580,7 +586,7 @@ export function standInBin(): string {
 // per-instance fact belongs. The respawn failure still files under its OWN name and writes NO
 // rendered row: a probe that could not run must fail as ITSELF, not as the thing it would measure.
 export async function plantScreen(slot: number, screen: string, family = "founding fixture"): Promise<boolean> {
-  const cmd = `printf '%s\\n' '${screen.replaceAll("'", "'\\''")}'; exec '${standInBin()}' 100000`;
+  const cmd = `printf '%s\\n' '${screen.replaceAll("'", "'\\''")}'; stty -icanon; exec '${standInBin()}' >/dev/null`;
   const started = Date.now();
   let last: { out: string; code: number } = { out: "", code: -1 };
   for (let i = 0; i < 60; i++) {

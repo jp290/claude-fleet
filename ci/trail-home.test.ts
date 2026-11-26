@@ -5,7 +5,7 @@
 // und die sechs Spur-Prüfungen waren rot — an der Umgebung, nicht an der Prüfung. Geprüft wird die
 // Entscheidung selbst: beschreibbarer Checkout trägt die Spur, ein unbeschreibbarer bekommt die
 // Ausweichstelle, und ohne Baum bleibt es bei ihr.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,13 @@ import { trailHome } from "../e2e/trail-emit";
 const dirs: string[] = [];
 const scratch = (name: string): string => { const d = mkdtempSync(join(tmpdir(), `${name}-`)); dirs.push(d); return d; };
 afterAll(() => { for (const d of dirs) { try { chmodSync(d, 0o700); } catch { /* schon weg */ } rmSync(d, { recursive: true, force: true }); } });
+
+// bun test runs every file in one process, and a file before this one may leave its own FLEET_STATE_DIR in process.env
+// (server/load.test.ts does, for the server.ts it imports): the rule would then answer that folder for every checkout, and
+// the trail would go to the fallback for a reason that is not this test's. Here the rule is asked without it.
+let erbte: string | undefined;
+beforeAll(() => { erbte = process.env.FLEET_STATE_DIR; delete process.env.FLEET_STATE_DIR; });
+afterAll(() => { if (erbte !== undefined) process.env.FLEET_STATE_DIR = erbte; });
 
 describe("trailHome: wo die Spur liegen darf", () => {
   test("ein beschreibbarer Checkout trägt die Spur neben seinem .git", () => {

@@ -149,10 +149,14 @@ describe("die Rolle bleibt bei der Nachfolge, auf jedem Harness", () => {
     expect(opened?.status).toBe(200);
     await life(f, [post("/api/slots/1/rechte", { grant: ["role.form", "seat.open", "text.pack"] })], env);
     const self = tokenOf(f, 1);
+    // on the Mac a pi seat opens no seat (server/kind-weite.ts#spawnNieWeiter, since 20.11.): there the person's door opens the pi seat in
+    // the role slot 1 formed, the one door that starts pi on the Mac; elsewhere slot 1 opens it at its own door, as before
+    const MAC = process.platform === "darwin";
     const [gebildet, kind] = await life(f, [as(self, post(ROLES, { ...PRUEFER, packs: [] })),
-      as(self, post(OPEN, { cwd: pruef, role: "prufer", label: "Prüfer" }))], env);
-    expect([gebildet?.status, kind?.status]).toEqual([201, 200]);
-    const slot = Number(kind?.body.slot);
+      MAC ? post("/api/slots/2/open", { cwd: pruef, harness: "pi", role: "prufer", label: "Prüfer", rechte: { buendel: "none" } })
+        : as(self, post(OPEN, { cwd: pruef, role: "prufer", label: "Prüfer" }))], env);
+    expect([gebildet?.status, kind?.status, kind?.body.error]).toEqual([201, 200, undefined]);
+    const slot = MAC ? 2 : Number(kind?.body.slot);
     expect(slotRow(f, slot).rolleStein?.id).toBe("prufer");
     await life(f, [post(`/api/slots/${slot}/rechte`, { grant: ["text.handover"] })], env);
     const [nachfolge, hist, fassung] = await life(f, [as(tokenOf(f, slot), post("/api/self/succeed", {})), get(`/api/slots/${slot}/history`),

@@ -259,7 +259,11 @@ describe("eine Pane an der Rechte-Frage bekommt nichts getippt", () => {
       post("/api/branches/open", { repo: f.repo, branch: "branch/leitung" }),
       post("/api/branches", { repo: f.repo, name: "Fremd" }),
       post("/api/branches/open", { repo: f.repo, branch: "branch/fremd" }),
-      post(`/api/slots/${ORCH}/open`, { cwd: f.repo, label: "🎛 Orchestratorin" })]);
+      post(`/api/slots/${ORCH}/open`, { cwd: f.repo, label: "🎛 Orchestratorin" })],
+    // the Orchestratorin's open waits for her pane's input line before it types her card (boot grace 4 s + READY_WAIT_MS 20 s);
+    // this stand-in shows none, so with the defaults the open alone took 24 s and the life ended at the testkit's 30 s on the Mac.
+    // Her card is not this test's subject: short waits, the same outcome (no card), well inside the life
+    { FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "1000" });
     const L = opened(lead), F = opened(fremd);
     expect(orch?.status).toBe(200);
     const [, seat] = await life(f, [post("/api/branches", { repo: f.repo, name: "Sitz" }),

@@ -2133,6 +2133,14 @@ export async function run(ctx: Ctx): Promise<void> {
     //     ~1 300 B of headroom; a slot row costs 183 B empty and 285 B occupied, so that covers
     //     ordinary board movement, while the regression this check exists for (a 15 KB prompt on
     //     the hot poll) is ~12x the headroom and cannot hide under it.
+    //     UNTIL 2026-11-24: in a whole run the board is not that fixed point either. On the Mac the
+    //     body read 16 219 B against 8 761 B for the module alone on the same code: four lanes other
+    //     modules left open (+2.7 KB), their autos, helper devices, programs, tasks and watches
+    //     (+4.6 KB), and a macOS scratch root 56 B longer than /tmp in 21 places. So both halves are
+    //     now weighed as ROWS this section owns, as the events were: the probe task rides as one
+    //     digest under 512 B (~150 B measured; its 15 KB text is ~30x that), and a planted row never
+    //     appears outside `events`. The absolute size of a fixed 16-slot board is e2e/bytes.ts's
+    //     fixture (paths normalized), gated there since 2026-11-24 (defect row 422).
     //   · `events` as a COUNT OF UNPROJECTED ROWS, which must be zero: every row is one the panel
     //     can show, carries only the fields it prints, and stays under a per-row ceiling. Its size
     //     is then bounded by construction (open rows are capped per receiver) instead of by the
@@ -2158,9 +2166,10 @@ export async function run(ctx: Ctx): Promise<void> {
       return { withoutEvents: Buffer.byteLength(JSON.stringify({ ...j, events: [] })), events, unprojected };
     };
     const shape = pollShape(raw);
-    check("the 16-slot sessions payload stays under 14 KB with a 15 KB task queued, events aside",
-      shape.withoutEvents < 14 * 1024,
-      `${shape.withoutEvents} B without events · ${bytes} B whole · ${shape.events.length} event row(s)`);
+    const digBytes = dig ? Buffer.byteLength(JSON.stringify(dig)) : 0;
+    check("a 15 KB task queued rides the sessions payload as one digest under 512 B",
+      !!dig && digBytes < 512,
+      `${digBytes} B digest · ${shape.withoutEvents} B without events · ${bytes} B whole · ${shape.events.length} event row(s)`);
     check("the sessions poll carries no unprojected event row — only the ops panel's cut, projected, each under 2 KiB",
       shape.unprojected.length === 0, `unprojected=[${shape.unprojected.join(", ")}]`);
 
@@ -2211,9 +2220,11 @@ export async function run(ctx: Ctx): Promise<void> {
         const rawFx = await (await get("/api/sessions")).text();
         const fxShape = pollShape(rawFx);
         const onPoll = fxShape.events.map((e) => e.id).filter((id) => plantedIds.has(id)).sort();
-        check("an extra event producer tips neither half: the body stays under budget and no row rides unprojected",
-          fxShape.withoutEvents < 14 * 1024 && fxShape.unprojected.length === 0,
-          `${fxShape.withoutEvents} B without events · ${Buffer.byteLength(rawFx)} B whole · `
+        const bodyFx = JSON.stringify({ ...(JSON.parse(rawFx) as Record<string, unknown>), events: [] });
+        const inBody = [...plantedIds].filter((id) => bodyFx.includes(id));
+        check("an extra event producer tips neither half: no planted row rides outside events, and none rides unprojected",
+          inBody.length === 0 && fxShape.unprojected.length === 0,
+          `outside events=[${inBody.join(", ")}] · ${fxShape.withoutEvents} B without events · ${Buffer.byteLength(rawFx)} B whole · `
             + `unprojected=[${fxShape.unprojected.join(", ")}]`);
         check("…and the cut is real in both directions: the 3 open reds reach the poll, the 20 acknowledged rows do not",
           JSON.stringify(onPoll) === JSON.stringify(openIds), JSON.stringify(onPoll));
@@ -2225,11 +2236,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await restartSrv();
     }
 
-    // --- instance identity rides this payload ONCE (dual-host Schnitt 2). The budget check above
-    // is this cut's guard rail and stays where it is: the whole reason the name is not a slot field
-    // is that a slot field is paid 16 times per response. Both halves are checked HERE, against the
-    // same raw body the budget was measured on, so "carried" and "carried cheaply" cannot drift
-    // apart. The wrapper boots this server with FLEET_INSTANCE (e2e-isolated.sh), so the value is
+    // --- instance identity rides this payload ONCE (dual-host Schnitt 2). The whole reason the
+    // name is not a slot field is that a slot field is paid 16 times per response. Both halves are
+    // checked HERE, against the same raw body the digest was weighed on, so "carried" and "carried
+    // cheaply" cannot drift apart (since 2026-11-24 no absolute body ceiling stands above this). The wrapper boots this server with FLEET_INSTANCE (e2e-isolated.sh), so the value is
     // the operator's, never a hostname.
     const cliPoll = JSON.parse(raw) as { codexCli?: unknown; slots: Record<string, unknown>[] };
     check("R3c: the real sessions response delivers one normalized local measurement outside slot rows",

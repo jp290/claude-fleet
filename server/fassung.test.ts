@@ -3,7 +3,7 @@
 // sind nach dem Herausziehen der Rollenkarten byte-gleich zu den vorher festgehaltenen Bytes.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { anatomieAusTranskript } from "./claude-code-anatomie";
@@ -347,6 +347,18 @@ const runServer = async (script: string, env: Record<string, string>, dir: strin
   return { code, stdout: await new Response(proc.stdout).text(), stderr: await new Response(proc.stderr).text() };
 };
 
+// A CHECKOUT OF FLEET'S OWN for a test that puts a file into it (Mängel 433): Fleet's checkout is the folder its server.ts runs from
+// (server.ts#fassungImFleetCheckout, #fleetCheckoutForSpawn). Here server.ts is a copy and every other entry a link to this tree, so a
+// server started from it is Fleet in that folder; a file the test writes there never lands in the real checkout, where the unit suite's
+// worktree check (ci/worktree-clean.ts) would find it beside a file running in parallel
+const eigenerCheckout = (dir: string): string => {
+  const checkout = join(dir, "checkout");
+  mkdirSync(checkout);
+  for (const name of readdirSync(ROOT)) if (name !== "server.ts" && name !== "CLAUDE.md") symlinkSync(join(ROOT, name), join(checkout, name));
+  cpSync(join(ROOT, "server.ts"), join(checkout, "server.ts"));
+  return realpathSync(checkout);
+};
+
 const gitRepo = (dir: string): void => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "AGENTS.md"), "AGENTS fixture\n");
@@ -468,6 +480,7 @@ describe("eine Form, ein Hash", () => {
 describe("Liest stimmt mit dem Transkript überein", () => {
   test("Orchestratorin, Session im Server-Checkout, Lane und freie Session: Pfade und Bytes wie anatomieAusTranskript().dateien", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fassung-transcript-"));
+    const CHECKOUT = eigenerCheckout(dir);
     const home = join(dir, "home");
     const projects = join(home, ".claude", "projects");
     mkdirSync(projects, { recursive: true });
@@ -494,24 +507,21 @@ describe("Liest stimmt mit dem Transkript überein", () => {
     };
     // DIE ORCHESTRATORIN HAT IHR EIGENES NOTIZBUCH (server/notizbuch.ts): der geteilte Ordner des Repos liegt
     // daneben und wird von ihr nicht geladen
-    memory(namespace(ROOT), "MEM ROOT\n");
-    const orchBuch = join(projects, slug(namespace(ROOT)), "notizbuecher", "orchestratorin");
+    memory(namespace(CHECKOUT), "MEM ROOT\n");
+    const orchBuch = join(projects, slug(namespace(CHECKOUT)), "notizbuecher", "orchestratorin");
     mkdirSync(orchBuch, { recursive: true });
     writeFileSync(join(orchBuch, "MEMORY.md"), "MEM ORCH\n");
     const memOrch = join(orchBuch, "MEMORY.md");
     const memFree = memory(namespace(freeRepo), "MEM FREE\n");
-    const memRoot = join(projects, slug(namespace(ROOT)), "memory", "MEMORY.md");
+    const memRoot = join(projects, slug(namespace(CHECKOUT)), "memory", "MEMORY.md");
     // KEIN REGELBUCH MEHR (E9): ein CLAUDE.md im Server-Checkout bleibt für jede Session dort draußen, und
-    // claude lädt die AGENTS.md. Das Fixture liegt IM Server-Checkout; vorher sichern, danach zurück.
-    const claudeMd = join(ROOT, "CLAUDE.md");
-    const hadClaude = existsSync(claudeMd);
-    const backup = join(dir, "backup");
-    if (hadClaude) { mkdirSync(backup, { recursive: true }); cpSync(claudeMd, join(backup, "CLAUDE.md")); }
+    // claude lädt die AGENTS.md. Das Fixture liegt in einem eigenen Checkout Fleets (eigenerCheckout), nie im echten
+    const claudeMd = join(CHECKOUT, "CLAUDE.md");
     try {
       writeFileSync(claudeMd, "PROJEKT-MONOLITH\n");
       const out = join(dir, "out.json");
       const script = `
-        const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
+        const S = await import(${JSON.stringify(join(CHECKOUT, "server.ts"))});
         const { resolve: pResolve } = await import("node:path");
         const base = { openedAt: 1, worktree: null, model: null, effort: null, rechte: null, agentMd: null, history: [],
           sessionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", programId: null, taskId: null, lineageId: null,
@@ -522,11 +532,11 @@ describe("Liest stimmt mit dem Transkript überein", () => {
           mission: null, successionRetirement: null, codexRecoveryState: null, codexPaneSpawnedAt: null,
           codexDisconnectSeenAt: null, codexFirstTurn: null, sessionIdLearned: null };
         const slots = {
-          orch: { ...base, id: 1, cwd: ${JSON.stringify(realpathSync(ROOT))}, label: "Orchestrator (Opus)", harness: "claude" },
+          orch: { ...base, id: 1, cwd: ${JSON.stringify(CHECKOUT)}, label: "Orchestrator (Opus)", harness: "claude" },
           lane: { ...base, id: 2, cwd: ${JSON.stringify(realpathSync(laneDir))}, label: "Lane", harness: "claude",
             worktree: { repo: ${JSON.stringify(join(dir, "lane"))}, branch: "b1", base: "main" } },
           free: { ...base, id: 3, cwd: ${JSON.stringify(realpathSync(freeRepo))}, label: "frei", harness: "claude" },
-          haupt: { ...base, id: 4, cwd: ${JSON.stringify(realpathSync(ROOT))}, label: "Steward", harness: "claude" },
+          haupt: { ...base, id: 4, cwd: ${JSON.stringify(CHECKOUT)}, label: "Steward", harness: "claude" },
         };
         // DIE ERWARTUNG AUS DERSELBEN VORFAHRENREGEL: nativeLoaderBytes ist der Loader, den der
         // Spawn und die Fassung teilen. Der Test darf nicht davon abhängen, ob der Checkout unter
@@ -541,14 +551,14 @@ describe("Liest stimmt mit dem Transkript überein", () => {
           if ("grund" in n) throw new Error(n.grund);
           return n.dateien;
         };
-        const orchAll = loader(${JSON.stringify(realpathSync(ROOT))});
+        const orchAll = loader(${JSON.stringify(CHECKOUT)});
         const geladen = {
-          orch: ohneEigene(orchAll.filter((d) => !ohne(${JSON.stringify(realpathSync(ROOT))}).has(pResolve(d.pfad)))),
+          orch: ohneEigene(orchAll.filter((d) => !ohne(${JSON.stringify(CHECKOUT)}).has(pResolve(d.pfad)))),
           lane: loader(${JSON.stringify(realpathSync(laneDir))}),
           free: loader(${JSON.stringify(realpathSync(freeRepo))}),
           // die Zeile nimmt CLAUDE.md, .claude/CLAUDE.md und ~/AGENTS.md heraus (server.ts#agentCmd)
-          haupt: ohneEigene(loader(${JSON.stringify(realpathSync(ROOT))}, new Set([\`${realpathSync(ROOT)}/CLAUDE.md\`,
-            \`${realpathSync(ROOT)}/.claude/CLAUDE.md\`, \`\${process.env.HOME}/AGENTS.md\`, ...eigeneAus].map((p) => pResolve(p))))),
+          haupt: ohneEigene(loader(${JSON.stringify(CHECKOUT)}, new Set([\`${CHECKOUT}/CLAUDE.md\`,
+            \`${CHECKOUT}/.claude/CLAUDE.md\`, \`\${process.env.HOME}/AGENTS.md\`, ...eigeneAus].map((p) => pResolve(p))))),
         };
         // Pfad und Bytes gegen das Transkript; die Marke des Owners an einer Datei ist Anzeige und steht eigens
         const dateien = (f) => f.teile.find((t) => t.id === "liest").abschnitte.flatMap((a) => (a.dateien ?? []).map((d) => ({ pfad: d.pfad, bytes: d.bytes })));
@@ -580,16 +590,17 @@ describe("Liest stimmt mit dem Transkript überein", () => {
       const mitInhalt = (list: { pfad: string }[]) => list.map((eintrag) => datei(eintrag.pfad));
       // DIE ORCHESTRATORIN LÄDT IHREN NEUEN START: Richtung, Rolle, Systemkonzept und fünf Packs,
       // dazu die globalen Regeln und ihr Gedächtnis. Kein Rollen-Render und kein Projekt-Monolith.
-      const startRolle = ["docs/start/direction.md", "docs/start/orchestrator.md"].map((pfad) => ({ pfad: join(ROOT, pfad) }));
+      const startRolle = ["docs/start/direction.md", "docs/start/orchestrator.md"].map((pfad) => ({ pfad: join(CHECKOUT, pfad) }));
       // Systemkonzept und Packs mit dem Teil, den ihr Start liest (server/orchestrator-start.ts#ORCHESTRATOR_PACK_QUELLEN)
-      const teile = readOrchestratorStartParts(ROOT);
-      const startWissen = [teile.start!, ...teile.packs.map((pack) => pack!)].map((d) => ({ path: join(ROOT, d.pfad), content: d.text }));
+      const teile = readOrchestratorStartParts(CHECKOUT);
+      const startWissen = [teile.start!, ...teile.packs.map((pack) => pack!)].map((d) => ({ path: join(CHECKOUT, d.pfad), content: d.text }));
       expect(got.orch!.dateien).toEqual(transkript([...mitInhalt(startRolle), ...mitInhalt(geladen.orch),
         ...startWissen, datei(memOrch)]));
       expect(got.lane!.dateien).toEqual(transkript(mitInhalt(geladen.lane)));
       expect(got.free!.dateien).toEqual(transkript([...mitInhalt(geladen.free), datei(memFree)]));
       // die Session im Server-Checkout lädt nie das CLAUDE.md, das dort liegt (ob die AGENTS.md lädt, hängt am Home: s. o.)
-      expect(geladen.haupt.map((d) => d.pfad)).not.toContain(join(realpathSync(ROOT), "CLAUDE.md"));
+      expect(geladen.haupt.map((d) => d.pfad)).not.toContain(claudeMd);
+      expect(got.haupt!.dateien.map((d) => d.pfad)).not.toContain(claudeMd);
       expect(got.haupt!.dateien).toEqual(transkript([...mitInhalt(geladen.haupt), datei(memRoot)]));
       // ~/.claude/CLAUDE.md und die Regeln sind das Eigene des Owners, das Gedächtnis nicht; ein Sitz in Fleets Repo lädt beides nicht
       const eigene = (name: string): string[] | undefined => (roh.slots[name] as { eigene?: string[] }).eigene;
@@ -599,8 +610,6 @@ describe("Liest stimmt mit dem Transkript überein", () => {
       const laneF = roh.slots;
       expect(laneF.lane.hash).toMatch(/^[0-9a-f]{64}$/);
     } finally {
-      if (hadClaude) cpSync(join(backup, "CLAUDE.md"), claudeMd);
-      else rmSync(claudeMd, { force: true });
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);

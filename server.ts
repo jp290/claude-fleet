@@ -275,6 +275,7 @@ import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckf
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
 import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
+import { namenAnDerTuer, namenListe, NAMEN_UNLESBAR, ohneNamen, ohneNamenTief, pfadOhneNamen } from "./server/namen-grenze";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
   type PostfachEntry, type PostfachPlan } from "./server/postfach-zustellen";
@@ -9838,6 +9839,9 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   const zp = zielAusPosition(zi0.ziel, sd.sitz);
   const zi = zp.aus === "datei" ? { ...zi0, ziel: zp.ziel, aufgabe: null } : zi0;
   if (zi.ziel.length > BRANCH_GOAL_MAX) return json({ error: `goal has ${zi.ziel.length} characters — the cap is ${BRANCH_GOAL_MAX}` }, 400);
+  // DIE NAMENSLISTE (server/namen-grenze.ts): ein Sitz, der keinen persönlichen Text trägt, öffnet nicht mit einem Wort der Liste in Ziel, Label, Zweck oder Ordner
+  const namenTuer = namenAnSitz(oeffnungsText(body, zi.ziel), ho.harness, mo.model);
+  if (namenTuer) return json(namenTuer, 409);
   // an der Selbst-Tür ist auch das Darf aus der Datei nie weiter als die Öffnerin (server/sitz-reise.ts#rechteAnDerTuer, Befund F4)
   const wr = rechteAnDerTuer(rt.rechte, sd.rechte, hh.id, opener === "self" && by ? oeffnerinOf(by) : null,
     rolleStein ? { id: rolleStein.id, rechte: roleStein(rolleStein.id, STATE_DIR)?.role.rights ?? [] } : null);
@@ -11384,6 +11388,9 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   const zp = zielAusPosition(goalTuer, sd.sitz);
   const goal = zp.ziel;
   if (goal.length > BRANCH_GOAL_MAX) return json({ error: `goal has ${goal.length} characters — the cap is ${BRANCH_GOAL_MAX}` }, 400);
+  // DIE NAMENSLISTE (server/namen-grenze.ts): dasselbe wie an der Sitz-Tür, für Ziel, Branch, Label und Ordner
+  const namenTuer = namenAnSitz(oeffnungsText(body, goal), ho.harness, mo.model);
+  if (namenTuer) return json(namenTuer, 409);
   // DER AUFTRAG EINES SITZES ist seine eigene Datei: ein anderes Ziel daneben gäbe ihm ein Setup, das nicht in der Datei steht
   const auftrag = sd.sitz?.auftrag ?? null;
   if (auftrag && goalTuer && goalTuer !== auftrag.text.trim() && !auftrag.text.startsWith(`${goalTuer}\n\n`))
@@ -11703,6 +11710,60 @@ async function landPruefungVon(repo: string, von: string, nach: string, nachrich
 async function landPruefungVorab(repo: string, main: string, branch: string): Promise<LandPruefungUrteil> {
   const base = await gitRead(repo, "merge-base", main, branch);
   return base.code === 0 ? landPruefungVon(repo, base.out, branch, false) : { stop: null, hinweis: null };
+}
+// DIE DATENGRENZE AN DEN NAMEN (server/namen-grenze.ts; server/datengrenze.ts, Abschnitt „Namensliste“): die Liste dieser Maschine, und die
+// Leitungen, die ein Sitz in seiner eigenen Umgebung ohnehin liest — der Home-Pfad (auch als Slug in Zustandsordnern) und die Adresse
+// seiner Tür ($FLEET_SELF_URL). Ein Treffer ganz darin zählt nicht; dasselbe Wort im Fließtext zählt.
+const namenHier = () => namenListe(bindungsOrdner());
+const namenFrei = (): string[] => [homedir(), homedir().replaceAll("/", "-").replace(/^-+/, ""), `${HOST}:${PORT}`];
+const sitzOhneNamen = (harness: string | null | undefined, model: string | null | undefined): boolean => !traegtPersoenliches(harness, model);
+/** Der Text, wie ihn ein Sitz mit diesem Harness und Modell bekommt: wo er persönlichen Text trägt unverändert, sonst ohne die Wörter der Liste. */
+const textFuerSitz = (harness: string | null | undefined, model: string | null | undefined, text: string): string =>
+  sitzOhneNamen(harness, model) ? ohneNamen(text, namenHier(), namenFrei()) : text;
+const empfaengerOhneNamen = (harness: string | null | undefined, model: string | null | undefined): string =>
+  `${harness || "claude"}/${model || "default"}, a seat that does not carry personal text`;
+/** Die Felder einer Öffnung, die als Text beim Sitz ankommen: sein Ziel, sein Label, sein Zweck, sein Branch und sein Ordner (der wäre
+ *  sein eigener Pfad, den nichts maskieren kann). Eine Pack-Id aus `bibliothek` maskiert der Start selbst (seatStartFor). */
+const OEFFNUNG_TEXTFELDER = ["goal", "aufgabe", "label", "purpose", "zweck", "branch", "cwd", "repo"] as const;
+const oeffnungsText = (body: Record<string, unknown>, goal: string): Record<string, unknown> =>
+  Object.fromEntries([...OEFFNUNG_TEXTFELDER.filter((k) => body[k] !== undefined).map((k) => [k, body[k]] as const), ...(goal ? [["goal", goal] as const] : [])]);
+/** Die Abweisung an einer Tür, die einem solchen Sitz Text gibt (Postfach, Ziel einer Öffnung), oder null. */
+const namenAnSitz = (wert: unknown, harness: string | null | undefined, model: string | null | undefined): { error: string; refusal: string } | null =>
+  sitzOhneNamen(harness, model) ? namenAnDerTuer(wert, namenHier(), empfaengerOhneNamen(harness, model), namenFrei()) : null;
+/** DER AUSGANG DER HTTP-TÜREN: jede Antwort an das Self-Token eines Sitzes, der keinen persönlichen Text trägt, geht ohne die Wörter der
+ *  Liste hinaus — die Ausleihe, das Postfach, die Kanten-Ansicht, Konstellation, Übersicht, Verlauf, Konzepte und jede andere Self-Tür
+ *  an einer Stelle. JSON wird als Wert maskiert (jede Zeichenkette, jeder Schlüssel), Text als Text; Binäres geht, wie es ist.
+ *  Dazu zeigen Fassung und Verlauf eines solchen Sitzes (/api/slots/<n>/fassung, …/history) auch dem Owner, was der Sitz bekam. */
+const NAMEN_ANSICHT = /^\/api\/slots\/(\d+)\/(fassung|history)$/;
+/** Wer die Antwort liest, VOR dem Handler bestimmt: eine Tür, die den Sitz wechselt (succeed), antwortet sonst einem Token, das nicht mehr auflöst. */
+type NamenEmpfaenger = { harness: string | null; model: string | null } | null;
+function namenEmpfaenger(req: Request): NamenEmpfaenger {
+  const p = resolveSelfPrincipal(req);
+  const ansicht = p ? null : NAMEN_ANSICHT.exec(new URL(req.url).pathname);
+  if (!p && !ansicht) return null;
+  const s = slotFrom(p ? p.slot : ansicht![1]);
+  return s && (!p || s.openedAt === p.openedAt) ? { harness: s.harness, model: s.model } : null;
+}
+async function namenAmAusgang(req: Request, res: Response | undefined, vorher: NamenEmpfaenger = null): Promise<Response | undefined> {
+  if (!res?.body || res.headers.get("content-encoding")) return res;
+  // ...and after it as well, for a door that only then made the caller a seat: whichever of the two does not carry personal text decides
+  const e = [vorher, namenEmpfaenger(req)].find((x) => x && sitzOhneNamen(x.harness, x.model));
+  if (!e) return res;
+  const type = res.headers.get("content-type") ?? "";
+  if (!/json|^text\/|javascript|xml/i.test(type)) return res;
+  const liste = namenHier();
+  if (liste.stand === "keine") return res;
+  if (liste.stand === "kaputt") return json({ error: NAMEN_UNLESBAR, refusal: "names-list-unreadable" }, 503);
+  const roh = await res.text();
+  let neu = roh;
+  if (/json/i.test(type)) {
+    // re-serialised only when a word was masked: an answer without one leaves byte for byte, big integers included
+    try { const wert: unknown = JSON.parse(roh), maskiert = ohneNamenTief(wert, liste, namenFrei()); neu = maskiert === wert ? roh : JSON.stringify(maskiert); }
+    catch { neu = ohneNamen(roh, liste, namenFrei()); }
+  } else neu = ohneNamen(roh, liste, namenFrei());
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  return new Response(neu === roh ? roh : neu, { status: res.status, statusText: res.statusText, headers });
 }
 // what a door's answer carries when the check let this through and has something to say: it is off, or its off-file is wrong
 const landPruefungFeld = (u: LandPruefungUrteil): { landPruefung?: string } => (u.hinweis ? { landPruefung: u.hinweis } : {});
@@ -13064,7 +13125,8 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
             // (rolleRechteZeile; Prüferin 3c, D3). A file without the line (founded before it, a clarify lane) stays as it is.
             const datei = `${occupant.cwd}/AGENTS.override.md`, alt = readFileSync(datei, "utf8");
             const rechte = rolleRechteZeile(s, "lane", harnessOf(occupant.harness).id);
-            const neu = alt.replace(/^FLEET SERVER RIGHTS\b[^\n]*$/m, () => rechte);
+            // ...and, for a lane that does not carry personal text, without the words of the names list (a file from before the boundary too)
+            const neu = textFuerSitz(occupant.harness, occupant.model, alt.replace(/^FLEET SERVER RIGHTS\b[^\n]*$/m, () => rechte));
             if (neu !== alt) writeFileSync(datei, neu);
             const bytes = Buffer.byteLength(neu);
             projectDocMaxBytes = bytes > SESSION_AGENTS_LIMIT ? bytes : undefined;
@@ -13092,9 +13154,13 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
                 occupant.harness, "lane", undefined, `${laneExitFooter(occupant.harness, selfPosition(s).receiver, variante)}\n\n${rolleRechteZeile(s, "lane", harnessOf(occupant.harness).id)}\n\n${memoryPointer("lane")}`);
               if (!current()) return;
             }
-            await writeLaneSessionAgents(occupant.cwd, agents, current);
+            // DIE NAMENSLISTE (server/namen-grenze.ts): die Datei, die eine pi- oder Codex-Lane liest (Pack-Ids, Pack-Texte, Quellen), ohne ihre Wörter;
+            // die Maske ist länger als ein kurzes Wort, darum folgt die Grenze der Datei ihrer Länge
+            const laneText = textFuerSitz(occupant.harness, occupant.model, agents.text), laneBytes = Buffer.byteLength(laneText);
+            await writeLaneSessionAgents(occupant.cwd, laneText === agents.text ? agents : { ...agents, text: laneText }, current);
             if (!current()) return;
-            projectDocMaxBytes = agents.projectDocMaxBytes;
+            projectDocMaxBytes = agents.projectDocMaxBytes === undefined ? (laneBytes > SESSION_AGENTS_LIMIT ? laneBytes : undefined)
+              : Math.max(agents.projectDocMaxBytes, laneBytes);
           }
         }
       } catch (e) {
@@ -13411,7 +13477,9 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   const habits = h.id === "claude" && HABITS_PROMPT_ENABLED && !eigen ? readPresent(HABITS_PROMPT_PATH) : null;
   const habitsText = habits?.ok && habits.bytes?.length ? habits.bytes.toString("utf8") : null;
   // the start file's text, and the file named by it: a dry run names it without writing it
-  const startText = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id), traegtPersoenliches(h.id, s.model)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
+  const startRoh = fleetStart ? orchestratorStartText(occupant.cwd, rolleRechteZeile(s, "orchestrator", h.id), traegtPersoenliches(h.id, s.model)) : seatStart ? [seatStart, habitsText].filter(Boolean).join("\n\n") : null;
+  // ...without the words of the names list for a seat that does not carry personal text: purpose, labels, stones, pack ids, all of it (server/namen-grenze.ts)
+  const startText = startRoh === null ? null : textFuerSitz(h.id, s.model, startRoh);
   const startDatei = startText === null ? null : startDateiDerZeile(startText, fleetStart, pi, h.id, trocken);
   // ...and the packs of its role, which the role's block in that file carries word for word (rolleSteinBlock): the door that opened it names them too
   const rolleImStart = startDatei && !fleetStart && (h.id === "claude" || pi) && s.rolleStein && rolleSteinBlock(s.rolleStein) ? rollenPacksVon(s).map((p) => p.id) : [];
@@ -15665,6 +15733,9 @@ function typedDelivery(s: Slot, given: string, path: SendPath, notice?: string):
 }
 async function sendText(s: Slot, given: string, submit: boolean, options: SendTextOptions): Promise<{ acceptance: Acceptance }> {
   if (SNAPSHOT_MIRROR) throw new DeliveryCancelled("snapshot-mirrored-read-only: Pane-Zustellung in einer Spiegel-Instanz");
+  // DER AUSGANG INS PANE (server/namen-grenze.ts): was immer Fleet in die Pane eines Sitzes tippt, der keinen persönlichen Text trägt —
+  // das Ziel jeder Öffnung, Post, Nachfolge-Brief, Ereignis, Karte —, geht ohne die Wörter der Namensliste hinein
+  given = textFuerSitz(s.harness, s.model, given);
   if (!options.senders) {
     const actor = auditActorScope.getStore();
     const sender = actor?.kind === "session" ? slotFrom(actor.slot) : null;
@@ -21918,6 +21989,9 @@ async function sendMessageFor(s: Slot, body: Record<string, unknown> | null): Pr
   if (to.kind === "remote") {
     const grenze = fernpostAbgelehnt(personal, `message ${key}`, to.fleet);
     if (grenze) return json({ error: grenze, refusal: "personal-text" }, 409);
+    // ...and a word of the names list goes to no other machine either, whoever sits there: that machine has no list to hold it (server/namen-grenze.ts)
+    const namen = namenAnDerTuer({ payload, idempotencyKey: key }, namenHier(), `neighbour fleet "${ohneNamen(to.fleet, namenHier())}" on another machine`);
+    if (namen) return json(namen, 409);
     return await sendRemoteMessage(s, sender.from, to, payload, key, replyTo);
   }
 
@@ -21973,6 +22047,9 @@ async function sendMessageFor(s: Slot, body: Record<string, unknown> | null): Pr
   // kommt, bevor die Nachricht in den Ring geschrieben wird: der Text steht nirgends im Postfach des Empfängers.
   if (personal && resolved.holder && !traegtPersoenliches(resolved.holder.harness, resolved.holder.model))
     return json({ error: persoenlichAbgelehnt(`message ${key}`, resolved.holder.harness, resolved.holder.model), refusal: "personal-text" }, 409);
+  // ...und ein Wort der Namensliste ebenso, markiert oder nicht: die Abweisung nennt Feld, Zeile und Art, nie das Wort (server/namen-grenze.ts)
+  const namen = resolved.holder ? namenAnSitz({ payload, idempotencyKey: key }, resolved.holder.harness, resolved.holder.model) : null;
+  if (namen) return json(namen, 409);
   const entry = appendMessage(sender.from, to, payload, key, replyTo, personal);
   // the Orchestratorin reads along: the edge keeps the id of every message it let through (GET /api/self/kanten)
   if (viaKante) kantenBook = kanteMerkt(kantenBook, viaKante.id, entry.id);
@@ -48240,7 +48317,11 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
     ? belegung ? seatSkillsDir(SEAT_SKILLS_ROOT, belegung.slot, belegung.openedAt) : BELEGUNGSORDNER_PLATZ : null;
   const skillOrt: SkillOrt | null = familie === "claude" ? { art: "claude" }
     : familie === "pi" ? { art: "pi", agentDir: piAgentDir, ordner: piOrdner } : familie === "agy" ? { art: "agy" } : null;
-  const files = skillOrt && skillOrt.art !== "agy" ? seatSkillFiles(knowledge, skillOrt) : [];
+  // DIE NAMENSLISTE (server/namen-grenze.ts): ein Sitz, der keinen persönlichen Text trägt, bekommt jede Skill- und Agent-Datei ohne ihre Wörter, im Pfad wie im Text
+  const ohneNamenListe = sitzOhneNamen(harness, model) ? namenHier() : null;
+  const namenfrei = (f: { pfad: string; text: string }): { pfad: string; text: string } => ohneNamenListe
+    ? { pfad: pfadOhneNamen(f.pfad, ohneNamenListe, namenFrei()), text: ohneNamen(f.text, ohneNamenListe, namenFrei()) } : f;
+  const files = (skillOrt && skillOrt.art !== "agy" ? seatSkillFiles(knowledge, skillOrt) : []).map(namenfrei);
   // ROLLEN ALS SUBAGENTEN (server/unteragenten.ts): nur Claude Code liest Agent-Dateien, aus demselben --add-dir-Ordner der Belegung. Ohne eigene
   // Liste bekommt ein Sitz mit eingeschalteter Bibliothek Fleets researcher und checker; eine Rolle, die er nicht öffnen dürfte, fehlt mit Zeile
   const unteragenten: Unteragent[] = [];
@@ -48254,7 +48335,7 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   // ...a list for a harness that reads no agent files is dropped with its line, as a refused role is
   if (skillOrt?.art !== "claude") for (const id of unteragentenGewaehlt ?? [])
     weggelassen.push(`− subagent ${id}: only Claude Code reads agent files, and this seat runs on ${harness ?? "claude"}`);
-  const agentFiles = unteragentDateien(unteragenten);
+  const agentFiles = unteragentDateien(unteragenten).map(namenfrei);
   // Claude Code lädt Skills aus einem --add-dir in der laufenden Session neu, darum bekommt jede Belegung ihren eigenen
   // Ordner; der Skill-Ordner eines pi-Adapters mit Agent-Verzeichnis gehört dem Adapter und wird an Ort und Stelle aufgeräumt (piSkillsWrite)
   let skillsDir = !belegung || !files.length && !agentFiles.length ? null
@@ -48273,7 +48354,11 @@ async function seatStartFor(cwd: string, harness: string | null, belegung: { slo
   if (write && skillOrt?.art === "pi" && skillOrt.agentDir) piSkillsWrite(skillOrt.agentDir, files);
   // the register's packs a seat may choose (trigger seat-choice), chosen or not: the start window offers each as a stone
   const zurWahl = voll.packs.filter((pack) => pack.zurWahl);
-  return { knowledge, text: [renderSeatStart(knowledge, weiseVonOrt(skillOrt)), unteragentenBlock(unteragenten), ...leer].filter(Boolean).join("\n\n"), files, skillsDir, skillOrt, zurWahl, voll: voll.packs, leer, weggelassen, unteragenten,
+  const text = [renderSeatStart(knowledge, weiseVonOrt(skillOrt)), unteragentenBlock(unteragenten), ...leer].filter(Boolean).join("\n\n");
+  const frei = namenFrei();
+  return { knowledge, text: ohneNamenListe ? ohneNamen(text, ohneNamenListe, frei) : text, files, skillsDir, skillOrt, zurWahl, voll: voll.packs,
+    leer: ohneNamenListe ? leer.map((z) => ohneNamen(z, ohneNamenListe, frei)) : leer,
+    weggelassen: ohneNamenListe ? weggelassen.map((z) => ohneNamen(z, ohneNamenListe, frei)) : weggelassen, unteragenten,
     vonSelbst: bibliothekGewaehlt(voll, wahl, [], an, {}, [], autoModus).packs.map((pack) => pack.id), platz };
 }
 // what a seat's claude line carries: the start block and the folder its library skills come from
@@ -57285,7 +57370,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // accept-encoding (json() sees neither). Nested on purpose: a top-level extraction would reindent
     // ~1200 lines for no behavioural difference. Narrativ: server-narrativ-archiv.md#fetch-entry
     return withAuditActor(actorFromPrincipal(resolvePrincipal(req)),
-      async () => finishHttp(req, server.requestIP(req)?.address ?? "", await handle()));
+      async () => { const empfaenger = namenEmpfaenger(req); return finishHttp(req, server.requestIP(req)?.address ?? "", await namenAmAusgang(req, await handle(), empfaenger)); });
     async function handle(): Promise<Response | undefined> {
     const blocked = guard(req);
     if (blocked) return blocked;
@@ -63070,6 +63155,9 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         if (!mo.ok) return json({ error: mo.error }, 400);
         const eo = effortOf(body, hh);
         if (!eo.ok) return json({ error: effortErrFor(hh) }, 400);
+        // DIE NAMENSLISTE (server/namen-grenze.ts): Branch und Repo werden der Ordner der Lane, ihr eigener Pfad, den nichts maskieren kann
+        const namenLane = namenAnSitz(oeffnungsText(body as Record<string, unknown>, ""), ho.harness, mo.model);
+        if (namenLane) return json(namenLane, 409);
         const bo = boxOf(body, hh);
         if (!bo.ok) return json({ error: bo.why }, 400);
         const wo = browserOf(body, hh);

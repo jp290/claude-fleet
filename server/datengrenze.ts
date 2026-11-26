@@ -62,6 +62,35 @@
 //                                       server/aenderungen-tuer.test.ts „… der Export trägt keinen Verlauf“
 // Nicht zugestellt wird an einen Sitz ohne diese Türen nichts: Notizbuch und Auto-Memory liest nur Claude Code (notizbuchFuerStart).
 //
+// DIE NAMENSLISTE (server/namen-grenze.ts; ein unmarkierter Eintrag der Liste gehört nicht in die Transkripte eines
+// GLM-Sitzes). Ein Wort aus ~/.config/claude-fleet/namen.json erreicht einen Sitz, der nicht traegtPersoenliches, an keiner Tür, markiert
+// oder nicht. Statt einer Prüfung je Tür halten es drei Ausgänge, durch die jede der Türen oben ihren Text gibt, und drei Türen eines
+// Schreibenden; rechts der Test in server/datengrenze-namen.test.ts:
+//   A. HTTP-Ausgang                   server.ts#namenAmAusgang: jede Antwort an das Self-Token eines solchen Sitzes, als Wert maskiert —
+//                                     Ausleihe (11), Postfach lesen (8), Kanten-Ansicht (9), Verlauf (18), Übersicht (16), Konstellation,
+//                                     Korrekturen (15), einrichten, Vorgängerin und jede andere Self-Tür; dazu Fassung und Verlauf des Slots
+//                                     an der Owner-Tür, damit sie zeigen, was der Sitz bekam
+//                                       „[Zitat entfernt]“ · „[Zitat entfernt]“
+//   B. Pane-Ausgang                   server.ts#sendText: alles, was Fleet tippt — das Ziel jeder Öffnung, Post (8), Nachfolge-Brief (14),
+//                                     Ereignisse, Karten, auch was der Owner über das Board schickt
+//                                       „[Zitat entfernt]“ (liest die Pane selbst) · „[Zitat entfernt]“ nach dem Wechsel des Platzes
+//   C. Start-Ausgang                  server.ts (die Startdatei der Zeile, startText) und seatStartFor (Skill- und Agent-Dateien in Pfad und
+//                                     Text, Fassungszeilen): Packs (1–4, 10, 17) mit Id, useWhen und Text, Zweck, Labels, Rollenblock;
+//                                     dazu die AGENTS.override.md einer Lane (13: Plan-Packs, Quellen), neu geschrieben wie wiederhergestellt
+//                                       „Start, Fassung und Skills“ · „die Datei einer Lane“
+//   D. Postfach, Senden               server.ts#sendMessageFor: 409 vor dem Schreiben, refusal names-list
+//   E. Fernpost                       server.ts#sendMessageFor, Zweig remote: 409 vor dem Versand, gleich wer drüben sitzt (die andere
+//                                     Maschine hat keine Liste, die es dort hielte)
+//   F. Ziel an den Öffnen-Türen       server.ts#openSeatInFolderInnen und #openBoardBranch (Owner- und Self-Tür gehen durch beide) und
+//                                     die Lane-Tür open-worktree: Ziel, Aufgabe, Label, Zweck, Branch und Ordner, 409 vor dem Spawn
+//                                       „das Ziel an den Öffnen-Türen“ · „die Datei einer Lane“
+// Der Abgleich ist strenger als der des Lands: Text und Eintrag treffen sich in einer Skelettform (namen-grenze.ts#skelett), so dass auch
+// Pack-Id, Branch, CamelCase, Null-Breite und Vollbreite treffen. Offen: Buchstaben anderer Schriften, die nur gleich aussehen.
+// Die Abweisung nennt Feld, Zeile:Spalte und die Art des Eintrags, nie das Wort (namenAbgewiesen), wie server/land-pruefung.ts. Was nicht
+// gemeint ist: der Kontoname im Home-Pfad und die Adresse der Tür ($FLEET_SELF_URL) zählen in genau diesen Vorkommen nicht
+// (server.ts#namenFrei), sonst zerbräche jeder Pfad eines pi-Sitzes am Mac. Offen: Fleets eigene Arbeiter (server.ts#WORKER_HARNESS,
+// eigener Paste-Weg) und was ein Sitz in seinem Ordner selbst liest; der Workhorse hat keine Liste (siehe server/namen-grenze.ts).
+//
 // Reine Antworten, sonst nichts: ob ein Sitz auf der Daheim-Seite der Grenze steht (Anthropic oder Google), was die Ablehnung und die
 // Fassungszeile sagen, und das Wissen, wie seine Grenze es lässt.
 import { MODEL_ALIASES, MODEL_REGISTER, modelEntry } from "../model-register";

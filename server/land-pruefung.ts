@@ -47,12 +47,16 @@ const eintragMuster = (name: string, teil: boolean): string => {
   return teil ? kern : `(?<![\\p{L}\\p{N}])${kern}(?![\\p{L}\\p{N}])`;
 };
 
-interface Eintrag { name?: unknown; landFrei?: unknown }
-type Liste = { stand: "keine" } | { stand: "kaputt" } | { stand: "da"; woerter: number; muster: RegExp };
+interface Eintrag { name?: unknown; landFrei?: unknown; art?: unknown }
+/** Ein Eintrag der Liste: sein Name, ob er auch mitten im Wort zählt, und seine Art (der Eintrag `art`, sonst der Abschnitt). Die Datengrenze
+ *  an den Türen baut daraus ihr eigenes, strengeres Muster und nennt die Art, nie das Wort (server/namen-grenze.ts). */
+export interface ListenEintrag { readonly name: string; readonly teil: boolean; readonly art: string }
+export type Liste = { stand: "keine" } | { stand: "kaputt" } | { stand: "da"; woerter: number; muster: RegExp; eintraege: readonly ListenEintrag[] };
 
 /** Die Liste dieser Maschine. Nur eine fehlende Datei heißt: ein frischer Klon. Alles andere, was niemanden schützt, ist kaputt: ein leerer Abschnitt der falschen Form,
  *  ein Eintrag ohne Namen, null brauchbare Wörter, ein toter Link oder ein Ordner ohne Leserecht. Dann weiß niemand, was sie schützen sollte. */
-export function liesListe(dir: string): Liste {
+/** `mitLandFrei`: auch die Einträge mit `landFrei` — sie dürfen auf main stehen, nicht aber zu einem Modell, das keinen persönlichen Text trägt. */
+export function liesListe(dir: string, mitLandFrei = false): Liste {
   const pfad = join(dir, LISTE);
   try {
     lstatSync(pfad);
@@ -63,23 +67,23 @@ export function liesListe(dir: string): Liste {
     const roh: unknown = JSON.parse(readFileSync(pfad, "utf8"));
     if (roh === null || typeof roh !== "object" || Array.isArray(roh)) return { stand: "kaputt" };
     const r = roh as { ersetzen?: unknown; entscheiden?: unknown; veroeffentlichungEntscheide?: { umsetzen?: { entfernen?: unknown } } };
-    const eintraege: { name: string; teil: boolean }[] = [];
+    const eintraege: { name: string; teil: boolean; art: string }[] = [];
     // ein Abschnitt der falschen Form oder ein Eintrag ohne Namen wäre still ungeschützt
-    const lies = (abschnitt: unknown, teil: (e: Eintrag & { wort?: unknown }) => boolean): boolean => {
+    const lies = (abschnitt: unknown, teil: (e: Eintrag & { wort?: unknown }) => boolean, art: string): boolean => {
       if (abschnitt === undefined) return true;
       if (!Array.isArray(abschnitt)) return false;
       for (const e of abschnitt as (Eintrag & { wort?: unknown })[]) {
         if (typeof e?.name !== "string") return false;
-        if (typeof e.landFrei === "string" && e.landFrei.trim()) continue;
-        if (e.name.trim().length >= MIN_LAENGE) eintraege.push({ name: e.name, teil: teil(e) });
+        if (!mitLandFrei && typeof e.landFrei === "string" && e.landFrei.trim()) continue;
+        if (e.name.trim().length >= MIN_LAENGE) eintraege.push({ name: e.name, teil: teil(e), art: typeof e.art === "string" && e.art.trim() ? e.art.trim() : art });
       }
       return true;
     };
-    if (!lies(r.ersetzen, () => true) || !lies(r.entscheiden, () => false)
-      || !lies(r.veroeffentlichungEntscheide?.umsetzen?.entfernen, (e) => e.wort !== true)) return { stand: "kaputt" };
+    if (!lies(r.ersetzen, () => true, "ersetzen") || !lies(r.entscheiden, () => false, "entscheiden")
+      || !lies(r.veroeffentlichungEntscheide?.umsetzen?.entfernen, (e) => e.wort !== true, "entfernen")) return { stand: "kaputt" };
     if (!eintraege.length) return { stand: "kaputt" };
     const alle = [...eintraege].sort((a, b) => b.name.length - a.name.length);
-    return { stand: "da", woerter: alle.length, muster: new RegExp(alle.map((e) => eintragMuster(e.name, e.teil)).join("|"), "giu") };
+    return { stand: "da", woerter: alle.length, muster: new RegExp(alle.map((e) => eintragMuster(e.name, e.teil)).join("|"), "giu"), eintraege: alle };
   } catch {
     return { stand: "kaputt" };
   }

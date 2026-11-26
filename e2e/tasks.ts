@@ -2498,6 +2498,8 @@ export async function run(ctx: Ctx): Promise<void> {
       const occupant = { slot: 1, openedAt: 1, selfToken: "test" };
       const deps = {
         PASTE_MAX_BYTES: 100_000, storePaneInboxText: (_s: unknown, text: string) => text,
+        // the names boundary at the pane (server/namen-grenze.ts): this fixture's seat carries personal text, so the text goes as given
+        textFuerSitz: (_harness: unknown, _model: unknown, text: string) => text,
         slotStreamOccupant: () => occupant, slotTeardownInflight: new Set<number>(),
         slotWakeInflight: new Set<number>(),
         harnessOf: () => ({ composer: { kind: "rules" }, bootSettleMs: 0 }), commsFor: () => [],

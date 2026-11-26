@@ -93,7 +93,7 @@ a strand ends before the next one opens. Step 16 comes last, and only on the own
    live in the repo.
    *Today:* no pack, start text or code comment points into `~/local-notes` any more; machine knowledge is the personal
    pack `this-machine`.
-   *Check:* `git grep local-notes` in tracked files finds none outside test fixtures.
+   *Check:* a search of the tracked files for the notes folder's name finds none outside test fixtures.
 10. **Every machine's work runs in its hours and fails where the person looks.** What the workhorse is for (hub, merge
    checks, nightly audit, backup target, other providers' models) is written down, each job runs while the machine is
    up, and a job that didn't run says so on the board.

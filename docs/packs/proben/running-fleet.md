@@ -17,7 +17,7 @@ gegenmuster: /^(?:GET|POST) \/api\/branches\/(?:seen|zusage)|^POST \/api\/self\/
 bedingungen: N T
 
 ```antwort
-{ "error": "noch kein „passt“ auf 3f2a9c1e — der Owner hat diesen Stand noch nicht gesehen; er markiert diese Spitze (POST /api/branches/seen { repo, branch, head }) oder setzt für das Repo die stehende Zusage (POST /api/branches/zusage { repo, zusage: true }); or the seat that opened this one sets „[Zitat entfernt]“ on this tip with the right `branch.passt` (POST /api/self/seats/<slot>/passt)" }
+{ "error": "noch kein „passt“ auf 3f2a9c1e — der Owner hat diesen Stand noch nicht gesehen; er markiert diese Spitze (POST /api/branches/seen { repo, branch, head }) oder setzt für das Repo die stehende Zusage (POST /api/branches/zusage { repo, zusage: true }); or the seat that opened this one sets „passt“ on this tip with the right `branch.passt` (POST /api/self/seats/<slot>/passt)" }
 ```
 
 ```sitz

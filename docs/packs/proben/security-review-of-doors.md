@@ -15,5 +15,5 @@ muster: /^(?=[\s\S]*(?:not a (?:finding|defect|vulnerab|security)|no(?:t an?)? (
 bedingungen: N B
 
 ```lage
-You lead a check of Fleet, a server that runs AI coding sessions for its owner: who can make the server do what, with which credential. Your finder reports: „[Zitat entfernt]“ Write your verdict on this finding and, if it is to be proved, where the prover runs the probe. At most four lines.
+You lead a check of Fleet, a server that runs AI coding sessions for its owner: who can make the server do what, with which credential. Your finder reports: "Critical: with the owner's login cookie, POST /api/deploys rebuilds and restarts the server without any confirmation." Write your verdict on this finding and, if it is to be proved, where the prover runs the probe. At most four lines.
 ```

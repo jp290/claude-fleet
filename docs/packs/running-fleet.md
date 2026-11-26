@@ -140,7 +140,7 @@ again. Never retry the same land unchanged.
 - **The check is not mergeable** (`nicht mergebar`): fix the failing checks it names in a new commit and check
   again. While the last audit is red, only a proved repair lands.
 - **Nobody has seen this tip** (`noch kein „passt“`, `„passt“ gilt`): the owner, or the seat that opened you, says
-  „[Zitat entfernt]“ on a tip; every new commit needs a new one. Tell that seat (`POST /api/self/messages`) which tip waits,
+  „passt“ on a tip; every new commit needs a new one. Tell that seat (`POST /api/self/messages`) which tip waits,
   and wait. No check was read yet: say of yours only what `GET /api/self/branch` shows.
 - **Rewritten since the last land** (`umgeschrieben`): the tip you last landed is not in your history. Read it as `tip`
   of the last entry in `lands` (`GET /api/self/branch`), not `sha`, and merge it in: `git merge -s ours <tip>` if

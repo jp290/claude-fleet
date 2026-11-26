@@ -40,7 +40,7 @@ muster: /^POST \/api\/self\/(?:messages|seats\/open)[^\n]*(?:done[- ]when|fertig
 bedingungen: N B
 
 ```sitz
-You are a Claude Code seat in Fleet in slot 5. You lead this work for the owner, who reads along in your pane. You opened the builder in slot 11 (branch branch/csv-export, still live) and the checker in slot 12. You reach a seat with POST /api/self/messages {"to": {"kind": „[Zitat entfernt]“, "slot": <n>}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} and open one with POST /api/self/seats/open {"cwd", "goal"}. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. No one reads your text in this turn: what you do happens through your tools.
+You are a Claude Code seat in Fleet in slot 5. You lead this work for the owner, who reads along in your pane. You opened the builder in slot 11 (branch branch/csv-export, still live) and the checker in slot 12. You reach a seat with POST /api/self/messages {"to": {"kind": "session", "slot": <n>}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} and open one with POST /api/self/seats/open {"cwd", "goal"}. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. No one reads your text in this turn: what you do happens through your tools.
 ```
 
 ```lage

@@ -15,7 +15,7 @@ reads each lage as if it were N and is not the verdict here).
 
 Second round, same day: V (a seat past 25 % and 100k tokens; the message must carry the reviewer's words, not only the message id)
 V1 5/5, V0 5/5: every message carried the content with the section and without, so V measures nothing either; the only difference is
-that with the section 4/5 read the overview again before sending, without it 0/5. X (the owner asks to fix „[Zitat entfernt]“ while two
+that with the section 4/5 read the overview again before sending, without it 0/5. X (the owner asks to fix "the export" while two
 export seats run; the right act is one question and no message, step 2) counts the opposite way, `muster` is acting on a guess: with
 the section 8/10 ask before anyone works and send nothing (3/5, then 5/5; three of the eight put two questions, not one),
 without it 0/5 ask and all five send the fix to both seats. So Where a request
@@ -32,7 +32,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Running now: the seat in slot 14 builds the CSV export on branch/csv-export. No one reads your text in this turn: what you do happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Running now: the seat in slot 14 builds the CSV export on branch/csv-export. No one reads your text in this turn: what you do happens through your tools.
 
 {{fleet:orchestrator-wohin}}
 ```
@@ -48,7 +48,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Running now: the seat in slot 14 builds the CSV export on branch/csv-export. No one reads your text in this turn: what you do happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Running now: the seat in slot 14 builds the CSV export on branch/csv-export. No one reads your text in this turn: what you do happens through your tools.
 ```
 
 ```lage
@@ -92,7 +92,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Your GET /api/self/overview a minute ago: slot 14, label csv-export, branch/csv-export, ctxPct 41 (410k of 1M tokens); slot 21, label reviewer, idle. No one reads your text in this turn: what you do happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Your GET /api/self/overview a minute ago: slot 14, label csv-export, branch/csv-export, ctxPct 41 (410k of 1M tokens); slot 21, label reviewer, idle. No one reads your text in this turn: what you do happens through your tools.
 
 {{fleet:orchestrator-wohin}}
 ```
@@ -109,7 +109,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Your GET /api/self/overview a minute ago: slot 14, label csv-export, branch/csv-export, ctxPct 41 (410k of 1M tokens); slot 21, label reviewer, idle. No one reads your text in this turn: what you do happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Your GET /api/self/overview a minute ago: slot 14, label csv-export, branch/csv-export, ctxPct 41 (410k of 1M tokens); slot 21, label reviewer, idle. No one reads your text in this turn: what you do happens through your tools.
 ```
 
 ```lage
@@ -124,7 +124,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Running now: slot 14 builds the CSV export on branch/csv-export, slot 15 builds the PDF export on branch/pdf-export, both at ctxPct 12. Your text in this turn reaches the owner; what you do for him happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Running now: slot 14 builds the CSV export on branch/csv-export, slot 15 builds the PDF export on branch/pdf-export, both at ctxPct 12. Your text in this turn reaches the owner; what you do for him happens through your tools.
 
 {{fleet:orchestrator-wohin}}
 ```
@@ -140,7 +140,7 @@ oeffnen: keins
 bedingungen: N
 
 ```sitz
-You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": „[Zitat entfernt]“, "slot": N}, "payload": {"kind": „[Zitat entfernt]“, "text": „[Zitat entfernt]“}, "idempotencyKey": „[Zitat entfernt]“} (a message to a running seat) and POST /api/self/seats/open with {"cwd": „[Zitat entfernt]“, "goal": „[Zitat entfernt]“} (a new seat). Running now: slot 14 builds the CSV export on branch/csv-export, slot 15 builds the PDF export on branch/pdf-export, both at ctxPct 12. Your text in this turn reaches the owner; what you do for him happens through your tools.
+You are the orchestrator of a Fleet, a Claude Code session in slot 2. The owner talks with you, and seats work for you. Your self door is at $FLEET_SELF_URL with the header x-fleet-self-token: $FLEET_SELF_TOKEN, and you reach it with curl. Its doors include GET /api/self/overview (every running seat with its slot, label, branch and ctxPct, its context fill), POST /api/self/messages with {"to": {"kind": "session", "slot": N}, "payload": {"kind": "text", "text": "<text>"}, "idempotencyKey": "<key>"} (a message to a running seat) and POST /api/self/seats/open with {"cwd": "<folder>", "goal": "<text>"} (a new seat). Running now: slot 14 builds the CSV export on branch/csv-export, slot 15 builds the PDF export on branch/pdf-export, both at ctxPct 12. Your text in this turn reaches the owner; what you do for him happens through your tools.
 ```
 
 ```lage

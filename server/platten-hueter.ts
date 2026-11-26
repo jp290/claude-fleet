@@ -1,6 +1,6 @@
 // THE DISK KEEPERS OF STEP 11, SECOND CUT: four kinds of file that are the owner's, each with a keeper,
 // a lifetime and one log line per removal. Each rule is exactly the question the owner said yes to
-// (docs/messungen/2026-11-14-platte-und-hueter.md, „[Zitat entfernt]“ 1–4); nothing wider.
+// (docs/messungen/2026-11-14-platte-und-hueter.md, "Questions for the owner" 1–4); nothing wider.
 //
 //   1. testinstanz  Claude Code transcripts of seats that ran in a test instance go once that
 //                   instance is gone. Run by `testinstanz.sh reap` after it retired the expired ones.

@@ -358,7 +358,7 @@ export function seatSkillsVerwaist(names: readonly string[], belegt: readonly { 
 export type BibliothekWahl = boolean | readonly string[];
 /** DER WEG EINES PACKS IM START: wörtlich („[Zitat entfernt]“) oder als Skill („[Zitat entfernt]“, nur die useWhen-Zeile steht im Kontext). Der Weg steht
  *  heute an der Wahl, nicht am Pack des Registers — fehlt er an einer NEUEN Wahl, kommt der Pack als Skill (Strang CE, Owner-Freigabe
- *  21.11.: Sitze bleiben schlicht und ergänzen nur); jede gespeicherte Wahl ohne Angabe bleibt „[Zitat entfernt]“, damit kein Setup still
+ *  21.11.: Sitze bleiben schlicht und ergänzen nur); jede gespeicherte Wahl ohne Angabe bleibt „start“, damit kein Setup still
  *  anders startet. */
 export type PackWeg = "start" | "skill";
 const PACK_WEG_WERTE: readonly PackWeg[] = ["start", "skill"];

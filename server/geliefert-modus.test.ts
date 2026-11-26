@@ -53,13 +53,13 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   mkdirSync(echt);
   for (const name of ["claude", "pi"]) {
     symlinkSync("/bin/sleep", join(echt, name));
-    writeFileSync(join(bin, name), `#!/bin/sh\nd=${rec}/$$; mkdir -p $d; : > $d/args; for a in "$@"; do printf '%s\\0' "$a" >> $d/args; done; pwd > $d/cwd\necho "❯ "\nexec ${join(echt, name)} 600\n`, { mode: 0o755 });
+    writeFileSync(join(bin, name), `#!/bin/sh\nd=$(mktemp -d ${rec}/s.XXXXXX); : > $d/args; for a in "$@"; do printf '%s\\0' "$a" >> $d/args; done; pwd > $d/cwd\necho "❯ "\nexec ${join(echt, name)} 600\n`, { mode: 0o755 });
   }
   const out = join(d, "out.json");
   const script = `
     const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
     const { holeFassung } = await import(${JSON.stringify(join(ROOT, "server/start-fassung.ts"))});
-    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync } = await import("node:fs");
+    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync, statSync } = await import("node:fs");
     const { createHash } = await import("node:crypto");
     const sha = (t) => createHash("sha256").update(t).digest("hex");
     const owner = "geliefert-" + process.pid;
@@ -78,8 +78,11 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
     ${ohneVergleich ? "S.fassungTestHaken.ohneVergleich = true;" : ""}
     const zustand = async (slot) => { await S.saveStateNow(); return JSON.parse(readFileSync(STATE + "/fleet.json", "utf8")).slots[String(slot)] ?? null; };
     const echt = (p) => { try { return realpathSync(p); } catch { return p; } };
+    // the stand-ins of a folder in the order they started: by the time each finished its record, never by pid, which wraps under load
+    // (seen 26.11.: a jetzt start had pid 1296 after the succession's 99871, and the newest-by-pid was the older start); each record is a
+    // folder of its own (mktemp), so a pid that comes back within one run overwrites nothing
     const starts = (cwd) => readdirSync(REC).filter((p) => existsSync(REC + "/" + p + "/cwd") && echt(readFileSync(REC + "/" + p + "/cwd", "utf8").trim()) === echt(cwd))
-      .map((p) => Number(p)).sort((a, b) => a - b);
+      .map((p) => ({ p, at: statSync(REC + "/" + p + "/cwd").mtimeMs })).sort((a, b) => a.at - b.at).map((x) => x.p);
     const warte = async (f, ms = 8000) => { const bis = Date.now() + ms; while (Date.now() < bis) { const v = await f(); if (v) return v; await Bun.sleep(100); } return null; };
     // the start file the newest line in this folder named, read from the stand-in's own argv
     const argsStart = (cwd) => {

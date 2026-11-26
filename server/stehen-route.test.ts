@@ -40,12 +40,15 @@ f="${FRAMES}/$(basename "$PWD")"; last=x
 ( while IFS= read -r _; do [ -e "$f.enter" ] && printf '❯ \\n' > "$f"; done ) < /dev/tty &
 while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
 `, { mode: 0o755 });
-// a look at the screen that does not return: while HANG stands, the waiting tick's joined capture sleeps
+// a look at the screen that does not return: while HANG stands, the waiting tick's joined capture waits until the test takes HANG away.
+// Not a fixed sleep: the first tick spends Fleet's 10 s limit on each of the two seats, and a look held 20 s returned just as the second
+// tick began whenever a timer fired late under load; that tick then looked again, waited 10 s more, and the life met the testkit's 30 s
+// deadline (WH check 26.11., „[Zitat entfernt]“; a 19 s hold makes it every time)
 const HANG = join(TMP, "hang");
 const TMUX = Bun.which("tmux");
 if (!TMUX) throw new Error("no tmux on PATH");
 writeFileSync(join(BIN, "tmux"), `#!/bin/sh
-case " $* " in *" capture-pane -p -J "*) [ -e "${HANG}" ] && sleep 20;; esac
+case " $* " in *" capture-pane -p -J "*) while [ -e "${HANG}" ]; do sleep 0.2; done;; esac
 exec ${TMUX} "$@"
 `, { mode: 0o755 });
 
@@ -211,7 +214,7 @@ describe("a seat that stands says so", () => {
       const r = await life(f, [{ ausgabe: S.slot, vorMs: 120_000 }, { warte: -W }, { warte: -W + 5000 }, get("/api/sessions")]);
       expect(steht(r[3], S.slot)).toBe("unlesbar");
       expect(geschrieben(r[2])).toBe(0); // board only: a hung tmux would otherwise send one notice per seat
-      // one row per unseen stretch: the held look returns after 20 s here, and the next one hangs again
+      // one row per unseen stretch: no held look returns inside this life, so the second tick finds both still running
       expect(audits(f, "warte_unlesbar").length).toBeGreaterThanOrEqual(1);
     } finally { rmSync(HANG, { force: true }); }
   }, LIFE_DEADLINE_MS * 3);

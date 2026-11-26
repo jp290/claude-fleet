@@ -60,13 +60,13 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
   mkdirSync(echt);
   for (const name of ["claude", "pi"]) {
     symlinkSync("/bin/sleep", join(echt, name));
-    writeFileSync(join(bin, name), `#!/bin/sh\nd=${rec}/$$; mkdir -p $d; : > $d/args; for a in "$@"; do printf '%s\\0' "$a" >> $d/args; done; pwd > $d/cwd\necho "❯ "\nexec ${join(echt, name)} 600\n`, { mode: 0o755 });
+    writeFileSync(join(bin, name), `#!/bin/sh\nd=$(mktemp -d ${rec}/s.XXXXXX); : > $d/args; for a in "$@"; do printf '%s\\0' "$a" >> $d/args; done; pwd > $d/cwd\necho "❯ "\nexec ${join(echt, name)} 600\n`, { mode: 0o755 });
   }
   const out = join(d, "out.json");
   const script = `
     const S = await import(${JSON.stringify(join(ROOT, "server.ts"))});
     const { holeFassung } = await import(${JSON.stringify(join(ROOT, "server/start-fassung.ts"))});
-    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync, writeFileSync, rmSync } = await import("node:fs");
+    const { readdirSync, readFileSync, existsSync, mkdirSync, realpathSync, statSync, writeFileSync, rmSync } = await import("node:fs");
     const { createHash } = await import("node:crypto");
     const sha = (t) => createHash("sha256").update(t).digest("hex");
     const owner = "geliefert-" + process.pid;
@@ -85,8 +85,11 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
     ${ohneVergleich ? "S.fassungTestHaken.ohneVergleich = true;" : ""}
     const zustand = async (slot) => { await S.saveStateNow(); return JSON.parse(readFileSync(STATE + "/fleet.json", "utf8")).slots[String(slot)] ?? null; };
     const echt = (p) => { try { return realpathSync(p); } catch { return p; } };
+    // the stand-ins of a folder in the order they started: by the time each finished its record, never by pid, which wraps under load
+    // (seen 26.11.: a jetzt start had pid 1296 after the succession's 99871, and the newest-by-pid was the older start); each record is a
+    // folder of its own (mktemp), so a pid that comes back within one run overwrites nothing
     const starts = (cwd) => readdirSync(REC).filter((p) => existsSync(REC + "/" + p + "/cwd") && echt(readFileSync(REC + "/" + p + "/cwd", "utf8").trim()) === echt(cwd))
-      .map((p) => Number(p)).sort((a, b) => a - b);
+      .map((p) => ({ p, at: statSync(REC + "/" + p + "/cwd").mtimeMs })).sort((a, b) => a.at - b.at).map((x) => x.p);
     const warte = async (f, ms = 8000) => { const bis = Date.now() + ms; while (Date.now() < bis) { const v = await f(); if (v) return v; await Bun.sleep(100); } return null; };
     const ZIEL = ${JSON.stringify(ZIEL)}, ZIEL_TUEREN = ["open", "self-seat"];
     // the start file the newest line in this folder named, read from the stand-in's own argv
@@ -143,7 +146,10 @@ const fahre = async (ohneVergleich: boolean): Promise<Lauf[]> => {
       // a door that brings a goal delivers it after the spawn: read the running Fassung once its first message is booked (checker 3b, D2)
       const lies = () => call("GET", "/api/slots/" + slot + "/fassung?anlass=laufend");
       const ersteDa = (x) => !!(x.body?.teile ?? []).find((t) => t.id === "aufgabe")?.abschnitte?.[0]?.text;
-      const r = ZIEL_TUEREN.includes(door) ? (await warte(async () => { const x = await lies(); return ersteDa(x) ? x : null; }, 5000)) ?? await lies() : await lies();
+      // ...as long as Fleet's own delivery may take: it types the goal once the pane is ready (READY_WAIT_MS, 20 s) and its accept read waits
+      // 3 s times the load per core, up to 5 times (server.ts#acceptWaitMs). Under load a pi seat's goal was booked 6.4 s after its open
+      // (26.11.), past the 5 s this waited before; a goal that never arrives still reads null here
+      const r = ZIEL_TUEREN.includes(door) ? (await warte(async () => { const x = await lies(); return ersteDa(x) ? x : null; }, 40_000)) ?? await lies() : await lies();
       laeufe.push({ tuer: r.body?.festgehalten?.bewegt ?? null,
         aufgabe: (r.body?.teile ?? []).find((t) => t.id === "aufgabe")?.abschnitte?.[0]?.text ?? null, door, harness, slot, status: a.status, error: neu ? null : a.body?.error ?? "no spawn seen", shown,
         held: h?.fassung.hash ?? null, heldGeliefert: h?.fassung.geliefert?.hash ?? null, spawned: z?.geliefert?.hash ?? null,

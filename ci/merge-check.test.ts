@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { auditShardsLine, bigUnitsArg, bigUnitsOf, candidateOf, decide, diffPaths, helperEnv, helperOf, helperRun, hiddenLayerOf,
   jobsOf, mainAuditOf, mainVerdict, mergeBaseOf, mergeCheck, namesInTree, pushCandidate, redOf, runOnHelper, zeitlimitOf } from "./merge-check";
 import { repairProofOf } from "./repair-proof";
-import { unitTestCommand } from "./unit-tests";
+import { TEST_FILE, unitTestCommand, unitTestFiles } from "./unit-tests";
 
 const onMain = (sha: string): boolean => sha.startsWith("m");
 const row = (at: number, result: string, mainSha: string, adjudication?: unknown) =>
@@ -957,6 +957,20 @@ describe("die Unit-Tests des Checks: fester Satz plus die von package.json „te
   test("src und session-blocks.test.ts laufen mit, wenn package.json sie nennt und der Baum Tests dort hat", () => {
     expect(unitTestCommand(tree("bun test ./server ./ci ./src ./session-blocks.test.ts", ALL)))
       .toEqual({ cmd: "bun test ./ci ./server ./src ./session-blocks.test.ts", na: null, error: null });
+  });
+  // JEDE TESTDATEI DIESES REPOS LÄUFT IM CHECK (27.11., Mangel 444): tools/pack-probe.test.ts und tools/start-probe.test.ts lagen
+  // außerhalb der Pfade von package.json „test“ und liefen in keinem Merge-Check und keinem Audit. Gefragt wird git nach den
+  // getrackten Dateien, und als Testdatei zählt die Form, die ci/unit-tests.ts#TEST_FILE von `bun test` übernimmt.
+  test("jede getrackte Testdatei dieses Repos ist im Unit-Satz, den der Check und das Audit fahren", () => {
+    const root = join(import.meta.dir, "..");
+    const ls = Bun.spawnSync(["git", "-C", root, "ls-files", "-z"]);
+    expect(ls.exitCode).toBe(0);
+    const tracked = ls.stdout.toString().split("\0").filter((f) => TEST_FILE.test(f) && !f.split("/").includes("node_modules"));
+    const set = unitTestFiles(root);
+    if ("error" in set) throw new Error(set.error);
+    const im = new Set(set.files.map((f) => f.replace(/^\.\//, "")));
+    expect(tracked.length).toBeGreaterThan(100);
+    expect(tracked.filter((f) => !im.has(f))).toEqual([]);
   });
   test("ein Kandidat, der scripts.test auf './server' verengt, fährt trotzdem ./ci", () => {
     expect(unitTestCommand(tree("bun test ./server", ALL)).cmd).toBe("bun test ./ci ./server");

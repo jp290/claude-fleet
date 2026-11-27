@@ -26,7 +26,7 @@ import { join } from "node:path";
 const FIXED_PATHS = ["./ci", "./server"];
 
 // was `bun test` selbst als Testdatei nimmt: Eine Datei, die hier fehlte, lief mit der Teilung still nicht mehr mit
-const TEST_FILE = /(\.test|_test|\.spec|_spec)\.[cm]?[jt]sx?$/;
+export const TEST_FILE = /(\.test|_test|\.spec|_spec)\.[cm]?[jt]sx?$/;
 // darunter lohnt die Queue nicht, ein Prozess wie vorher
 const SPLIT_FROM = 20;
 // die Arbeiter der Queue. Vier, nicht mehr: je Arbeiter ein bun-Prozess und, hinter einem Testkit-Test, je Leben ein
@@ -99,11 +99,19 @@ export function scriptPaths(tree: string): { paths: string[] } | { error: string
   return escaping ? { error: `das Skript „test“ nennt einen Pfad mit „..“ (${escaping})` } : { paths };
 }
 
-export function unitTestCommand(tree: string): { cmd: string; na: string | null; error: string | null } {
+// die Pfade, die laufen, und ihre Testdateien: was der Befehl unten fährt, und was ci/merge-check.test.ts mit den getrackten
+// Testdateien des Baums vergleicht (eine Datei außerhalb dieser Pfade lief bis zum 27.11. still nirgends: tools/*.test.ts)
+export function unitTestFiles(tree: string): { paths: string[]; files: string[] } | { error: string } {
   const read = scriptPaths(tree);
-  if ("error" in read) return { cmd: "", na: null, error: read.error };
+  if ("error" in read) return read;
   const paths = [...new Set([...FIXED_PATHS, ...read.paths])].filter((p) => testFiles(tree, p).length > 0);
-  const files = [...new Set(paths.flatMap((p) => testFiles(tree, p)))];
+  return { paths, files: [...new Set(paths.flatMap((p) => testFiles(tree, p)))] };
+}
+
+export function unitTestCommand(tree: string): { cmd: string; na: string | null; error: string | null } {
+  const set = unitTestFiles(tree);
+  if ("error" in set) return { cmd: "", na: null, error: set.error };
+  const { paths, files } = set;
   return paths.length
     ? { cmd: files.length >= SPLIT_FROM ? queueCmd(files) : `bun test ${paths.join(" ")}`, na: null, error: null }
     : { cmd: "true", na: "der Kandidat hat keine Tests in ci, server und den Pfaden von package.json „test“", error: null };

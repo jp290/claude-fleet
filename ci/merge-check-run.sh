@@ -7,7 +7,8 @@
 # Suite-Lock und eigenem Port-Band (FLEET_E2E_BAND 7–9; der Helfer-Daemon nimmt die kleinsten freien, 0–4 bei fünf Plätzen):
 #   local   die Unit-Tests, bun test ./ci ./server und die Pfade von package.json „test“ (ci/unit-tests.ts)
 #   gate    ./e2e-claude-gate.sh
-#   review  ./e2e-clean-review.sh, danach ./e2e-security.sh
+#   review  ./e2e-clean-review.sh, danach ./e2e-security.sh, danach ./e2e-postland-audit.sh (seit 27.11., Mangel 443: lief
+#           in keinem Check und war vier Tage rot, ohne dass es jemand sah)
 #   s1–s3   die kleinen Units in drei Shards, wie immer (die großen laufen dort nie mit)
 #   a<k>    je Audit-Shard k/4 (ohne dom), der eine große Unit trägt, die der Kandidat schuldet
 # <große Units> sind `unit,…` aus ci/big-units.ts oder „-“. Gefahren werden die Shards des Audits
@@ -233,7 +234,12 @@ cat "$RUN/tor"
 # ein Kandidat ohne große Units fällt auf local selbst zurück statt auf 30 min davor.
 job local 9 "$TESTS" "$LOCAL_JOB_TIMEOUT_S"
 job gate 9 "./e2e-claude-gate.sh"
-job review 9 "./e2e-clean-review.sh && ./e2e-security.sh"
+# review trägt seit dem 27.11. auch die Suite des Post-Land-Audits: sie lief in keinem Check und keinem Audit (Mangel 443).
+# Am Workhorse brauchte review 19–23 s, die Suite auf dem Mac 1168 s (27.11.); darum das Limit der großen Teile statt der
+# 900 s. In 54 der letzten 60 grünen Checks lief ein Teil ohnehin länger (1242–2049 s), dort kostet sie keine Wandzeit; in
+# den 6 ohne große Units (längster Teil 866–917 s) rund 4–5 min, geschätzt mit dem Mac-Wert. Das Nacht-Audit hätte sie über
+# sein Fenster geschoben (4 Shards zu ~3635 s statt 3342 s nach Mac-Gewichten), darum hier und nicht dort.
+job review 9 "./e2e-clean-review.sh && ./e2e-security.sh && ./e2e-postland-audit.sh" "$BIG_JOB_TIMEOUT_S"
 k=0
 for band in $BANDS; do
   k=$((k + 1))

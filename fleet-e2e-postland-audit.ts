@@ -1349,10 +1349,10 @@ check("(P) the short chain can ask git about the tree it stands in, and git answ
 check("(P) the configured full-suite stand-in was never invoked for it",
   (await runLog()).length === pRunsBefore,
   `before=${pRunsBefore} after=${(await runLog()).length}`);
-// THE ENVIRONMENT THE STAMP IS A CLAIM ABOUT. `auditChildEnv` strips every FLEET_* key from an
-// audit child — that rule predates this slice and the short chain inherits it rather than opting
-// out — so a proportional run sees NONE, and the row's own output says so instead of leaving the
-// reader to trust the rule.
+// THE ENVIRONMENT THE STAMP IS A CLAIM ABOUT. `auditChildEnv` strips every FLEET_* key of the
+// server's from an audit child — that rule predates this slice and the short chain inherits it
+// rather than opting out — so a proportional run sees none of them, only the names the function
+// sets itself (below), and the row's own output says so instead of leaving the reader to trust the rule.
 //
 // THE GATE HALF WAS REWRITTEN ON 2026-09-05, and the reason is worth keeping. It used to assert the
 // opposite for the land gate — "`runVerify` spawns with the server's env, so the note names the
@@ -1368,8 +1368,17 @@ const pFleetEnvKeep = ["FLEET_SUITE_LOCK", "FLEET_SUITE_POLL_SEC", "FLEET_SUITE_
 const pAuditFleetEnv = /fleetenv=\[([^\]]*)\]/.exec(pShortRow.out)?.[1];
 const pGateFleetEnv = /fleetenv=\[([^\]]*)\]/.exec(
   (pDocsNote?.verify as { out?: string } | undefined)?.out ?? "")?.[1];
-check("(P) the proportional AUDIT child inherits NO FLEET_* knob, and its own output proves it",
-  pAuditFleetEnv === "", `audit=[${pAuditFleetEnv ?? "no fleetenv line"}]`);
+// THE AUDIT HALF, 27.11. (row 441): since d033097b7 (23.11.) `auditChildEnv` sets ONE name of its own on every audit
+// child, FLEET_CI_RUNNER=1, the runner credential of ci/ci-busy.sh: the server's own audit is CI's work, and without the
+// credential e2e-isolated.sh refuses it as a hand run while CI holds the machine. Its other own name,
+// FLEET_E2E_SKIP_UNITS, appears only when seals cover part of the tree, and the short chain has no seal plan. So the
+// proportional child carries exactly the runner credential: missing, the audit would refuse itself under CI load;
+// any other FLEET_* name is a knob of the server's that leaked through the strip.
+const pAuditFleetKeep = ["FLEET_CI_RUNNER"];
+check("(P) the proportional AUDIT child carries exactly the runner credential and no knob of the server's, and its own output proves it",
+  pAuditFleetEnv !== undefined
+    && pAuditFleetEnv.split(",").filter(Boolean).sort().join(",") === pAuditFleetKeep.join(","),
+  `audit=[${pAuditFleetEnv ?? "no fleetenv line"}] expected=[${pAuditFleetKeep.join(",")}]`);
 check("(P) …and the proportional LAND GATE child carries no behaviour knob either — at most the suite-mutex keys",
   pGateFleetEnv !== undefined
     && pGateFleetEnv.split(",").filter(Boolean).every((k) => pFleetEnvKeep.includes(k)),

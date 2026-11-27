@@ -6,7 +6,7 @@
 // CI_HOME-Attrappe mit repo.git. Er muss bis in ein Urteil kommen und von den Gesetzen geführt
 // werden (audit-wait); ein Kandidat ohne ci-busy.sh läuft ohne sie weiter, statt zu sterben.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { redOf } from "./merge-check";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -85,6 +85,13 @@ describe.skipIf(process.platform !== "linux")("der Runner läuft so, wie runOnHe
 // Shards neben local) urteilt er weiter gleich. Der Baum ist eine Attrappe: jedes Tor und jeder Teil schreibt in $MC_TRACE, dass er
 // lief, und wird rot, wenn $MC_RED ihn nennt.
 const ARBEIT = ["gate", "review", "isolated", "units"];
+// JEDE SUITE DES REPOS LÄUFT IM CHECK (27.11., Mangel 443): ./e2e-postland-audit.sh lief in keinem Check und keinem Audit und war
+// vier Tage rot, ohne dass es jemand sah. Die Attrappe trägt darum je Wrapper `e2e-*.sh` dieses Repos einen Stand-in, abgeleitet aus
+// dem Baum, nicht aus einer Liste: ein neuer Wrapper, den der Runner nicht fährt, macht den grünen Fall unten rot. e2e-stage.sh ist
+// keine Suite: er legt nur die Instanz an, und die anderen Wrapper lesen ihn mit `.` ein.
+const KEIN_WRAPPER = new Set(["e2e-stage.sh"]);
+const WRAPPER = readdirSync(join(import.meta.dir, "..")).filter((f) => /^e2e-.*\.sh$/.test(f) && !KEIN_WRAPPER.has(f)).sort();
+const wrapperName = (f: string): string => f.replace(/^e2e-/, "").replace(/\.sh$/, "");
 const teilFixture = (): { home: string; ciHome: string; sha: string; trace: string } => {
   const home = mkdtempSync(join(tmpdir(), "mc-tor-")); dirs.push(home);
   const ciHome = join(home, "ci");
@@ -125,8 +132,8 @@ const teilFixture = (): { home: string; ciHome: string; sha: string; trace: stri
   };
   teil("e2e-claude-gate.sh", "gate");
   teil("e2e-clean-review.sh", "review");
-  teil("e2e-security.sh", "security");
   teil("e2e-isolated.sh", "isolated");
+  for (const f of WRAPPER) if (!existsSync(join(seed, f))) teil(f, wrapperName(f));
   writeFileSync(join(seed, "leer.txt"), "\n");
   git(["init", "-q", "-b", "main", seed]);
   git(["add", "-A"], seed);
@@ -174,6 +181,10 @@ describe.skipIf(process.platform !== "linux")("das Tor vor den Teilen", () => {
     expect(r.code).toBe(0);
     expect(r.trace.slice(0, 3)).toEqual(["tsc", "build", "pins"]); // das Tor zuerst, vor jedem Teil
     for (const teil of ARBEIT) expect(lief(r.trace, teil)).toBe(true);
+    // jeder Wrapper des Repos lief (der Stand-in von e2e-claude-gate.sh schreibt „gate“, der von e2e-clean-review.sh „review“)
+    const lauf = (f: string): string => ({ "e2e-claude-gate.sh": "gate", "e2e-clean-review.sh": "review" } as Record<string, string>)[f] ?? wrapperName(f);
+    expect(WRAPPER.filter((f) => !lief(r.trace, lauf(f)))).toEqual([]);
+    expect(WRAPPER).toContain("e2e-postland-audit.sh");
     expect(r.trace.filter((l) => l.startsWith("isolated ")).map((l) => l.split(" ")[1]).sort()).toEqual(["1/4", "2/4", "3/4", "4/4"]);
     for (const tor of ["tsc", "build", "pins"]) expect(r.out).toMatch(new RegExp(`^job tor-${tor} rc=0 ms=\\d+ limit=300000$`, "m"));
     for (const job of ["local", "gate", "review", "a1", "a2", "a3", "a4"]) expect(r.out).toMatch(new RegExp(`^job ${job} rc=0 `, "m"));

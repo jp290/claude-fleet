@@ -441,7 +441,7 @@ export async function run(h: {
 
   const claimRes = await hpost("/api/helper/claim", { jobId: queued?.id ?? "", deviceId: DEVICE });
   const claim = (await claimRes.json()) as {
-    job?: { id: string; mainSha: string; covers: number; name: string; claimedAt: number; expiresAt: number };
+    job?: { id: string; main: string; mainSha: string; covers: number; name: string; claimedAt: number; expiresAt: number };
     error?: string };
   check("(K) the claim is granted, names the exact tree it hands over, and carries the device name",
     claimRes.ok && claim.job?.mainSha === takeMeSha && claim.job.covers === 1 && claim.job.name === DEVICE_NAME,
@@ -485,14 +485,17 @@ export async function run(h: {
   // ===== (K.3) THE TRANSPORT IS REAL ============================================================
   // A 200 with bytes proves nothing about whether the other machine can WORK. The bundle is written
   // out and cloned, and the clone's HEAD is compared with the sha the claim named: that is the whole
-  // promise of the download in one assertion.
+  // promise of the download in one assertion. Cloned with `-b <main>` as the daemon clones it
+  // (helper-daemon/daemon.ts, `git clone -q -b <ref>`): the bundle carries refs/heads/<main> and no
+  // HEAD, and a plain clone checks that branch out only on a git that guesses it (2.50 on the Mac
+  // does; 2.47 on the workhorse left HEAD unborn, 27.11., row 443), which no production path relies on.
   const bundleRes = await hget(`/api/helper/bundle/${queued?.id ?? ""}`);
   const bytes = new Uint8Array(await bundleRes.arrayBuffer());
   const bundlePath = `${DECOY}-downloaded.bundle`;
   const clonePath = `${DECOY}-clone`;
   await Bun.write(bundlePath, bytes);
   spawnSync("rm", ["-rf", clonePath]);
-  const cloned = spawnSync("git", ["clone", "-q", bundlePath, clonePath]);
+  const cloned = spawnSync("git", ["clone", "-q", "-b", claim.job?.main ?? "", bundlePath, clonePath]);
   const cloneHead = spawnSync("git", ["-C", clonePath, "rev-parse", "HEAD"]).stdout.toString().trim();
   check("(K) the bundle downloads and clones into exactly the tree the claim named",
     bundleRes.ok && bytes.length > 0 && cloned.status === 0 && cloneHead === takeMeSha,

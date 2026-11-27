@@ -2348,11 +2348,24 @@ export default function (pi) {
   const LANE = { FLEET_SELF_LANE: "1", FLEET_SELF_TOKEN: "f".repeat(32) };
   const rmReq = JSON.stringify({ hook_event_name: "PermissionRequest", tool_name: "Bash",
     tool_input: { command: "for v in a b; do rm -rf $SP/$v; done" } });
+  // WHAT A SPAWN SAYS ABOUT THE HOOK (27.11., row 442). A pre-run went red once with `exit=null out=` for one case and green on
+  // the same tip. `exit=null` is what spawnSync returns in three cases the detail did not tell apart: the hook ran past the
+  // 10 s limit (signal SIGTERM, error ETIMEDOUT), the system refused the spawn (no signal, an error such as EAGAIN), or
+  // something outside ended the child before the limit (SIGKILL/SIGTERM/SIGHUP, no ETIMEDOUT). The red pre-run took 33.8 s,
+  // inside the 26–37 s of the green ones around it, so no 10 s wait shows; and on this Mac processes of this user were ended
+  // by signals to reused pids on 26./27.11. (row 438, culprit not found). Every spawn now names how it ended and how long it
+  // took, so the next red says which case happened. There is NO second try: a red is a defect until shown otherwise
+  // (direction step 1), and a red that names an outside signal is the evidence row 438 is waiting for.
   const run = (mode: string, stdin: string, env: Record<string, string>) => {
     const base = Object.fromEntries(Object.entries(process.env)
       .filter(([k]) => !k.startsWith("FLEET_SELF_"))) as Record<string, string>;
+    const t0 = performance.now();
     const r = spawnSync("bun", [`${ROOT}/${HOOK_REL}`, mode], { input: stdin, env: { ...base, ...env }, encoding: "utf8", timeout: 10_000 });
-    return { code: r.status, out: (r.stdout ?? "").trim() };
+    const ms = Math.round(performance.now() - t0);
+    const error = (r.error as NodeJS.ErrnoException | undefined)?.code ?? (r.error ? String(r.error) : null);
+    const how = r.status === null || error !== null ? `signal=${r.signal ?? "-"} error=${error ?? "-"} ms=${ms}` : `ms=${ms}`;
+    // past the limit is red even when the hook ignored the SIGTERM and still exited 0 later
+    return { code: error === "ETIMEDOUT" ? null : r.status, out: (r.stdout ?? "").trim(), how };
   };
   const lane = run("decide", rmReq, LANE);
   let laneDecision: { behavior?: string; message?: string } = {};
@@ -2362,7 +2375,7 @@ export default function (pi) {
       && (laneDecision.message ?? "").includes("for v in a b; do rm -rf $SP/$v; done")
       && (laneDecision.message ?? "").includes('"${SP:?}/${v:?}"')
       && !(laneDecision.message ?? "").includes("f".repeat(32)),
-    `exit=${lane.code} behavior=${laneDecision.behavior}`);
+    `exit=${lane.code} ${lane.how} behavior=${laneDecision.behavior}`);
   const cases: [string, string, Record<string, string>][] = [
     ["a PLAIN session (token, no FLEET_SELF_LANE) gets no output — Claude Code asks as usual", rmReq, { FLEET_SELF_TOKEN: "f".repeat(32) }],
     ["FLEET_SELF_LANE=0 is not a lane", rmReq, { ...LANE, FLEET_SELF_LANE: "0" }],
@@ -2374,11 +2387,12 @@ export default function (pi) {
   const silent = cases.map(([why, stdin, env]) => ({ why, ...run("decide", stdin, env) }));
   pin(`${RULE_HOOK} — spawned: non-lanes and malformed input exit 0 with NO output (= ask)`,
     silent.every((c) => c.code === 0 && c.out === ""),
-    silent.filter((c) => c.code !== 0 || c.out !== "").map((c) => `${c.why}: exit=${c.code} out=${c.out.slice(0, 40)}`).join("; ") || `${silent.length} cases`);
+    silent.filter((c) => c.code !== 0 || c.out !== "").map((c) => `${c.why}: exit=${c.code} ${c.how} out=${c.out.slice(0, 40)}`).join("; ")
+      || `${silent.length} cases, slowest ${Math.max(...silent.map((c) => Number(/ms=(\d+)/.exec(c.how)?.[1] ?? 0)))} ms`);
   // report with nowhere to send is still exit 0 and silent — the deny never depended on it
   const orphanReport = run("report", rmReq, LANE);
   pin(`${RULE_HOOK} — spawned: \`report\` without FLEET_SELF_URL exits 0 and prints nothing`,
-    orphanReport.code === 0 && orphanReport.out === "", `exit=${orphanReport.code}`);
+    orphanReport.code === 0 && orphanReport.out === "", `exit=${orphanReport.code} ${orphanReport.how}`);
   // the pure decision: which notifications count as waiting, and that report never denies
   const note = (type: string) => hookDecide(JSON.stringify({ hook_event_name: "Notification", notification_type: type, message: "m" }), LANE).kind;
   pin(`${RULE_HOOK} — decide: permission_prompt is reported as waiting, idle_prompt is not, and neither is denied`,

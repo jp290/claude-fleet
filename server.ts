@@ -39378,7 +39378,9 @@ async function snapshotIntegrationTree(repo: string, sha: string, dir: string,
   } catch { /* no deps to link — the command decides whether it can run without them */ }
   return null;
 }
-// The child's environment is the server's, minus EVERY `FLEET_*` variable. Not a list of known-bad
+// The child's environment is the server's, minus EVERY `FLEET_*` variable of the server's; the only
+// FLEET_* names it carries are the two this function sets itself, at its end (the post-land audit
+// suite holds which, fleet-e2e-postland-audit.ts "(P) the proportional AUDIT child"). Not a list of known-bad
 // names — a rule, because the payload of this command is "boot another fleet server", and every
 // knob this one was configured with is wrong for that one:
 //   · FLEET_POSTLAND_AUDIT_CMD would make the inner server audit its OWN lands, recursively,

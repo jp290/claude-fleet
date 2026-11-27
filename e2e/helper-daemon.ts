@@ -98,21 +98,25 @@ export async function reapChecks(check: (name: string, ok: boolean, detail?: str
         `tmux -L ${sock} display-message -p -t reap '#{pid} #{pane_pid}' > tmux.pids`,
         "sleep 600 & echo $! > orphan.pid",
         "touch ready",
-        ending === "exit" ? "exit 0" : "sleep 600",
+        // the exit head waits for the probe's `go`: an `exit 0` right after `ready` let the reap under test end the orphan
+        // and the tmux server before the probe had seen them alive, and the setup check went red on the workhorse
+        // (27.11., row 443: three pids read, none alive; abort and timeout green in the same run)
+        ending === "exit" ? "while [ ! -e go ]; do sleep 0.05; done; exit 0" : "sleep 600",
       ].join("; ");
       const ctl = new AbortController();
       const timeoutMs = ending === "timeout" ? 4_000 : 120_000;
       const called = Date.now();
       const running = runArgv(["sh", "-c", script], tree, `${runDir}/run.log`, timeoutMs, { TMPDIR: tmp }, ctl.signal, { tree, tmp });
       while (!existsSync(`${tree}/ready`) && Date.now() - called < 3_500) await Bun.sleep(25);
-      const ready = Date.now();
       const pids = existsSync(`${tree}/ready`)
         ? [...readFileSync(`${tree}/tmux.pids`, "utf8").trim().split(" "), readFileSync(`${tree}/orphan.pid`, "utf8").trim()].map(Number)
         : [];
       const started = pids.length === 3 && pids.every((p) => p > 0 && alive(p));
       orphans.set(ending, pids.length === 3 ? processIdentity(pids[2]!) : null);
       if (ending === "abort") ctl.abort();
-      const trigger = ending === "abort" ? Date.now() : ending === "timeout" ? called + timeoutMs : ready;
+      // …and gets it once the probe has looked, started or not, so the run ends either way
+      if (ending === "exit") writeFileSync(`${tree}/go`, "");
+      const trigger = ending === "abort" || ending === "exit" ? Date.now() : called + timeoutMs;
       const ran = await running;
       const took = Date.now() - trigger;
       const survivors = pids.filter(alive);

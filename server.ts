@@ -252,7 +252,7 @@ import { repoGraph, roleOf } from "./server/deploy-classify";
 import { configureTmuxWacht, pruefeTmux, tmuxVerloren, tmuxWachtTakt } from "./server/tmux-wacht";
 import { SOCK, tmux, tmuxNewSession, TMUX_NEW_SESSION_TIMEOUT_MS, TmuxNewSessionUnavailable, type TmuxResult, type TmuxSlotObservation, type TmuxSlotObservations } from "./server/tmux";
 import type { PiZaiFenceInput } from "./server/pi-zai-fence";
-import { EGRESS_INNER_PORT, EGRESS_LOG, EGRESS_PORT_FILE, EGRESS_SOCK, egressEnv, egressInnerArgv } from "./server/pi-egress";
+import { EGRESS_INNER_PORT, EGRESS_LOG, EGRESS_PORT_FILE, EGRESS_REMEMBER, EGRESS_SOCK, EGRESS_STOP, egressEnv, egressInnerArgv } from "./server/pi-egress";
 import { CI_BUSY_MOUNT, PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piHomeLockCleanup, piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiGitOf, piZaiTmpFor } from "./server/pi-zai-fence";
 import { STATIC, bundleV, revalidatedJson, staticResponse, finishHttp, startHttpTiming, httpPhase, transportWs, transportSince, transportPeers, transportPaths } from "./server/transport";
 import { DIRS_CAP, FIND_MAX_DEPTH, FIND_MAX_VISIT, FIND_MAX_HITS, FIND_MAX_MS, FIND_FANOUT, FIND_MAX_SLOW,
@@ -260,7 +260,7 @@ import { DIRS_CAP, FIND_MAX_DEPTH, FIND_MAX_VISIT, FIND_MAX_HITS, FIND_MAX_MS, F
   TREE_CAP, fileWritePath, dirEntries, type DirEntry } from "./server/dir-explorer";
 import { json, HOST, PORT } from "./server/http";
 import { keepSendNamesIn, repeatOf, sendOnce, validClientId } from "./server/send-once";
-import { byteLen, retainRunOutput, descendantPids, killProcessTree } from "./server/proc";
+import { byteLen, retainRunOutput, descendantPids, killProcessTree, type ProcessIdentity } from "./server/proc";
 import { tokenFrom, cookieToken, cookieName, secretEq, resolvePrincipal, resolveSelfPrincipal, actorFromPrincipal, setPrincipalState, commentStrike, failStrike, shareLocked, shareSource, strikesCleared,
   shareGate, closeShareClients, guard, type Principal } from "./server/auth";
 import { konzeptIndex, konzeptLeseansicht, konzeptOpOf, konzeptRequest, OWNER_KORREKTUREN, type KonzeptOp, type KorrekturLeser } from "./konzept-ledger";
@@ -1566,7 +1566,8 @@ function piEgressDir(own: string): string { return `${own}.egress`; }
 function piEgressStart(own: string, listen: string, ready: string, release?: string): string {
   const dir = piEgressDir(own);
   return `(umask 077; mkdir -p '${dir}'); rm -f "${ready}"; '${process.execPath}' '${PI_EGRESS_SCRIPT}' proxy ${listen} $$ >/dev/null 2>>'${dir}/${EGRESS_LOG}'${release ? ` ${release}` : ""} & FLEET_EGRESS_PID=$!; `
-    + `fleet_n=0; while [ ! -s "${ready}" ] && [ ! -S "${ready}" ] && [ $fleet_n -lt 50 ]; do sleep 0.1; fleet_n=$((fleet_n+1)); done; `;
+    + `fleet_n=0; while [ ! -s "${ready}" ] && [ ! -S "${ready}" ] && [ $fleet_n -lt 50 ]; do sleep 0.1; fleet_n=$((fleet_n+1)); done; `
+    + EGRESS_REMEMBER;
 }
 // THE SEAT'S OWN UPLOADS FOLDER on a Claude Code line (agentCmd's --add-dir): its path only, nothing made, so building a line
 // for a hash or a look leaves the disk as it was. SPAWN_PATH_RE: the path lands in a shell line.
@@ -1850,7 +1851,7 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
     + `|| { printf '%s\\n' '${seat.fenceFailed}'; exec ${SHELL}; }; `
     + (seat.prepare ?? "")
     + piEgressStart(own, `"${sock}"`, sock, seat.release)
-    + `[ -S "${sock}" ] || { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${seat.fenceFailed}'; ${shellAfter}; }; `
+    + `[ -S "${sock}" ] || { ${EGRESS_STOP}; printf '%s\\n' '${seat.fenceFailed}'; ${shellAfter}; }; `
     + `HOME='${seat.home ?? `${own}/home`}' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
     // the CI busy markers' one path inside this fence (pi-zai-fence.ts binds the host folder there, read-only):
     // a hand-started suite in the seat refuses while a check or an audit runs, with the same words as on the host
@@ -1861,7 +1862,7 @@ function piFencedBwrapLine(seat: PiFencedSeat, guard: string,
     // the shell's place, so bwrap's child is pi as before; the forwarder ends with the fence's PID namespace
     + (seat.agentEnv === false ? "" : `PI_CODING_AGENT_DIR='${seat.agentDir}' `)
     + (seat.keyEnv ? `${seat.keyEnv}="$(cat '${seat.keyFile}')" ` : "") + `fleet_pz `
-    + `${egressInnerArgv("node", PI_EGRESS_SCRIPT, sock, ready).map((x) => x === sock || x === ready ? `"${x}"` : q(x)).join(" ")} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; ${shellAfter}`;
+    + `${egressInnerArgv("node", PI_EGRESS_SCRIPT, sock, ready).map((x) => x === sock || x === ready ? `"${x}"` : q(x)).join(" ")} ${cmd}; ${EGRESS_STOP}; ${shellAfter}`;
 }
 function piZaiBwrapLine(guard: string, o: { cwd: string; laneBranch?: string | null; fenceBwrap?: string | null }, cmd: string): string {
   return piFencedBwrapLine({ prefix: "pi-zai", agentDir: PI_ZAI_AGENT_DIR, keyFile: PI_ZAI_KEY_FILE,
@@ -1929,7 +1930,7 @@ const PI_ZAI_HARNESS: Harness = {
       // a port and nothing else: the parameter becomes `localhost:<value>` in the profile, and `*` there would open every port
       + `FLEET_EGRESS_PORT="$(cat "${portFile}" 2>/dev/null)"; case "$FLEET_EGRESS_PORT" in ''|*[!0-9]*) FLEET_EGRESS_PORT= ;; esac; `
       + `{ [ -n "$FLEET_EGRESS_PORT" ] && ${sbx} /usr/bin/true; } `
-      + `|| { kill "$FLEET_EGRESS_PID" 2>/dev/null; printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
+      + `|| { ${EGRESS_STOP}; printf '%s\\n' '${PI_ZAI_FENCE_FAILED}'; exec ${SHELL}; }; `
       + egressEnv("$FLEET_EGRESS_PORT", true)
       + `HOME='${own}/home' TMPDIR='${own}/tmp' BUN_INSTALL_CACHE_DIR='${own}/home/.bun/install/cache' `
       // the CI busy markers at their real path: the profile opens exactly this folder read-only (piZaiFenceProfile)
@@ -1941,7 +1942,7 @@ const PI_ZAI_HARNESS: Harness = {
       // (SwiftPM, xcodebuild) finds the home through getpwuid, not $HOME: both pointed at the own home
       + `CLANG_MODULE_CACHE_PATH='${own}/home/.cache/clang/ModuleCache' CFFIXED_USER_HOME='${own}/home' `
       + (piZaiDevPath() ? `PATH='${piZaiDevPath()}':"$PATH" ` : "")
-      + `PI_CODING_AGENT_DIR='${PI_ZAI_AGENT_DIR}' ZAI_API_KEY="$(cat '${PI_ZAI_KEY_FILE}')" ${sbx} ${cmd}; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec ${SHELL}`;
+      + `PI_CODING_AGENT_DIR='${PI_ZAI_AGENT_DIR}' ZAI_API_KEY="$(cat '${PI_ZAI_KEY_FILE}')" ${sbx} ${cmd}; ${EGRESS_STOP}; exec ${SHELL}`;
   },
   // Unsupported for the same reason as Pi: there is no host Claude transcript return channel,
   // and Pi has no equivalent of the worker tier's Claude ToolProfile.
@@ -35943,7 +35944,7 @@ async function runVerify(cwd: string, mainSha: string, plan: VerifyPlan | null,
   let killTimer: ReturnType<typeof setTimeout> | null = null;
   // the descendants as they stood when the FIRST signal went out; see killProcessTree on why the
   // escalation must reuse this list rather than take its own
-  let tree: Promise<number[]> | null = null;
+  let tree: Promise<ProcessIdentity[]> | null = null;
   const fire = (kind: "work" | "wait"): void => {
     if (timedOut || waitedOut) return; // whichever clock got here first owns the kill
     if (kind === "work") timedOut = true; else waitedOut = true;

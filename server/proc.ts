@@ -102,7 +102,7 @@ export function retainRunOutput(out: string, err: string, cap: number): string {
 // `pgrep -P` can no longer name it. Depth-bounded and pid-deduped — this walks the tree of a
 // process we have already decided to kill, never the machine.
 const KILL_TREE_MAX_DEPTH = 8;
-export async function descendantPids(root: number): Promise<number[]> {
+export async function descendantPids(root: number): Promise<ProcessIdentity[]> {
   const found: number[] = [];
   let level = [root];
   for (let depth = 0; depth < KILL_TREE_MAX_DEPTH && level.length > 0; depth++) {
@@ -118,7 +118,10 @@ export async function descendantPids(root: number): Promise<number[]> {
     }
     level = next;
   }
-  return found;
+  // each one as the process it is now, so a later stage can tell it from a stranger under the same number; a pid that ended
+  // between the walk and this read is gone already and drops out
+  const ids = await identitiesOf(found);
+  return found.flatMap((pid) => ids.get(pid) ?? []);
 }
 // The pid list a staffel signals is taken ONCE, by its FIRST stage, and both stages then signal
 // that same list. Re-walking at the SIGKILL stage finds nothing: the parent is already gone by
@@ -126,12 +129,21 @@ export async function descendantPids(root: number): Promise<number[]> {
 // them. That is not hypothetical — a chain that IGNORES the term (`trap '' TERM`, the shape a real
 // gate has while blocked in `wait`) survived the whole staffel that way, which is the very case
 // the escalation exists for.
+// Each stage signals only the pids that still carry the start they had at the walk (maengel 438): the SIGKILL stage comes
+// seconds after the term, a process of the list that ended in between has freed its number, and under load the counter can
+// hand it on. The start alone, not the program: a chain's shells exec their commands between the stages, which keeps pid and
+// start and changes the program, and a stranger under the same number AND the same start second would need the counter to
+// come round within one second. The root is the server's own child: Bun reaps it itself and signals it only while it runs.
 export async function killProcessTree(
-  p: { pid: number; kill(sig?: number): void }, sig: number, tree: Promise<number[]>,
+  p: { pid: number; kill(sig?: number): void }, sig: number, tree: Promise<ProcessIdentity[]>,
 ): Promise<void> {
   const kids = await tree;
+  const now = kids.length ? await identitiesOf(kids.map((k) => k.pid)) : new Map<number, ProcessIdentity>();
   try { p.kill(sig); } catch { /* already gone */ }
-  for (const kid of kids) { try { process.kill(kid, sig); } catch { /* already gone */ } }
+  for (const kid of kids) {
+    if (now.get(kid.pid)?.birth !== kid.birth) continue;
+    try { process.kill(kid.pid, sig); } catch { /* already gone */ }
+  }
 }
 
 // --- a process by more than its number --------------------------------------------------------
@@ -142,7 +154,9 @@ export async function killProcessTree(
 // program name, never the command line: a pane's command line carries its credentials. Between the check and the kill lie a
 // few milliseconds, too short for the counter to come round to the same number again.
 export interface ProcessIdentity { pid: number; birth: string; comm: string }
-const BIRTH_RE = /^([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}) +(\S.*)$/;
+const LSTART = String.raw`([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})`;
+const BIRTH_RE = new RegExp(`^${LSTART} +(\\S.*)$`);
+const PID_BIRTH_RE = new RegExp(`^\\s*(\\d+) +${LSTART} +(\\S.*)$`);
 export function processIdentity(pid: number): ProcessIdentity | null {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   let p: ReturnType<typeof Bun.spawnSync>;
@@ -162,4 +176,22 @@ export function isSameProcess(id: ProcessIdentity | null): boolean {
 export function killIfSame(id: ProcessIdentity | null, sig: NodeJS.Signals | number): boolean {
   if (!id || !isSameProcess(id)) return false;
   try { process.kill(id.pid, sig); return true; } catch { return false; }
+}
+/** The identities of many pids in one `ps` call, without blocking: a pid that names no process now is missing from the map. */
+export async function identitiesOf(pids: number[]): Promise<Map<number, ProcessIdentity>> {
+  const ids = new Map<number, ProcessIdentity>();
+  const want = pids.filter((pid) => Number.isInteger(pid) && pid > 0);
+  if (!want.length) return ids;
+  let out = "";
+  try {
+    const p = Bun.spawn(["ps", "-o", "pid=", "-o", "lstart=", "-o", "comm=", "-p", want.join(",")], { env: { ...process.env, LC_ALL: "C" }, stdout: "pipe", stderr: "ignore" });
+    out = await new Response(p.stdout).text();
+    await p.exited;
+  } catch { return ids; }
+  for (const line of out.split("\n")) {
+    const m = PID_BIRTH_RE.exec(line);
+    const pid = m ? Number(m[1]) : 0;
+    if (m && want.includes(pid)) ids.set(pid, { pid, birth: m[2]!.replace(/\s+/g, " "), comm: m[3]!.trim() });
+  }
+  return ids;
 }

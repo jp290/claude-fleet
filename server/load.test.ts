@@ -15,6 +15,7 @@ import { katalogAus, modelleVon } from "../src/k15-agent";
 import { MODEL_REGISTER, modelsForHarness, piSeatProvider } from "../model-register";
 import { piHomeLockCleanup, piSessionSlug, piZaiTmpFor, piZaiBwrapArgs, type PiZaiFenceInput } from "./pi-zai-fence";
 import { AGY_START_TEIL_BYTES } from "./agy-zustand";
+import { EGRESS_STOP } from "./pi-egress";
 import { seatFassungAbschnitte } from "./sitz-wissen";
 import { amKopfAus, amKopfGelesen, amKopfStand, type AmKopfLesung } from "./am-kopf";
 
@@ -164,7 +165,7 @@ describe("pi-Sitze: Start auf dem normalen Bildschirm", () => {
           ["mit Startdatei", { ...base, cwd, startDatei }, ` --append-system-prompt '${startDatei}' --tui-mode regular`],
         ] as const) {
           // a fenced seat stops its egress proxy (server/pi-egress.ts) right after pi ends: that one step may stand between
-          const line = h.spawnCmd(o).replace(/; kill "\$FLEET_EGRESS_PID" 2>\/dev\/null(?=; exec )/, "");
+          const line = h.spawnCmd(o).replace(`; ${EGRESS_STOP}; exec `, "; exec ");
           const exec = line.lastIndexOf("; exec ");
           expect([h.id, fall, exec > 0]).toEqual([h.id, fall, true]);
           const aufruf = line.slice(0, exec);
@@ -459,7 +460,7 @@ describe("agy: die Startzeile", () => {
     const { AGY_HARNESS } = await load();
     const line = AGY_HARNESS.spawnCmd({ ...base });
     // im Zaun steht agy hinter dem Weiterleiter des Netzzauns, und der Proxy endet mit ihm
-    expect(line).toContain(`/.egress-ready-$$" agy --model 'gemini-4-neon-high' --dangerously-skip-permissions "$@" 9>&-; kill "$FLEET_EGRESS_PID" 2>/dev/null; exec `);
+    expect(line).toContain(`/.egress-ready-$$" agy --model 'gemini-4-neon-high' --dangerously-skip-permissions "$@" 9>&-; ${EGRESS_STOP}; exec `);
     expect(line).toMatch(new RegExp(`HOME='${agentDir}/sessions/[^']+' TMPDIR=`));
     // agy (Go, net/http) nimmt seinen einzigen Weg hinaus aus der Umgebung: ohne den Proxy hat es im Zaun kein Netz
     expect(line).toContain("HTTPS_PROXY=\"http://127.0.0.1:47391\"");
@@ -591,6 +592,74 @@ describe("agy: die Startzeile", () => {
     expect(AGY_HARNESS.automatable && AGY_HARNESS.allowsLanes && !AGY_HARNESS.singleton).toBe(true);
     expect(AGY_HARNESS.readiness?.accept?.test("? for shortcuts                       auto · Gemini 4 Neon · high")).toBe(true);
   });
+});
+
+// A fenced seat's line ends its egress proxy (server/pi-egress.ts) when the seat is done or its fence fails, hours after the
+// proxy's start: by then its pid may name another process (maengel 438). Run, not read: the line's own proxy start and its
+// own stop steps, in every shell found here, with the real proxy. A proxy that runs ends; once it has ended, its number
+// handed to a process of this test (the reuse itself cannot be forced) leaves that process alone.
+describe("ein Netzzaun-Proxy endet nur als er selbst", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "fleet-egress-stop-"));
+  const made: string[] = [];
+  afterAll(() => { for (const d of [cwd, ...made]) rmSync(d, { recursive: true, force: true }); });
+  const base = {
+    sessionId: null, resume: false, model: null, effort: null, container: "", containerContext: "",
+    cwd, browserMcp: false, context: null, permissions: null, fleetCheckout: false, remoteName: null,
+  };
+  const shells = ["bash", "zsh", "sh"].filter((x) => Bun.which(x));
+  // the line's steps from the proxy's log folder to the first step that reads its socket or port file
+  const startOf = (line: string): { start: string; own: string } => {
+    const at = line.search(/\(umask 077; mkdir -p '[^']*\.egress'\); /);
+    const dir = /\(umask 077; mkdir -p '([^']*)\.egress'\)/.exec(line)?.[1] ?? "";
+    const tail = line.slice(at);
+    const end = tail.search(/\[ -S "|FLEET_EGRESS_PORT="\$\(cat /);
+    expect([at > 0, end > 0, dir !== ""]).toEqual([true, true, true]);
+    return { start: tail.slice(0, end), own: dir };
+  };
+  const cases = async () => {
+    const { AGY_HARNESS, PI_ZAI_HARNESS } = await load();
+    const out: { name: string; line: string; call: string }[] = [
+      { name: "pi-zai bwrap", line: PI_ZAI_HARNESS.spawnCmd({ ...base, fenceBwrap: "/usr/bin/bwrap" }), call: "--tui-mode regular" },
+      { name: "agy bwrap", line: AGY_HARNESS.spawnCmd({ ...base, fenceBwrap: "/usr/bin/bwrap" }), call: "9>&-" },
+    ];
+    // the sandbox-exec line, where this host can build its fence (macOS)
+    const sbx = PI_ZAI_HARNESS.spawnCmd({ ...base, fenceBwrap: null });
+    if (sbx.includes("FLEET_PZ_SB=")) out.push({ name: "pi-zai sandbox-exec", line: sbx, call: "--tui-mode regular" });
+    return out;
+  };
+  // the stop after the seat (between its call and the last `; exec `) and the stop when its fence fails
+  const stopsOf = (line: string, call: string): [string, string][] => {
+    const exec = line.lastIndexOf("; exec ");
+    const after = line.lastIndexOf(`${call}; `, exec) + call.length + 2;
+    const fail = /\|\| \{ (?!printf)(.+?); printf '%s\\n' '/.exec(line.slice(line.indexOf(".egress'")));
+    expect([after > call.length + 1, fail !== null]).toEqual([true, true]);
+    return [["nach dem Sitz", line.slice(after, exec)], ["Zaun gescheitert", fail![1]!]];
+  };
+
+  test("ein laufender Proxy endet; ist er beendet und nennt seine Nummer einen anderen Prozess, bleibt der stehen", async () => {
+    for (const c of await cases()) {
+      const { start, own } = startOf(c.line);
+      made.push(own, `${own}.egress`);
+      mkdirSync(own, { recursive: true });
+      for (const [where, stop] of stopsOf(c.line, c.call)) {
+        await Promise.all(shells.map(async (sh) => {
+          const stranger = Bun.spawn(["sleep", "60"], { stdout: "ignore", stderr: "ignore" });
+          try {
+            // the proxy that runs is ended by the stop, and ends as it always did (its SIGTERM handler exits 0);
+            // then its number names the stranger, and the same stop runs once more, as a late one would
+            const script = `${start}[ -n "$FLEET_EGRESS_PID" ] || exit 7; ${stop}; wait "$FLEET_EGRESS_PID"; echo "wait=$?"; `
+              + `FLEET_EGRESS_PID=${stranger.pid}; ${stop}; echo done`;
+            const r = Bun.spawn([sh, "-c", script], { stdout: "pipe", stderr: "pipe", timeout: 15_000 });
+            const [o, e] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text()]);
+            await r.exited;
+            await Bun.sleep(100);
+            expect([c.name, where, sh, o.trim(), e.trim(), stranger.exitCode, stranger.signalCode])
+              .toEqual([c.name, where, sh, "wait=0\ndone", "", null, null]);
+          } finally { stranger.kill(9); }
+        }));
+      }
+    }
+  }, 120_000);
 });
 
 describe("Route-Handler ohne Port: wer nicht hereindarf, kommt nicht herein", () => {

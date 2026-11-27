@@ -38,6 +38,14 @@ export const EGRESS_INNER_PORT = 47391;
 export const EGRESS_SOCK = "egress-$$.sock";
 export const EGRESS_PORT_FILE = "egress-$$.port";
 export const EGRESS_LOG = "egress.log";
+// The proxy's end by the pane's line, hours after its start: by its number only while that number still names the proxy
+// (maengel 438). Its start and program are read once it is up (after the line's wait for its socket or port file, so
+// after the exec into bun), with LC_ALL=C as server/proc.ts#processIdentity reads them, and compared before the kill; a
+// proxy that ended and whose pid now names another process is left alone. POSIX test and `ps`, the same in bash, zsh and
+// dash. A proxy that ended before the read leaves an empty record, and an empty record kills nothing.
+const EGRESS_ID_READ = `LC_ALL=C ps -o lstart= -o comm= -p "$FLEET_EGRESS_PID" 2>/dev/null`;
+export const EGRESS_REMEMBER = `FLEET_EGRESS_ID="$(${EGRESS_ID_READ})"; `;
+export const EGRESS_STOP = `{ [ -n "$FLEET_EGRESS_ID" ] && [ "$(${EGRESS_ID_READ})" = "$FLEET_EGRESS_ID" ] && kill "$FLEET_EGRESS_PID" 2>/dev/null; }`;
 
 // ---------------------------------------------------------------------------------------------------------
 // Which addresses are the public internet. Everything else is refused: IANA's special-purpose registries

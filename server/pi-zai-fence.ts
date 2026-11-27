@@ -144,7 +144,7 @@ export interface PiZaiFenceInput {
   // forwarder can run there. The network namespace is unshared either way: without the file a seat has no network at all,
   // never the host's. Absent or null: no bind.
   egressScript?: string | null;
-  // AGY ONLY (Mangel 397, round 2 (b)): the ONE start-parts folder of this seat (`<agentDir>/start/<hash>`,
+  // AGY ONLY (Mangel 397, round 2 (b)): the ONE start-parts folder of this seat (`<agentDir>/start/<hash>-<folder>`, server/agy-zustand.ts#agyStartOrdner,
   // server.ts#AGY_START_ROOT), shown READ-ONLY while the shared start root around it disappears behind a fresh tmpfs —
   // masked exactly like sessions/, and since round 3 on EVERY seat of this fence (a seat without a start file, an agy
   // lane, must not read its siblings' parts over the agent-dir overlay either). The folder must be one non-empty step
@@ -522,10 +522,10 @@ export function piZaiBwrapArgs(i: PiZaiFenceInput, o: { newSession?: boolean } =
   a.push("--tmpfs", startRoot);
   // THE SEAT'S OWN START PARTS (agy only) come back READ-ONLY inside that tmpfs. --ro-bind-TRY, and NO entry in mkdirs:
   // the fence's self-test (`fleet_pz /usr/bin/true`, server.ts#piFencedBwrapLine) runs the whole argument list BEFORE
-  // seat.prepare (server/agy-zustand.ts#agyStartTeileWorte), and prepare builds the parts exactly while the hash folder
+  // seat.prepare (server/agy-zustand.ts#agyStartTeileWorte), and prepare builds the parts exactly while the parts folder
   // is ABSENT ([ ! -d ... ]). A mkdirs here (0755, outside umask 077) ran before prepare and left the folder empty:
   // awk never ran, a fresh agy seat started with no --add-dir and 0 bytes of start, and the empty folder poisoned every
-  // later start of the same hash (round 3 blocker 1). A bind-try the self-test skips is no fence lost — the root above
+  // later start of the same parts folder (round 3 blocker 1). A bind-try the self-test skips is no fence lost — the root above
   // stays masked; prepare's last check starts no agy whose parts did not arrive, so at the real run the folder exists
   // and the bind mounts it filled.
   if (i.agyStart) {

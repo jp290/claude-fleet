@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { AGY_START_TEIL_BYTES, agyZustandWorte } from "./agy-zustand";
+import { AGY_START_TEIL_BYTES, agyStartOrdner, agyZustandWorte } from "./agy-zustand";
 import { fleetSelbstMcpConfig } from "./selbst-mcp";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-zustand-")));
@@ -29,8 +29,8 @@ function welt() {
   writeFileSync(join(person, ".gemini/GEMINI.md"), "HIS OWN RULES");
   const start = join(w, "start.md");
   writeFileSync(start, "FLEET START");
-  const worte = (o: { startDatei?: string | null; mcpJson?: string | null } = {}) =>
-    agyZustandWorte({ stateDir: state, lockFile: join(w, "agent/locks/--w--.lock"), tokenFile: token, realCwd: cwd,
+  const worte = (o: { startDatei?: string | null; mcpJson?: string | null; cwd?: string } = {}) =>
+    agyZustandWorte({ stateDir: state, lockFile: join(w, "agent/locks/--w--.lock"), tokenFile: token, realCwd: o.cwd ?? cwd,
       startDatei: o.startDatei === undefined ? start : o.startDatei, startRoot, quote: (v) => `'${v}'`, busy: "BUSY-LINE", failed: "FAILED-LINE", shell: "true",
       mcp: { file: join(state, ".gemini/config/mcp_config.json"), json: o.mcpJson ?? null } });
   const run = (o: { busy?: boolean; startDatei?: string | null; mcpJson?: string | null } = {}) => {
@@ -39,13 +39,22 @@ function welt() {
     return r.stdout;
   };
   // a second runner that hands "$@" on as the pane line does: agy reads one --add-dir per part folder
-  const lauf = (o: { startDatei?: string | null } = {}) => {
+  const lauf = (o: { startDatei?: string | null; cwd?: string } = {}) => {
     const args = join(w, "args.out");
     const r = spawnSync("/bin/sh", ["-c", `${worte(o)}printf '%s\\n' "$@" > '${args}'`], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
     return { out: `${r.stdout}${r.stderr}`, args: existsSync(args) ? readFileSync(args, "utf8").split("\n").filter(Boolean) : null };
   };
   return { w, person, state, cwd, token, theirs, startRoot, run, lauf, a: join(state, ".gemini/antigravity-cli"),
-    teile: (name: string): string[] => readdirSync(join(startRoot, name)).sort().map((d) => join(startRoot, name, d)) };
+    // the parts folder of the start file <name>.md for this world's working folder (agyStartOrdner)
+    ordner: (name: string): string => agyStartOrdner(join(w, `${name}.md`), startRoot, cwd),
+    teile: (name: string): string[] => readdirSync(agyStartOrdner(join(w, `${name}.md`), startRoot, cwd)).sort()
+      .map((d) => join(agyStartOrdner(join(w, `${name}.md`), startRoot, cwd), d)) };
+}
+// the start's own parts among the --add-dir folders: every one but 000, the rule naming the working folder (maengel 447)
+function startTeile(args: string[]): string[] {
+  const ordner = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
+  expect(ordner[0]).toEndWith("/000");
+  return ordner.slice(1);
 }
 
 describe("agy: the state the seat could have shaped", () => {
@@ -57,11 +66,35 @@ describe("agy: the state the seat could have shaped", () => {
     expect(JSON.parse(readFileSync(join(x.a, "settings.json"), "utf8")).trustedWorkspaces).toEqual([x.cwd]);
     // Mängel 397: the start reaches agy only in part folders under agy's 24 000-byte rule cap, never as the one GEMINI.md
     expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
-    expect(x.teile("start")).toEqual([join(x.startRoot, "start", "001")]);
-    expect(readFileSync(join(x.startRoot, "start", "001", "GEMINI.md"), "utf8")).toBe("FLEET START\n");
-    expect(statSync(join(x.startRoot, "start", "001", "GEMINI.md")).mode & 0o077).toBe(0);
+    expect(x.teile("start")).toEqual([join(x.ordner("start"), "000"), join(x.ordner("start"), "001")]);
+    expect(readFileSync(join(x.ordner("start"), "001", "GEMINI.md"), "utf8")).toBe("FLEET START\n");
+    expect(statSync(join(x.ordner("start"), "001", "GEMINI.md")).mode & 0o077).toBe(0);
+    expect(statSync(join(x.ordner("start"), "000", "GEMINI.md")).mode & 0o077).toBe(0);
     expect(x.run({ startDatei: null })).toBe("PREPARED\n");
     expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
+  });
+
+  // agy works in its FIRST workspace folder BY PATH ORDER (measured 27.11. on agy 1.5.18, server/agy-zustand.ts "THE WORKING
+  // FOLDER"), and Fleet's start root sorts before the seat's folder here as in every home: so the parts name the seat's folder
+  test("agy works in its first workspace folder by path, a parts folder: the parts name each seat's own folder as its working folder (maengel 447)", () => {
+    const x = welt();
+    const zweiter = join(x.w, "work-zwei");
+    mkdirSync(zweiter);
+    const regelnFuer = (cwd: string): string[] => {
+      const { args } = x.lauf({ cwd });
+      const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+      // agy's rule as measured: its folders sorted by path, a duplicate once, and the first is where it works
+      expect([...new Set([cwd, ...ordner])].sort()[0]).not.toBe(cwd);
+      return ordner.map((d) => readFileSync(join(d, "GEMINI.md"), "utf8"));
+    };
+    const eins = regelnFuer(x.cwd);
+    expect(eins[0]).toStartWith(`Your working folder is ${x.cwd}: `);
+    expect(eins.slice(1).join("")).toBe("FLEET START\n");
+    // a second folder with the same start gets its own rule, and the first folder's rule still names the first
+    const zwei = regelnFuer(zweiter);
+    expect(zwei[0]).toStartWith(`Your working folder is ${zweiter}: `);
+    expect(zwei.slice(1).join("")).toBe("FLEET START\n");
+    expect(regelnFuer(x.cwd)).toEqual(eins);
   });
 
   // MÄNGEL 397 ON LINUX (the Mac's own proof in server/agy-mac.test.ts): a start far over the 24 000-byte rule cap arrives
@@ -75,7 +108,7 @@ describe("agy: the state the seat could have shaped", () => {
     writeFileSync(gross, text);
     expect(Buffer.byteLength(text)).toBeGreaterThan(3 * 24_000);
     const { args } = x.lauf({ startDatei: gross });
-    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    const ordner = startTeile(args!);
     expect(ordner.length).toBeGreaterThanOrEqual(4);
     const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
     for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
@@ -84,7 +117,7 @@ describe("agy: the state the seat could have shaped", () => {
     // the state carries NO whole GEMINI.md beside the parts, not even one a seat from before the split left
     mkdirSync(join(x.state, ".gemini"), { recursive: true });
     writeFileSync(join(x.state, ".gemini/GEMINI.md"), "DER ALTE, BESCHNITTENE ANFANG");
-    expect(x.lauf({ startDatei: gross }).args!.filter((a) => a === "--add-dir").length).toBe(ordner.length);
+    expect(startTeile(x.lauf({ startDatei: gross }).args!).length).toBe(ordner.length);
     expect(existsSync(join(x.state, ".gemini/GEMINI.md"))).toBe(false);
     // a second seat with the same start reads the folders already made, and "$@" stays empty without a start
     const vorher = ordner.map((d) => readdirSync(d).sort());
@@ -92,7 +125,7 @@ describe("agy: the state the seat could have shaped", () => {
     expect(ordner.map((d) => readdirSync(d).sort())).toEqual(vorher);
     expect(x.lauf({ startDatei: null })).toEqual({ out: "", args: [] });
     expect(x.lauf({ startDatei: join(x.w, "fehlt.md") }).out).toContain("could not prepare this seat start");
-    expect(existsSync(join(x.startRoot, "fehlt"))).toBe(false);
+    expect(existsSync(x.ordner("fehlt"))).toBe(false);
   });
 
   // RUNDE 2 (a): ONE line longer than a part is hard-split — agy cuts a rule file over 24 000 bytes without a word, so the
@@ -104,7 +137,7 @@ describe("agy: the state the seat could have shaped", () => {
     writeFileSync(gross, text);
     expect(Buffer.byteLength(text)).toBeGreaterThan(2 * AGY_START_TEIL_BYTES);
     const { args } = x.lauf({ startDatei: gross });
-    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    const ordner = startTeile(args!);
     expect(ordner.length).toBeGreaterThanOrEqual(4);
     const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
     for (const t of teile) {
@@ -116,7 +149,7 @@ describe("agy: the state the seat could have shaped", () => {
     const ohne = join(x.w, "ohne-zeilenende.md");
     writeFileSync(ohne, "kurz");
     x.lauf({ startDatei: ohne });
-    expect(readFileSync(join(x.startRoot, "ohne-zeilenende", "001", "GEMINI.md"), "utf8")).toBe("kurz\n");
+    expect(readFileSync(join(x.ordner("ohne-zeilenende"), "001", "GEMINI.md"), "utf8")).toBe("kurz\n");
   });
 
   test("bytes, die niemand gültig teilen kann (ungültiges UTF-8): das Teilen ENDET, jeder Teil bleibt unterm Cap, nichts geht verloren (Runde 3, b)", () => {
@@ -128,7 +161,7 @@ describe("agy: the state the seat could have shaped", () => {
     // the old backoff walked take below 1 forever and hung the start build (probe: ETIMEDOUT); the capped backoff
     // (3 steps, the most a valid sequence can hide) ends the part on the bad bytes, so the build ends promptly
     const { args } = x.lauf({ startDatei: datei });
-    const ordner = args!.flatMap((a, i) => (args![i - 1] === "--add-dir" ? [a] : []));
+    const ordner = startTeile(args!);
     expect(ordner.length).toBeGreaterThanOrEqual(2);
     const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
     for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);

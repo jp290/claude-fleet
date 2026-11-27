@@ -113,7 +113,7 @@ import { AGY_COMPOSER, composerArrival, composerBuffer, composerCollapsedPaste, 
 import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from "./continuity";
 import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary } from "./slotstats";
 import { scanTitleOnly } from "./titlebytes";
-import { AGY_FD_CLOSE, agyZustandWorte } from "./server/agy-zustand";
+import { AGY_FD_CLOSE, agyStartOrdner, agyZustandWorte } from "./server/agy-zustand";
 import { agyMacZeile } from "./server/agy-mac";
 import { fleetSelbstEintrag, fleetSelbstMcpConfig } from "./server/selbst-mcp";
 import { buildTrace, type TraceInput, type TraceLiveLane, type TraceRefs } from "./trace-index";
@@ -1533,7 +1533,7 @@ function piZaiDevPath(): string {
 // null = the fence cannot be BUILT for this cwd; the spawn line then starts no pi (PI_ZAI_FENCE_FAILED).
 // The agent home and the key file are the only things a Pi seat behind this fence may differ in
 // (pi-zai, pi-deepseek): they are parameters, so a second seat cannot grow a second, drifting fence.
-// `agyStart`: the one start-parts folder of an agy seat (server.ts#AGY_START_ROOT/<hash>), masked per seat (Mangel 397).
+// `agyStart`: the one start-parts folder of an agy seat (server.ts#AGY_START_ROOT/<hash>-<folder>, server/agy-zustand.ts#agyStartOrdner), masked per seat (Mangel 397).
 function piFenceInputFor(agentDir: string, keyFile: string, cwd: string, laneBranch: string | null,
   paneInbox: string | null = null, agyStart: string | null = null): PiZaiFenceInput {
   const home = realpathLoose(HOME);
@@ -1821,7 +1821,7 @@ interface PiFencedSeat {
   // (server/agy-zustand.ts)
   prepare?: string;
   release?: string;
-  // agy alone: its one start-parts folder (server.ts#AGY_START_ROOT/<hash of the start file>) — the fence shows it read-only
+  // agy alone: its one start-parts folder (server/agy-zustand.ts#agyStartOrdner: the start file's hash and its folder's) — the fence shows it read-only
   // and masks the shared start root around it, so a seat reads its own start and no sibling's (Mangel 397, round 2 (b))
   agyStart?: string | null;
 }
@@ -2243,12 +2243,12 @@ const AGY_HARNESS: Harness = {
       return `${guard}printf '%s\\n' '${AGY_FENCE_FAILED}'; exec ${SHELL}`;
     }
     // the state is prepared once the fence stands, and only by the one seat holding the folder's lock; the fence shows
-    // this seat's start-parts folder (AGY_START_ROOT named after the start file's hash) read-only and masks the shared
+    // this seat's start-parts folder (agyStartOrdner: named after the start file's hash and this folder) read-only and masks the shared
     // start root around it (Mangel 397, round 2 (b)) — a sibling's parts do not exist in this sandbox
     return piFencedBwrapLine({ prefix: "agy", agentDir: AGY_AGENT_DIR, keyFile: AGY_TOKEN_FILE, keyEnv: null,
       fenceFailed: AGY_FENCE_FAILED, home: agyStateDir(real), agentEnv: false,
       prepare: agyPrepare(real, o.startDatei ?? null, o.weglassen ?? null), release: AGY_FD_CLOSE,
-      agyStart: o.startDatei ? `${AGY_START_ROOT}/${o.startDatei.slice(o.startDatei.lastIndexOf("/") + 1).replace(/\.md$/, "")}` : null }, guard, { ...o, cwd: real }, cmd);
+      agyStart: o.startDatei ? agyStartOrdner(o.startDatei, AGY_START_ROOT, real) : null }, guard, { ...o, cwd: real }, cmd);
   },
   // no Claude transcript for a worker's answer, and no tool profile
   worker: () => null,

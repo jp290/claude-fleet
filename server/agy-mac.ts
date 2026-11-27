@@ -46,7 +46,7 @@ export function agyMacZeile(o: { model: string; resume: boolean; sessionId?: str
   const lockDir = o.lockFile.slice(0, o.lockFile.lastIndexOf("/"));
   const lock = `{ (umask 077; mkdir -p ${o.quote(lockDir)}) && exec 9>>${o.quote(o.lockFile)}; } || ${stop(LOCK_FAILED)}; `
     + `${AGY_LOCK_DARWIN} || ${stop(BUSY)}; `;
-  const start = o.startDatei ? agyStartTeileWorte(o.startDatei, o.startRoot, o.quote, o.shell) : "set --; ";
+  const start = o.startDatei ? agyStartTeileWorte(o.startDatei, o.startRoot, o.realCwd, o.quote, o.shell) : "set --; ";
   const weiter = o.resume ? (o.sessionId && agyIdOk(o.sessionId) ? ` --conversation '${o.sessionId}'` : " --continue") : "";
   return `${o.pathExport}${guard}${lock}${start}AGY_CLI_HIDE_ACCOUNT_INFO=1 agy --model '${o.model}' --settings '${settings}' "$@"`
     + `${weiter} 9>&-; exec 9>&-; exec ${o.shell}`;

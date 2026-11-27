@@ -14,7 +14,7 @@ import { safetySystemNote } from "../src/safety-note";
 import { katalogAus, modelleVon } from "../src/k15-agent";
 import { MODEL_REGISTER, modelsForHarness, piSeatProvider } from "../model-register";
 import { piHomeLockCleanup, piSessionSlug, piZaiTmpFor, piZaiBwrapArgs, type PiZaiFenceInput } from "./pi-zai-fence";
-import { AGY_START_TEIL_BYTES } from "./agy-zustand";
+import { AGY_START_TEIL_BYTES, agyStartOrdner } from "./agy-zustand";
 import { EGRESS_STOP } from "./pi-egress";
 import { seatFassungAbschnitte } from "./sitz-wissen";
 import { amKopfAus, amKopfGelesen, amKopfStand, type AmKopfLesung } from "./am-kopf";
@@ -527,8 +527,12 @@ describe("agy: die Startzeile", () => {
     const startDatei = `/tmp/fleet-start/${"b".repeat(32)}.md`;
     const mit = AGY_HARNESS.spawnCmd({ ...base, startDatei });
     expect(mit).toContain(`"trustedWorkspaces":["${realpathSync(cwd)}"]`);
-    // the start file is cut into rule folders named after its hash, each named --add-dir; the state writes NO GEMINI.md
-    expect(mit).toContain(`fleet_agy_start='${agentDir}/start/${"b".repeat(32)}'`);
+    // the start file is cut into rule folders named after its hash and the seat's folder (maengel 447: its 000 rule names
+    // that folder), each named --add-dir; the state writes NO GEMINI.md
+    const teilOrdner = agyStartOrdner(startDatei, `${agentDir}/start`, realpathSync(cwd));
+    expect(teilOrdner.startsWith(`${agentDir}/start/${"b".repeat(32)}-`)).toBe(true);
+    expect(mit).toContain(`fleet_agy_start='${teilOrdner}'`);
+    expect(mit).toContain(`'Your working folder is ${realpathSync(cwd)}: `);
     expect(mit).toContain(`-v max=${AGY_START_TEIL_BYTES}`);
     expect(mit).toContain(`&& mv "$fleet_agy_neu" "$fleet_agy_start"`);
     expect(mit).toContain(`< '${startDatei}'`);
@@ -539,14 +543,15 @@ describe("agy: die Startzeile", () => {
     // seat's one hash folder read-only with --ro-bind-try — a sibling's parts do not exist in this sandbox; without a
     // start the masking still rides the line (an agy lane must not read its siblings' parts over the agent-dir overlay)
     expect(mit).toContain(`'--tmpfs' '${agentDir}/start'`);
-    expect(mit).toContain(`'--ro-bind-try' '${agentDir}/start/${"b".repeat(32)}' '${agentDir}/start/${"b".repeat(32)}'`);
+    expect(mit).toContain(`'--ro-bind-try' '${teilOrdner}' '${teilOrdner}'`);
+    expect(mit.split("'--ro-bind-try' '" + `${agentDir}/start/`).length - 1).toBe(1);
     expect(mit).not.toContain(`'--ro-bind' '${agentDir}/start/${"b".repeat(32)}`);
     // no mkdirs on the hash folder: the parts are built AFTER the fence's self-test, while the folder is absent — a
     // mkdir here ran before prepare and left it empty, so awk never ran and a fresh seat started with 0 bytes (r3, B1)
     const mk = /mkdir -p ([^&]*?) && \(umask/.exec(mit)?.[1] ?? "";
     // the slug is the RESOLVED folder's (piSessionSlug(realCwd)), as the trust line above: macOS's temp folder is /var → /private/var
     expect(mk).toContain(`'${agentDir}/sessions/${piSessionSlug(realpathSync(cwd))}'`);
-    expect(mk).not.toContain(`'${agentDir}/start/${"b".repeat(32)}'`);
+    expect(mk).not.toContain(`'${agentDir}/start/${"b".repeat(32)}`);
     const ohne = AGY_HARNESS.spawnCmd({ ...base });
     expect(ohne).toContain(`'--tmpfs' '${agentDir}/start'`);
     expect(ohne).toMatch(/rm -f '[^']+\/\.gemini\/GEMINI\.md'/);
@@ -1898,7 +1903,7 @@ test("der Zaun lehnt einen agyStart ab, der den ganzen Start-Ordner binden könn
 });
 
 // RUNDE 3, E2E-Regression für Blocker 1 + 2: die echte `AGY_HARNESS.spawnCmd`-Zeile läuft unter `umask 022` gegen echtes
-// bwrap (mit einem frischen Start > 24 KB, dessen Hash-Ordner VORHER nicht existiert, und einmal ohne Start-Datei).
+// bwrap (mit einem frischen Start > 24 KB, dessen Teile-Ordner VORHER nicht existiert, und einmal ohne Start-Datei).
 test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
   "AGY_HARNESS.spawnCmd end-to-end: frischer Start > 24 KB kommt ganz in 0700-Teilen an; ohne Start-Datei bleibt start/ leer", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-agy-e2e-")));
@@ -1934,14 +1939,25 @@ test.skipIf(process.platform !== "linux" || !existsSync("/usr/bin/bwrap"))(
     const outMit = rMit.stdout.toString();
     const args = outMit.split("\n").filter((l) => l.startsWith("ARG=")).map((l) => l.slice(4));
     const ordner = args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
-    expect(ordner.length).toBeGreaterThanOrEqual(2);
+    // the seat's ONE parts folder is named after the start's hash and its working folder (maengel 447, agyStartOrdner)
+    const teilOrdner = agyStartOrdner(startDatei, join(agentDir, "start"), cwdA);
+    expect(ordner.every((d) => d.startsWith(`${teilOrdner}/`))).toBe(true);
+    // in the order agy reads them (by path): first 000, the rule that names the working folder, then the start's own parts
+    expect(ordner.length).toBeGreaterThanOrEqual(3);
     expect(ordner).toEqual([...ordner].sort());
-    const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
+    expect(ordner[0]).toBe(`${teilOrdner}/000`);
+    expect(readFileSync(join(ordner[0], "GEMINI.md"), "utf8")).toStartWith(`Your working folder is ${cwdA}: `);
+    // the start > 24 KB arrives WHOLE and unchanged in the parts after it, each under the cap, each folder and file owner-only
+    const teile = ordner.slice(1).map((d) => readFileSync(join(d, "GEMINI.md")));
     for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
     expect(Buffer.concat(teile).toString("utf8")).toBe(startInhalt);
-    expect(outMit).toContain("LS=frisch1111,");
+    for (const d of ordner) {
+      expect(statSync(d).mode & 0o777).toBe(0o700);
+      expect(statSync(join(d, "GEMINI.md")).mode & 0o077).toBe(0);
+    }
+    expect(outMit).toContain(`LS=${teilOrdner.slice(teilOrdner.lastIndexOf("/") + 1)},`);
     expect(outMit).toContain("SIBLING=HIDDEN");
-    expect(statSync(join(agentDir, "start", "frisch1111")).mode & 0o777).toBe(0o700);
+    expect(statSync(teilOrdner).mode & 0o777).toBe(0o700);
     // Ohne Start-Datei (z. B. agy-Lane): start/ im Zaun leer, Geschwister unsichtbar
     const rOhne = lauf(ohne);
     expect(rOhne.exitCode).toBe(0);

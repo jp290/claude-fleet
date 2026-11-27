@@ -219,6 +219,39 @@ describe("an agy seat whose line started no agy", () => {
     expect(agyUngestartetAus(`  ${BELEGT}\n\n${"─".repeat(20)}\n>\n${"─".repeat(20)}\n? for shortcuts\n`)).toBeNull();
     expect(agyUngestartetAus(`? for shortcuts         auto · Gemini 4 Neon · low\n`)).toBeNull();
   });
+  // agy without a login (measured 27.11. on agy 1.5.18: an agy seat in a test instance, whose HOME holds no agy login): agy
+  // paints its login picker one cell in and waits there, no composer and no turn — the seat stood without a word (maengel 448)
+  // the rows as tmux captured them (trailing blanks trimmed), the empty rows included
+  const ANMELDUNG = ["", "     ▄▀▀▄", "    ▀▀▀▀▀▀", "   ▀▀▀▀▀▀▀▀", "  ▄▀▀    ▀▀▄", " ▄▀▀      ▀▀▄", "",
+    " Welcome to the Antigravity CLI. You are currently not signed in.", "", " Select login method:", " > 1. Google OAuth",
+    "   2. Use a Google Cloud project", "", "   ↑/↓ Navigate · enter Select", ""].join("\n");
+  test("agy at its login picker is a seat that never started, with its reason; a quoted line under a composer is none (maengel 448)", () => {
+    const reason = agyUngestartetAus(ANMELDUNG);
+    expect(reason).toBe("agy is not signed in on this machine: it waits at its login picker");
+    const satz = stehSatz({ art: "ungestartet", fehler: reason! });
+    expect(satz.text).toContain("agy is not signed in");
+    expect(satz.text).toContain("sign in to agy");
+    expect(satz.owner).toBe(true);
+    const hinweis = stehHinweisText({ slot: 4, label: null, art: "ungestartet", seit: 0, now: 0, fehler: reason });
+    expect(hinweis).toContain("Sign in to agy once on this machine");
+    expect(hinweis).toContain("waits at its login picker");
+    expect(hinweis).not.toContain("plain shell");
+    // agy wraps its own rows: in a narrow pane (52 columns were measured on 23.11.) the welcome row breaks, and it is the same stand
+    const schmal = ["", " Welcome to the Antigravity CLI. You are currently", " not signed in.", "", " Select login method:",
+      " > 1. Google OAuth", "   2. Use a Google Cloud project", "", "   ↑/↓ Navigate · enter Select", ""].join("\n");
+    expect(agyUngestartetAus(schmal)).toBe(reason);
+    expect(agyUngestartetAus(ANMELDUNG.replaceAll("\n", "\r\n"))).toBe(reason);
+    // a pane that only QUOTES the picker is no stand, also mid-turn, when the footer is not `? for shortcuts` (Fleet-Lead's
+    // check of 66492c749: a seat printing this very test file) — and neither is one that quotes the picker's own rows
+    const zitatImTurn = ["● The picker said:", "  Welcome to the Antigravity CLI. You are currently not signed in. Select login method:", "",
+      "● working...", "────", ">", "────", "esc to interrupt"].join("\n");
+    expect(agyUngestartetAus(zitatImTurn)).toBeNull();
+    const zitatMitZeilen = ["● The test file:", ANMELDUNG, "", "● working...", "────", ">", "────", "esc to interrupt"].join("\n");
+    expect(agyUngestartetAus(zitatMitZeilen)).toBeNull();
+    // the same words in a reply, under a living composer, are no stand
+    const zitiert = `  Welcome to the Antigravity CLI. You are currently not signed in.\n  Select login method:\n\n${"─".repeat(20)}\n>\n${"─".repeat(20)}\n? for shortcuts\n`;
+    expect(agyUngestartetAus(zitiert)).toBeNull();
+  });
   test("its stand carries the reason, is told at once, and the board says what helps", () => {
     const reason = agyUngestartetAus(BELEGT)!;
     const s = stehSchritt(undefined, 7, "ungestartet", 1000, 0, true, { fehler: reason, resetAt: null });

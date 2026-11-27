@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agyMacZeile } from "./agy-mac";
-import { AGY_START_TEIL_BYTES, agyStartTeileWorte } from "./agy-zustand";
+import { AGY_START_TEIL_BYTES, agyStartOrdner, agyStartTeileWorte } from "./agy-zustand";
 
 const root = mkdtempSync(join(tmpdir(), "fleet-agy-mac-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -19,8 +19,11 @@ writeFileSync(join(bin, "agy"), `#!/bin/sh\n: > '${log}'\nfor a in "$@"; do prin
 chmodSync(join(bin, "agy"), 0o755);
 
 const lockFile = join(root, "locks", "folder.lock");
+const cwd = "/Users/someone/work folder";
+// the parts folder of a start for this line's working folder (server/agy-zustand.ts#agyStartOrdner)
+const startOrdner = (startDatei: string): string => agyStartOrdner(startDatei, join(root, "start"), cwd);
 const zeile = (o: { startDatei: string | null; resume?: boolean; sessionId?: string | null; path?: string; shell?: string }): string =>
-  agyMacZeile({ model: "gemini-4-neon-high", resume: o.resume ?? false, sessionId: o.sessionId ?? null, realCwd: "/Users/someone/work folder",
+  agyMacZeile({ model: "gemini-4-neon-high", resume: o.resume ?? false, sessionId: o.sessionId ?? null, realCwd: cwd,
     startDatei: o.startDatei, startRoot: join(root, "start"), lockFile, pathExport: `PATH='${o.path ?? `${bin}:/usr/bin:/bin`}'; export PATH; `,
     shell: o.shell ?? "true", quote });
 // the pane's shell on this Mac is zsh (tmux's default), on Linux sh: the line runs under both
@@ -33,6 +36,8 @@ const lauf = (o: { startDatei: string | null; resume?: boolean; sessionId?: stri
     hide: text.split("\n").find((l) => l.startsWith("hide "))?.slice(5) ?? null };
 }
 const ordnerNach = (args: string[]): string[] => args.flatMap((a, i) => (args[i - 1] === "--add-dir" ? [a] : []));
+// the start's own parts: every rule folder but 000, the rule that names the working folder (maengel 447)
+const teileNach = (args: string[]): string[] => ordnerNach(args).filter((d) => !d.endsWith("/000"));
 
 describe("agy on the Mac: the pane line", () => {
   test("a start longer than agy's 24 000-byte rule cap reaches agy whole, in parts under the cap, in order", () => {
@@ -43,7 +48,10 @@ describe("agy on the Mac: the pane line", () => {
     writeFileSync(startDatei, text);
     expect(Buffer.byteLength(text)).toBeGreaterThan(3 * 24_000);
     const { args, hide } = lauf({ startDatei });
-    const ordner = ordnerNach(args);
+    // first the rule that names the working folder, then the start's own parts
+    expect(ordnerNach(args)[0]).toBe(join(startOrdner(startDatei), "000"));
+    expect(readFileSync(join(ordnerNach(args)[0], "GEMINI.md"), "utf8")).toStartWith(`Your working folder is ${cwd}: `);
+    const ordner = teileNach(args);
     expect(ordner.length).toBeGreaterThanOrEqual(4);
     const teile = ordner.map((d) => readFileSync(join(d, "GEMINI.md")));
     for (const t of teile) expect(t.length).toBeLessThanOrEqual(AGY_START_TEIL_BYTES);
@@ -60,9 +68,9 @@ describe("agy on the Mac: the pane line", () => {
 
   test("a second seat with the same start reads the folder already made, and a restart continues its folder's conversation", () => {
     const startDatei = join(root, `${"a".repeat(32)}.md`);
-    const vorher = readdirSync(join(root, "start", "a".repeat(32)));
+    const vorher = readdirSync(startOrdner(startDatei));
     const { args } = lauf({ startDatei, resume: true });
-    expect(readdirSync(join(root, "start", "a".repeat(32)))).toEqual(vorher);
+    expect(readdirSync(startOrdner(startDatei))).toEqual(vorher);
     expect(ordnerNach(args).length).toBe(vorher.length);
     expect(args.at(-1)).toBe("--continue");
   });
@@ -84,7 +92,7 @@ describe("agy on the Mac: the pane line", () => {
     const fehlt = lauf({ startDatei: join(root, `${"c".repeat(32)}.md`) });
     expect(fehlt.args).toEqual([]);
     expect(fehlt.out).toContain("could not prepare this seat start");
-    expect(existsSync(join(root, "start", "c".repeat(32)))).toBe(false);
+    expect(existsSync(startOrdner(join(root, `${"c".repeat(32)}.md`)))).toBe(false);
   });
 
   test("one agy seat per folder: while another pane holds the folder's lock no agy starts; after it ends the next one does", async () => {
@@ -127,10 +135,10 @@ describe("agy on the Mac: the pane line", () => {
   test("two seats building the same start at once leave one folder and no copy inside it", async () => {
     const startDatei = join(root, `${"d".repeat(32)}.md`);
     writeFileSync(startDatei, `${"x".repeat(80)}\n`.repeat(40_000));
-    const ziel = join(root, "start", "d".repeat(32));
+    const ziel = startOrdner(startDatei);
     for (let i = 0; i < 5; i++) {
       rmSync(ziel, { recursive: true, force: true });
-      const words = agyStartTeileWorte(startDatei, join(root, "start"), quote, "true");
+      const words = agyStartTeileWorte(startDatei, join(root, "start"), cwd, quote, "true");
       await Promise.all([1, 2].map(() => Bun.spawn(["sh", "-c", words]).exited));
       expect(readdirSync(ziel).every((n) => /^\d{3}$/.test(n))).toBe(true);
     }

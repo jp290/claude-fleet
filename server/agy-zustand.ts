@@ -38,6 +38,19 @@
 //     one throwaway overlay the fence already shows (server/pi-zai-fence.ts (B)), so the fence allows nothing new. No start
 //     file: no parts, and an old parts folder of the same name stays — it is named after the (absent) start's hash, so no live
 //     seat reads it.
+//   - THE WORKING FOLDER, NAMED (maengel 447): agy SORTS its workspace folders by path, drops a duplicate, and makes the FIRST one
+//     the agent's working folder: the model calls it its current directory, a relative read and a shell command land there
+//     (agy's own tool schema: "Defaults to the first workspace"). Measured 27.11. on the Mac, agy 1.5.18, print mode, cwd W
+//     and one --add-dir A: with A sorted before W the agent named A as its current directory and `cat MARK.txt` failed in
+//     A; with W before A it worked in W; three folders came back in path order; naming W again as the first --add-dir and
+//     a path `W/../A` (agy cleans it) changed nothing. Fleet's start root sorts before nearly every seat folder (a dot
+//     folder in the home), and no flag or setting of agy names the working folder. So each parts folder carries one rule
+//     more, `000/GEMINI.md`: "Your working folder is W …" (agyArbeitsordnerSatz) — with it the same probe read MARK.txt and
+//     ran `pwd` in W, and the start's own rule still arrived. That sentence names the folder, so the parts folder is the
+//     start's hash AND the folder's (agyStartOrdner): one folder per start and working folder, still exactly one per seat,
+//     which is all the Linux fence shows (server.ts#AGY_HARNESS).
+import { createHash } from "node:crypto";
+
 export const AGY_FD_CLOSE = "9>&-";
 
 // agy cuts every rule file at 24 000 bytes (agy-customizations); the parts stay under it with room for the folder overhead.
@@ -45,11 +58,25 @@ export const AGY_START_TEIL_BYTES = 22_000;
 
 const START_FAILED = "agy: Fleet could not prepare this seat start for agy - agy not started. This pane is a plain shell.";
 
+/** the one parts folder of a start file for one working folder: the start's hash (its file name) and 16 hex of the folder's
+ *  path, because its 000 rule names that folder (see the header); the Linux fence shows exactly this folder */
+export function agyStartOrdner(startDatei: string, startRoot: string, realCwd: string): string {
+  const name = startDatei.slice(startDatei.lastIndexOf("/") + 1).replace(/\.md$/, "");
+  return `${startRoot}/${name}-${createHash("sha256").update(realCwd).digest("hex").slice(0, 16)}`;
+}
+
+/** the 000 rule: agy works in its first workspace folder by path order, which is a parts folder for nearly every seat */
+export function agyArbeitsordnerSatz(realCwd: string, ordner: string): string {
+  return `Your working folder is ${realCwd}: read and write there, run every command there, and read a relative path as a path in it. `
+    + `The folders in ${ordner} (000, 001 and on) only carry the start Fleet gives you, as rules; they are no working folder, `
+    + `even where your list of workspace folders names one of them first.`;
+}
+
 /** the shell words that cut a start file into its rule folders and name each with `--add-dir` (in "$@"); shared by the Mac
  *  line (server/agy-mac.ts#agyMacZeile) and the Linux state (agyZustandWorte below). Runs on sh and zsh alike. */
-export function agyStartTeileWorte(startDatei: string, startRoot: string, quote: (v: string) => string, shell: string): string {
-  const name = startDatei.slice(startDatei.lastIndexOf("/") + 1).replace(/\.md$/, "");
-  const ziel = quote(`${startRoot}/${name}`);
+export function agyStartTeileWorte(startDatei: string, startRoot: string, realCwd: string, quote: (v: string) => string, shell: string): string {
+  const ordner = agyStartOrdner(startDatei, startRoot, realCwd);
+  const ziel = quote(ordner);
   // awk counts bytes under LC_ALL=C. A single line longer than a part is HARD-SPLIT at a character boundary (round 2, (a):
   // agy cuts a rule file over 24 000 bytes without a word, so a silent cut here would lose text): the cut backs out of UTF-8
   // continuation bytes (\200–\277, octal, portable in every awk). The backoff is CAPPED AT 3 STEPS (round 3, (b)): a valid
@@ -71,16 +98,19 @@ export function agyStartTeileWorte(startDatei: string, startRoot: string, quote:
     + `while (back < 3 && take > 1 && take < length(rest) && substr(rest, take + 1, 1) >= "\\200" && substr(rest, take + 1, 1) <= "\\277") { take--; back++ } `
     + `printf "%s", substr(rest, 1, take) > f; b += take; rest = substr(rest, take + 1) } }'`;
   // built in a subshell (its `exit` ends only the build, never the pane's shell), owner-only, then moved into place whole
-  // a folder without its first part is not a start (an empty hash folder would hand agy 0 bytes without a word): it goes
+  // a folder without its working-folder rule or its first part is not a start (an empty folder would hand agy 0 bytes
+  // without a word, one without 000 would let it work in a parts folder): it goes and is built again
+  const ganz = `[ -f "$fleet_agy_start/000/GEMINI.md" ] && [ -f "$fleet_agy_start/001/GEMINI.md" ]`;
   return `fleet_agy_start=${ziel}; `
-    + `if [ -d "$fleet_agy_start" ] && [ ! -f "$fleet_agy_start/001/GEMINI.md" ]; then rm -rf "$fleet_agy_start"; fi; `
+    + `if [ -d "$fleet_agy_start" ] && ! { ${ganz}; }; then rm -rf "$fleet_agy_start"; fi; `
     + `if [ ! -d "$fleet_agy_start" ]; then fleet_agy_neu="$fleet_agy_start.neu.$$"; rm -rf "$fleet_agy_neu"; `
-    + `if (umask 077; mkdir -p "$fleet_agy_neu" && ${awk} < ${quote(startDatei)} `
+    + `if (umask 077; mkdir -p "$fleet_agy_neu" && printf '%s\\n' ${quote(agyArbeitsordnerSatz(realCwd, ordner))} > "$fleet_agy_neu/000.md" `
+    + `&& ${awk} < ${quote(startDatei)} `
     + `&& for f in "$fleet_agy_neu"/*.md; do t="\${f%.md}"; mkdir "$t" && mv "$f" "$t/GEMINI.md" || exit 1; done) `
     // if another seat's build landed first, mv moves this copy INTO the finished folder: that copy goes again
     + `&& mv "$fleet_agy_neu" "$fleet_agy_start" 2>/dev/null; then rm -rf "$fleet_agy_start/\${fleet_agy_neu##*/}"; else rm -rf "$fleet_agy_neu"; fi; fi; `
     // a seat whose start did not arrive starts no agy: an agent without its start would look like one that has it
-    + `if [ ! -f "$fleet_agy_start/001/GEMINI.md" ]; then printf '%s\\n' '${START_FAILED}'; exec 9>&-; exec ${shell}; fi; `
+    + `if ! { ${ganz}; }; then printf '%s\\n' '${START_FAILED}'; exec 9>&-; exec ${shell}; fi; `
     + `set --; for p in "$fleet_agy_start"/*/; do if [ -f "$p/GEMINI.md" ]; then set -- "$@" --add-dir "\${p%/}"; fi; done; `;
 }
 
@@ -106,5 +136,5 @@ export function agyZustandWorte(o: { stateDir: string; lockFile: string; tokenFi
         : `{ [ ! -L '${g}/config' ] || rm -f '${g}/config'; } && rm -f '${o.mcp.file}'`} `
     // the whole-file start of a seat from before the split goes: the start reaches agy only in parts (see the header)
     + `&& rm -f '${g}/GEMINI.md'; } || ${stop(o.failed)}; `
-    + (o.startDatei ? agyStartTeileWorte(o.startDatei, o.startRoot, o.quote, o.shell) : "set --; ");
+    + (o.startDatei ? agyStartTeileWorte(o.startDatei, o.startRoot, o.realCwd, o.quote, o.shell) : "set --; ");
 }

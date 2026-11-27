@@ -143,7 +143,8 @@ export function agyFehlerAus(schirm: string, gemaltUm: number): AnbieterFehler |
 //   zaun       a fenced pi seat whose read fence could not be built or failed its self-test: its agent never started (maengel 157)
 //   ungestartet an agy seat whose spawn line started no agy and left a plain shell, saying why in one line of its own (the
 //              folder held by another agy seat, the folder lock, no agy installed, a folder path the line cannot carry); the door
-//              that opened it had answered 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen)
+//              that opened it had answered 200 (25.11.: an agy lead opened two agy checkers in its own folder, both stood unseen);
+//              and an agy that started without a login and waits at its login picker (maengel 448)
 //   anbieter   the agent gave up on its provider's API error — usage limit, overload, expired login — and sits still (maengel 9:
 //              "API errors never reported"; the night of 22.11., three pi-zai seats stood hours on Z.ai's 429, unseen)
 export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "ungestartet" | "anbieter";
@@ -153,9 +154,24 @@ export const ZAUN_GESCHEITERT_RE = /^pi-[a-z-]+: pi was NOT started - its read f
 // column 0 — agy itself indents every row it paints, so a quoted line never matches; the reason is the line's own words before it
 const AGY_UNGESTARTET_RE = /^agy: ([^\n]+?) - agy not started\b/m;
 export const AGY_ORDNER_BELEGT_RE = /^another agy seat runs in this folder\b/;
+// AGY WITHOUT A LOGIN (maengel 448, measured 27.11. on agy 1.5.18 in a test instance whose HOME holds no agy login): agy starts,
+// paints its login picker one cell in and waits there — no composer, no turn, nothing in its log a seat could see. agy wraps its
+// own rows, so a narrow pane breaks the welcome row: the words are read with every row break and its indent folded to one space
+// (one empty row stands between welcome and heading, measured). And only while the picker IS the screen's live end: its own
+// hint `↑/↓ Navigate · enter Select` is the last row that holds anything, and no composer rule stands anywhere — a reply that
+// quotes these words, even the picker's rows (a seat printing this file's test), stands above agy's composer and its rules,
+// mid-turn too, when the footer is `esc to interrupt` rather than `? for shortcuts` (Fleet-Lead's check, 27.11.)
+const AGY_ANMELDUNG_RE = /Welcome to the Antigravity CLI\. You are currently not signed in\. Select login method:/;
+const AGY_ANMELDUNG_ENDE_RE = /^↑\/↓ Navigate · enter Select$/;
+const AGY_REGEL_ZEILE_RE = /^[ \t]*─{3,}[ \t]*$/m;
+const AGY_NICHT_ANGEMELDET = "agy is not signed in on this machine: it waits at its login picker";
+export const AGY_NICHT_ANGEMELDET_RE = /^agy is not signed in on this machine\b/;
 export function agyUngestartetAus(schirm: string): string | null {
   const m = AGY_UNGESTARTET_RE.exec(schirm);
-  return m ? m[1].trim().slice(0, 200) : null;
+  if (m) return m[1].trim().slice(0, 200);
+  const zeilen = schirm.split(/\r?\n/).map((z) => z.trim()).filter(Boolean);
+  if (!AGY_ANMELDUNG_ENDE_RE.test(zeilen.at(-1) ?? "") || AGY_REGEL_ZEILE_RE.test(schirm)) return null;
+  return AGY_ANMELDUNG_RE.test(zeilen.join(" ")) ? AGY_NICHT_ANGEMELDET : null;
 }
 
 // What the presence and the screen say together; null = it does not stand on anything of these. `frageGelesen`: the
@@ -209,6 +225,8 @@ const ANBIETER_SATZ_MAX = 70;
 export function stehSatz(v: { art: StehArt; seit?: number; fehler?: string | null; resetAt?: number | null }): { text: string; owner: boolean } {
   const satz = STEH_SATZ[v.art];
   // agy's own reason, and what helps: a folder another agy seat holds takes no second one
+  if (v.art === "ungestartet" && v.fehler && AGY_NICHT_ANGEMELDET_RE.test(v.fehler))
+    return { text: "No turn — agy is not signed in on this machine and waits at its login picker; sign in to agy once in a terminal, then end this seat and open it again", owner: true };
   if (v.art === "ungestartet" && v.fehler) return AGY_ORDNER_BELEGT_RE.test(v.fehler)
     ? { text: "Not started — another agy seat holds this folder, and agy takes one seat per folder; end it and open it in a folder of its own", owner: false }
     : { text: `Not started — its agent never ran: “${v.fehler}”; end it and open it again once that is fixed`, owner: false };
@@ -242,6 +260,8 @@ export function stehHinweisText(o: { slot: number; label: string | null; art: St
   const min = Math.floor((o.now - o.seit) / 60_000);
   const worauf = o.art === "anbieter" && o.fehler
     ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${zeitpunkt(o.resetAt, o.now)}` : ""}`
+    : o.art === "ungestartet" && o.fehler && AGY_NICHT_ANGEMELDET_RE.test(o.fehler)
+      ? "without a turn: agy started but is not signed in on this machine and waits at its login picker; the door that opened it answered 200"
     : o.art === "ungestartet" && o.fehler ? `${STEH_WORAUF[o.art]}; its pane says: "${o.fehler}"`
     : STEH_WORAUF[o.art];
   const kopf = `[fleet · standing notice] Slot ${o.slot}${o.label ? ` (${o.label})` : ""} has been standing since ${uhr(o.seit)} (${min} min) `
@@ -249,6 +269,8 @@ export function stehHinweisText(o: { slot: number; label: string | null; art: St
   const tun = o.art === "composer" ? "Pressing Enter in that pane sends it."
     : o.art === "feld" ? "In that pane, send the text with Enter or clear it."
     : o.art === "zaun" ? "The seat has to be closed and opened again once its fence can be built; its pane says why."
+    : o.art === "ungestartet" && o.fehler && AGY_NICHT_ANGEMELDET_RE.test(o.fehler)
+      ? "Sign in to agy once on this machine (run agy in a terminal and choose a login), then end this seat and open it again."
     : o.art === "ungestartet" ? (o.fehler && AGY_ORDNER_BELEGT_RE.test(o.fehler)
       ? "agy takes one seat per folder: end this seat and open it again in a folder of its own; a subfolder will do."
       : "End this seat and open it again once what its pane names is fixed.")

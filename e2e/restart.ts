@@ -249,6 +249,7 @@ process.exit(await child.exited);
       JSON.stringify({ bound, first, last: states.at(-1), reads: states.length,
         outer: { http: after.status, openedAt: final?.openedAt ?? null, agent: final?.agent ?? null,
           pane: /^%\d+$/.test(exact.out.trim()) ? exact.out.trim() : null, paneCode: exact.code } }));
+    check("bound agent readiness: real restart observation", true, JSON.stringify({ reads: states.length }));
   } catch (error) {
     // a pane that never shows its agent alive says why on its last lines (a crash, a missing file)
     const tail = !started && openedSlot !== null && error instanceof UntilTimeout

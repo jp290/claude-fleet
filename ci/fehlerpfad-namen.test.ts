@@ -232,8 +232,6 @@ const AUSNAHMEN: readonly { name: string; file: string; grund: string }[] = [
     grund: "Fehlerpfad-Wächter der Mess-Fixtures: die echten R3c-Ansprüche stehen im try darüber und nennen sich selbst; das catch meldet nur, dass die Fixture starb — der Lauf ist so oder so rot" },
   { name: "Standard succession duty tick probe: ${phase} ran", file: "programs.ts",
     grund: "die Sonde nennt sich nur, wenn ihr Tick binnen 10 s ausblieb; bei einem Tick tragen die Prüfungen des Aufrufers das Grün" },
-  { name: "bound agent readiness: real restart observation", file: "restart.ts",
-    grund: "der Wächter der echten Neustart-Beobachtung: ihr Anspruch steht im try darüber und nennt sich selbst („bound agent readiness: real restart separates HTTP 200/null …“); das catch meldet nur, dass die Beobachtung starb. Der andere Ast derselben Vorlage, „…: probe-start“, steht seit 2195cb8bc auf dem Grün-Pfad" },
   { name: "bytes: fixture measurement completed", file: "bytes.ts",
     grund: "Fehlerpfad-Wächter wie R3c: die echten Ansprüche stehen im try darüber; das catch meldet nur den Tod der Mess-Fixture" },
   { name: "explorer dialog precondition", file: "explorer.ts",
@@ -258,34 +256,36 @@ describe("nurImFehlerpfad: der Scanner am alten und am neuen Stand von e2e/resta
     check(\`bound agent readiness: \${name}\`, correct, "");
   };
   await reject("an unbound occupant never completes", opts);`;
-  const PROBE = (gruen: string) => `
+  const PROBE = (gruen: string, beobachtet = "") => `
 async function probeStart(): Promise<void> {
   let started = false;
   try {
     await waitForBoundAgent(opts);
     started = true;${gruen}
-    check("bound agent readiness: real restart separates HTTP 200/null from the same occupant alive", ok, "");
+    check("bound agent readiness: real restart separates HTTP 200/null from the same occupant alive", ok, "");${beobachtet}
   } catch (error) {
     check(\`bound agent readiness: \${started ? "real restart observation" : "probe-start"}\`, false,
       error instanceof UntilTimeout ? error.message : String(error));
   }
 }`;
   const ALT = HELFER + PROBE("");
-  // DER NEUE STAND: der Name probe-start steht wörtlich auf dem Grün-Pfad
-  const NEU = HELFER + PROBE(`\n    check("bound agent readiness: probe-start", true, JSON.stringify(bound));`);
+  // DER NEUE STAND: beide Namen der Vorlage stehen wörtlich auf dem Grün-Pfad — probe-start seit 2195cb8bc, die
+  // Beobachtung nach ihrem Anspruch (Zeile 407 der Mängelliste)
+  const NEU = HELFER + PROBE(`\n    check("bound agent readiness: probe-start", true, JSON.stringify(bound));`,
+    `\n    check("bound agent readiness: real restart observation", true, "");`);
   test("der alte Stand trägt probe-start nur im Fehlerpfad: gefunden — der Helfer mit \${name} deckt ihn nicht", () => {
     const gefunden = nurImFehlerpfad(ALT);
     expect(gefunden.map((g) => g.name).sort()).toEqual(["bound agent readiness: probe-start", "bound agent readiness: real restart observation"]);
-    expect(offenIn("restart.ts", ALT)).toEqual(["bound agent readiness: probe-start"]);
+    expect(offenIn("restart.ts", ALT).sort()).toEqual(["bound agent readiness: probe-start", "bound agent readiness: real restart observation"]);
   });
-  test("der neue Stand nennt probe-start auf dem Grün-Pfad: nur die bewusste Ausnahme bleibt", () => {
-    expect(nurImFehlerpfad(NEU).map((g) => g.name)).toEqual(["bound agent readiness: real restart observation"]);
+  test("der neue Stand nennt beide Namen auf dem Grün-Pfad: nichts bleibt offen", () => {
+    expect(nurImFehlerpfad(NEU).map((g) => g.name)).toEqual([]);
     expect(offenIn("restart.ts", NEU)).toEqual([]);
   });
   const REPO = join(import.meta.dir, "..");
   const alt = Bun.spawnSync(["git", "-C", REPO, "show", "2195cb8bc^:e2e/restart.ts"], { stderr: "ignore" });
   test.skipIf(alt.exitCode !== 0)("die echte Datei vor 2195cb8bc: rot; die heutige e2e/restart.ts: grün", () => {
-    expect(offenIn("restart.ts", alt.stdout.toString())).toEqual(["bound agent readiness: probe-start"]);
+    expect(offenIn("restart.ts", alt.stdout.toString()).sort()).toEqual(["bound agent readiness: probe-start", "bound agent readiness: real restart observation"]);
     expect(offenIn("restart.ts", readFileSync(join(E2E, "restart.ts"), "utf8"))).toEqual([]);
   });
   test("eine Vorlage über Literale sind ihre Namen; jede andere Lücke bleibt als ihr Ausdruck stehen", () => {

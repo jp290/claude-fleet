@@ -231,7 +231,9 @@ let optFollow: Partial<Record<OptField, ModelSwitch>> = {};
 let optsSlot = 0;
 // Twelfth cut: Apply on the MODEL switch first asks (owner: a model switch costs the session its
 // prompt cache). The ask is state, not DOM, for the reason optOpen is — the poll repaints the row.
-let optConfirm = false;
+// It belongs to ONE pick: the field and the value Apply was pressed for. A repaint that finds that
+// pick gone, replaced, or already running drops the question instead of showing it over the field.
+let optAsk: { field: "model" | "effort"; want: string } | null = null;
 function modelWarnOff(): boolean {
   return !prefBool("fleet.modelSwitchWarn"); // asking is the default — the key stores only "off"
 }
@@ -385,8 +387,12 @@ function optSlot(): number {
 // and they stay drawn while the switch popover that press opened is open (closeOpts ends it)
 let optsAnywhere = false;
 export function setOptsAnywhere(on: boolean): void {
+  // closing it without its Apply discards its pick, as closing a switch's own popover does: a pick
+  // left staged would stand on the switch and wait for a later Apply to ask about it
+  const drop = !on && optOpen === null && Object.keys(optStaged).length > 0;
+  if (drop) optStaged = {};
   const next = on || optOpen !== null;
-  if (optsAnywhere === next) return;
+  if (optsAnywhere === next && !drop) return;
   optsAnywhere = next;
   renderComposerOpts(true);
 }
@@ -420,7 +426,7 @@ export function renderComposerOpts(force: boolean): void {
   if (!force && key === optsKey) { tickCacheAge(); return; }
   optsKey = key;
   // a pick staged for one session must never be applied to the next one the focus lands on
-  if (slot !== optsSlot) { optsSlot = slot; optOpen = null; optStaged = {}; optMsg = {}; optFollow = {}; optConfirm = false; }
+  if (slot !== optsSlot) { optsSlot = slot; optOpen = null; optStaged = {}; optMsg = {}; optFollow = {}; optAsk = null; }
   stopMascot();
   compOpts.replaceChildren();
   ageEl = mascotEl = null;
@@ -552,7 +558,7 @@ export function unstageOpt(field: "model" | "effort"): void {
 export function applyOpt(field: "model" | "effort"): void {
   optOpen = field;
   optMsg = {};
-  optConfirm = false;
+  optAsk = null;
   renderComposerOpts(true);
   compOpts.querySelector<HTMLButtonElement>(`.optswrap.${field} .cmdapply`)?.click();
 }
@@ -587,7 +593,7 @@ function commandSwitch(slot: number, h: HarnessInfo): HTMLElement {
     optOpen = optOpen === "cmds" ? null : "cmds";
     optStaged = {};
     optMsg = {};
-    optConfirm = false;
+    optAsk = null;
     renderComposerOpts(true);
     if (optOpen === "cmds") compOpts.querySelector<HTMLElement>(".optswrap.cmds .cmdline")?.focus();
   };
@@ -616,7 +622,7 @@ function closeOpts(focusField?: OptField): void {
   optsAnywhere = false;
   optStaged = {};
   optMsg = {};
-  optConfirm = false;
+  optAsk = null;
   renderComposerOpts(true);
   if (focusField) compOpts.querySelector<HTMLElement>(`.optswrap.${focusField} .optsw`)?.focus();
 }
@@ -658,7 +664,7 @@ function optSwitch(field: "model" | "effort", slot: number, current: string, sho
   const stage = (v: string) => { optStaged = { ...optStaged, [field]: v }; sync(); };
   const run = async () => {
     const v = optStaged[field];
-    if (!v || v === current) return;
+    if (!v || v === current) { renderComposerOpts(true); return; } // nothing left to switch to: no question stands
     apply.disabled = true;
     apply.textContent = "Switching …";
     const verdict = await setSlotSetting(slot, field, v);
@@ -668,16 +674,21 @@ function optSwitch(field: "model" | "effort", slot: number, current: string, sho
     renderComposerOpts(true); // the popover stays open (optOpen) and shows the verdict
   };
   apply.onclick = () => {
+    // Apply asks only for a pick that differs from what runs, read at the press itself
+    const want = optStaged[field];
+    if (!want || want === current) return;
     // a restart always asks (it stops whatever runs); the cache question can be switched off
     if (!inPane || (field === "model" && !modelWarnOff())) {
-      optConfirm = true;
+      optAsk = { field, want };
       renderComposerOpts(true);
       compOpts.querySelector<HTMLElement>(".optconfirm .cmdcancel")?.focus();
       return;
     }
     void run();
   };
-  if (optConfirm && optOpen === field) {
+  // the question stands only while its pick is still the staged one and still not what runs
+  if (optAsk?.field === field && (optAsk.want !== optStaged[field] || optAsk.want === current)) optAsk = null;
+  if (optAsk?.field === field && optOpen === field) {
     // the popover's body gives way to the question; the staged pick stays staged behind it
     const box = el("div", "optconfirm");
     box.setAttribute("role", "alertdialog");
@@ -687,21 +698,25 @@ function optSwitch(field: "model" | "effort", slot: number, current: string, sho
       : `${harnessEntry(slot)?.id ?? "This harness"} has no /${field} in the session: switching restarts it and resumes the conversation. Whatever it is doing stops.`));
     const ttl = panes[focused]?.cacheTtl ?? CACHE_TTL_MS;
     if (ms !== null) box.appendChild(el("div", "cfage", `Last request ${fmtAge(ms)} ago${ms >= ttl ? " — the prompt cache is probably cold" : ms >= ttl - cacheLeadMs(panes[focused]?.cacheTtlSec ?? null) ? " — the prompt cache expires shortly" : ""}.`));
-    const opt = el("label", "cfskip");
+    // a restart is asked every time, so only the cache question offers to stop asking (.cfskip's
+    // display: flex outranks the hidden attribute, so the restart question gets no box at all)
     const cb = document.createElement("input");
     cb.type = "checkbox";
+    const opt = el("label", "cfskip");
     opt.append(cb, document.createTextNode("Don't ask again"));
-    opt.hidden = !inPane; // a restart is asked every time
     const cancel = el("button", "cmdcancel", "Cancel") as HTMLButtonElement;
     cancel.onclick = () => cancelConfirm();
     const go = el("button", "cmdapply", "Switch") as HTMLButtonElement;
-    go.onclick = () => {
+    go.onclick = (e) => {
+      // Switch sits where Apply sat: the second click of a double-click on Apply is no answer
+      if (e.detail > 1) return;
       if (inPane && cb.checked) setModelWarnOff();
-      optConfirm = false;
+      optAsk = null;
+      go.disabled = true; // one answer starts one switch
       void run();
     };
     const acts = el("div", "cfacts");
-    acts.append(opt, cancel, go);
+    acts.append(...(inPane ? [opt] : []), cancel, go);
     box.appendChild(acts);
     pop.append(box);
   } else {
@@ -718,7 +733,7 @@ function optSwitch(field: "model" | "effort", slot: number, current: string, sho
     const opening = optOpen !== field;
     optStaged = {};
     optMsg = {};
-    optConfirm = false;
+    optAsk = null;
     optOpen = opening ? field : null;
     renderComposerOpts(true);
     const again = compOpts.querySelector<HTMLElement>(`.optswrap.${field}`);
@@ -733,9 +748,10 @@ function optSwitch(field: "model" | "effort", slot: number, current: string, sho
 
 // Cancel on the model-switch question: back to the list, the pick still staged, nothing sent
 function cancelConfirm(): void {
-  optConfirm = false;
+  const field = optAsk?.field ?? "model";
+  optAsk = null;
   renderComposerOpts(true);
-  compOpts.querySelector<HTMLElement>(".optswrap.model .cmdapply")?.focus();
+  compOpts.querySelector<HTMLElement>(`.optswrap.${field} .cmdapply`)?.focus();
 }
 
 // --- the tray under the surface. ENTRIES ARE DATA: a later one is a row here, not a rebuild.
@@ -805,7 +821,7 @@ export function initComposer(): void {
     isOpen: () => optOpen !== null,
     scope: compOpts,
     close: (refocus) => {
-      if (optConfirm && refocus) { cancelConfirm(); return; }
+      if (optAsk && refocus) { cancelConfirm(); return; }
       closeOpts(refocus ? (optOpen ?? undefined) : undefined);
     },
     rows: () => [...compOpts.querySelectorAll<HTMLButtonElement>(".optpop.open .cmdmodel, .optpop.open .cmdlevel, .optpop.open .cmdline")],

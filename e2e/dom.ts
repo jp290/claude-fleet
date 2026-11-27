@@ -47,6 +47,7 @@ import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
 import { runZuletztDom } from "./zuletzt-dom";
 import { runSeiteDom } from "./seite-dom";
+import { runModellFrageDom } from "./modell-frage-dom";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
 import { K15_START_LIVE_MUTANTS, runK15StartLiveDom, K15_ROLLE_SATZ_MUTANTS, runK15RolleSatzDom } from "./k15-start";
 import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
@@ -110,6 +111,7 @@ export async function run(): Promise<void> {
   await uebergabeDom(sourceRoot);
   await zuletztDom(sourceRoot);
   await seiteDom(sourceRoot);
+  await modellFrageDom(sourceRoot);
   await leisteDom(sourceRoot);
   await k15StartDom(sourceRoot);
   mutantNeedlesStand(sourceRoot);
@@ -462,6 +464,17 @@ async function seiteDom(sourceRoot: string): Promise<void> {
       check(`seite DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
   } catch (error) {
     probeFailed("seite DOM", error);
+  }
+}
+
+// --- e2e/modell-frage-dom.ts: the model switch asks only for a pick and its Apply (an agy seat, whose switch restarts it). Every claim at
+// both widths: the question stood over the owner's field at the desk, and the phone has its own Model and effort.
+async function modellFrageDom(sourceRoot: string): Promise<void> {
+  try {
+    for (const [result, claim, ok] of atOneViewport(await runModellFrageDom(sourceRoot, process.env.FLEET_E2E_MODELLFRAGE_SHOTS || undefined), 1440, { alsoAt: () => true }))
+      check(`model question DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
+  } catch (error) {
+    probeFailed("model question DOM", error);
   }
 }
 

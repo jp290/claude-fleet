@@ -54,8 +54,10 @@ export interface SeiteAbschnitt {
 export interface SeiteInhalt { readonly title: string; readonly note?: string; readonly sections: readonly SeiteAbschnitt[] }
 /** One answer to one question: a choice of its labels, his own words, or both. */
 export interface SeiteAntwortZeile { readonly ask: string; readonly choice?: string; readonly text?: string }
+/** One answer as the page file keeps it: with the question's text as he read it (`q`), so a later version that asks the same still shows it answered. */
+export interface SeiteGesendeteZeile extends SeiteAntwortZeile { readonly q?: string }
 /** One send: what he answered, for which version, and the message it became. */
-export interface SeiteGesendet { readonly rev: number; readonly at: number; readonly key: string; readonly message: string; readonly answers: readonly SeiteAntwortZeile[] }
+export interface SeiteGesendet { readonly rev: number; readonly at: number; readonly key: string; readonly message: string; readonly answers: readonly SeiteGesendeteZeile[] }
 export interface Seite {
   readonly schema: typeof SEITE_SCHEMA; readonly linie: string; readonly rev: number; readonly at: number;
   /** who wrote this version: the occupant and how the person reads the seat */
@@ -436,16 +438,38 @@ export function neueFassung(alt: Seite | null, linie: string, inhalt: SeiteInhal
 }
 /** The page as it stands, with the seat's refused write named: the last good version stays and shows. Pure. */
 export const mitFehler = (seite: Seite, error: string, at: number): Seite => ({ ...seite, fehler: { at, error } });
-/** The page with one more send, the oldest beyond the cap dropped. Pure. */
-export const mitGesendet = (seite: Seite, g: SeiteGesendet): Seite =>
-  ({ ...seite, gesendet: [...seite.gesendet, g].slice(-SEITE_GRENZEN.kept) });
+/** The page with one more send, the oldest beyond the cap dropped; each answer keeps the question's text as he read it. Pure. */
+export const mitGesendet = (seite: Seite, g: SeiteGesendet): Seite => {
+  const frage = new Map(fragenDer(seite.inhalt).map((x) => [x.frage.id, x.frage.question]));
+  const answers = g.answers.map((a) => frage.has(a.ask) ? { ...a, q: frage.get(a.ask)! } : a);
+  return { ...seite, gesendet: [...seite.gesendet, { ...g, answers }].slice(-SEITE_GRENZEN.kept) };
+};
+
+/** WHETHER A RESEND IS THE SAME SEND: the answers he sends under a key he used before, held against what that key sent. A changed answer under an
+ *  old key is a new send, never the old message again (renderer defect 2, 25.11.: the client said „sent" with his new choice while the seat got
+ *  the old one). Pure. */
+export function selbeSendung(alt: readonly SeiteAntwortZeile[], roh: unknown): boolean {
+  if (!Array.isArray(roh) || roh.length !== alt.length) return false;
+  const norm = (a: { ask?: unknown; choice?: unknown; text?: unknown }) =>
+    JSON.stringify([a.ask, a.choice ?? null, typeof a.text === "string" && a.text.trim() ? a.text.trim() : null]);
+  const vorher = new Set(alt.map(norm));
+  return roh.every((x) => !!rec(x) && vorher.has(norm(x as Record<string, unknown>)));
+}
 
 /** WHAT THE PERSON'S PAGE READS: the content (a yesno question with its two choices spelled out, so the page draws every choice alike), per question
- *  of this version what he already sent, and the seat's last refused write. Pure. */
+ *  what he already sent, and the seat's last refused write.
+ *  AN ANSWER HOLDS ACROSS VERSIONS while the seat asks the same: same id, same question text, and his choice still one of its choices. A seat that
+ *  changes only a state line no longer reopens what he answered (renderer defect 1, 25.11.); a seat that rewords the question asks anew. A send
+ *  from before the question's text was kept counts for its own version only. The newest send of a question wins. Pure. */
 export function seitenAnsicht(seite: Seite, sitz: { name: string; live: boolean }): Record<string, unknown> {
   const beantwortet: Record<string, { at: number; choice?: string; text?: string }> = {};
-  for (const g of seite.gesendet) if (g.rev === seite.rev) for (const a of g.answers)
-    beantwortet[a.ask] = { at: g.at, ...(a.choice ? { choice: a.choice } : {}), ...(a.text ? { text: a.text } : {}) };
+  const jetzt = new Map(fragenDer(seite.inhalt).map((x) => [x.frage.id, x.frage]));
+  for (const g of seite.gesendet) for (const a of g.answers) {
+    const f = jetzt.get(a.ask);
+    if (!f) continue;
+    const gilt = g.rev === seite.rev || (a.q === f.question && (a.choice === undefined || wahlenDer(f).some((c) => c.label === a.choice)));
+    if (gilt) beantwortet[a.ask] = { at: g.at, ...(a.choice ? { choice: a.choice } : {}), ...(a.text ? { text: a.text } : {}) };
+  }
   const page: SeiteInhalt = { ...seite.inhalt, sections: seite.inhalt.sections.map((s) => s.asks
     ? { ...s, asks: s.asks.map((f) => ({ ...f, kind: artDer(f), ...(artDer(f) === "yesno" ? { choices: wahlenDer(f) } : {}) })) } : s) };
   return { address: seitenAdresse(seite.linie), rev: seite.rev, at: seite.at, seat: sitz, page, sent: beantwortet,

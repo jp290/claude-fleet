@@ -12,6 +12,7 @@
 //   · e2e/konstellation.ts runKonstellationDom (the constellation window, K16 E2b)
 //   · e2e/uebergabe.ts    runUebergabeDom (the session's „Handover“ block, K16 uebergabe-b)
 //   · e2e/leiste.ts       runLeisteDom (the left bar: views square, rows, band, fit, highlight)
+//   · e2e/seite-dom.ts    runSeiteDom (the person's page as a dashboard)
 // This file only drives them, with the very check lines they had in their old modules — the names
 // are unchanged, only the module that emits them moved (suite-modules.ts#PROBE_HOSTS maps a change
 // in a host file to this module too, so a narrowed preview still runs the probe it touched).
@@ -45,6 +46,7 @@ import { runPostfachDom } from "./role-address";
 import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation";
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
 import { runZuletztDom } from "./zuletzt-dom";
+import { runSeiteDom } from "./seite-dom";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
 import { K15_START_LIVE_MUTANTS, runK15StartLiveDom, K15_ROLLE_SATZ_MUTANTS, runK15RolleSatzDom } from "./k15-start";
 import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
@@ -107,6 +109,7 @@ export async function run(): Promise<void> {
   await konstellationDom(sourceRoot);
   await uebergabeDom(sourceRoot);
   await zuletztDom(sourceRoot);
+  await seiteDom(sourceRoot);
   await leisteDom(sourceRoot);
   await k15StartDom(sourceRoot);
   mutantNeedlesStand(sourceRoot);
@@ -448,6 +451,17 @@ async function zuletztDom(sourceRoot: string): Promise<void> {
       check(`last seat DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
   } catch (error) {
     probeFailed("last seat DOM", error);
+  }
+}
+
+// --- from e2e/seite-dom.ts: the person's page as a dashboard — one screen, clicked through, and the two client defects of 25.11. Every claim
+// at both widths: the page is read on a phone as often as at a desk.
+async function seiteDom(sourceRoot: string): Promise<void> {
+  try {
+    for (const [result, claim, ok] of atOneViewport(await runSeiteDom(sourceRoot, process.env.FLEET_E2E_SEITE_SHOTS || undefined), 1440, { alsoAt: () => true }))
+      check(`seite DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
+  } catch (error) {
+    probeFailed("seite DOM", error);
   }
 }
 

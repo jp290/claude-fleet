@@ -241,7 +241,7 @@ import { abschliessen as checkAbschliessen, checkLebt, type LaufMarke, markenLes
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
 import { STATE_DIR } from "./server/state-dir";
-import { antwortDerTuer, antwortText, inhaltDerTuer, liesSeite, loescheSeite, mitFehler, mitGesendet, neueFassung, schreibeSeite, SEITE_LINIE_RE, seitenAdresse, seitenAnsicht, seitenLinien } from "./server/seiten";
+import { antwortDerTuer, antwortText, inhaltDerTuer, liesSeite, loescheSeite, mitFehler, mitGesendet, neueFassung, schreibeSeite, SEITE_LINIE_RE, seitenAdresse, seitenAnsicht, seitenLinien, selbeSendung } from "./server/seiten";
 import { DATEI_GRENZEN, byteBereich, dateiKopf, dateiPfad, dateienDer, dateiSchluessel, istOrdner, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./server/seiten-dateien";
 import { plattenHueterTick } from "./server/platten-hueter";
 import { type Deps as UeberlastDeps, driftSampler, neuerZustand as neuerUeberlastZustand, parseWatchdogHealth, readListening, readProcMax, readProcs, SCHRITTE as UEBERLAST_SCHRITTE, type Schritt as UeberlastSchritt, ueberlastRunde, ueberlastSchritt, ueberlastSettings, type UeberlastSettings } from "./server/ueberlast";
@@ -10704,6 +10704,10 @@ async function ownerSeiteAntworten(linie: string, body: Record<string, unknown> 
   // a resend of one send is that send, even after the page moved on: the key is read before the version is held against it
   const from: MessageAddress = { kind: "role", role: "owner" };
   const roh = typeof body?.idempotencyKey === "string" ? body.idempotencyKey : null;
+  // …but only the same answers: a changed answer under an old key is refused with its own word, and the page sends it again under a new key
+  const unterSchluessel = roh === null ? undefined : seite.gesendet.find((g) => g.key === roh);
+  if (unterSchluessel && !selbeSendung(unterSchluessel.answers, body?.answers))
+    return json({ refusal: "key-reused", error: "this key already sent other answers — send the changed answers under a new key" }, 409);
   const frueher = roh === null ? undefined : messages.entries.find((m) => sameAddress(m.from, from) && m.idempotencyKey === `seite:${linie}:${roh}`)?.id
     ?? seite.gesendet.find((g) => g.key === roh)?.message;
   if (frueher) return json({ ok: true, existing: true, message: frueher });
@@ -10712,7 +10716,7 @@ async function ownerSeiteAntworten(linie: string, body: Record<string, unknown> 
   const key = `seite:${linie}:${a.value.key}`;
   const sitz = seitenSitz(linie);
   const to = sitz ? messageAddressesFor(sitz)[0] : undefined;
-  if (!sitz || !to) return json({ error: "the seat of this page is not running right now — nothing was sent; try again once it runs" }, 409);
+  if (!sitz || !to) return json({ refusal: "seat-resting", error: "the seat of this page is not running right now — nothing was sent; try again once it runs" }, 409);
   const resolved = resolveMessageAddress(to);
   if (!resolved.ok) return json({ error: resolved.error }, 409);
   const text = antwortText(seite, a.value.answers);

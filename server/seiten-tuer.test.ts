@@ -97,6 +97,12 @@ describe("a page for the person", () => {
         .filter((m) => m.from.kind === "role" && m.from.role === "owner");
       expect(await until(() => vomOwner().length > 0, 5000)).toBe(true);
       expect(vomOwner()).toHaveLength(1);
+      // a changed answer under the key that already sent is no resend of the old message: refused with its word, nothing more sent (defect 2)
+      const umgewaehlt = await srv.call(`/api/seiten/${linie}/antwort`, { owner: false, headers: cookie,
+        body: { ...antwort, answers: [{ ask: "probe", choice: "Ja" }] } });
+      expect(umgewaehlt.status).toBe(409);
+      expect(umgewaehlt.body).toMatchObject({ refusal: "key-reused" });
+      expect(vomOwner()).toHaveLength(1);
       const m = vomOwner()[0]!;
       expect(m.id).toBe(gesendet.body.message as string);
       expect(m.to).toMatchObject({ kind: "session", slot: 2, openedAt: sitz(f).openedAt });
@@ -112,6 +118,8 @@ describe("a page for the person", () => {
 
       // a new version: the old version's send is refused with its sentence
       expect((await srv.call("/api/self/seite", { method: "PUT", self, body: { ...SEITE, note: "Neuer Stand." } })).body).toMatchObject({ rev: 2 });
+      // …and what he answered stays answered, because the seat asks the same questions (defect 1: it reopened after a change of a state line)
+      expect((await srv.call(`/api/seiten/${linie}`)).body.sent).toMatchObject({ dach: { choice: "Ja" }, farbe: { text: "Ein helles Blau." }, probe: { choice: "Nein" } });
       const alt = await srv.call(`/api/seiten/${linie}/antwort`, { owner: false, headers: cookie, body: { ...antwort, idempotencyKey: "senden-0002" } });
       expect(alt.status).toBe(409);
       expect(String(alt.body.error)).toContain("the page changed since you opened it");
@@ -136,6 +144,13 @@ describe("a page for the person", () => {
       expect(n.status).toBe(200);
       const m = (persisted(f).messages as { entries: { id: string; to: { openedAt?: number } }[] }).entries.find((x) => x.id === n.body.message);
       expect(m?.to.openedAt).toBe(sitz(f).openedAt);
+      // the seat rests: his answer is refused with a word the page turns into his language, never the server's sentence (defect 3)
+      expect((await srv.call("/api/slots/2/kill", { body: {} })).status).toBe(200);
+      expect(await until(async () => ((await srv.call(`/api/seiten/${linie}`)).body.seat as { live?: boolean } | undefined)?.live === false, 10_000)).toBe(true);
+      const ruht = await srv.call(`/api/seiten/${linie}/antwort`, { owner: false, headers: cookie,
+        body: { rev: 2, idempotencyKey: "senden-0004", answers: [{ ask: "farbe", text: "Doch lieber Grün." }] } });
+      expect(ruht.status).toBe(409);
+      expect(ruht.body).toMatchObject({ refusal: "seat-resting" });
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 8);
 

@@ -1,7 +1,7 @@
 // A PAGE FOR THE PERSON (server/seiten.ts), the pure half: what the door takes from a seat, and what his answer becomes. The doors themselves are in
 // server/seiten-tuer.test.ts. The projects are made up.
 import { describe, expect, test } from "bun:test";
-import { antwortDerTuer, antwortText, fragenDer, inhaltDerTuer, linkErlaubt, mitFehler, neueFassung, SEITE_GRENZEN, SEITE_SCHEMA, type Seite, type SeiteInhalt, seitenAnsicht, sitzImText, wahlenDer } from "./seiten";
+import { antwortDerTuer, antwortText, fragenDer, inhaltDerTuer, linkErlaubt, mitFehler, mitGesendet, neueFassung, selbeSendung, SEITE_GRENZEN, SEITE_SCHEMA, type Seite, type SeiteInhalt, seitenAnsicht, sitzImText, wahlenDer } from "./seiten";
 
 const seiteMit = (inhalt: SeiteInhalt): Seite => ({ schema: SEITE_SCHEMA, linie: "a".repeat(24), rev: 1, at: 1, von: { slot: 2, openedAt: 1, name: "x" }, inhalt, gesendet: [] });
 const eine = (question: string, labels = ["Yes", "No"]) => ({ title: "Shed", sections: [{ title: "Shed", asks: [{ id: "a", question, choices: labels.map((label) => ({ label })) }] }] });
@@ -124,5 +124,41 @@ describe("a page carries a whole project overview", () => {
   test("a file link stays inside the line's files: no dot first, no way up, no hidden name", () => {
     for (const href of ["bench.md", "viewer/", "viewer/index.html", "a_b/c-d.glb"]) expect([href, linkErlaubt(href)]).toEqual([href, true]);
     for (const href of ["../x", "./x", ".env", "a/../b", "a//b", "a/.git/x", "a b", "%2e%2e/x"]) expect([href, linkErlaubt(href)]).toEqual([href, false]);
+  });
+});
+
+describe("what he answered stays answered while the seat asks the same", () => {
+  const L = "a".repeat(24), VON = { slot: 2, openedAt: 1, name: "x" };
+  const inhalt = (frage: string, stand: string) => {
+    const r = inhaltDerTuer({ title: "Shed", sections: [{ title: "Roof", state: stand, asks: [
+      { id: "dach", question: frage, choices: [{ label: "Tin" }, { label: "Wood" }] }, { id: "farbe", question: "Which colour?" }] }] });
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+  const sent = (s: Seite) => (seitenAnsicht(s, { name: "x", live: true }) as { sent: Record<string, unknown> }).sent;
+  test("a new version that only changes a state line keeps his answers; a reworded question asks anew", () => {
+    const v1 = neueFassung(null, L, inhalt("Which roof?", "Walls stand."), VON, 1).seite;
+    const beantwortet = mitGesendet(v1, { rev: 1, at: 5, key: "k-000001", message: "m1", answers: [{ ask: "dach", choice: "Tin" }, { ask: "farbe", text: "Blue" }] });
+    expect(Object.keys(sent(beantwortet))).toEqual(["dach", "farbe"]);
+    // the seat changes only its state line: version 2, both answers stand
+    const v2 = neueFassung(beantwortet, L, inhalt("Which roof?", "Walls and door stand."), VON, 9).seite;
+    expect(v2.rev).toBe(2);
+    expect(sent(v2)).toEqual({ dach: { at: 5, choice: "Tin" }, farbe: { at: 5, text: "Blue" } });
+    // the seat rewords the roof question: that one is open again, the other stays answered
+    const v3 = neueFassung(v2, L, inhalt("Which roof, now that the door is in?", "Walls and door stand."), VON, 12).seite;
+    expect(Object.keys(sent(v3))).toEqual(["farbe"]);
+  });
+  test("a send kept from before the question's text was stored counts for its own version only", () => {
+    const v1 = neueFassung(null, L, inhalt("Which roof?", "Walls stand."), VON, 1).seite;
+    const alt: Seite = { ...v1, gesendet: [{ rev: 1, at: 5, key: "k-000001", message: "m1", answers: [{ ask: "dach", choice: "Tin" }] }] };
+    expect(Object.keys(sent(alt))).toEqual(["dach"]);
+    expect(sent(neueFassung(alt, L, inhalt("Which roof?", "Door stands."), VON, 9).seite)).toEqual({});
+  });
+  test("the same answers under a used key are the same send; a changed choice or word is not", () => {
+    const alt = [{ ask: "dach", choice: "Tin" }, { ask: "farbe", text: "Blue" }];
+    expect(selbeSendung(alt, [{ ask: "farbe", text: " Blue " }, { ask: "dach", choice: "Tin" }])).toBe(true);
+    expect(selbeSendung(alt, [{ ask: "dach", choice: "Wood" }, { ask: "farbe", text: "Blue" }])).toBe(false);
+    expect(selbeSendung(alt, [{ ask: "dach", choice: "Tin" }])).toBe(false);
+    expect(selbeSendung(alt, "x")).toBe(false);
   });
 });

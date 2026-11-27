@@ -1499,7 +1499,7 @@ export async function run(h: {
   const tListOf = async (deviceId: string): Promise<HelperJob[]> =>
     ((await (await hget(`/api/helper/jobs?deviceId=${deviceId}`)).json()) as HelperJobs).jobs.filter((j) => j.repo === base(REPO));
   interface TClaim {
-    job?: { id: string; mainSha: string; shard?: string; skipUnits?: string[]; domMutants?: boolean }; error?: string;
+    job?: { id: string; mainSha: string; shard?: string; skipUnits?: string[]; domMutants?: boolean; unitSuite?: boolean }; error?: string;
   }
   const tClaim = async (jobId: string, deviceId: string): Promise<{ status: number; b: TClaim }> => {
     const r = await hpost("/api/helper/claim", { jobId, deviceId });
@@ -1642,6 +1642,13 @@ export async function run(h: {
     tqBRow?.result === "green" && tqBRow.trigger === "quiet" && tqBRow.covers.length === 1
       && tqBRow.covers[0]?.branch === tqB.branch,
     String(JSON.stringify(tqBRow)).slice(0, 400));
+  // THE UNIT TESTS GO ONLY TO A DAEMON THAT RUNS THEM (server/audit-unit-suite.ts#scopeForDevice): this device declared
+  // audit-skip-units and not audit-unit-suite, so its claim and its row say nothing about unit tests. MUTATION: hand
+  // server.ts#auditScopeOf's scope to the claim without scopeForDevice ⇒ unitSuite on the claim ⇒ red.
+  const tqBUnits = tqBRow as { unitSuite?: unknown; unitTests?: unknown } | undefined;
+  check("(T.u) a device without audit-unit-suite claims the quiet run without unitSuite, and its row claims no unit tests",
+    tqBClaim.b.job?.unitSuite === undefined && tqBUnits?.unitSuite === undefined && tqBUnits?.unitTests === undefined,
+    `claim=${String(JSON.stringify(tqBClaim.b.job)).slice(0, 200)} row=${JSON.stringify({ u: tqBUnits?.unitSuite, t: tqBUnits?.unitTests })}`);
 
   // (T.q3) KEIN ENQUEUE — THE LAND RELEASES NOTHING. tqBRow is REPO's last measured audit now, so a
   // burst of two lands waits for tqBRow.at + the window — with a third land parked in flight behind
@@ -1752,7 +1759,8 @@ export async function run(h: {
     await startSrv({ audit: true, extra: tCadenceEnv(600_000, { FLEET_AUDIT_NIGHTLY_AT: tnAt }) }));
   await Bun.sleep(750);
   await tBeat();
-  await tBeatScope();
+  // …and this time the device also declares audit-unit-suite: every full audit asks it for the unit tests (T.u2 below)
+  await tBeatScope(["audit-skip-units", "audit-unit-suite"]);
   const tnWaiting = (await waitingNow()).filter((w) => w.repo === base(REPO));
   const tnPlainListed = await jobFor(REPO);
   const tnPlainClaim = await tClaim(tJobId, DEVICE);
@@ -1767,9 +1775,19 @@ export async function run(h: {
     !!tnJob && tnJob.branches.includes("(nightly)") && tnClaim.status === 200 && tnClaim.b.job?.mainSha === tqDTip
       && tScope(tnClaim) === '{"skipUnits":null,"domMutants":true}',
     `job=${JSON.stringify(tnJob)} claim=${tnClaim.status} ${String(JSON.stringify(tnClaim.b)).slice(0, 300)}`);
+  // MUTATION: drop `unitSuite: true` from server.ts#auditScopeOf's nightly ⇒ no unitSuite on the claim ⇒ red
+  check("(T.u2) …and since it declared audit-unit-suite, the nightly's claim asks it for the unit tests (unitSuite)",
+    tnClaim.b.job?.unitSuite === true, String(JSON.stringify(tnClaim.b.job)).slice(0, 300));
   const tnFrom = Date.now();
-  await hpost("/api/helper/result", { jobId: tJobId, exitCode: 0, tail: "PASS  the nightly\nALL PASS" });
+  // the tail ends as the runner's does when it ran the unit set: its counts line after the verdict (fleet-e2e.ts)
+  await hpost("/api/helper/result", { jobId: tJobId, exitCode: 0,
+    tail: "PASS  the nightly\nPASS  unit-suite — ci/a.test.ts > one\nALL PASS\nunit-suite counts: ran=1 failed=0 files=1" });
   const tnRow = await tRowOn(tqDTip);
+  // MUTATION: drop unitSuiteRowFields from server.ts#helperResult's row ⇒ neither field ⇒ red
+  const tnUnits = tnRow as { unitSuite?: unknown; unitTests?: unknown } | undefined;
+  check("(T.u2) …and the nightly's row says it covered the unit tests, with the counts its tail showed",
+    tnUnits?.unitSuite === true && JSON.stringify(tnUnits.unitTests) === '{"ran":1,"failed":0}',
+    JSON.stringify({ u: tnUnits?.unitSuite, t: tnUnits?.unitTests }));
   // THE NIGHT EVENT (Charge 3 condition 3, server.ts#withNightlyFacts): the row names every land since
   // the previous nightly. They are recomputed here from the source the
   // server reads — the ledger before this row — so the check

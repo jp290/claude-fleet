@@ -25,7 +25,8 @@
 // passed, so the land gate and the post-land audit never set it (pinned), and a filtered RED alone
 // does not distinguish a product failure from missing setup. Both filters at once is refused —
 // nobody has measured that. Contract and the fixture record: docs/verify-tiering.md §16.
-import { REPO, SOCK, check, failures, post, quarantineLine, evidenceLines, results } from "./e2e/harness";
+import { REPO, ROOT, SOCK, check, failures, post, quarantineLine, evidenceLines, results } from "./e2e/harness";
+import { UNIT_SUITE_ENV } from "./server/audit-unit-suite";
 import { baseFixtureRepo } from "./e2e/base-fixture";
 import { DOM_MUTANT_SLICES, newCtx, parseShard, selectSkipUnits, shardPlan, SHARD_UNITS, unitsOfRun, type LaneCtx, type StewardCtx } from "./e2e/ctx";
 import { FIXTURES, MODULE_FIXTURES, selectModules } from "./suite-modules";
@@ -58,6 +59,7 @@ import * as drops from "./e2e/drops";
 import * as landProvenance from "./e2e/land-provenance";
 import * as ctl from "./e2e/ctl";
 import * as concurrency from "./e2e/concurrency";
+import * as unitSuite from "./e2e/unit-suite";
 import * as selfToken from "./e2e/self-token";
 import * as laneSuite from "./e2e/lane-suite";
 import * as verifyRules from "./e2e/verify-rules";
@@ -121,10 +123,13 @@ const skip = skipped.skip;
 // but the skipped ones under a skip alone, `null` ("no unit filter") with neither.
 // In the mutant mode (the nightly) the table also holds the slices of dom's mutants (e2e/ctx.ts#unitsOfRun).
 const domMutants = process.env.FLEET_E2E_DOM_MUTANTS === "1";
+// …and in the unit-suite mode (every full audit, server/audit-unit-suite.ts) the unit `unit-suite`, the unit tests of a
+// merge check's `local` job. Without it no plan holds that unit, and an unfiltered run passes its step by (e2e/unit-suite.ts).
+const unitSuiteMode = process.env[UNIT_SUITE_ENV] === "1";
 const myUnits: ReadonlySet<string> | null = shard
-  ? new Set([...shardPlan(shard.n, skip ?? undefined, domMutants)].filter(([, s]) => s === shard.k).map(([u]) => u))
+  ? new Set([...shardPlan(shard.n, skip ?? undefined, domMutants, unitSuiteMode)].filter(([, s]) => s === shard.k).map(([u]) => u))
   : skip
-    ? new Set(unitsOfRun(domMutants, skip).map((u) => u.unit))
+    ? new Set(unitsOfRun(domMutants, skip, unitSuiteMode).map((u) => u.unit))
     : null;
 // Every refusal is one pure decision (suite-modules.ts#selectModules) so that each of them is a
 // pinned fact rather than a line of this file nothing ever executes: a malformed value, both cuts at
@@ -426,6 +431,12 @@ const steps: Step[] = [
   { unit: "core", module: "security", run: async () => {
     await security.run(ctx, need(sc, "security"));
   } },
+  // --- the unit tests of a merge check's `local` job, only in a full audit (FLEET_E2E_UNIT_SUITE=1). Their counts are
+  // printed after the verdict below, where the audit row reads them (server/audit-unit-suite.ts). It touches no
+  // fixture: it runs in the source tree, not against this instance.
+  { unit: "unit-suite", module: "unit-suite", run: async () => {
+    await unitSuite.run(ROOT, check);
+  } },
 ];
 
 // every step names a unit the table knows — the table is what a shard is computed from
@@ -538,4 +549,7 @@ console.log(failures() ? `\n${failures()} FAILURES` : "\nALL PASS");
 // WHAT A RED NEEDLE PROBE FOUND GONE (e2e/repair-evidence.ts): one JSON line each, after the verdict, so it stands in
 // the shard's 40-line tail, and server/proc.ts#retainSection keeps it in the row's 4 KB. A green run writes none.
 for (const l of evidenceLines) console.log(l);
+// …and the unit tests' counts (e2e/unit-suite.ts), after the verdict for the same reason: the audit row reads them off
+// the shard's tail (server/audit-unit-suite.ts#unitTestsOfTail). Only a run that ran the unit set prints it.
+if (unitSuite.countsLine()) console.log(unitSuite.countsLine());
 process.exit(failures() ? 1 : 0);

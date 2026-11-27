@@ -68,6 +68,7 @@ export const plattformHier = (): Siegel["plattform"] => ({ os: process.platform,
 // DIE TABELLE: dieses Modul importiert nichts aus e2e/ — die Fixture- und Scratch-Server der e2e-Suite kopieren server/ ohne e2e/, und ein Import von
 // "../e2e/ctx" ließ sie beim Start sterben (Check 30.10., Run 1030020630-eece66ec). Es liest den Quelltext von e2e/ctx.ts beim Laden selbst; fehlt die Datei oder
 // ist sie nicht lesbar, ist die Tabelle null: dann gibt es keine geschuldeten Units, keine Deckung und kein Ja am Deploy-Tor (fail closed), und der Server läuft sonst weiter.
+// `mutant`: die Unit steht nur in einem Modus in der Tabelle (Mutanten-Scheiben, nachts; `auditOnly`, die Unit-Tests im vollen Audit) und ist nie geschuldet
 interface Einheit { unit: string; mutant: boolean; gebunden: boolean }
 /** Die Einträge von SHARD_UNITS aus dem Quelltext einer Tabelle; null, wenn der Block fehlt oder leer ist. */
 export function tabelleAusQuelltext(text: string): Einheit[] | null {
@@ -77,7 +78,7 @@ export function tabelleAusQuelltext(text: string): Einheit[] | null {
   const end = open < 0 ? -1 : text.indexOf("\n];", open);
   if (open < 0 || end < 0) return null;
   const found = [...text.slice(open, end).matchAll(/\{\s*unit:\s*"([a-z0-9-]+)"([^}]*)\}/g)]
-    .map((m): Einheit => ({ unit: m[1]!, mutant: /mutantsOf:/.test(m[2]!), gebunden: /plattformGebunden:\s*true/.test(m[2]!) }));
+    .map((m): Einheit => ({ unit: m[1]!, mutant: /mutantsOf:|auditOnly:\s*true/.test(m[2]!), gebunden: /plattformGebunden:\s*true/.test(m[2]!) }));
   return found.length ? found : null;
 }
 /** Die Unit-Namen (mit „!“ für plattformGebunden), sortiert, aus dem Quelltext einer Tabelle; null, wenn sie nicht lesbar ist. */

@@ -66,7 +66,9 @@ these acts has one door, and the door tells you when it refuses. Use the door, r
   selects. A run you start by hand refuses with exit 3 (`NOT started — CI is busy`) while a check or an audit runs on
   this machine, and a second suite of the same seat waits for the first and refuses after a while (`ci/ci-busy.sh`): start it
   again when they end. A merge
-  check that starts during a helper audit waits for it.
+  check that starts during a helper audit waits for it. A full audit on a helper also runs the unit tests of the merge
+  check's `local` job (the unit `unit-suite`, in the plan only with `FLEET_E2E_UNIT_SUITE=1`, which the daemon sets from
+  the audit's scope); `./ctl.sh audits` then shows `unit tests N ran/M failed` on its row, counted in its checks.
 - **A weight in the shard table reshuffles the whole plan.** `e2e/ctx.ts#SHARD_UNITS` is split greedily by
   `seconds`, so one changed weight can move a dozen units to another shard and run modules in a new order in the
   same instance. Before you commit a weight, diff `shardPlan` old against new and name the modules that now run
@@ -194,7 +196,7 @@ The same refusal twice means your act does not fix it: report the `error` and yo
   `/var/lib/fleet-helper/work/run-…/tmp`, a merge check under `~/ci/runs/…`, so a test whose screen depends on the
   path's length (a prompt that wraps) can be red only in the audit. Rerun it with `TMPDIR` as long as the audit's
   before you call it a flake (tmux-locale, 24.10.).
-- **A red seen only in the nightly is reproduced by rebuilding its shard.** Ask `e2e/ctx.ts#shardPlan(n, skip, domMutants)` which units that shard held (the nightly plans with the DOM mutants on), then run exactly those on this Mac: `FLEET_E2E_SHARD=1/1` with `FLEET_E2E_SKIP_UNITS` naming every other unit (and `FLEET_E2E_DOM_MUTANTS=1` where the shard had them). The summary repair of 12.11. found its cause that way.
+- **A red seen only in the nightly is reproduced by rebuilding its shard.** Ask `e2e/ctx.ts#shardPlan(n, skip, domMutants, unitSuite)` which units that shard held (the nightly plans with the DOM mutants and, from 27.11., the unit suite on), then run exactly those on this Mac: `FLEET_E2E_SHARD=1/1` with `FLEET_E2E_SKIP_UNITS` naming every other unit (and `FLEET_E2E_DOM_MUTANTS=1` or `FLEET_E2E_UNIT_SUITE=1` where the shard had them). The summary repair of 12.11. found its cause that way.
 
 A red audit without a verdict stays with the owner, and he wants out of that loop. The orchestrator judges it
 through her own door, `POST /api/self/post-land-audits/adjudicate {at, verdict, note}` (`at` is the audit row's

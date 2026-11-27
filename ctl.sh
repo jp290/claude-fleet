@@ -986,18 +986,23 @@ const project = (x) => ({
   adjudication: x.adjudication ?? null,
   ...(x.reason ? { reason: x.reason } : {}),
   ...(x.proportional ? { proportional: true } : {}),
+  // the unit tests of a full audit (server/audit-unit-suite.ts); an older row carries neither field
+  ...(x.unitSuite ? { unitSuite: true } : {}),
+  ...(x.unitTests ? { unitTests: x.unitTests } : {}),
 });
 const shown = rows.map(project);
 const rowLine = (p) => {
   const c = p.checks === null ? "checks unmeasured"
     : `checks ${p.checks.ranIsLowerBound ? "≥" : ""}${p.checks.ran} ran/${p.checks.failed} failed`;
+  // counted in the checks above; "asked, not shown": the scope asked for them and no shard's tail carried their summary
+  const u = p.unitTests ? `  unit tests ${p.unitTests.ran} ran/${p.unitTests.failed} failed` : p.unitSuite ? "  unit tests asked, not shown" : "";
   const f = p.fails === null ? "fails -" : p.fails.length ? `fails [${p.fails.join(", ")}]` : "fails none";
   const q = p.checks?.quarantined?.length ? `  quar [${p.checks.quarantined.join(", ")}]` : "";
   const a = p.adjudication
     ? `adj ${p.adjudication.verdict} (${typeof p.adjudication.by === "string" ? p.adjudication.by : JSON.stringify(p.adjudication.by)})${p.adjudication.note ? ` "${String(p.adjudication.note).slice(0, 80)}"` : ""}`
     : "adj none";
   return `${p.time ?? "?"}  ${String(p.result).padEnd(7)}  ${short(p.mainSha) || "-"}  covers ${p.covers.join(", ") || "-"}`
-    + `${p.proportional ? "  proportional" : ""}  ${c}  ${f}${q}  ${a}${p.reason ? `  reason: ${String(p.reason).slice(0, 120)}` : ""}`;
+    + `${p.proportional ? "  proportional" : ""}  ${c}${u}  ${f}${q}  ${a}${p.reason ? `  reason: ${String(p.reason).slice(0, 120)}` : ""}`;
 };
 
 // the quarantine, three states never printed as each other: an absent field is an older server

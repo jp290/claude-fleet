@@ -151,7 +151,13 @@ export interface StewardCtx {
 // `plattformGebunden`: die Unit prüft etwas, das nur auf der eigenen Plattform gilt (tmux-Locale, WebKit, Pfade). Standard UNGEBUNDEN (Orchestratorin
 // 30.10.): nur eine ausdrücklich markierte Unit verlangt ein Prüf-Siegel DERSELBEN Plattform (server/pruef-siegel.ts#deckung). Heute ist keine markiert;
 // die Liste wird eine eigene Messung (dieselben Units auf beiden Plattformen, was abweicht, ist gebunden), nicht geraten.
-export interface ShardUnit { unit: string; seconds: number; modules: readonly string[]; mutantsOf?: string; plattformGebunden?: true }
+// `auditOnly` (27.11., direction step 1): the unit is in the table only in the UNIT-SUITE MODE (FLEET_E2E_UNIT_SUITE=1,
+// which the helper daemon sets for every full audit, server/audit-unit-suite.ts). Outside it, as for the mutant slices,
+// every plan (merge check, previews, hand runs) is the plan it was, and the seals and the deploy gate never owe it
+// (server/pruef-siegel.ts#geforderteUnits). `unit-suite` is the unit tests of ci/unit-tests.ts#unitTestCommand, the
+// command of a merge check's `local` job. Its weight is one run of this unit alone on the dev Mac (27.11., 3 741 tests in
+// 305 files, `module unit-suite 1830715 ms`), not the workhorse: the first audit's `shard-unit` line replaces it.
+export interface ShardUnit { unit: string; seconds: number; modules: readonly string[]; mutantsOf?: string; plattformGebunden?: true; auditOnly?: true }
 export const SHARD_UNITS: readonly ShardUnit[] = [
   { unit: "pure", seconds: 1, modules: ["context-plan", "model-scan", "api-stall", "prompts"] },
   { unit: "context-packs", seconds: 14, modules: ["context-packs"] },
@@ -190,6 +196,7 @@ export const SHARD_UNITS: readonly ShardUnit[] = [
   { unit: "konzepte", seconds: 96, modules: ["konzepte"] },
   { unit: "role-address", seconds: 3, modules: ["role-address"] },
   { unit: "stuck-delivery", seconds: 47, modules: ["stuck-delivery"] },
+  { unit: "unit-suite", seconds: 1831, modules: ["unit-suite"], auditOnly: true },
 ];
 
 // `k/n`, 1 ≤ k ≤ n. Anything else is null — the caller decides whether that is "no flag" or an error.
@@ -206,10 +213,11 @@ export const DOM_MUTANT_SLICES = SHARD_UNITS.filter((u) => u.mutantsOf === "dom"
 // Slice k of n of ONE family: its k-th, (k+n)-th, … member, so each family spreads over every slice.
 export const mutantSlice = <T>(family: readonly T[], k: number, n: number): T[] => family.filter((_, i) => i % n === k - 1);
 
-// THE TABLE OF ONE RUN: every unit but the skipped ones, and a mutant unit only in the mutant mode.
-// shardPlan cuts its shards from exactly this list, and a run with a skip alone runs exactly this list.
-export const unitsOfRun = (mutants: boolean, skip?: ReadonlySet<string> | null): ShardUnit[] =>
-  SHARD_UNITS.filter((u) => !skip?.has(u.unit) && (!u.mutantsOf || mutants));
+// THE TABLE OF ONE RUN: every unit but the skipped ones, a mutant unit only in the mutant mode, and an
+// auditOnly unit only in the unit-suite mode. shardPlan cuts its shards from exactly this list, and a
+// run with a skip alone runs exactly this list.
+export const unitsOfRun = (mutants: boolean, skip?: ReadonlySet<string> | null, unitSuite = false): ShardUnit[] =>
+  SHARD_UNITS.filter((u) => !skip?.has(u.unit) && (!u.mutantsOf || mutants) && (!u.auditOnly || unitSuite));
 
 // Longest-processing-time first: heaviest unit to the emptiest shard, ties to the lower shard
 // index. Deterministic for a given table and n, so every shard computes the same plan on its own.
@@ -217,10 +225,10 @@ export const unitsOfRun = (mutants: boolean, skip?: ReadonlySet<string> | null):
 // selectSkipUnits below), so the plan of a skipping run is the plan of the smaller table — every
 // shard still computes it alone, and no shard holds a skipped unit. Without `skip` (or with an
 // empty one) the plan is the one this function always made, byte for byte; e2e/pins.ts holds both.
-export const shardPlan = (n: number, skip?: ReadonlySet<string>, mutants = false): Map<string, number> => {
+export const shardPlan = (n: number, skip?: ReadonlySet<string>, mutants = false, unitSuite = false): Map<string, number> => {
   const load = Array.from({ length: n }, () => 0);
   const plan = new Map<string, number>();
-  const table = new Set(unitsOfRun(mutants, skip));
+  const table = new Set(unitsOfRun(mutants, skip, unitSuite));
   const byWeight = SHARD_UNITS.map((u, i) => ({ u, i })).filter(({ u }) => table.has(u))
     .sort((a, b) => b.u.seconds - a.u.seconds || a.i - b.i);
   for (const { u } of byWeight) {

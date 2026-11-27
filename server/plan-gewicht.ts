@@ -12,12 +12,12 @@ import { join } from "node:path";
 // and suite-modules.ts#stageClosure read every relative import specifier in this text as an import of THIS module and would look for server/ctx.ts.
 const SCRIPT = `const { SHARD_UNITS, shardPlan } = await import(process.env.CTX_FILE);
 const n = Number(process.env.N), skip = new Set(JSON.parse(process.env.SKIP ?? "[]")), mutants = process.env.MUTANTS === "1";
-const plan = shardPlan(n, skip, mutants), load = Array.from({ length: n }, () => 0);
+const plan = shardPlan(n, skip, mutants, process.env.UNIT_SUITE === "1"), load = Array.from({ length: n }, () => 0);
 for (const u of SHARD_UNITS) { const k = plan.get(u.unit); if (k) load[k - 1] += u.seconds; }
 console.log(JSON.stringify(load));`;
 
 export async function plannedShardSeconds(repo: string, sha: string, n: number,
-  scope: { skipUnits?: string[]; domMutants?: true } | undefined, timeoutMs = 20_000): Promise<number[] | null> {
+  scope: { skipUnits?: string[]; domMutants?: true; unitSuite?: true } | undefined, timeoutMs = 20_000): Promise<number[] | null> {
   if (!/^[0-9a-f]{40,64}$/.test(sha) || !Number.isInteger(n) || n < 1) return null;
   const shown = Bun.spawn(["git", "-C", repo, "show", `${sha}:e2e/ctx.ts`], { stdout: "pipe", stderr: "ignore" });
   const source = await new Response(shown.stdout).text();
@@ -27,7 +27,8 @@ export async function plannedShardSeconds(repo: string, sha: string, n: number,
     writeFileSync(join(dir, "ctx.ts"), source);
     writeFileSync(join(dir, "plan.ts"), SCRIPT);
     const child = Bun.spawn([process.execPath, "plan.ts"], { cwd: dir, stdout: "pipe", stderr: "ignore",
-      env: { PATH: process.env.PATH ?? "", CTX_FILE: join(dir, "ctx.ts"), N: String(n), SKIP: JSON.stringify(scope?.skipUnits ?? []), MUTANTS: scope?.domMutants ? "1" : "0" } });
+      env: { PATH: process.env.PATH ?? "", CTX_FILE: join(dir, "ctx.ts"), N: String(n), SKIP: JSON.stringify(scope?.skipUnits ?? []), MUTANTS: scope?.domMutants ? "1" : "0",
+        UNIT_SUITE: scope?.unitSuite ? "1" : "0" } });
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     const out = await new Response(child.stdout).text();
     const code = await child.exited;

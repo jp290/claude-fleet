@@ -348,6 +348,7 @@ import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/kon
 import { lagebild, lageZweigAus, naeherFuer, tickFrisch, type LageFakten, type ZweigFakt } from "./server/lagebild";
 import { geoeffneteKinder, gebildeteAntworten, gebildeteAufRegal, liesGebildete, mitRolleRechten, neuesterInhaber, ordnerDerTuer, regalKatalog, regalKatalogAusWissen, regalRollen, rolleAnDerOwnerTuer, rolleBezug, rolleDerPosition, SITZ_SCHLUESSEL, geoeffnetVonZeile, kindBeenden, unbekannteSchluessel, rolleFormen, rolleImBrief, rolleSteinDerTuer, zweckOhneRollentext, rolleSteinGeladen, seatCap, seatRoot, sitzGegenseite, REGAL_ROLLEN_VON, type RolleBezug, type SitzTatsache } from "./server/selbst-sitze";
 import { WEGGELASSEN_NICHTS, weglassenDerTuer, weglassenFuerHarness, weglassenStart, weglassenZeilen, type Weglassen } from "./server/weglassen";
+import { AUDIT_UNIT_SUITE_FEATURE, deviceHonoursScope, scopeForDevice, unitSuiteRowFields, type AuditScope } from "./server/audit-unit-suite";
 import { geforderteUnits, baumVon, deckung, geprueftAm, leseSiegel, holeSiegel, tabelleStimmt, maschinenName, planFuer, plattformHier, pushSiegel, schreibeSiegel, type Deckung, type SiegelQuelle } from "./server/pruef-siegel";
 import { amKopfGelesen, amKopfLeeren, type AmKopfLesung } from "./server/am-kopf";
 import { HISTORIE_ROUTE as K15_HISTORIE_ROUTE, KONST_ROUTE as K15_KONST_ROUTE, SPEICHER_DATEI as K15_SPEICHER_DATEI, LAEUFE_ROUTE as K15_LAEUFE_ROUTE, SPEICHER_ROUTE as K15_SPEICHER_ROUTE, FREIGABE_ROUTE as K15_FREIGABE_ROUTE } from "./src/k15-speicher";
@@ -37577,6 +37578,12 @@ interface PostLandAuditRow {
   // A row with `quellen` and no run of its own (`ms` near 0, `out` the "geprüft am …" sentence) is a row composed from seals.
   skipUnits?: string[];
   quellen?: SiegelQuelle[];
+  // THE UNIT TESTS (server/audit-unit-suite.ts): `unitSuite` — the run's scope asked its helper for the unit set of a merge
+  // check's `local` job; `unitTests` — what a shard's tail showed of it (the summary check of e2e/unit-suite.ts), counted in
+  // `checks` too. `unitSuite` without `unitTests` is asked, not shown. Absent on every row before 27.11. and on a run whose
+  // helper did not declare AUDIT_UNIT_SUITE_FEATURE.
+  unitSuite?: true;
+  unitTests?: { ran: number; failed: number };
   // a row COMPOSED from seals ran nothing: it answers the deploy gate and the watches, but it is no measurement of this machine's — the quiet-window
   // clock (noteAuditClock) and the duration statistics leave it out
   zusammengesetzt?: true;
@@ -37876,14 +37883,21 @@ function auditCadenceOf(repo: string, q: AuditQueueEntry, now = Date.now()): Aud
 // run of a quiet/deploy/audit-tip trigger — larger than asked, never smaller — and is never offered a
 // nightly at all: the full run without mutants would be a nightly that silently measured less.
 // `{}` for no trigger (no helper deployment) and for a legacy one.
+// EVERY ONE OF THE FOUR also runs the unit tests (`unitSuite`, server/audit-unit-suite.ts): a device hands them to its
+// suite only when its heartbeat declared AUDIT_UNIT_SUITE_FEATURE, and a device without it gets the scope without them
+// (scopeForDevice) — its row then says nothing about unit tests, never that they ran.
 const AUDIT_SKIP_UNITS_FEATURE = "audit-skip-units";
-function auditScopeOf(trigger: AuditTrigger | undefined): { skipUnits?: string[]; domMutants?: true } {
-  if (trigger === "nightly") return { domMutants: true };
-  if (trigger === "quiet" || trigger === "deploy" || trigger === "audit-tip") return { skipUnits: ["dom"] };
+function auditScopeOf(trigger: AuditTrigger | undefined): AuditScope {
+  if (trigger === "nightly") return { domMutants: true, unitSuite: true };
+  if (trigger === "quiet" || trigger === "deploy" || trigger === "audit-tip") return { skipUnits: ["dom"], unitSuite: true };
   return {};
 }
 const helperTakesSkipUnits = (deviceId: string | undefined): boolean =>
   !!(deviceId && helperDevices.get(deviceId)?.features?.includes(AUDIT_SKIP_UNITS_FEATURE));
+// what a device can honour of a scope: the skip/mutants fields and the unit tests, each by its own feature
+const helperScopeTakes = (deviceId: string | undefined): { skipUnits: boolean; unitSuite: boolean } => ({
+  skipUnits: helperTakesSkipUnits(deviceId),
+  unitSuite: !!(deviceId && helperDevices.get(deviceId)?.features?.includes(AUDIT_UNIT_SUITE_FEATURE)) });
 // PRÜF-GEDÄCHTNIS (server/pruef-siegel.ts; owner 2026-10-29: [Zitat entfernt]).
 // A SEAL says: on THIS TREE these units ran, green or red, on that machine, in that run. The merge check writes one (ci/merge-check.ts), so does
 // every audit row below, and both travel to the other fleet through the hub (the writer pushes its own ref; fleet-sync.sh and the readers
@@ -37904,7 +37918,7 @@ async function sealPlanOf(repo: string, sha: string, trigger: AuditTrigger | und
 // The scope a helper job gets: the trigger's own (auditScopeOf) plus every unit a green seal of the same tree covers. A complete cover is
 // settled before this is asked (settleFromSeals), so a plan with no gap here is run as before rather than scoped to nothing.
 async function auditScopeWithSeals(repo: string, sha: string, trigger: AuditTrigger | undefined):
-  Promise<{ scope: { skipUnits?: string[]; domMutants?: true }; quellen: SiegelQuelle[] }> {
+  Promise<{ scope: AuditScope; quellen: SiegelQuelle[] }> {
   const base = auditScopeOf(trigger);
   const plan = await sealPlanOf(repo, sha, trigger, base.skipUnits ?? []);
   if (!plan || !plan.gedeckt.length || !plan.luecke.length) return { scope: base, quellen: [] };
@@ -38100,7 +38114,7 @@ interface HelperClaim {
   covers: AuditCover[];  // FROZEN at claim, exactly as the drain freezes its slice
   bundle: string;        // path of the bundle file this claim handed out
   trigger?: AuditTrigger; // which cadence number released it (auditCadenceOf) — absent: no cadence applies
-  scope?: { skipUnits?: string[]; domMutants?: true }; // what the job was told to leave out — the units the row's seal may claim
+  scope?: AuditScope; // what the job was told to leave out (and whether it runs the unit tests) — the units the row's seal may claim
   quellen?: SiegelQuelle[]; // the seals the skipped units stand on
 }
 const helperClaims = new Map<string, HelperClaim>(); // repo toplevel -> the live claim on it
@@ -38211,7 +38225,7 @@ interface AuditShardRun {
   // one planned with it would leave units unrun and run others twice, and the merge would call it
   // green. So the first claimant decides — `{}` when it did not declare AUDIT_SKIP_UNITS_FEATURE —
   // and a later claim from a device that cannot honour a non-empty scope is refused.
-  scope?: { skipUnits?: string[]; domMutants?: true };
+  scope?: AuditScope;
   quellen?: SiegelQuelle[]; // the seals the scope's skipped units stand on (pruef-siegel)
   // THE PLAN THAT CANNOT FIT (Mangel 147): read once after the scope freezes (notePlanOverLimit), the
   // sentence when a shard's planned work is longer than its helper's suiteTimeoutSec; null when it fits
@@ -40749,8 +40763,8 @@ function helperJobsView(forDevice?: string): {
     // NOT OFFERED TO A DEVICE THAT WOULD RUN LESS (auditScopeOf): a nightly before its run opens, a
     // sharded run whose frozen scope that device cannot honour. The claim doors refuse the same.
     const scopeCapable = helperTakesSkipUnits(forDevice);
-    if (!scopeCapable && (shardRun ? Object.keys(shardRun.scope ?? {}).length > 0
-      : !c && auditTriggerNow(repo, q) === "nightly")) continue;
+    if (shardRun ? !deviceHonoursScope(shardRun.scope ?? {}, helperScopeTakes(forDevice))
+      : !scopeCapable && !c && auditTriggerNow(repo, q) === "nightly") continue;
     if (!c && (shardRun || AUDIT_SHARDS > 1)) {
       if (shardCapable) jobs.push(...auditShardJobViews(repo, q, shardRun));
       continue;
@@ -41443,7 +41457,8 @@ async function helperClaim(body: Record<string, unknown> | null): Promise<Respon
   }
   // what this job is told to leave out: the trigger's scope plus the units a green seal of THIS TREE covers (only for a device that takes a scope).
   // Read BEFORE the re-check below, so that no await sits between the re-check and the claim it guards.
-  const sealed = helperTakesSkipUnits(deviceId) ? await auditScopeWithSeals(repo, built.sha, auditTriggerNow(repo, q)) : { scope: {}, quellen: [] };
+  const sealedAll = helperTakesSkipUnits(deviceId) ? await auditScopeWithSeals(repo, built.sha, auditTriggerNow(repo, q)) : { scope: {}, quellen: [] };
+  const sealed = { ...sealedAll, scope: scopeForDevice(sealedAll.scope, helperScopeTakes(deviceId)) };
   // RE-CHECKED after the await. Bundling takes seconds, and the drain may have committed to this
   // repo meanwhile — the mark is what makes that visible, and throwing a bundle away is cheaper
   // than the duplicate run the alternative would authorize.
@@ -41790,6 +41805,7 @@ async function helperResult(body: Record<string, unknown> | null): Promise<Respo
     checks: measured ? postLandAuditChecks(tail, exitCode as number, fails) : null,
     covers: claim.covers, ...(claim.trigger ? { trigger: claim.trigger } : {}),
     ...(claim.quellen?.length ? { quellen: claim.quellen } : {}), ...(claim.scope?.skipUnits?.length ? { skipUnits: claim.scope.skipUnits } : {}),
+    ...unitSuiteRowFields(claim.scope, [tail]),
     remote: { name: claim.name, claimedAt: claim.claimedAt, reportedAt: now, ...(trail ? { trail } : {}),
       ...(clonedSha ? { clonedSha } : {}), ...helperNoMeasureOf(body, exitCode), jobId: claim.id },
   };
@@ -41973,13 +41989,14 @@ async function claimAuditShard(repo: string, k: number, n: number, deviceId: str
   if (run.scope === undefined) {
     // FROZEN at the first claim with the sealed units in it: every shard of the run plans over the same table
     const sealed = takesScope ? await auditScopeWithSeals(run.repo, run.mainSha, run.trigger) : { scope: {}, quellen: [] };
-    run.scope ??= sealed.scope;
+    run.scope ??= scopeForDevice(sealed.scope, helperScopeTakes(deviceId));
     if (sealed.quellen.length && !run.quellen) run.quellen = sealed.quellen;
   }
   if (run.planNote === undefined) { run.planNote = null; void notePlanOverLimit(run, deviceId).catch((e: unknown) => logError("notePlanOverLimit", e)); }
-  if (Object.keys(run.scope).length && !takesScope)
+  if (!deviceHonoursScope(run.scope, helperScopeTakes(deviceId)))
     return json({ error: `this run's shards are planned with ${JSON.stringify(run.scope)}, and this device's last heartbeat`
-      + ` did not declare "${AUDIT_SKIP_UNITS_FEATURE}" — its shard would plan over other units` }, 409);
+      + ` did not declare "${run.scope.unitSuite && !helperScopeTakes(deviceId).unitSuite ? AUDIT_UNIT_SUITE_FEATURE : AUDIT_SKIP_UNITS_FEATURE}"`
+      + " — its shard would plan over other units" }, 409);
   const now = Date.now();
   closeOpenShards(run, now);
   const slot = run.shards[k - 1];
@@ -42221,6 +42238,7 @@ function shardedAuditRowOf(run: AuditShardRun, now: number, jobId: string | unde
     exitCode: result === "green" ? 0 : result === "red" ? reds[0]?.r.exitCode ?? null : null,
     out, ...(anyFails ? { fails } : {}), checks, covers: run.covers, ...(run.trigger ? { trigger: run.trigger } : {}),
     ...(run.quellen?.length ? { quellen: run.quellen } : {}), ...(run.scope?.skipUnits?.length ? { skipUnits: run.scope.skipUnits } : {}),
+    ...unitSuiteRowFields(run.scope, reported.map((x) => x.r.tail)),
     shards: run.shards.map((s) => ({
       k: s.k, jobId: s.jobId, result: s.result?.result ?? "unknown",
       ms: s.result ? s.result.reportedAt - s.result.claimedAt : null,

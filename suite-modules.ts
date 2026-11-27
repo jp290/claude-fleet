@@ -206,6 +206,8 @@ export const MODULE_FIXTURES: readonly ModuleFixtures[] = [
     writes: ["sc.token", "sc.stewGet", "sc.stewPost", "sc.slot", "sc.cwd", "sc.settleForSteward"] },
   { module: "steward-outcomes", reads: ["sc.stewGet", "sc.stewPost", "sc.slot", "sc.settleForSteward"] },
   { module: "security", reads: ["ctx.shICookie", "ctx.auditPath", "sc.token", "sc.stewGet"] },
+  // the unit tests of a merge check's `local` job, in a full audit only (e2e/unit-suite.ts); no fixture, it runs in the source tree
+  { module: "unit-suite" },
 ];
 
 const byModule = new Map(MODULE_FIXTURES.map((m) => [m.module, m]));

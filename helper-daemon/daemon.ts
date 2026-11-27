@@ -229,8 +229,11 @@ export interface JobView {
 // `audit-skip-units` is the same contract for an audit's SCOPE (`skipUnits: [...]`, `domMutants: true`):
 // without the `auditScopeEnv` fork a daemon would run the browser unit a `quiet`/`deploy` audit leaves
 // out, or the `nightly` one without its mutants, and file either as the run that was asked for.
+// `audit-unit-suite` is the same contract for a full audit's unit tests (`unitSuite: true` → FLEET_E2E_UNIT_SUITE=1,
+// server/audit-unit-suite.ts): without it a daemon would run the audit without them, and the fleet hands such a daemon
+// the scope without `unitSuite`, so its row never says the unit tests ran.
 // A tree that predates this list sends none, and the fleet stops offering on that beat.
-export const DAEMON_FEATURES: readonly string[] = ["audit-shard", "lane-suite-modules", "audit-skip-units"];
+export const DAEMON_FEATURES: readonly string[] = ["audit-shard", "lane-suite-modules", "audit-skip-units", "audit-unit-suite"];
 // THE SHARD FORK, pure and exported (e2e/helper-daemon.ts HD.1): the env a shard job's suite gets.
 // `{}` for a job with no shard; `null` for a shard string this daemon cannot read — that job is
 // reported unrunnable (127 → unknown), never run whole in its place. The shape is the runner's own
@@ -274,16 +277,19 @@ export function modulesEnv(kind: string | undefined, modules: unknown): Record<s
 //   · `skipUnits` that is not a non-empty array of names in the charset unit names have, so a comma,
 //     a space, an `=` or a newline can never make one entry into two words. WHICH units exist is the
 //     runner's to know, and it refuses an unknown one out loud;
-//   · `domMutants` that is anything but absent or exactly `true`.
-export function auditScopeEnv(kind: string | undefined, skipUnits: unknown, domMutants: unknown): Record<string, string> | null {
-  if (skipUnits === undefined && domMutants === undefined) return {};
+//   · `domMutants` that is anything but absent or exactly `true`;
+//   · `unitSuite` (→ FLEET_E2E_UNIT_SUITE=1, the runner's unit `unit-suite`) that is anything but absent or exactly `true`.
+export function auditScopeEnv(kind: string | undefined, skipUnits: unknown, domMutants: unknown, unitSuite?: unknown): Record<string, string> | null {
+  if (skipUnits === undefined && domMutants === undefined && unitSuite === undefined) return {};
   if (kind !== undefined && kind !== "audit") return null;
   if (skipUnits !== undefined && (!Array.isArray(skipUnits) || skipUnits.length === 0
     || !skipUnits.every((u) => typeof u === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(u)))) return null;
   if (domMutants !== undefined && domMutants !== true) return null;
+  if (unitSuite !== undefined && unitSuite !== true) return null;
   return {
     ...(skipUnits === undefined ? {} : { FLEET_E2E_SKIP_UNITS: (skipUnits as string[]).join(",") }),
     ...(domMutants === true ? { FLEET_E2E_DOM_MUTANTS: "1" } : {}),
+    ...(unitSuite === true ? { FLEET_E2E_UNIT_SUITE: "1" } : {}),
   };
 }
 // THE PORT BAND FORK, pure and exported (e2e/helper-daemon.ts#bandChecks): which port band a run
@@ -336,6 +342,8 @@ export interface ClaimedJob {
   // AN AUDIT'S SCOPE — FLEET_E2E_SKIP_UNITS and FLEET_E2E_DOM_MUTANTS by `auditScopeEnv`, offered only
   // to a daemon that declares `audit-skip-units`. Absent on every other job and on a plain audit.
   skipUnits?: string[]; domMutants?: boolean;
+  // …and FLEET_E2E_UNIT_SUITE=1 for a full audit's unit tests, offered only to a daemon that declares `audit-unit-suite`
+  unitSuite?: boolean;
 }
 
 // THE ONLY PLACE A REQUEST IS MADE, so that "the token is a header" and "every request is logged as
@@ -1029,7 +1037,7 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
   mkdirSync(runDir, { recursive: true });
   log(`claimed ${j.kind ?? "audit"} ${j.repo} ${j.main}@${j.mainSha.slice(0, 8)}${j.shard ? ` shard ${j.shard}` : ""}`
     + `${Array.isArray(j.modules) ? ` modules ${j.modules.length}` : ""}`
-    + `${Array.isArray(j.skipUnits) ? ` skip ${j.skipUnits.join(",").slice(0, 80)}` : ""}${j.domMutants === true ? " dom-mutants" : ""} → ${runDir}`
+    + `${Array.isArray(j.skipUnits) ? ` skip ${j.skipUnits.join(",").slice(0, 80)}` : ""}${j.domMutants === true ? " dom-mutants" : ""}${j.unitSuite === true ? " unit-suite" : ""} → ${runDir}`
     + ` (slot ${runningJobs} of ${cfg.maxParallelSuites})`);
   // A shard string this daemon cannot read fails as ITSELF, before a byte is downloaded: running the
   // whole suite in its place would file a full run under one shard of the fleet's merge.
@@ -1047,10 +1055,10 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
   }
   // …and an audit's scope the same way: the full suite in its place would be filed as the scoped run,
   // and a scope on another kind would quietly change what that kind measures.
-  const scopeVars = auditScopeEnv(j.kind, j.skipUnits, j.domMutants);
+  const scopeVars = auditScopeEnv(j.kind, j.skipUnits, j.domMutants, j.unitSuite);
   if (scopeVars === null) {
-    await report(cfg, j, 127, `the claim named skipUnits/domMutants on a ${j.kind ?? "audit"} job this daemon will not scope`
-      + " (only an audit takes them: skipUnits as a non-empty list of unit names, domMutants as true) — this daemon cannot run that job");
+    await report(cfg, j, 127, `the claim named skipUnits/domMutants/unitSuite on a ${j.kind ?? "audit"} job this daemon will not scope`
+      + " (only an audit takes them: skipUnits as a non-empty list of unit names, domMutants and unitSuite as true) — this daemon cannot run that job");
     return;
   }
 
@@ -1083,7 +1091,7 @@ async function work(cfg: HelperConfig, job: JobView, st: LoopState): Promise<voi
   // that selection's fixture closure. Absent on every other job. The fleet never sends both cuts on
   // one job, and the runner refuses them together by name.
   // …and an audit's scope (auditScopeEnv): FLEET_E2E_SKIP_UNITS, which the runner takes out of its
-  // shard table, and FLEET_E2E_DOM_MUTANTS. Absent on every other job and on a plain audit.
+  // shard table, FLEET_E2E_DOM_MUTANTS and FLEET_E2E_UNIT_SUITE. Absent on every other job and on a plain audit.
   // …and FLEET_E2E_BAND, at every cap and for every kind: a command job may be ./e2e-isolated.sh
   // itself, and a wrapper that does not read it is untouched by it. No await between the pick and the
   // add, so two runs of this process can never be handed the same index.

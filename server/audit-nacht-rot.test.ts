@@ -6,13 +6,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { nightlyMemoOf, nightlyOwed, shardedUnknownReason, shutdownReason } from "./audit-nacht";
+import { unitSuiteRowFields } from "./audit-unit-suite";
 
 const source = readFileSync(resolve(import.meta.dir, "../server.ts"), "utf8");
 const from = source.indexOf("\nfunction shardedAuditRowOf("), to = source.indexOf("\n}\n", from);
 if (from < 0 || to < 0) throw new Error("shardedAuditRowOf fehlt in server.ts");
 const js = new Bun.Transpiler({ loader: "ts" }).transformSync(source.slice(from, to + 3));
-const rowOf = new Function("shardCoResidence", "shardedUnknownReason", "retainRunOutput", "HELPER_TAIL_CAP", "HELPER_FAILS_KEEP",
-  `${js}\nreturn shardedAuditRowOf;`)(() => new Map(), shardedUnknownReason, (s: string) => s, 4096, 50) as
+const rowOf = new Function("shardCoResidence", "shardedUnknownReason", "retainRunOutput", "HELPER_TAIL_CAP", "HELPER_FAILS_KEEP", "unitSuiteRowFields",
+  `${js}\nreturn shardedAuditRowOf;`)(() => new Map(), shardedUnknownReason, (s: string) => s, 4096, 50, unitSuiteRowFields) as
   (run: unknown, now: number, jobId?: string) => { result: string; reason?: string; at: number; mainSha: string; checks: { ran: number } | null };
 
 const TIP = "a".repeat(40);

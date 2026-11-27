@@ -203,6 +203,55 @@ describe("the runner's module runs the merge check's unit set in the source tree
     } finally { rmSync(tree, { recursive: true, force: true }); }
   });
 
+  // the nightly of 27.11. had one red unit test and a suite log of PASS/FAIL lines only: nobody could see why it was red
+  test("a red test carries bun's own failure text in its detail, and an error outside a test carries its error", async () => {
+    const deep = "function tief(n: number): never { if (n === 0) throw new Error(\"Leben endete mit 137: kaputt\"); return tief(n - 1); }\n";
+    const tree = treeWith({
+      "ci/a.test.ts": `${T}test("green", () => expect(1).toBe(1));\n`
+        + `test("unequal", () => { console.log("chatter ".repeat(400)); expect({ slot: 12, harness: "pi-zai" }).toEqual({ slot: 13, harness: "pi-zai" }); });\n`,
+      "ci/b.test.ts": `${T}${deep}test("thrown deep", () => { tief(40); });\ntest("slow", async () => { await Bun.sleep(400); }, 30);\n`,
+      "server/c.test.ts": `${T}throw new Error("boom at load");\ntest("never", () => {});\n`,
+    });
+    try {
+      const checks = await collect(tree);
+      const of = (name: string) => checks.find((c) => c.name === `unit-suite — ${name}`);
+      expect(of("ci/a.test.ts > green")?.detail ?? "").toBe("");
+      const unequal = of("ci/a.test.ts > unequal")?.detail ?? "";
+      // the assertion, expected and received, and where it stood
+      for (const part of ["expect(received).toEqual(expected)", '"slot": 13', '"slot": 12', "a.test.ts:"]) expect(unequal).toContain(part);
+      expect(unequal).not.toContain("chatter chatter");
+      const thrown = of("ci/b.test.ts > thrown deep")?.detail ?? "";
+      expect(thrown).toContain("error: Leben endete mit 137: kaputt");
+      // the first stack lines, not forty
+      const atLines = thrown.split("\n").filter((l) => /^\s+at /.test(l)).length;
+      expect(atLines).toBeGreaterThan(0);
+      expect(atLines).toBeLessThanOrEqual(5);
+      expect(of("ci/b.test.ts > slow")?.detail ?? "").toContain("timed out after 30ms");
+      expect(of("server/c.test.ts: an error outside any test")?.detail ?? "").toContain("error: boom at load");
+      for (const c of checks) expect((c.detail ?? "").length).toBeLessThanOrEqual(1200);
+    } finally { rmSync(tree, { recursive: true, force: true }); }
+  });
+
+  test("an error block whose bun died before its closing rule ends where the next file begins", () => {
+    const rule = "-------------------------------";
+    const log = parseBunTestLog(["bun test v1", "", "server/d.test.ts:", "", "# Unhandled error between tests", rule,
+      "3 | throw new Error(\"boom at load\");", "              ^", "error: boom at load",
+      "bun test v1", "", "ci/a.test.ts:", "(pass) x [0.02ms]", "1 | x", "    ^", "error: dashes in a message", rule, "      at a (ci/a.test.ts:1:1)",
+      "(fail) y [1.00ms]", ""].join("\n"));
+    expect(log.tests.map((t) => [t.file, t.name, t.ok])).toEqual([["ci/a.test.ts", "x", true], ["ci/a.test.ts", "y", false]]);
+    expect(log.errored).toEqual([{ file: "server/d.test.ts", detail: '3 | throw new Error("boom at load");\nerror: boom at load' }]);
+    expect(log.tests[1]!.detail).toContain("error: dashes in a message");
+  });
+
+  test("a cut error block never takes the queue's sentence that files never ran", () => {
+    const short = "unit queue: 3 of 4 test files ran; the others were never claimed (mkdir or the queue file failed)";
+    const log = parseBunTestLog(["bun test v1.4.4", "c.test.ts:", "", "# Unhandled error between tests", "-------------------------------",
+      "1 | import { test } from \"bun:test\";", "2 | throw new Error(\"at load\");", "error: at load", short].join("\n"));
+    expect(log.queueShort).toBe(short);
+    // without bun's caret line the text starts at its error line
+    expect(log.errored).toEqual([{ file: "c.test.ts", detail: "error: at load" }]);
+  });
+
   test("with twenty files and more it runs the merge check's queue, every file of its list", async () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < 22; i++) files[`${i % 2 ? "server" : "ci"}/t${String(i).padStart(2, "0")}.test.ts`] = `${T}test("one ${i}", () => {});\n`;
@@ -247,7 +296,7 @@ describe("the runner's module runs the merge check's unit set in the source tree
 
   test("bun's log is read file by file", () => {
     const log = parseBunTestLog("bun test v1\n\nci/a.test.ts:\n(pass) x [0.02ms]\n(fail) y > z [3.75ms]\n(skip) s\n\nserver/b.test.ts:\n\n# Unhandled error between tests\n");
-    expect(log).toEqual({ tests: [{ file: "ci/a.test.ts", name: "x", ok: true }, { file: "ci/a.test.ts", name: "y > z", ok: false }],
-      errored: ["server/b.test.ts"], files: ["ci/a.test.ts", "server/b.test.ts"], queueShort: null });
+    expect(log).toEqual({ tests: [{ file: "ci/a.test.ts", name: "x", ok: true }, { file: "ci/a.test.ts", name: "y > z", ok: false, detail: "" }],
+      errored: [{ file: "server/b.test.ts", detail: "# Unhandled error between tests" }], files: ["ci/a.test.ts", "server/b.test.ts"], queueShort: null });
   });
 });

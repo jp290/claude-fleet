@@ -1,4 +1,5 @@
-import { $, el, RECENT_MS, listsKnown, tasksList, SlotInfo, TEntry, WorktreeInfo, api, autosList, baseName, closeFxMenu, copyText, fleet, fmtDur, fmtTs, focused, fxAsked, fxGit, fxInputEl, fxMenu, fxOpenSet, fxQuery, fxRestoreAfterPaint, fxScroll, fxSearchInput, fxStartDrag, fxTree, fxTreeOf, fxView, instanceLinks, instanceName, isMobile, switchLinks, landsEnabled, laneBandNames, laneLabel, laneNameOfBranch, loadTree, openActivity, openAkte, openExplorer, openExportDlg, openMergeDiff, openPacks, openSetupFiles, openSteine, openReview, openShareDlg, paintTree, panes, post, refresh, rememberShas, renderDiffInto, reviewBody, serverNow, showSlot, slotState, slotsEl, stacksOf, startRename } from "./client";
+import { $, el, RECENT_MS, listsKnown, tasksList, SlotInfo, TEntry, WorktreeInfo, api, autosList, baseName, closeFxMenu, copyText, fleet, fmtDur, fmtTs, focused, fxAsked, fxGit, fxInputEl, fxMenu, fxOpenSet, fxQuery, fxRestoreAfterPaint, fxScroll, fxSearchInput, fxStartDrag, fxFolder, fxTree, fxTreeOf, fxView, instanceLinks, instanceName, isMobile, switchLinks, landsEnabled, laneBandNames, laneLabel, laneNameOfBranch, loadTree, openActivity, openAkte, openExplorer, openExportDlg, openMergeDiff, openPacks, openSetupFiles, openSteine, openReview, openShareDlg, paintTree, panes, post, refresh, rememberShas, renderDiffInto, reviewBody, serverNow, showSlot, slotState, slotsEl, stacksOf, startRename } from "./client";
+import { folderCount, folderNote } from "./ordner-text";
 import { loadPrograms, openQueue, programsList, programsPoll, programsRead, qSelect } from "./queue";
 import { prefBool, prefJSON, prefNumber, prefSet, prefSetBool, prefText } from "./prefs";
 import { COLUMN_FULL, SIZE_SPEC, chatSize, onChatSize } from "./chatsize";
@@ -1464,12 +1465,13 @@ export function fileTreeSection(slot: number, cwd: string): HTMLElement {
     return sec;
   }
   if ("error" in t) { sec.appendChild(el("div", "bempty", t.error)); return sec; }
+  if (fxFolder(t)) sec.appendChild(el("div", "bstate", folderNote(t)));
   if (!t.total) {
-    sec.appendChild(el("div", "bempty",
-      "this repository tracks no files yet — `git ls-files` is empty, so there is nothing to list"));
+    sec.appendChild(el("div", "bempty", fxFolder(t) ? "this folder holds no files to list"
+      : "this repository tracks no files yet — `git ls-files` is empty, so there is nothing to list"));
     return sec;
   }
-  if (t.capped) sec.appendChild(el("div", "bstate", `showing the first ${t.files.length} of ${t.total}`));
+  if (t.capped && !fxFolder(t)) sec.appendChild(el("div", "bstate", `showing the first ${t.files.length} of ${t.total}`));
   const box = el("div", "fxtree");
   // the box this pass REPLACES — the only place the caret and the focus still exist
   const prev = fxInputEl.get(cwd);
@@ -1485,7 +1487,7 @@ export function fileTreeSection(slot: number, cwd: string): HTMLElement {
       onPick: (rel) => openExplorer(slot, cwd, rel),
       picked: () => null,
       query: fxQuery.get(cwd) ?? "",
-      all: v.paths, capped: t.capped, shown: t.files.length, total: t.total,
+      all: v.paths, capped: t.capped, folder: fxFolder(t), shown: t.files.length, total: t.total,
       status: v.status, onDrag: (rel, e) => fxStartDrag(slot, rel, e),
     });
   };
@@ -1751,7 +1753,7 @@ function paintBoard(r: BoardReads): void {
   }
   if (noGit) {
     // NOT-APPLICABLE, drawn once and quietly: no fail styling, no "keeps trying" — nothing is
-    // wrong, the folder simply has no repository for Changes, History, Files or Lanes to read
+    // wrong, the folder simply has no repository for Changes, History or Lanes to read (Files walks it)
     const ng = el("div", "bsec");
     ng.appendChild(sectionHead(SECTION.changes, "session"));
     const e = el("div", "bempty", "No git in this folder — changes, history and lanes exist only in a repository.");
@@ -2609,7 +2611,7 @@ function rightsSummary(s: SlotInfo): string {
   return own;
 }
 function moreSection(c: BoardCtx): HTMLElement {
-  const { s, slot, brief, facts, prompts, outlineErr } = c;
+  const { s, slot, brief, noGit, facts, prompts, outlineErr } = c;
   const sec = el("div", "bsec bmoresec");
   sec.appendChild(sectionHead(SECTION.more, "session"));
   const setup = facts?.setup;
@@ -2632,16 +2634,18 @@ function moreSection(c: BoardCtx): HTMLElement {
     if (mail?.length) sec.appendChild(boardTab("postfach", SECTION.messages, postfachSummary(mail, slot, openedAt),
       (body) => postfachBody(body, mail, slot, openedAt)));
   }
-  // FILES: drawn where there is a branch (the tree is `git ls-files`). The explorer opens from the
-  // tab's glyph without opening the tab; the tree loads once per working directory (the latch).
-  if (brief?.branch) {
-    fxGit.set(s.cwd!, { lines: brief.uncommittedFiles, total: brief.uncommitted, branch: brief.branch });
+  // FILES: drawn where there is a branch (the tree is `git ls-files`) and in a plain folder (the tree
+  // is the server's bounded walk of it, server/ordner-baum.ts). The explorer opens from the tab's glyph
+  // without opening the tab; the tree loads once per working directory (the latch).
+  if (brief?.branch || (noGit && s.cwd)) {
+    if (brief?.branch) fxGit.set(s.cwd!, { lines: brief.uncommittedFiles, total: brief.uncommitted, branch: brief.branch });
     const cwd = s.cwd!;
     const known = fxTree.get(cwd);
     if (!known && !fxAsked.has(cwd)) { fxAsked.add(cwd); void loadTree(slot, cwd); }
     const ex = glyphBtn("folder", "Open explorer", "Open the explorer — without expanding", () => openExplorer(slot, cwd));
     ex.classList.add("btabx");
-    const sum = !known ? "reading…" : "error" in known ? "not readable" : `${known.total} ${known.total === 1 ? "file" : "files"}`;
+    const sum = !known ? "reading…" : "error" in known ? "not readable"
+      : fxFolder(known) ? folderCount(known) : `${known.total} ${known.total === 1 ? "file" : "files"}`;
     sec.appendChild(boardTab("files", SECTION.files, sum, (body) => {
       const fx = fileTreeSection(slot, cwd);
       body.append(...fx.childNodes);

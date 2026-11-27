@@ -2,6 +2,7 @@ import type { CodexFirstTurn, FileChange } from "../server/conversation-read";
 import type { ModelSwitch } from "../server/model-switch";
 import { PERF_BATCH_MAX, type PerfRecord, type PerfJourney, type PerfAttrs } from "./protocol";
 import { perfRebuild } from "./perfmarks";
+import { folderCount, folderLimits } from "./ordner-text";
 import { initQueue, taskText, briefByMain, taskTextBusy, taskTextWaiters, qShell, qPick, qView, qDetailKey, taskCardFull, loadTaskTexts, ProgramDigest, programsPoll, programsList, programsStale, loadPrograms, programMark, qGroupOf, qFirstLine, taskSourceLabel, qWaveProjectionKey, qLaneKey, qLaneJoinOf, renderQueueDetail, qSelect, renderQueue, openQueue, setQueueTreeOn, invalidateQueueList, setProgramsPoll, setProgramsStale, setQueueDetailKey } from "./queue";
 import { initFieldPerf } from "./fieldperf";
 import { pasteText } from "./paste";
@@ -4814,7 +4815,11 @@ function fleetSection(sec: HTMLElement): FleetSection {
 // shared its state, so opening `src` in one pane silently opened it in the other — a repaint then
 // presented one repo's shape as the other's. Search text, scroll offset and the picked file are
 // per-cwd for the same reason.
-interface TreeInfo { root: string; files: string[]; total: number; capped: boolean }
+// `source` "folder": the seat's directory has no git, and the server walked it (server/ordner-baum.ts) — the
+// files are what is on disk, not what a repo tracks, and nothing git-shaped (changed, untracked, git mv) applies.
+// `partial` names the bound that ended that walk; then `total` is a lower bound.
+interface TreeInfo { root: string; files: string[]; total: number; capped: boolean;
+  source?: "git" | "folder"; partial?: false | "time" | "dirs"; unread?: number }
 export const fxTree = new Map<string, TreeInfo | { error: string }>(); // keyed by the slot's cwd
 export const fxAsked = new Set<string>();  // the latch: one fetch per cwd, retried only by ⟳
 const fxOpen = new Map<string, Set<string>>();   // cwd → directories expanded, as "a/b" prefixes
@@ -4919,6 +4924,7 @@ interface PaintOpts {
   all?: string[];               // the unfiltered list, so a filtered paint can still count the whole
   onRows?: (rows: ShellRow[]) => void;
   capped?: boolean;
+  folder?: boolean;             // the tree is a walked folder without git, not a repo's tracked files
   shown?: number;               // how many paths the server actually delivered
   total?: number;               // how many it says exist
   status?: Map<string, string>; // path → porcelain XY, from fxStatusOf
@@ -5090,16 +5096,17 @@ export function paintTree(into: HTMLElement, root: TreeNode, o: PaintOpts): void
       // The two empty answers are DIFFERENT facts and the reader has to be able to act on which
       // one this is: nothing matches, or the server never sent the part that might. TREE_CAP is
       // not a rendering detail — a capped tree makes "no match" an unfinished sentence.
+      const noun = o.folder ? "files" : "tracked files";
       into.appendChild(el("div", "bempty", o.capped
         ? `nothing here matches “${q}” — but the server sent only the first ${o.shown ?? 0} of `
-          + `${o.total ?? 0} tracked files, so a match may exist outside what was delivered`
-        : `nothing matches “${q}” among the ${o.total ?? o.shown ?? 0} tracked files in this repo`));
+          + `${o.total ?? 0} ${noun}, so a match may exist outside what was delivered`
+        : `nothing matches “${q}” among the ${o.total ?? o.shown ?? 0} ${noun} in this ${o.folder ? "folder" : "repo"}`));
       return;
     }
     for (const rel of hits) flatRow(rel, rows);
     if (o.capped) into.appendChild(el("div", "bempty",
       `${hits.length} match${hits.length === 1 ? "" : "es"} — searched only the first ${o.shown ?? 0}`
-      + ` of ${o.total ?? 0} tracked files the server delivered`));
+      + ` of ${o.total ?? 0} ${o.folder ? "files" : "tracked files"} the server delivered`));
   };
   redraw();
 }
@@ -5225,6 +5232,8 @@ async function fxWrite(slot: number, root: string, kind: FxWriteKind, path: stri
       : { error: reply?.error ?? `The server rejects the change (${res.status})` };
   } catch { return { error: "The change is not confirmed — re-read the tree first, then try again" }; }
 }
+export const fxFolder = (t: TreeInfo) => t.source === "folder";
+// the folder tree's sentence and count live in src/ordner-text.ts, shared with the board's tab
 export async function loadTree(slot: number, cwd: string): Promise<void> {
   const res = await api(`/api/tree?slot=${slot}`).catch(() => null);
   if (res?.ok) {
@@ -5348,7 +5357,7 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
     writeBusy = false;
   };
   const actions = (rel: string) => fxActions(slot, rel, (menu) => {
-    if (rel.endsWith("/") || !tree().files.includes(rel)) return;
+    if (fxFolder(tree()) || rel.endsWith("/") || !tree().files.includes(rel)) return;
     for (const [kind, title] of [
       ["Rename", "Rename the file in its folder — only after you confirm"],
       ["Move", "Move the file to another relative path — only after you confirm"],
@@ -5376,10 +5385,11 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
     const v = fxView(cwd, t);
     const parts: (string | HTMLElement)[] = [el("span", "fxmono", baseName(cwd))];
     if (v.g && !("error" in v.g) && v.g.branch) parts.push(" · ", el("span", "fxmono", v.g.branch));
-    const counts = [`${t.total} tracked`];
+    const counts = [fxFolder(t) ? folderCount(t) : `${t.total} tracked`];
     if (v.g && "error" in v.g) counts.push(v.g.error);
     else if (v.g) counts.push(`${v.changedN}${v.statusMore ? "+" : ""} changed`, `${v.untrackedN} untracked`);
-    if (t.capped) counts.push(`only the first ${t.files.length} were sent`);
+    if (fxFolder(t)) counts.push(...folderLimits(t));
+    else if (t.capped) counts.push(`only the first ${t.files.length} were sent`);
     const tr = fxTree.get(cwd);
     if (tr && "error" in tr) counts.push(`re-read failed: ${tr.error}`);
     parts.push(" · ", el("span", "fxnum", counts.join(" · ")));
@@ -5441,8 +5451,10 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
     contentsB.classList.toggle("on", contents);
     pathsB.setAttribute("aria-pressed", String(!contents));
     contentsB.setAttribute("aria-pressed", String(contents));
-    seg.hidden = contents;
-    untr.hidden = contents;
+    // in a folder without git there is no status to filter by and no git to create a file through
+    seg.hidden = contents || fxFolder(tree());
+    untr.hidden = contents || fxFolder(tree());
+    newFile.hidden = fxFolder(tree());
   };
 
   // the footer (G2.3): whether the session is writing in this tree right now, and how old the tree is
@@ -5510,7 +5522,7 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
     } else {
       showFileView(shell, {
         path: `${cwd}/${rel}`, label: rel.split("/").pop() ?? rel,
-        source: "as it is on disk right now", edit: { slot }, line: at,
+        source: "as it is on disk right now", ...(fxFolder(tree()) ? {} : { edit: { slot } }), line: at,
         head, facts, numbered: true,
       });
     }
@@ -5596,10 +5608,10 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
       onPick: (rel) => open(rel),
       picked: () => picked,
       query: fxQuery.get(cwd) ?? "",
-      all: v.paths, capped: t.capped, shown: t.files.length, total: t.total,
+      all: v.paths, capped: t.capped, folder: fxFolder(t), shown: t.files.length, total: t.total,
       status: v.status, statusMore: v.statusMore, changedOnly: fxChanged.get(cwd) ?? false,
       actions, onDrag: (rel, e) => fxStartDrag(slot, rel, e),
-      onDrop: (folder, e) => {
+      onDrop: fxFolder(t) ? undefined : (folder, e) => {
         const source = fxMoveDrop(slot, t.files, folder, e);
         if (source) void write("Move", source.path, `${folder}/${source.path.split("/").pop()}`);
       },

@@ -258,6 +258,7 @@ import { STATIC, bundleV, revalidatedJson, staticResponse, finishHttp, startHttp
 import { DIRS_CAP, FIND_MAX_DEPTH, FIND_MAX_VISIT, FIND_MAX_HITS, FIND_MAX_MS, FIND_FANOUT, FIND_MAX_SLOW,
   findSlow, knownSlow, readdirSoon, gitKind, subdirNames, DIRINFO_COMMITS, FILE_CAP, fileBody, editability,
   TREE_CAP, fileWritePath, dirEntries, type DirEntry } from "./server/dir-explorer";
+import { folderTree } from "./server/ordner-baum";
 import { json, HOST, PORT } from "./server/http";
 import { keepSendNamesIn, repeatOf, sendOnce, validClientId } from "./server/send-once";
 import { byteLen, retainRunOutput, descendantPids, killProcessTree, type ProcessIdentity } from "./server/proc";
@@ -61778,20 +61779,21 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const body = fileBody(text);
       return json({ ...body, path, rev: null, size: st.size, ...editability(bytes, text, body) });
     }
-    // --- the file EXPLORER's tree: `git ls-files` and nothing else — the repo's OWN answer to "which
-    // files are mine", node_modules excluded for free. Consequence stated, not hidden: an UNTRACKED file
-    // does not appear here (the changed-files card is where it shows up). Anchored on a SLOT: the tree
-    // is "this session's repo", the only directory the write route below accepts.
+    // --- the file EXPLORER's tree. In a repo: `git ls-files` and nothing else — the repo's OWN answer to
+    // "which files are mine", node_modules excluded for free. Consequence stated, not hidden: an UNTRACKED
+    // file does not appear here (the changed-files card is where it shows up). In a folder without git:
+    // a bounded walk that stays inside it (server/ordner-baum.ts), so a seat's analysis folder shows its
+    // files too. Anchored on a SLOT: the tree is "this session's directory".
     if (url.pathname === "/api/tree") {
       const s = slotFrom(url.searchParams.get("slot"));
       if (!s?.cwd) return json({ error: "slot not active" }, 400);
       let root: string;
       try { root = realpathSync(s.cwd); } catch { return json({ error: "this session's directory is gone" }, 400); }
-      if (!existsSync(`${root}/.git`)) return json({ error: "not a git repo" }, 400);
+      if (!existsSync(`${root}/.git`)) return json({ root, source: "folder", ...(await folderTree(root)) });
       const r = await gitRead(root, "ls-files", "-z");
       if (r.code !== 0) return json({ error: "git could not list this directory" }, 502);
       const all = r.out.split("\0").filter(Boolean).sort();
-      return json({ root, files: all.slice(0, TREE_CAP), total: all.length, capped: all.length > TREE_CAP });
+      return json({ root, source: "git", files: all.slice(0, TREE_CAP), total: all.length, capped: all.length > TREE_CAP });
     }
     if (url.pathname === "/api/contents" && req.method === "GET") {
       const rawSlot = url.searchParams.get("slot") ?? "";
@@ -61802,7 +61804,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         return json({ error: `q must be 1–${CONTENTS_QUERY_MAX} characters without NUL or newline` }, 400);
       let root: string;
       try { root = realpathSync(s.cwd); } catch { return json({ error: `slot ${rawSlot}'s directory is gone` }, 400); }
-      if (!existsSync(`${root}/.git`)) return json({ error: `slot ${rawSlot} is not in a git repo` }, 400);
+      if (!existsSync(`${root}/.git`))
+        return json({ error: "content search runs on git grep, and this folder is not a git repository — search the paths instead" }, 400);
       try {
         const result = await grepContents(root, query);
         return json({ ...result, limit: CONTENTS_HIT_CAP, timeoutMs: CONTENTS_TIMEOUT_MS });

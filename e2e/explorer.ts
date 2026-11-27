@@ -24,6 +24,7 @@ import { dirname } from "node:path";
 import { BASE, REPO, ROOT, check, get, post } from "./harness";
 import { gitUnquote, porcelainPath } from "../src/gitpath";
 import { matchTree, treeOf } from "../src/filetree";
+import { folderCount, folderLimits } from "../src/ordner-text";
 
 // --- the DOM stand-in -------------------------------------------------------------------------
 // Only what the explorer block touches. It is a stand-in, not an emulation: no layout, no event
@@ -686,6 +687,7 @@ export async function run(): Promise<void> {
     },
     api: async () => ({ ok: true, json: async () => ({ matches: [{ path: longPath, line: 9, text: "needle" }], capped: false, timedOut: false, limit: 200 }) }),
     window: { addEventListener: () => {}, removeEventListener: () => {} },
+    folderCount, folderLimits,
   };
   const actionSrc = cliSrc.slice(cliSrc.indexOf("function fxActions("), cliSrc.indexOf("// The card's search box"));
   const viewSrc = cliSrc.slice(cliSrc.indexOf("export function fxView("), cliSrc.indexOf("// The search box, built"));
@@ -695,7 +697,8 @@ export async function run(): Promise<void> {
     const ts = new Bun.Transpiler({ loader: "ts" });
     openExplorer = new Function("makeNode", "deps", `${PRELUDE}
       const { fxTree, fxGit, fxUntracked, fxChanged, fxContents, fxContentQuery, fxQuery, fxTreeAt,
-        openShell, askRisk, sessionActive, loadTree, loadGit, post, api, window, matchTree, treeOf, porcelainPath } = deps;
+        openShell, askRisk, sessionActive, loadTree, loadGit, post, api, window, matchTree, treeOf, porcelainPath,
+        folderCount, folderLimits } = deps;
       let fxShell = null, fxMenu = null;
       function closeFxMenu() { fxMenu?.panel.remove(); fxMenu = null; }
       const fxOpenSet = () => new Set(["src", "e2e"]);

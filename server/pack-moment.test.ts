@@ -368,10 +368,20 @@ describe("der Moment für einen Sitz, den ein Sitz öffnete (opened-by-seat)", (
     const ordner = (name: string): string => { const d = join(wurzel, name); mkdirSync(d, { recursive: true }); return d; };
     const srv = await serve(f, { FLEET_SELF_SEAT_ROOT: wurzel });
     try {
-      const datei = JSON.parse(readFileSync(join(ROOT, "docs/setups/sicherheitspruefung-team.json"), "utf8")) as { seats: { id: string; who: unknown }[]; setupHash: string };
-      // nur im Test: der Finder läuft auf dem Ersatz-claude statt auf GLM
-      for (const p of datei.seats) if (p.id === "finder") p.who = { harness: null, model: "claude-haiku-5-5", effort: "low" };
-      datei.setupHash = mitSetupHash(datei as never).setupHash;
+      // das Setup entsteht hier: eine Leitung und eine Position „finder“ ohne eigenes Ziel in der Datei, sonst nichts (der Finder läuft auf dem Ersatz-claude)
+      const ohneRechte = { rechte: { stufe: "bauen", an: [], aus: [] }, permissionMode: null };
+      const datei = mitSetupHash({
+        format: "fleet-setup/1", name: "Zwei Positionen: lead und finder", derivedFrom: null, derivedFromLine: [],
+        seats: [
+          { id: "lead", name: "Lead", who: { harness: null, model: "claude-opus-5-5", effort: "high" },
+            start: { purpose: { titel: "Purpose", text: "You lead this task and open the finder." }, folder: { text: null, personal: true, hint: "lead" } },
+            reads: [], may: ohneRechte, worksWith: {}, notebook: null },
+          { id: "finder", name: "Finder", who: { harness: null, model: "claude-haiku-5-5", effort: "low" },
+            start: { goal: "Goal: list at most three defects, most severe first.", folder: { text: null, personal: true, hint: "finder" } },
+            reads: [], may: ohneRechte, worksWith: { reportsTo: "lead" }, notebook: null },
+        ],
+        edges: [{ from: "finder", to: "lead", kind: "reports-to" }], packs: [], concepts: [], roles: [],
+      } as never);
       const imp = await srv.call("/api/setups/import", { body: { datei, schreiben: true } });
       expect(imp.status).toBeLessThan(300);
       const konst = (imp.body.konstellation as { id: string }).id;

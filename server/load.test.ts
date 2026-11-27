@@ -950,6 +950,68 @@ describe("loadPersistedState: eine gepflanzte fleet.json kommt nach dem Laden ü
   });
 });
 
+// maengel 349: nach einem Start mit kaputter fleet.json liegt die letzte gute Fassung in fleet.json.bak. Zwei Sicherungen danach
+// (die erste findet keine fleet.json, die zweite kopierte die neue, fast leere) löschten sie. Der Test geht den echten Weg:
+// STATE_FILE im Zustandsverzeichnis des geladenen Servers, Sicherung über saveStateNow, nicht ein Temp-Verzeichnis.
+describe("fleet.json.bak überlebt einen Start mit kaputter Datei", () => {
+  const state = join(STATE_DIR, "fleet.json");
+  const clean = () => { for (const f of [state, `${state}.bak`, `${state}.corrupt`]) rmSync(f, { force: true }); };
+
+  test("solange fleet.json.corrupt steht, bleibt .bak nach zwei Sicherungen die gute Fassung; ohne .corrupt sichert Fleet wieder", async () => {
+    const { loadPersistedState, saveStateNow, reapSeatSkills } = await load();
+    clean();
+    const gut = JSON.stringify({ token: "gute-fassung-349", marker: "nur im bak" });
+    try {
+      writeFileSync(state, gut, { mode: 0o600 });
+      await saveStateNow(); // die gute Datei wird zu .bak, fleet.json ist jetzt der Stand des Servers
+      expect(readFileSync(`${state}.bak`, "utf8")).toBe(gut);
+      // der Start findet die Datei kaputt: sie wird zu .corrupt, der Server läuft mit leerem Stand weiter
+      writeFileSync(state, "{ kaputt", { mode: 0o600 });
+      await loadPersistedState(state);
+      expect(existsSync(state)).toBe(false);
+      expect(existsSync(`${state}.corrupt`)).toBe(true);
+      await saveStateNow(); // erste Sicherung: keine fleet.json zum Kopieren
+      await saveStateNow(); // zweite: kopierte die neue Datei über .bak
+      expect(readFileSync(`${state}.bak`, "utf8")).toBe(gut);
+      // jeder Start, bei dem .corrupt noch steht, sagt, dass .bak eingefroren ist und warum
+      const zeilen: string[] = [];
+      const log = console.log;
+      console.log = (...a: unknown[]) => { zeilen.push(a.join(" ")); };
+      try { reapSeatSkills(); } finally { console.log = log; }
+      expect(zeilen.join("\n")).toMatch(/fleet\.json\.bak is frozen.*fleet\.json\.corrupt/);
+      // die Person hat .corrupt entfernt: Fleet sichert wieder wie sonst
+      rmSync(`${state}.corrupt`);
+      await saveStateNow();
+      expect(readFileSync(`${state}.bak`, "utf8")).not.toBe(gut);
+      expect(typeof (JSON.parse(readFileSync(`${state}.bak`, "utf8")) as { token?: unknown }).token).toBe("string");
+    } finally { clean(); }
+  });
+
+  // Das Umbenennen zu .corrupt kann selbst scheitern (hier: ein nicht leeres Verzeichnis steht schon unter diesem Namen). Dann bleibt
+  // die kaputte fleet.json liegen, und die erste Sicherung kopierte sie über .bak — auch wenn .corrupt später wieder fehlt.
+  // Der Schalter ist bis zum nächsten Start gesetzt, darum steht dieser Test zuletzt.
+  test("scheitert das Umbenennen zu .corrupt, bleibt .bak trotzdem die gute Fassung, auch wenn der Name danach frei ist", async () => {
+    const { loadPersistedState, saveStateNow } = await load();
+    clean();
+    const gut = JSON.stringify({ token: "gute-fassung-349b", marker: "nur im bak" });
+    try {
+      writeFileSync(state, gut, { mode: 0o600 });
+      await saveStateNow();
+      expect(readFileSync(`${state}.bak`, "utf8")).toBe(gut);
+      writeFileSync(state, "{ kaputt", { mode: 0o600 });
+      mkdirSync(`${state}.corrupt`);
+      writeFileSync(join(`${state}.corrupt`, "belegt"), "x");
+      await loadPersistedState(state);
+      expect(readFileSync(state, "utf8")).toBe("{ kaputt"); // das Umbenennen ist gescheitert
+      rmSync(`${state}.corrupt`, { recursive: true, force: true });
+      expect(existsSync(`${state}.corrupt`)).toBe(false);
+      await saveStateNow(); // sonst: die kaputte Datei würde über .bak kopiert
+      await saveStateNow();
+      expect(readFileSync(`${state}.bak`, "utf8")).toBe(gut);
+    } finally { rmSync(`${state}.corrupt`, { recursive: true, force: true }); clean(); }
+  });
+});
+
 // PRÜFUNG W1, Befunde 4a und 4b, über den echten Weg des Servers: ein gepflanzter voller Ring (200 ungelesene an die Orchestratorin,
 // eine Rollenadresse, die nie als tot gilt), eine Antwort des Owners als 201. Zeile, saveStateNow schreibt fleet.json. main 491bcd016
 // muss den Record darin ganz lesen — sonst bootet ein Rückweg mit leerem Postfach und überschreibt die Post —, und dieser Stand liest

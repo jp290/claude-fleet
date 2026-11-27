@@ -390,6 +390,10 @@ const MAX_RECENTS = 8;
 const MAX_PINS = 20;
 const STREAM_DIR = `${STATE_DIR}/streams`;
 const STATE_FILE = `${STATE_DIR}/fleet.json`;
+// Set by the loader's catch when fleet.json could not be read, and when it could not even be moved to .corrupt (declared here, not
+// next to their readers, so a save can never meet them in their temporal dead zone). Read by stateBakFrozen and reapSeatSkills.
+let stateUnreadableAtBoot = false;
+let stateMoveToCorruptFailed = false;
 // Codex writes its conversation identity lazily, on the first prompt rather than at TUI boot.
 // Tests point this at their staged scratch tree; production follows Codex's own default.
 const CODEX_SESSIONS_DIR = process.env.FLEET_CODEX_SESSIONS_DIR
@@ -7120,7 +7124,13 @@ function stateSnapshot(): string {
 //     event there would be real cost against a loss this file's readers cannot absorb.
 //  4. The PREVIOUS GOOD file is kept as .bak here, at rename time, while it is still known-good.
 //     Boot used to make the .bak — from the already-corrupt file it had just failed to parse,
-//     which preserves the damage and overwrites the last readable state with it.
+//     which preserves the damage and overwrites the last readable state with it. While
+//     fleet.json.corrupt stands the .bak is left alone: after a failed load the state is the empty
+//     one, and copying it over .bak would destroy the only good copy.
+// .bak is frozen while the state it guards is the one the load failed on: fleet.json.corrupt stands, or the loader's rename to
+// .corrupt failed (then the damaged file still stands at STATE_FILE and the first save would copy it over .bak). The second lasts
+// until the next boot; the first ends when the person removes .corrupt.
+function stateBakFrozen(): boolean { return stateMoveToCorruptFailed || existsSync(`${STATE_FILE}.corrupt`); }
 function writeStateFile(body: string): void {
   const tmp = `${STATE_FILE}.${process.pid}.${stateSeq++}.tmp`;
   try {
@@ -7129,8 +7139,11 @@ function writeStateFile(body: string): void {
       writeSync(fd, body);
       fsyncSync(fd);
     } finally { closeSync(fd); }
-    // best-effort: an unreadable/absent current state is not a reason to fail the save
-    try { copyFileSync(STATE_FILE, `${STATE_FILE}.bak`); } catch { /* first save, or no prior file */ }
+    // best-effort: an unreadable/absent current state is not a reason to fail the save. NOT while
+    // fleet.json.corrupt stands (maengel 349): the load failed, the state since is the empty one, and the
+    // second save would copy it over the only good .bak. The person removes .corrupt once the rescue is done.
+    if (!stateBakFrozen())
+      try { copyFileSync(STATE_FILE, `${STATE_FILE}.bak`); } catch { /* first save, or no prior file */ }
     renameSync(tmp, STATE_FILE);
     const dir = openSync(STATE_DIR, "r");
     try { fsyncSync(dir); } finally { closeSync(dir); }
@@ -48188,10 +48201,13 @@ const SEAT_SKILLS_ROOT = `${STATE_DIR}/sitz-skills`;
 // AT BOOT, after the state is loaded: a library folder no occupancy holds — its end came while no server ran. NOT after an
 // unreadable fleet.json (maengel 105): the empty state knows no occupancy, and every running seat lost its skills until its next
 // start; the folders stay until the person has dealt with fleet.json.corrupt (restored the .bak or removed it)
-let stateUnreadableAtBoot = false;
 function reapSeatSkills(): void {
   // ...and on every later boot while the damaged file stands beside it (Prüfer): the empty state saved since knows no seat either
-  if (stateUnreadableAtBoot || existsSync(`${STATE_FILE}.corrupt`)) {
+  // every boot while it stands, so a forgotten .corrupt is told, not silent (the same state freezes .bak, see writeStateFile)
+  if (stateBakFrozen())
+    console.log("fleet.json.bak is frozen: no save copies over it while fleet.json.corrupt stands (or, when it could not be moved there, until this server stops),"
+      + " because the state saved since is the empty one; once the rescue is done or dropped, remove fleet.json.corrupt and Fleet backs up again");
+  if (stateUnreadableAtBoot || stateBakFrozen()) {
     console.log("seat skills kept: fleet.json was unreadable (fleet.json.corrupt stands), so Fleet cannot tell which seats still run");
     return;
   }
@@ -53174,12 +53190,16 @@ if (existsSync(file)) {
   } catch {
     // MOVE the damaged file under its OWN name, never copy it over .bak: saveState writes .bak from
     // the last file that PARSED, so one save with the damaged file still at STATE_FILE would destroy
-    // the only good copy. The log line names the recovery file because a fresh token kills every
+    // the only good copy. And while this .corrupt stands, writeStateFile leaves .bak alone altogether
+    // (the second save after this boot would otherwise copy the new, near-empty state over it). The log line names the recovery file because a fresh token kills every
     // bookmark, share link and lane selfToken at once. Narrativ: server-narrativ-archiv.md#boot-state-restore
-    try { renameSync(file, `${file}.corrupt`); } catch { /* fleet.json gone entirely */ }
+    try { renameSync(file, `${file}.corrupt`); } catch { stateMoveToCorruptFailed = true; /* fleet.json gone entirely, or not movable */ }
     stateUnreadableAtBoot = true;
+    if (stateMoveToCorruptFailed)
+      console.log(`fleet.json could not even be moved to ${file}.corrupt: ${file}.bak is not overwritten while this server runs, but the next start`
+        + ` reads the empty state saved since and then backs it up over ${file}.bak — stop the server and copy ${file}.bak over ${file} first.`);
     console.log(`fleet.json unreadable — starting with empty state and a NEW owner token.`
-      + ` The damaged file is kept as ${file}.corrupt; the last state that parsed is ${file}.bak —`
+      + ` The damaged file is ${stateMoveToCorruptFailed ? "still at" : "kept as"} ${stateMoveToCorruptFailed ? file : `${file}.corrupt`}; the last state that parsed is ${file}.bak —`
       + ` stop the server and copy that over ${file} to recover the existing tokens and shares, then remove ${file}.corrupt`
       + ` (while it stands, Fleet keeps every seat's skill folders, since it cannot tell which seats still run).`);
   }
@@ -63702,4 +63722,4 @@ if (process.stdout.isTTY) {
 export { settleLostChecks, armeEinrichtenJetzt, foundingPlanOf, foundingSessionPlan, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, AGY_MAC_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
-  appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, seatStartMemosLeeren, loadStateAndReap, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };
+  appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, seatStartMemosLeeren, loadStateAndReap, reapSeatSkills, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

@@ -13,23 +13,30 @@ const tempDir = tempOrdner();
 
 const { fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
+// ein zweites Kit, dessen `cleanup` ein Test selbst ruft: was danach noch lebt, hätte der Testlauf zurückgelassen
+const verwaist = branchTestkit();
+afterAll(verwaist.cleanup);
 
-// eine Attrappe des Merge-Checks: wartet auf <repo>/go (oder ewig), schreibt dann ein rotes Urteil wie ci/merge-check.ts
+// eine Attrappe des Merge-Checks: wartet auf <repo>/go, schreibt dann ein rotes Urteil wie ci/merge-check.ts. Ihr Server startet sie
+// als eigenes Kind, das sein Ende überlebt (server.ts#startBranchCheck), und kein `cleanup` kennt sie: darum endet sie selbst, sobald
+// ihr Repo weg ist (das Kit räumte auf) oder die Frist eines Tests um ist (der Lauf starb vor dem Aufräumen)
 const WARTET = "import { appendFileSync, existsSync } from \"node:fs\";\n"
   + "const [branch, , base] = process.argv.slice(2);\n"
   + "const git = (...a: string[]) => Bun.spawnSync([\"git\", ...a]).stdout.toString().trim();\n"
-  + "while (!existsSync(\"go\")) await Bun.sleep(50);\n"
+  + `const bis = Date.now() + ${LIFE_DEADLINE_MS * 3};\n`
+  + "while (!existsSync(\"go\")) { if (!existsSync(\".git\") || Date.now() > bis) process.exit(0); await Bun.sleep(50); }\n"
   + "appendFileSync(`${git(\"rev-parse\", \"--path-format=absolute\", \"--git-common-dir\")}/merge-checks.jsonl`, JSON.stringify({ at: Date.now(), branch, base, tip: git(\"rev-parse\", branch!), main: git(\"rev-parse\", \"main\"), verdict: \"red\", mergeable: false, why: \"Attrappe\" }) + \"\\n\");\n";
 
-async function begonnen(stub: string) {
-  const f = fixture();
+async function begonnen(stub: string, kit: { fixture: typeof fixture; life: typeof life } = { fixture, life }) {
+  const { fixture: neu, life: leben } = kit;
+  const f = neu();
   mkdirSync(join(f.repo, "ci"));
   writeFileSync(join(f.repo, "ci/merge-check.ts"), stub);
   sh(f.repo, "add", "ci/merge-check.ts");
   sh(f.repo, "commit", "-q", "-m", "merge-check");
-  const [made] = await life(f, [post("/api/branches", { repo: f.repo, name: "Verlust" })]);
+  const [made] = await leben(f, [post("/api/branches", { repo: f.repo, name: "Verlust" })]);
   const tip = commitIn(String(made?.body.path), "v.txt", "Arbeit");
-  const [started] = await life(f, [post("/api/branches/check", { repo: f.repo, branch: "branch/verlust" })]);
+  const [started] = await leben(f, [post("/api/branches/check", { repo: f.repo, branch: "branch/verlust" })]);
   expect(started).toMatchObject({ status: 202, body: { tip } });
   const common = join(f.repo, ".git");
   const marken = readdirSync(join(common, "merge-checks.laufend"));
@@ -94,6 +101,13 @@ describe("ein Merge-Check, den niemand mehr führt, sagt es", () => {
     expect(waited?.status).toBe(200);
     expect(checkOf(view, f.repo)?.why).toContain("der Check-Prozess endete mit exit 1 ohne eigene Zeile");
   }, LIFE_DEADLINE_MS * 2);
+
+  // 27.11.: ein Unit-Lauf ließ `bun ci/merge-check.ts branch/verlust` aus …/fleet-branches-*/f2/repo 5 h 28 min mit ppid 1 laufen
+  test("endet ein Test nach dem Start der Attrappe, ohne sie zu lösen, lebt sie nach dem Aufräumen nicht weiter", async () => {
+    const { pid } = await begonnen(WARTET, verwaist);
+    verwaist.cleanup();
+    try { await tot(pid); } finally { try { process.kill(pid, "SIGKILL"); } catch { /* schon tot */ } }
+  }, LIFE_DEADLINE_MS * 3);
 });
 
 describe("die Verlustzeile entsteht nur, wenn der Lauf keine eigene schrieb", () => {

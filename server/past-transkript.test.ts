@@ -9,12 +9,13 @@
 // auch über einen Server-Neustart hinweg, denn das Journal transcripts-seen.jsonl im Zustands-
 // ordner hält die gelesene Tatsache fest), und eine ohne jede Datei (nie geschrieben).
 // Die Pauschalzeile darf dabei nirgends als Grund ohne Löschung auftauchen.
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit } from "./branches-testkit";
 
 const { TMP, fixture, life, cleanup } = branchTestkit();
+afterAll(cleanup);
 const AGENT = join(TMP, "pi-zai-agent");
 // jedes Leben derselbe Agent-Ordner: pi-zai liest Sessions ausschließlich daraus (PI_CODING_AGENT_DIR)
 const extra = { FLEET_PI_ZAI_AGENT_DIR: AGENT };

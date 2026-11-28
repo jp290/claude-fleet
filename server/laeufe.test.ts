@@ -1,8 +1,7 @@
 // Der Lauf einer Konstellation (Harness 2.0 Schritt 4a, server/laeufe.ts): ein gestarteter Slot wird an einen Lauf auf der aktiven Fassung
 // gebunden, eine weitere Position kommt in denselben Lauf, und der Slot trägt die Bindung im gespeicherten Zustand.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit, commitIn, get, LIFE_DEADLINE_MS, persisted, post } from "./branches-testkit";
 import { FASSUNGEN_DATEI, fassungsHash } from "./konst-fassungen";
@@ -11,6 +10,9 @@ import { BERICHTE_DATEI, laufErgebnis, laufGeladen, laufNachfolge, laufZu, liesL
   type Binde, type LaufServer } from "./laeufe";
 import { appendEvent, readEventLog } from "./persist";
 import { liesHistorie, merkeNachtrag, merkeStart } from "./start-historie";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const PROTOKOLL = { ende: "Die CI des Repos ist grün.", runden: 3, regel: null };
 const V1 = { id: "c1", name: "Bauer und Gegenspieler", version: 1, positionen: [{ id: "bauer" }] };
@@ -33,7 +35,7 @@ describe("die Route ohne Server", () => {
   const frag = (dir: string, body: unknown, binde: Binde = () => ({ openedAt: 50 })) =>
     k15Laeufe(new Request("http://x/api/k15/laeufe", { method: "POST", body: JSON.stringify(body) }), new URL("http://x/api/k15/laeufe"), ohneServer(binde), dir, () => 1000);
   test("ohne gespeicherte Fassung, mit fremder Position, mit leerem Slot, mit unbekanntem Lauf: abgelehnt, und nichts geschrieben", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     expect((await frag(dir, { konst: "c1", pos: "bauer", slot: 1 })).status).toBe(404);
     writeFileSync(join(dir, FASSUNGEN_DATEI), JSON.stringify(buch(H2)));
     expect((await frag(dir, { konst: "c1", pos: "wer", slot: 1 })).status).toBe(400);
@@ -43,7 +45,7 @@ describe("die Route ohne Server", () => {
     expect(await liesLaeufe(dir)).toEqual([]);
   });
   test("ein neuer Lauf steht auf der Fassung, die gespeichert ist und gestartet wird, nicht auf dem Zeiger „aktiv“", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     writeFileSync(join(dir, FASSUNGEN_DATEI), JSON.stringify(buch(H1)));
     writeFileSync(join(dir, SPEICHER_DATEI), JSON.stringify({ fassungen: [], packs: [], profile: [], konstellationen: [V2] }));
     const r = await frag(dir, { konst: "c1", pos: "gegen", slot: 1 });
@@ -51,7 +53,7 @@ describe("die Route ohne Server", () => {
     expect(await r.json()).toMatchObject({ lauf: { hash: H2, version: 2 } });
   });
   test("eine zweite Position kommt in denselben Lauf, auf dessen Fassung, auch wenn inzwischen eine andere aktiv ist", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     writeFileSync(join(dir, FASSUNGEN_DATEI), JSON.stringify(buch(H2)));
     const r1 = await frag(dir, { konst: "c1", pos: "bauer", slot: 1, aufgabe: { ziel: "Schnitt 0" } });
     const id = ((await r1.json()) as { lauf: { id: string } }).lauf.id;
@@ -68,7 +70,7 @@ describe("die Route ohne Server", () => {
 
 describe("eine Nachfolge im Lauf", () => {
   test("die Nachfolgerin kommt als Position mit ihrer Belegung dazu, und ihr Start steht mit dem Lauf in der Historie", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     writeFileSync(join(dir, FASSUNGEN_DATEI), JSON.stringify(buch(H2)));
     const r = await k15Laeufe(new Request("http://x/api/k15/laeufe", { method: "POST", body: JSON.stringify({ konst: "c1", pos: "gegen", slot: 4 }) }),
       new URL("http://x/api/k15/laeufe"), ohneServer(() => ({ openedAt: 50, cwd: "/w/4", branch: "bau/x", repo: "/r" })), dir, () => 1000);
@@ -93,7 +95,7 @@ describe("Ende und Ergebnis eines Laufs", () => {
     return id;
   }
   test("ein Lauf endet erst, wenn alle seine Sessions zu sind, mit der letzten; eine Nachfolge hält ihn offen", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     const id = await zwei(dir, ohneServer());
     await laufZu({ id, pos: "bauer" }, 1, 50, dir, 6000);
     expect((await liesLaeufe(dir))[0]?.ende).toBeNull();
@@ -104,7 +106,7 @@ describe("Ende und Ergebnis eines Laufs", () => {
     expect((await liesLaeufe(dir))[0]?.ende).toEqual({ at: 8000, wie: "zu" });
   });
   test("von Hand: der Lauf endet, seine Sessions werden frei, ein zweites Ende und eine neue Position werden abgelehnt", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     const geloest: string[] = [];
     const server = ohneServer(undefined, { loese: (x) => { geloest.push(x); } });
     const id = await zwei(dir, server);
@@ -118,7 +120,7 @@ describe("Ende und Ergebnis eines Laufs", () => {
     expect(geloest).toEqual([id]);
   });
   test("das Ergebnis: je Branch die Commits aus der Zeit des Laufs, die Reports seiner Sessions, die Endbedingung, die Zahl der Nachrichten", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     const orte: Record<number, { cwd: string; branch: string | null; repo: string | null }> = { 1: { cwd: "/w/a", branch: "bau/a", repo: "/r" }, 2: { cwd: "/w/b", branch: null, repo: null } };
     const gefragt: string[] = [];
     const server = ohneServer((slot) => ({ openedAt: 50, ...orte[slot] }), { commits: async (repo, branch) => {
@@ -246,7 +248,7 @@ describe("eine Nachfolge im Lauf über den Server", () => {
 describe("die Nachrichten eines Laufs", () => {
   const n = (i: number) => ({ id: `m${i}`, at: i, from: { kind: "session", slot: 1 }, to: { kind: "session", slot: 2 }, text: `Nachricht ${i}`, replyTo: null });
   test("gehen in die Datei je Lauf, einmal je Lauf, und nach der Obergrenze steht genau eine Zeile „gekappt“", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     await Promise.all([1, 2, 3].map((i) => merkeLaufNachricht(["la", "la", "lb"], n(i), dir, 2)));
     await merkeLaufNachricht(["la"], n(4), dir, 2);
     const a = await liesLaufNachrichten(dir, "la"), b = await liesLaufNachrichten(dir, "lb");
@@ -257,7 +259,7 @@ describe("die Nachrichten eines Laufs", () => {
     expect((await readEventLog(nachrichtenDatei(dir, "la"))).total).toBe(3);
   });
   test("eine Datei, die von vor einer Senkung des Deckels schon über ihm liegt, bekommt keine neue Nachricht und genau eine Zeile „gekappt“", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "laeufe-"));
+    const dir = tempDir("laeufe-");
     for (let i = 1; i <= 5; i++) await appendEvent(nachrichtenDatei(dir, "lz"), { art: "nachricht", ...n(i) });
     await Promise.all([6, 7].map((i) => merkeLaufNachricht(["lz"], n(i), dir, 2)));
     await merkeLaufNachricht(["lz"], n(8), dir, 2);

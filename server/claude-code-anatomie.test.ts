@@ -1,12 +1,14 @@
 // K15 · was Claude Code selbst in den Start legt, aufgeschlüsselt (Owner 16.10. 11:3x: „[Zitat entfernt]“):
 // der Auszug aus einem Transkript (Anhänge vor der ersten Antwort) und aus der init-Zeile von `claude -p --output-format stream-json`.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { anatomieAusInit, anatomieAusTranskript, anatomieFuerRolle, kandidatenAus, kopfVon, ohneWerkzeugliste, transkriptKopf, waehleQuelle,
   type Anatomie, type FleetTeil, type Kandidat, type Kopf, type Orte } from "./claude-code-anatomie";
 import { startZahlVon, type StartZahlEingang } from "../src/k15-startzahl";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const z = (o: unknown): string => JSON.stringify(o);
 const anhang = (attachment: unknown): string => z({ type: "attachment", attachment });
@@ -111,7 +113,7 @@ describe("anatomieAusTranskript · die erste Anfrage", () => {
   });
 });
 
-const tmp = () => mkdtempSync(join(tmpdir(), "anatomie-"));
+const tmp = () => tempDir("anatomie-");
 describe("transkriptKopf", () => {
   test("liest bis einschließlich der ersten Antwort; eine Zeile, die eine Antwort nur in sich trägt (Fortschritt eines Subagenten), ist keine", () => {
     const d = tmp(), f = join(d, "a.jsonl");

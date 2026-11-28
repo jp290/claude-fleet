@@ -6,8 +6,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import type { Sitz } from "../src/sitz";
 import { sitzZumTeilen } from "../src/sitz";
 import { fernpostAbgelehnt, istAnthropic, istDaheim, istGoogle, traegtPersoenliches, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPlatzDerPerson, vorgaengerinDaheim, weggelassenZeile, wissenFuerSitz } from "./datengrenze";
@@ -15,6 +13,9 @@ import { sitzWissen } from "./sitz-reise";
 import { seatSkillFiles, type SeatKnowledge } from "./sitz-wissen";
 import { schreibEigenenPack } from "./eigene-packs";
 import { hashText, steineFuerAgentWahl } from "./setup-datei";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const { TMP, BIN, fixture, life, serve, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -362,7 +363,7 @@ describe("ein persönlicher Pack steht nicht im Start eines Sitzes, der nicht An
 
 describe("die übrigen Türen", () => {
   test("Start, Konzepte: ein persönliches Konzept eines eigenen Agenten kommt nicht in den Start eines Sitzes, der nicht Anthropic ist", () => {
-    const root = join(mkdtempSync(join(tmpdir(), "datengrenze-")), "konzepte");
+    const root = join(tempDir("datengrenze-"), "konzepte");
     const lege = (id: string, text: string) => {
       mkdirSync(join(root, id), { recursive: true });
       writeFileSync(join(root, id, "versionen.jsonl"), JSON.stringify({ konzept: id, version: 1, sha256: hashText(text) }) + "\n");

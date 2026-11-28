@@ -3,10 +3,12 @@
 // Branch und im Audit. Das Fixture-Repo hängt nur an einer Datei-Abhängigkeit (file:./lokal), so läuft bun ohne Netz.
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INSTALL_ARGS, installEnv, laufeMitFrist } from "./branch-install";
 import { branchTestkit, type Fixture, LIFE_DEADLINE_MS, sh } from "./branches-testkit";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const { fixture, serve, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -75,8 +77,7 @@ describe("das Install führt keinen Code des Branches mit Fleets Environment aus
       .toEqual({ PATH: "/bin", HOME: "/h" });
   });
   test("F4: läuft die Frist ab, endet auch der Enkel, den ein Skript im Hintergrund startete", async () => {
-    const dir = join(tmpdir(), `frist-${process.pid}-${Date.now()}`);
-    mkdirSync(dir, { recursive: true });
+    const dir = tempDir("frist-");
     const r = await laufeMitFrist(["sh", "-c", "sleep 30 & echo $! > enkel.pid; sleep 30"], { cwd: dir, env: installEnv(process.env), fristMs: 500 });
     expect(r.code).not.toBe(0);
     const pid = Number(readFileSync(join(dir, "enkel.pid"), "utf8").trim());

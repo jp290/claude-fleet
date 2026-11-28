@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { keepSendNamesIn, repeatOf, SEND_REPEAT_HEADER, sendOnce, validClientId } from "./send-once";
 import { json } from "./json";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const id = () => `probe-${crypto.randomUUID()}`;
 const STOPPED = () => json({ error: "send outcome uncertain", receipt: { delivery: "uncertain" } }, 409);
@@ -93,7 +95,7 @@ describe("one send, however many times it is asked for", () => {
 });
 
 describe("the names survive the server's restart", () => {
-  const stateFile = () => join(mkdtempSync(join(tmpdir(), "send-names-")), "send-names.jsonl");
+  const stateFile = () => join(tempDir("send-names-"), "send-names.jsonl");
 
   test("typed, the answer lost, the server restarted: the page asks again, nothing is typed, and the answer is the first one", async () => {
     const file = stateFile();

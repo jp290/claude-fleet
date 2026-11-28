@@ -2,8 +2,7 @@
 // und in seinem Notizbuch hat, dazu Läufe und „abgeleitetVon“; Persönliches nie. Eine andere Fleet startet den Sitz mit dem, was ankam: seine
 // Fassung (server/fassung.ts) ist dieselbe, außer im persönlichen Platz, bis der Importierende ihn mit demselben füllt.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROFILE0, exportObjekt, pos, type Konst, type Profil } from "../src/k15-entwurf-modell";
 import { importKonst } from "../src/k15-import";
@@ -18,6 +17,9 @@ import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { rechteRegeln, type Rechte } from "../session-rechte";
 import { seatFassungAbschnitte, type SeatKnowledge } from "./sitz-wissen";
 import { RICHTUNG_PLATZ } from "./setup-datei";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const PERSOENLICH_TEXT = "# Working with the owner\n\nA private sentence this test writes, so no real owner text stands in the tree.";
 const BIBLIOTHEK: SeatKnowledge = { tree: "fleet", repoRoot: "/r", head: "c0ffee", packs: [
@@ -168,7 +170,7 @@ describe("die empfangende Fleet nimmt, was ankam", () => {
     expect(importKonst(JSON.stringify(o), PROFILE0, 7)).toBe("session Bauer: working-with-the-owner ist persönlich und gehört unter persoenlich, ohne Text");
   });
   test("das Notizbuch wird nur in einen leeren Ordner gesät", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sitz-nb-"));
+    const dir = tempDir("sitz-nb-");
     const nb = { index: "- [Lauf-Dauer](lauf-dauer.md) — zwei Stunden", notizen: [{ datei: "lauf-dauer.md", text: NOTIZ_PROJEKT }], daheim: 1 };
     expect(saeNotizbuch(join(dir, "a"), nb)).toBe(true);
     expect(readFileSync(join(dir, "a", "lauf-dauer.md"), "utf8")).toBe(NOTIZ_PROJEKT);
@@ -185,7 +187,7 @@ describe("was ein Sitz darf, reist und wird an der Tür gedeckelt", () => {
     const imp = importKonst(text, PROFILE0, 1792000000000);
     if (typeof imp === "string") throw new Error(imp);
     aendere(imp.k);
-    const dir = mkdtempSync(join(tmpdir(), "sitz-tuer-"));
+    const dir = tempDir("sitz-tuer-");
     writeFileSync(join(dir, SPEICHER_DATEI), JSON.stringify({ fassungen: [], packs: [], profile: [], konstellationen: [form(imp.k, [...PROFILE0, ...imp.neueProfile])] }));
     return { dir, kid: imp.k.id };
   }
@@ -305,7 +307,7 @@ describe("ein pi-Sitz reist ganz und startet an seiner Position", () => {
   test("die Rolle eines pi-Sitzes reist als Rollenstein in der Datei", async () => {
     const d = await dateiFuer(form(mitPi(false), [...PROFILE, FINDER]), quellen());
     if (typeof d === "string") throw new Error(d);
-    const dir = mkdtempSync(join(tmpdir(), "sitz-pi-rolle-"));
+    const dir = tempDir("sitz-pi-rolle-");
     const start = { titel: "Prover", text: "# Prover\n\nDu prüfst." };
     const rolle = { id: "prover", name: "Prover", hash: "", start, rights: [] as RechtId[], packs: [] };
     schreibShelf(dir, { version: 1, packs: [], concepts: [], roles: [{ ...rolle, hash: roleHash(rolle) }] });
@@ -319,7 +321,7 @@ describe("ein pi-Sitz reist ganz und startet an seiner Position", () => {
   test("die Tür nimmt den sitz eines pi-Sitzes an und lehnt einen Harness ohne Startdatei ab", async () => {
     const imp = importKonst((await datei(mitPi(), [...PROFILE, FINDER])).text, PROFILE0, 1792000000000);
     if (typeof imp === "string") throw new Error(imp);
-    const dir = mkdtempSync(join(tmpdir(), "sitz-pi-tuer-"));
+    const dir = tempDir("sitz-pi-tuer-");
     writeFileSync(join(dir, SPEICHER_DATEI), JSON.stringify({ fassungen: [], packs: [], profile: [], konstellationen: [form(imp.k, [...PROFILE0, ...imp.neueProfile])] }));
     const t = await sitzDerTuer({ sitz: `${imp.k.id}/finder` }, "pi-zai", dir, null, () => false);
     if (!t.ok) throw new Error(t.error);

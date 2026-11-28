@@ -36,8 +36,11 @@ function zweiFleets() {
   sh(TMP, "clone", "-q", "-o", "hub", hub, mac.repo);
   return { wh, mac, hub };
 }
+// TMPDIR im Fixture: der Server legt das Bündel eines Helfer-Claims unter tmpdir() ab (server.ts#HELPER_BUNDLE_DIR) und räumt es erst
+// mit dem Ergebnis; ein Claim ohne Ergebnis ließ es sonst im Temp-Ordner des Testlaufs stehen (Mängel 374). So geht es mit dem Kit.
+const tmpIn = (f: Fixture): string => { const d = join(f.state, "tmp"); mkdirSync(d, { recursive: true }); return d; };
 const umgebung = (f: Fixture, name: string, cmd: string): Record<string, string> => ({ FLEET_HUB_REMOTE: "hub", FLEET_REPO_DIR: f.repo,
-  FLEET_MACHINE: name, FLEET_POSTLAND_AUDIT_CMD: cmd });
+  FLEET_MACHINE: name, FLEET_POSTLAND_AUDIT_CMD: cmd, TMPDIR: tmpIn(f) });
 const reihe = (f: Fixture): string => join(f.state, "post-land-audits.jsonl");
 // ein Land auf dieser Fleet; Antwort-Index 0 ist das Land, 1 die Frage nach dem Tip-Audit, 2 das Warten auf die Ledger-Zeile.
 // `hub`: das Leben endet erst, wenn das Siegel dieser Maschine im Hub liegt. Der Server schiebt es NACH der Ledger-Zeile

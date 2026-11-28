@@ -3,7 +3,7 @@
 // profile runs `cat` under sandbox-exec, which must read the seat's own upload and be refused a sibling seat's and the
 // drops/ listing. The bwrap fence is read at its arguments here (a bind is the whole of what it opens; the Linux run
 // itself is e2e/pi-zai-bwrap-probe.ts).
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import { dropsDirOf, ensureDropsDir } from "./drops";
 import { piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiTmpFor, type PiZaiFenceInput } from "./pi-zai-fence";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fleet-pidrops-")));
-process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(root, { recursive: true, force: true })); // nicht process.on("exit"): damit blieb der Ordner nach jedem Lauf des Unit-Satzes stehen (Mängel 374)
 const home = join(root, "home");
 const state = join(home, ".local/state/claude-fleet/fleets/x");
 const dropsRoot = join(state, "drops");

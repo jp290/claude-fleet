@@ -1,11 +1,13 @@
 // Feste Fassungen einer Konstellation (Harness 2.0 Schritt 1): jedes Speichern über PUT /api/k15/eigenes legt eine unveränderliche Fassung mit
 // Hash an; gleicher Inhalt keine neue; „aktiv“ bleibt, bis jemand es umsetzt; zwei Fassungen lassen sich vergleichen.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { k15Speicher } from "./k15-speicher";
 import { FASSUNGEN_DATEI, fassungsHash, konstFassungen } from "./konst-fassungen";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const B = "http://x/api/k15";
 const pos = (id: string, name: string, meldetAn?: string, agent = "claude") =>
@@ -22,7 +24,7 @@ const frag = async (dir: string, pfad: string, init?: RequestInit) => {
   return { status: r.status, body: await r.json() as Record<string, unknown> };
 };
 const liste = async (dir: string) => (await frag(dir, "c1/fassungen")).body as { aktiv: string; fassungen: { hash: string; version: number; aktiv: boolean }[] };
-const neu = () => mkdtempSync(join(tmpdir(), "konst-fassungen-"));
+const neu = () => tempDir("konst-fassungen-");
 
 describe("feste Fassungen", () => {
   test("zweimal speichern mit anderem Inhalt: zwei Fassungen, neueste zuerst, die erste bleibt aktiv", async () => {

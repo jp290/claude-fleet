@@ -7,9 +7,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { eigenerAgent, liesAgenten, schreibAgenten } from "./agenten";
 import { hashText, importiereSetup, liesShelf, mitSetupHash, pruefeSetupDatei, schreibShelf, setupAusAgent, tuerPackId, type SetupDatei, type SetupPack } from "./setup-datei";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { type Answer, branchTestkit, get, LIFE_DEADLINE_MS, post } from "./branches-testkit";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const { fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -200,7 +201,7 @@ describe("ein Pack wird nach seinem Hash gelesen, nicht nach dem, was die Kennun
   }, LIFE_DEADLINE_MS * 5);
 
   test("das Regal hält je Kennung und Hash einen Text: ein zweiter Import mit demselben Pack in neuer Fassung ersetzt den ersten nicht", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "regal-"));
+    const dir = tempDir("regal-");
     const NEU = "# Testinstanz-Abnahme\n\nDer heutige Text.\n";
     schreibShelf(dir, { version: 1, packs: [alsPack(ALT)], concepts: [], roles: [] });
     const a = eigenerAgent({ id: "x", name: "X", wahlen: { bibliothek: [ID] } }, () => null, []);

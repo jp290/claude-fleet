@@ -3,11 +3,13 @@
 // Attrappe von ci/merge-check.ts, die so lange lebt, wie der Test es will. Gelesen wird, was die Orchestratorin liest: GET /api/branches und
 // die Zeilen in merge-checks.jsonl.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { abschliessen, type LaufMarke, markeSetzen, markenLesen } from "./check-verlust";
 import { type Answer, branchTestkit, commitIn, get, LIFE_DEADLINE_MS, post, rowsOf, sh } from "./branches-testkit";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const { fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -97,7 +99,7 @@ describe("ein Merge-Check, den niemand mehr führt, sagt es", () => {
 describe("die Verlustzeile entsteht nur, wenn der Lauf keine eigene schrieb", () => {
   const m: LaufMarke = { branch: "branch/x", tip: "a".repeat(40), base: "main", pid: 4242, startedAt: 1_000, server: 1 };
   const mit = (rows: Record<string, unknown>[]) => {
-    const common = mkdtempSync(join(tmpdir(), "check-verlust-"));
+    const common = tempDir("check-verlust-");
     writeFileSync(join(common, "merge-checks.jsonl"), rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
     markeSetzen(common, m);
     return common;

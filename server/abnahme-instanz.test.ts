@@ -2,11 +2,13 @@
 // ihren Branch oder dem Ende ihres Sitzes, im Takt geprüft (server.ts#abnahmeTick). Rein: welche fällig sind; am Server: der Takt räumt das Register und
 // schreibt die Audit-Zeile, die Selbst-Tür nimmt nur den eigenen Baum. Eine echte Instanz fährt hier keine hoch (testinstanz.sh baut eine Kopie von Fleet).
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ABNAHME_DATEI, type AbnahmeInstanz, faellig, liesAbnahme, mitAbnahme, vonLebt, vonSitz } from "./abnahme-instanz";
 import { branchTestkit, type Fixture, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const I = (path: string, branch: string | null, slot: number, at: number, start: string | null = "s1"): AbnahmeInstanz =>
   ({ path, repo: "/r", branch, von: { slot, openedAt: 100 }, at, start });
@@ -59,7 +61,7 @@ describe("der Takt beendet Abnahme-Instanzen, die Selbst-Tür nimmt nur den eige
     const rec = (persisted(f).branches as { repo: string; branch: string }[]).find((b) => b.branch === branch)!;
     const lead = (persisted(f).slots as Record<string, { openedAt: number; lineageId?: string }>)["2"]!;
     // laufende Instanzen, wie testinstanz.sh sie in ihrem Zustand ablegt (pid lebt: die des Tests); C läuft mit einem anderen Start, D läuft nicht
-    const ti = mkdtempSync(join(tmpdir(), "fleet-ti-"));
+    const ti = tempDir("fleet-ti-");
     const fort = join(f.state, "fort"), c = join(f.state, "c-wt"), dd = join(f.state, "d-wt");
     for (const [i, src, started] of [[1, path, "111"], [2, fort, "222"], [3, c, "333"]] as const) {
       mkdirSync(src, { recursive: true });
@@ -100,7 +102,7 @@ describe("der Takt beendet Abnahme-Instanzen, die Selbst-Tür nimmt nur den eige
     const vorher = sitz();
     expect(vorher.linie).toMatch(/^[0-9a-f]{24}$/);
     // die Instanz, wie die Tür sie beim Hochfahren einträgt (server/abnahme-instanz.ts#vonSitz), läuft
-    const ti = mkdtempSync(join(tmpdir(), "fleet-ti-")), wt = join(f.state, "pruef-wt");
+    const ti = tempDir("fleet-ti-"), wt = join(f.state, "pruef-wt");
     mkdirSync(wt, { recursive: true });
     mkdirSync(join(ti, "fleet-testinstanz-1"));
     writeFileSync(join(ti, "fleet-testinstanz-1", "testinstanz.state"), `src=${wt}\npid=${process.pid}\nstarted=777\n`);

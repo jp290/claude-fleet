@@ -3,7 +3,7 @@
 // dort ablegt, führt sein Geschwister beim nächsten Start aus. Die Tests prüfen das VERHALTEN der beiden Zäune, nicht den
 // Wortlaut: bwrap an den Argumenten, die das Kernel-Verhalten festlegen (die echte Probe steht in e2e/pi-zai-bwrap-probe.ts),
 // SBPL an einer kleinen Auswertung der Regeln nach Apples Reihenfolge (die spätere Regel gewinnt; Standard erlaubt).
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +26,7 @@ const input = (agentDir: string): PiZaiFenceInput => ({
 });
 const bwrap = (agentDir = agent): string[] => piZaiBwrapArgs(input(agentDir), { newSession: false })!.args;
 const at = (args: string[], ...seq: string[]): number => args.findIndex((_, k) => seq.every((s, j) => args[k + j] === s));
-process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(root, { recursive: true, force: true })); // nicht process.on("exit"): damit blieb der Ordner nach jedem Lauf des Unit-Satzes stehen (Mängel 374)
 
 describe("bwrap: das pi-Agent-Home im Zaun", () => {
   test("das Home ist nur lesbar: kein --bind darauf, die untere Schicht ist das echte Home, die obere ein tmpfs", () => {

@@ -1,19 +1,21 @@
 // Die Historie gestarteter Sessions (Harness 2.0 Schritt 2, modell.md §4 Teil 1): jeder Start eine Zeile mit dem, was die Session bekam,
 // neueste zuerst; ein Öffner, den die Tür nachträgt, steht am selben Eintrag.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchTestkit, get, LIFE_DEADLINE_MS, post } from "./branches-testkit";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { liesHistorie, merkeNachfolge, merkeNachtrag, merkeStart, startHistorie } from "./start-historie";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const belegung = (id: number, openedAt: number, mehr: object = {}) => ({ id, openedAt, cwd: `/w/${id}`, label: null, harness: "claude", model: "claude-opus-5-5",
   effort: "high", rechte: null, agentMd: null, worktree: null, ...mehr });
 
 describe("liesHistorie", () => {
   test("neueste zuerst, Öffner am richtigen Eintrag, eine freie Belegung schreibt nichts", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "historie-"));
+    const dir = tempDir("historie-");
     await merkeStart(belegung(3, 100), dir, 1000);
     await merkeStart(belegung(4, 200, { agentMd: { profil: "planer", titel: "planer.md", text: "x", sha256: "ab" }, rechte: { stufe: "lesen", an: [], aus: [] } }), dir, 2000);
     await merkeStart({ ...belegung(5, 300), cwd: null }, dir, 3000);
@@ -24,19 +26,19 @@ describe("liesHistorie", () => {
     expect(h[1]).toMatchObject({ profil: null, openedBy: null, model: "claude-opus-5-5" });
   });
   test("ein Öffner für eine frühere Belegung desselben Slots hängt nicht an der neuen", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "historie-"));
+    const dir = tempDir("historie-");
     await merkeStart(belegung(4, 500), dir);
     await merkeNachtrag(4, 200, { openedBy: { slot: 3, openedAt: 100, cwd: "/w/3" } }, dir);
     expect((await liesHistorie(dir))[0]!.openedBy).toBeNull();
   });
   test("eine Branch-Session ohne Ziel trägt goal null", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "historie-"));
+    const dir = tempDir("historie-");
     await merkeStart(belegung(6, 600), dir);
     await merkeNachtrag(6, 600, { branch: "branch/x", repo: "/r" }, dir);
     expect((await liesHistorie(dir))[0]).toMatchObject({ branch: "branch/x", repo: "/r", goal: null });
   });
   test("die Route lehnt einen schiefen max ab und nimmt nur GET", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "historie-"));
+    const dir = tempDir("historie-");
     const frag = (q: string, method = "GET") => startHistorie(new Request(`http://x/api/k15/historie${q}`, { method }), new URL(`http://x/api/k15/historie${q}`), dir);
     expect((await frag("?max=0")).status).toBe(400);
     expect((await frag("?max=abc")).status).toBe(400);
@@ -94,7 +96,7 @@ describe("jeder Start steht in der Historie", () => {
 // neueres Wort; ohne eigenes Ziel trägt sie das der Vorgängerin weiter.
 describe("merkeNachfolge", () => {
   test("das eigene Ziel der Nachfolgerin bleibt; ohne eigenes erbt sie das der Vorgängerin", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "historie-"));
+    const dir = tempDir("historie-");
     await merkeStart(belegung(4, 100), dir, 1000);
     await merkeNachtrag(4, 100, { goal: "Altes Ziel." }, dir);
     await merkeStart(belegung(4, 200), dir, 2000);

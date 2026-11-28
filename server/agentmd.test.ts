@@ -1,12 +1,14 @@
 // Die Agent-MD eines gespeicherten Profils kommt bei der gestarteten Session an (Harness 2.0 Schritt 2, modell.md Änderung 1: „die Tür nimmt
 // das Profil ganz“). Geprüft an der Pane: an der Zeile, mit der tmux sie startete (wie server/rechte.test.ts), und an fleet.json.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, branchTestkit, type Fixture, get, LIFE_DEADLINE_MS, persisted, post } from "./branches-testkit";
 import { agentMdDerTuer, agentMdGeladen, agentMdText } from "./agentmd";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
+import { tempOrdner } from "./temp-ordner";
+
+const tempDir = tempOrdner();
 
 const { SOCKETS, fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -45,7 +47,7 @@ describe("Agent-MD an der Tür", () => {
     expect(agentMdText("planer.md")).toBeNull();
   });
   test("fehlt, gehört zu einem gespeicherten Profil, gibt es nicht, hat keine Datei, gehört nicht zu Claude Code", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentmd-"));
+    const dir = tempDir("agentmd-");
     speicher(dir);
     expect(await agentMdDerTuer({}, "claude", dir)).toEqual({ ok: true, agentMd: null });
     expect(await agentMdDerTuer({ profil: "planer" }, "claude", dir)).toMatchObject({ ok: true, agentMd: { profil: "planer", titel: "planer.md", text: TEXT, name: "Planer" } });
@@ -53,10 +55,10 @@ describe("Agent-MD an der Tür", () => {
     expect(await agentMdDerTuer({ profil: "leer" }, "claude", dir)).toEqual({ ok: false, error: "profile „leer“ has no Agent-MD" });
     expect(await agentMdDerTuer({ profil: 7 }, "claude", dir)).toMatchObject({ ok: false });
     expect(await agentMdDerTuer({ profil: "planer" }, "pi", dir)).toMatchObject({ ok: false, error: expect.stringContaining("pi") });
-    expect(await agentMdDerTuer({ profil: "planer" }, "claude", mkdtempSync(join(tmpdir(), "agentmd-leer-")))).toEqual({ ok: false, error: "no saved profiles to read" });
+    expect(await agentMdDerTuer({ profil: "planer" }, "claude", tempDir("agentmd-leer-"))).toEqual({ ok: false, error: "no saved profiles to read" });
   });
   test("ein pi-Sitz nimmt den Zweck an der Tür an, ein gespeichertes Profil bleibt Claude Codes", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentmd-pi-"));
+    const dir = tempDir("agentmd-pi-");
     speicher(dir);
     const zweck = await agentMdDerTuer({ purpose: "Du prüfst die Türen." }, "pi-deepseek", dir);
     expect(zweck).toMatchObject({ ok: true, agentMd: { profil: "", titel: "Purpose", text: "Du prüfst die Türen.", getippt: true } });

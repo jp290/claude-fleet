@@ -1,0 +1,90 @@
+#!/bin/sh
+# push-tor: Fleets pre-push hook (source tools/git-hooks/pre-push, installed by tools/git-hooks/installieren.ts).
+# A push leaves this machine only toward the hub or the merge-check helper. Every other target (a public remote, a typed
+# URL, a file:// path) is refused, unless the push comes from a cleaned copy (a bare repo built by tools/veroeffentlichung.ts)
+# whose freigabe.json names every pushed ref with exactly the value being pushed, and whose report still has the hash the
+# freigabe recorded. Git passes the remote's name and URL as $1 and $2 and one line per ref on stdin.
+#   hub:     the URL and push URL of the remote `hub` (and of $FLEET_HUB_REMOTE, when set), exactly
+#   helper:  any ssh URL on the host of such a hub URL or on $MERGE_CHECK_HOST, and the local ${CI_HOME:-~/ci}/repo.git
+#   more:    exact URLs in `git config --local --get-all fleet.pushtor.erlaubt` (the owner's word in this repo's own config;
+#            never from `git -c`, the environment or the global config, never in a tracked file)
+# A gate against accidents, not against a seat that wants out: FLEET_HUB_REMOTE, MERGE_CHECK_HOST, `git -c remote.hub.url=…`,
+# --receive-pack, core.hooksPath and git's own switch that skips hooks all pass it. It stops the push nobody meant.
+# Self-contained on purpose: it is copied into a repo's hooks folder and needs only sh and git (bun only for a freigabe).
+remote_name=$1
+url=$2
+
+# a local path compares by its real folder (relative, trailing slash, symlink: merge-check.ts resolves CI_HOME the same way);
+# anything else by its text without a trailing slash
+norm() {
+  u=$1; case $u in file://*) u=${u#file://} ;; esac
+  if [ -d "$u" ]; then (cd "$u" 2>/dev/null && pwd -P) && return 0; fi
+  while [ "$u" != "${u%/}" ]; do u=${u%/}; done
+  printf '%s' "$u"
+}
+# the host of an ssh URL (ssh://[user@]host[:port]/path or scp form [user@]host:path); empty for anything else
+host_of() {
+  case $1 in
+    ssh://*) h=${1#ssh://}; h=${h%%/*}; h=${h##*@}; printf '%s' "${h%%:*}" ;;
+    *://*) ;;
+    *:*) pre=${1%%:*}; case $pre in */*) ;; *) printf '%s' "${pre##*@}" ;; esac ;;
+  esac
+}
+ziel=$(norm "$url")
+ziel_host=$(host_of "$url")
+passt() {
+  [ -n "$1" ] || return 1
+  [ "$(norm "$1")" = "$ziel" ] && return 0
+  h=$(host_of "$1")
+  [ -n "$h" ] && [ "$h" = "$ziel_host" ]
+}
+
+erlaubte=$(
+  for r in hub ${FLEET_HUB_REMOTE:+"$FLEET_HUB_REMOTE"}; do
+    git config --get-all "remote.$r.url"; git config --get-all "remote.$r.pushurl"
+  done
+  git config --local --get-all fleet.pushtor.erlaubt
+  [ -n "${MERGE_CHECK_HOST:-}" ] && printf 'ssh://%s/\n' "${MERGE_CHECK_HOST##*@}"
+  printf '%s\n' "${CI_HOME:-$HOME/ci}/repo.git"
+)
+erlaubt=no
+while IFS= read -r e; do
+  if passt "$e"; then erlaubt=yes; break; fi
+done <<EOF
+$erlaubte
+EOF
+[ "$erlaubt" = yes ] && exit 0
+
+nein() {
+  echo "push-tor: refused: $url ($remote_name) is neither the hub nor the merge-check helper. $1" >&2
+  echo "push-tor: a public copy leaves only from a cleaned copy with its freigabe.json (bun tools/veroeffentlichung.ts)." >&2
+  exit 1
+}
+
+# the exception: a bare copy whose freigabe.json lies beside it
+[ "$(git rev-parse --is-bare-repository 2>/dev/null)" = true ] || nein "This repo is no cleaned copy."
+gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || nein "Its git folder is unknown."
+freigabe="$(dirname "$gitdir")/freigabe.json"
+[ -f "$freigabe" ] || nein "No freigabe.json beside this copy."
+bun=$(command -v bun 2>/dev/null || true)
+for b in "$HOME/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do [ -n "$bun" ] || { [ -x "$b" ] && bun=$b; }; done
+[ -n "$bun" ] || nein "bun is not found, so freigabe.json cannot be read."
+PUSH_TOR_FREIGABE=$freigabe "$bun" -e '
+const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const nein = (m) => { console.error(`push-tor: refused: ${m}`); process.exit(1); };
+const datei = process.env.PUSH_TOR_FREIGABE;
+let f;
+try { f = JSON.parse(fs.readFileSync(datei, "utf8")); } catch { nein("freigabe.json is unreadable"); }
+if (!f || typeof f.tip !== "string" || !f.refs || typeof f.refs !== "object" || f.refs["refs/heads/main"] !== f.tip || !f.bericht?.sha256)
+  nein("freigabe.json is incomplete (tip, refs with refs/heads/main, bericht)");
+let bericht;
+try { bericht = fs.readFileSync(path.join(path.dirname(datei), path.basename(String(f.bericht.datei)))); } catch { nein("the report named in freigabe.json is missing"); }
+if (crypto.createHash("sha256").update(bericht).digest("hex") !== f.bericht.sha256) nein("the report no longer has the hash freigabe.json recorded");
+const zeilen = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
+for (const z of zeilen) {
+  const [, lokal, fern] = z.split(" ");
+  if (/^0+$/.test(lokal)) nein(`${fern}: deleting a ref is no part of a freigabe`);
+  if (f.refs[fern] !== lokal) nein(`${fern} ${String(lokal).slice(0, 12)} is not in freigabe.json with this value`);
+}
+' || exit 1
+exit 0

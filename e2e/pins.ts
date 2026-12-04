@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { selfExport } from "../server/selbst-zeile";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { parseEnv } from "node:util";
 import { spawnSync } from "node:child_process";
 import { basename, join, resolve } from "node:path";
 import { HANDOFF_WARN_KB, splitHandoff } from "../tools/handoff-rotate";
@@ -46,6 +47,7 @@ import {
 import { HELPER_CMD_ALLOW, HELPER_CMD_FORBIDDEN, helperCmdCheck, REMOTE_NAME_MAX, remoteControlName, codexPermissionsFrom, CODEX_PERMISSIONS_DEFAULT } from "../server/types";
 import { auditScopeEnv, modulesEnv } from "../helper-daemon/daemon";
 import { readEventLog, readLedger } from "../server/persist";
+import { stateDirFor } from "../server/state-rule";
 // pi-zai's read-fence builder is IMPORTED and RUN: the pin holds the profile it generates, not prose
 import { ALLOWED as BW_ALLOWED, PROTECTED as BW_PROTECTED, probeBwrapFence } from "./pi-zai-bwrap-probe";
 import { DIRECT as EG_DIRECT, OPEN as EG_OPEN, PROXIED as EG_PROXIED, probeEgress } from "./pi-egress-probe";
@@ -237,7 +239,11 @@ const IN_SOURCE = SOURCE_DIR === ROOT;
 
 // The forbidden values are private configuration, so writing them into this tracked probe would
 // reproduce the leak it guards. Derive the configured hosts at runtime, then ask git to search
-// only paths it tracks. A public clone has neither source; that is an explicit unprobed result.
+// only paths it tracks. Two sources, in this order: the process environment, then the binding in
+// the main checkout's STATE FOLDER, asked by the server's one rule (server/state-rule.ts, as ctl.sh
+// and testinstanz.sh ask it). A tree of Fleet's repo carries no `.env` of its own for Bun to load
+// (server.ts#privatesGeruestFuer), so without the second source the pin went unprobed in every
+// such tree. A fresh clone has neither source; that is an explicit unprobed result.
 {
   const RULE = "leak-pin: tracked files contain no configured deploy identity";
   const keys = ["FLEET_HOST", "FLEET_ALLOWED_HOSTS", "FLEET_SHARE_HOSTS"] as const;
@@ -250,28 +256,24 @@ const IN_SOURCE = SOURCE_DIR === ROOT;
   let sourceEnvPresent = false;
   let sourceEnvUnreadable = false;
   if (SOURCE_DIR !== null) {
-    const path = `${SOURCE_DIR}/.env`;
+    const path = join(stateDirFor(SOURCE_DIR), ".env");
     try {
-      const envText = readFileSync(path, "utf8");
+      const binding = parseEnv(readFileSync(path, "utf8"));
       sourceEnvPresent = true;
-      for (const line of envText.split("\n")) {
-        const match = /^(?:export\s+)?(FLEET_(?:HOST|ALLOWED_HOSTS|SHARE_HOSTS))\s*=\s*(.*)\s*$/.exec(line.trim());
-        if (!match || configured.has(match[1])) continue;
-        let value = match[2].trim();
-        if ((value.startsWith("'") && value.endsWith("'"))
-          || (value.startsWith('"') && value.endsWith('"'))) value = value.slice(1, -1);
-        if (value) configured.set(match[1], value);
+      for (const key of keys) {
+        const value = binding[key]?.trim();
+        if (value && !configured.has(key)) configured.set(key, value);
       }
     } catch {
       try { statSync(path); sourceEnvUnreadable = true; }
-      catch { /* absent in a public clone is handled explicitly below */ }
+      catch { /* absent in a fresh clone is handled explicitly below */ }
     }
   }
 
   if (configured.size === 0 && sourceEnvUnreadable) {
-    pin("leak-pin: identity source is readable", false, "source-checkout .env exists but could not be read");
+    pin("leak-pin: identity source is readable", false, "the state folder's .env exists but could not be read");
   } else if (configured.size === 0 && !sourceEnvPresent) {
-    skip("leak-pin: no identity source, unprobed", "FLEET identity env and source-checkout .env absent");
+    skip("leak-pin: no identity source, unprobed", "FLEET identity env and the main checkout's state-folder .env absent");
   } else {
     // The loopback spellings are listed TWICE on purpose, and only the second pair is reachable.
     // A bare `::`/`::1` never arrives here: `new URL("http://::1")` THROWS, so that spelling is
@@ -466,7 +468,7 @@ const gateSuites = [...verifyCmd.matchAll(/\.\/(e2e-[a-z-]+\.sh)/g)].map((m) => 
 
 
 // server/persist.ts#readLedger is the one read door for every JSONL ledger, and its callers read
-// fields straight off a row (server.ts#stewardRecentSends: `e.event`). A line that PARSES but is not
+// fields straight off a row (`e.event`, `r.ts`). A line that PARSES but is not
 // a record — `null`, a primitive, an array — used to be delivered as a row with malformed=0, and the
 // consumer threw a TypeError (Astra finding 3, docs/messungen/2026-09-14-astra-suiten-types-tests-befunde.md
 // R3). The reader is IMPORTED and RUN over scratch fixtures: a source match would stay green the day
@@ -496,7 +498,7 @@ const gateSuites = [...verifyCmd.matchAll(/\.\/(e2e-[a-z-]+\.sh)/g)].map((m) => 
       holes.total === 1 && holes.malformed === 2, `total=${holes.total} malformed=${holes.malformed}`);
     // …and today's ledgers read exactly as before: a fixture of valid records across both generations
     // yields the same rows, in chronological order, byte-identical to a plain parse of each line.
-    const older = ['{"event":"steward_send","ts":1,"slot":3,"detail":"nudge:r1"}', '{"at":2,"covers":[{"branch":"b","mainAfter":"abc"}],"nested":{"k":[1,null,"s"]}}'];
+    const older = ['{"event":"auto_skip","ts":1,"slot":3,"detail":"nudge:r1"}', '{"at":2,"covers":[{"branch":"b","mainAfter":"abc"}],"nested":{"k":[1,null,"s"]}}'];
     const current = ['{"id":"d1","target":"srv","at":3,"empty":{}}', '{"text":"ümlaut \\"quoted\\" \\n","ts":4,"n":null}'];
     const same = `${dir}/same.jsonl`;
     writeFileSync(`${same}.1`, `${older.join("\n")}\n`);
@@ -1097,7 +1099,7 @@ await import(pathToFileURL(process.argv[2]).href);
         {id: 'foreign', readBy: null, to: {kind: 'role', role: 'orchestrator'}}]};
       const watches = [], parkedSends = [], clarifications = [], successionDebts = [];
       const mainBindingOf = () => ({ok: true, programs: [{id: 'own-program'}]});
-      const positionRole = () => 'program-main', isOrchestratorLabel = () => false;
+      const positionRole = () => 'program-main', isOrchestratorLabel = () => false, weiterleitungsHalter = () => null;
       const fleetReportsFor = () => [], slotFrom = () => s;
       const messageAddressesFor = () => [{kind: 'program', id: 'own-program'}];
       const sameAddress = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -2332,7 +2334,7 @@ export default function (pi) {
   const passesLane = srvHook.includes("url: `http://${HOST}:${PORT}`, lane: !!s.worktree");
   const laneDir = mkdtempSync(join(tmpdir(), "pins-selbst-zeile-"));
   const shellOf = (lane: boolean): string => {
-    const w = selfExport({ dir: join(laneDir, "pane-env"), slot: 1, openedAt: 1, token: "pins-token", url: "http://h:1", lane, stewardToken: null });
+    const w = selfExport({ dir: join(laneDir, "pane-env"), slot: 1, openedAt: 1, token: "pins-token", url: "http://h:1", lane });
     return spawnSync("/bin/sh", ["-c", `${w.line}printf '%s|%s' "$FLEET_SELF_URL" "\${FLEET_SELF_LANE-unset}"`], { encoding: "utf8" }).stdout;
   };
   const bakesLane = passesLane && shellOf(true) === "http://h:1|1" && shellOf(false) === "http://h:1|unset";

@@ -17,7 +17,6 @@ import { CHECK_KIND } from "./board-words";
 import type { CheckRunRow, PostLandAuditLiveInfo, SuiteOfferRow } from "./protocol";
 
 export type MeterStation = "wait" | "run" | "helper" | "done";
-export const METER_STATIONS: readonly MeterStation[] = ["wait", "run", "helper", "done"];
 export type MeterTone = "plain" | "ok" | "red" | "unknown" | "warn";
 export interface MeterBall {
   key: string;             // stable across polls, so the same run can MOVE between stations

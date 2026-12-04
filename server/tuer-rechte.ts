@@ -25,12 +25,16 @@ export const RECHT_WAS: Readonly<Record<RechtId, string>> = {
   "overview.fleet": "see every seat that runs in Fleet",
   "host.relieve": "get the overload guard's report and choose its step: ask a seat to slow down, end orphaned browsers or a seat's test runs",
   "owner.bot": "be the owner's own bot: his Info offers a page that holds only the chat with this seat",
+  "mail.relay": "receive the mail addressed to the Orchestrator (seats without an opener, wait notices, permission questions, MAIN requests, Program events, the model scan), answer it, and write the owner's private pack",
+  "fleet.doors": "open Fleet's doors across lines: judge a red audit, see merges and ask audits Fleet-wide, take back a gift between other lines, adopt a succession debt without an opener, grant or close an edge",
 };
 
 // DIE RECHTE, DIE NUR DER OWNER GIBT (W3 Auftrag 14): über seine Tür (POST /api/slots/<n>/rechte { grant | revoke }) einem Sitz, sonst nie — kein Kind
 // bekommt es (kindNieWeiter weist es im Body ab und vererbt es nicht), keine gebildete Rolle trägt es (rolleFormen). Die Orchestratorin trägt
 // overview.fleet in ihrem Bundel nur für sich: ein Kind von ihr, vielleicht ein pi-Sitz, sähe sonst Namen und Zwecke jedes Sitzes, was der Owner nie wählte.
-export const RECHTE_NUR_DURCH_OWNER: readonly RechtId[] = ["overview.fleet", "host.relieve", "owner.bot"];
+// mail.relay und fleet.doors (Ablösung der Orchestratorin, Schritt a): mail.relay lässt Post aller Sitze bei einem Sitz ankommen — die Datengrenze —,
+// fleet.doors öffnet Türen über alle Linien. Ihr Bundel trägt fleet.doors, solange ihr Sitz lebt; mail.relay braucht sie nicht, sie hält die Adresse über ihr Label.
+export const RECHTE_NUR_DURCH_OWNER: readonly RechtId[] = ["overview.fleet", "host.relieve", "owner.bot", "mail.relay", "fleet.doors"];
 /** Die Zusage, wie sie die Tür des Owners einem Sitz gibt: die Rechte, die er hat, plus diese. */
 // NUR DIE MARKE „[Zitat entfernt]“ AUF EINEM SITZ OHNE RECHTE (Rechte.nurMarke): sie setzt keine Stufe, sonst läse seine Nachfolge eine neue Zeile und dürfte weniger als er.
 export const mitZusage = (vorher: Rechte | null, rechte: readonly RechtId[]): Rechte => {
@@ -51,45 +55,37 @@ export function ohneOwnerRechte(r: Rechte | null): Rechte | null {
   return { ...r, recht: r.recht.filter((x) => !RECHTE_NUR_DURCH_OWNER.includes(x)) };
 }
 
-// Die Rollen, die ein Sitz gleichzeitig tragen kann (Steward auf einer Lane, Lane als gebundene MAIN, …).
-// Die Reihenfolge ist die der Abweisung: Orchestratorin, Program-MAIN, Lane, Steward, sonst generic.
-export type RechtRolle = "orchestrator" | "program-main" | "lane" | "steward" | "generic";
-export const RECHT_ROLLEN: readonly RechtRolle[] = ["orchestrator", "program-main", "lane", "steward"];
+// Die Rollen, die ein Sitz gleichzeitig tragen kann (Lane als gebundene MAIN, …).
+// Die Reihenfolge ist die der Abweisung: Orchestratorin, Program-MAIN, Lane, sonst generic.
+export type RechtRolle = "orchestrator" | "program-main" | "lane" | "generic";
 
-// DAS ÜBERGABERECHT TRÄGT JEDES BUNDEL FLEETS, AUCH `buendel: "none"`, AUSSER DEM STEWARD (FALTE S5; Richtung Schritt 4; Orchestratorin 8.11.):
+// DAS ÜBERGABERECHT TRÄGT JEDES BUNDEL FLEETS, AUCH `buendel: "none"` (FALTE S5; Richtung Schritt 4; Orchestratorin 8.11.):
 // ein Sitz, der sich nicht übergeben darf, läuft voll und verliert Arbeit; wer einen Sitz enden lassen will, hat `retire`. Übergabe ist keine
-// Macht über andere: der Nachfolger startet an derselben Stelle mit denselben Grenzen. Ein Recht bleibt es trotzdem. Der Steward ist eine
-// stehende Rolle, die nicht wandert: er trägt das Recht nicht, so sagen Zeile, GET /api/self und Tür dasselbe (missingRight).
+// Macht über andere: der Nachfolger startet an derselben Stelle mit denselben Grenzen. Ein Recht bleibt es trotzdem.
 export const UEBERGABE_RECHT: RechtId = "text.handover";
-const uebergabeFuer = (rollen: readonly RechtRolle[]): RechtId[] => rollen.includes("steward") ? [] : [UEBERGABE_RECHT];
-// ...auch nicht, wenn er zugleich eine Lane ist (deren Bundel es trägt) oder der Owner es ihm zusagte (Prüfer Runde 5, D6): die Tür weist ihn
-// als stehende Rolle ab, also führt es kein Bundel und keine Zusage als wirksam
-const ohneUebergabeDesStewards = (ids: readonly RechtId[], rollen: readonly RechtRolle[]): RechtId[] =>
-  rollen.includes("steward") ? ids.filter((x) => x !== UEBERGABE_RECHT) : [...ids];
 
 // Jede Zelle stammt aus einer Prüfung, die heute schon an der Tür steht; die Matrix in
 // server/rechte-tueren.test.ts hält sie fest. Nichts, was eine Rolle heute tut, fehlt hier.
 export const ROLLEN_BUENDEL: Readonly<Record<RechtRolle, readonly RechtId[]>> = {
-  orchestrator: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation", "edge.grant", "overview.fleet"],
+  orchestrator: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation", "edge.grant", "overview.fleet", "fleet.doors"],
   "program-main": ["seat.open", "land.branch", "land.program", "text.handover", "text.pack",
     "text.concept.version", "text.concept.annotation", "text.program"],
   lane: ["land.branch", "text.handover", "text.pack", "text.concept.version", "text.concept.annotation"],
-  steward: ["land.branch", "fleet.deploy", "text.pack", "text.concept.annotation"],
   generic: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation"],
 };
 
-// Das Rollenbundel eines Sitzes: `none` ersetzt es bis auf das Übergaberecht, das kein Bundel außer dem des Stewards verliert (Owner-Korrektur
+// Das Rollenbundel eines Sitzes: `none` ersetzt es bis auf das Übergaberecht, das kein Bundel verliert (Owner-Korrektur
 // kein-brief-verbietet-uebergabe; Richtung Schritt 4, Entwurf rechte.md 1), sonst die Vereinigung aller Ansprüche.
 // Ein Sitz ohne Anspruch ist generic, genau wie server.ts#isSeat ihn liest.
 export function buendelFuer(rollen: readonly RechtRolle[], rechte: Rechte | null | undefined): RechtId[] {
-  if (rechte?.buendel === "none") return uebergabeFuer(rollen);
+  if (rechte?.buendel === "none") return [UEBERGABE_RECHT];
   const claims = rollen.length ? rollen : ["generic" as const];
-  return ohneUebergabeDesStewards([...new Set(claims.flatMap((r) => ROLLEN_BUENDEL[r]))], rollen);
+  return [...new Set(claims.flatMap((r) => ROLLEN_BUENDEL[r]))];
 }
 
 // Die eine additive Regel: ein Recht des Rollenbundels oder eine Zusage des Owners. Zusagen nehmen nichts weg.
 export function wirksameRechte(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[]): Set<RechtId> {
-  return new Set(ohneUebergabeDesStewards([...buendelFuer(rollen, rechte), ...(rechte?.recht ?? [])], rollen));
+  return new Set([...buendelFuer(rollen, rechte), ...(rechte?.recht ?? [])]);
 }
 
 /** Die Rolle eines Sitzes, wie die Türen sie lesen: Kennung und die Rechte ihres Steins auf dem Regal
@@ -99,19 +95,19 @@ export interface RolleBundel { id: string; rechte: readonly RechtId[] }
 
 // DAS BUNDEL EINES SITZES IN EINER REGAL- ODER GEBILDETEN ROLLE (FALTE S5: „die Rolle IST das Bundel des Kindes“):
 // die Rechte der Rolle und das Übergaberecht, daneben die Ansprüche aus Fleets eigenen Rollen, falls der Platz
-// so eine trägt (ein Worktree, das Steward-Label). Kein Bundel generic mehr: was die Rolle nicht trägt, ruht,
+// so eine trägt (ein Worktree). Kein Bundel generic mehr: was die Rolle nicht trägt, ruht,
 // bis der Owner es zusagt. `buendel: „[Zitat entfernt]“` ersetzt auch dieses Bundel wie jedes andere, bis auf das Übergaberecht.
 // Ohne Rolle gilt das Bundel der Ansprüche (buendelFuer), wie bisher.
 export function bundelMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): RechtId[] {
   if (!rolle) return buendelFuer(rollen, rechte);
-  if (rechte?.buendel === "none") return uebergabeFuer(rollen);
+  if (rechte?.buendel === "none") return [UEBERGABE_RECHT];
   const ansprueche = rollen.filter((r) => r !== "generic");
-  return ohneUebergabeDesStewards([...new Set([...rolle.rechte, ...uebergabeFuer(rollen), ...(ansprueche.length ? buendelFuer(ansprueche, rechte) : [])])], rollen);
+  return [...new Set([...rolle.rechte, UEBERGABE_RECHT, ...(ansprueche.length ? buendelFuer(ansprueche, rechte) : [])])];
 }
 
 // Die eine additive Regel, mit der Rolle des Sitzes: wirksam = Bundel (der Rolle oder der Ansprüche) ∪ Zusagen.
 export function wirksameMitRolle(rechte: Rechte | null | undefined, rollen: readonly RechtRolle[], rolle: RolleBundel | null): Set<RechtId> {
-  return new Set(ohneUebergabeDesStewards([...bundelMitRolle(rechte, rollen, rolle), ...(rechte?.recht ?? [])], rollen));
+  return new Set([...bundelMitRolle(rechte, rollen, rolle), ...(rechte?.recht ?? [])]);
 }
 
 // DIE HARNESSES MIT FLEETS EIGENEM LESEZAUN: pi-zai und pi-deepseek startet Fleet hinter einem Lesezaun (server/pi-zai-fence.ts, sandbox-exec

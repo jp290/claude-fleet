@@ -1,6 +1,6 @@
 // File permissions, kill semantics, and the srv restart: what must survive it (state, history,
 // prompt log, shares, schedules, a lane's selfToken) and the audit log with its rotation.
-// Sets up the deploy-gap repo and the env line the steward section is measured against.
+// Sets up the deploy-gap repo and the env line the later core modules are measured against.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -88,7 +88,7 @@ const codexTokenCount = (total: number, window: number | null): string => JSON.s
  * therefore makes the fixture ONE machine-global file that every concurrent run shares, and
  * whichever run reaches its cleanup first deletes the other's (measured 2026-09-09 on the
  * workhorse: two runs 14 s apart, the winner green, the loser reading transcriptFact = null).
- * `e2e/steward-core.ts` asserts two calls differ — a constant put back here fails THERE, by name.
+ * `e2e/session-facts.ts` asserts two calls differ — a constant put back here fails THERE, by name.
  */
 export const newPlantedSid = (): string => crypto.randomUUID();
 
@@ -392,9 +392,9 @@ export async function run(ctx: Ctx): Promise<void> {
   // put on a spawn line (server.ts#CODEX_HARNESS). Spelled here, never derived from the server.
   const CTX_PROFILE = { window: 700_000, compactAt: 600_000 };
   const CTX_FLAGS = "-c model_context_window=700000 -c model_auto_compact_token_limit=600000 -c model_auto_compact_token_limit_scope='total'";
-  // The fresh Codex start form with no explicit selection: the explicit full-access default profile
+  // The fresh Codex start form with no explicit selection: the explicit workspace-write default profile
   // (server.ts#CODEX_HARNESS), never the bypass flag. Resume forms put `resume '<id>'` after `codex`.
-  const CODEX_DEFAULT_FLAGS = "--no-daemon --sandbox danger-full-access --ask-for-approval never";
+  const CODEX_DEFAULT_FLAGS = "--no-daemon --sandbox workspace-write --ask-for-approval never";
   const CODEX_FRESH = `codex ${CODEX_DEFAULT_FLAGS}`;
   const SUB = "10000000-0000-4000-8000-000000000001";
   const FOREIGN = "10000000-0000-4000-8000-000000000002";
@@ -860,7 +860,7 @@ export async function run(ctx: Ctx): Promise<void> {
     `${ctxTask.status} ${JSON.stringify(ctxTaskBody.task?.spawn)} / bad=${ctxTaskBad.status} rows=${ctxTaskRows}`);
   if (ctxTaskBody.task?.id) await post(`/api/tasks/${ctxTaskBody.task.id}/delete`, {});
 
-  // --- deploy-gap fact (P-4) setup, consumed in the steward + digest sections below.
+  // --- deploy-gap fact (P-4) setup: the repo the restarted server is pointed at.
   // The dir this suite runs from is a throwaway COPY of the repo (e2e-isolated.sh) and not a git
   // repo at all, so the server is pointed at a dedicated throwaway repo via FLEET_REPO_DIR. It
   // must be its OWN repo, not FLEET_E2E_REPO: the checks commit into it, and the lane/merge tests
@@ -876,7 +876,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // The throwaway repo needs an IMPORT GRAPH, not just file names: since 2026-09-07 the deploy-gap
   // reads each path's role off the measured checkout's own graph (server/deploy-classify.ts), so
   // package.json names the bundle entries and server.ts imports the one src/ file it owns. Both
-  // targets are committed later by the steward-core checks; a specifier that resolves to nothing
+  // targets may be committed later; a specifier that resolves to nothing
   // yet simply carries no edge, and gains one the moment the file appears.
   // ASSEMBLED, never spelled: e2e-stage.sh scans this file for relative specifiers and would try to
   // resolve them against e2e/, where neither exists — a fatal refusal to boot, and it would be right.
@@ -894,8 +894,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // …and into THIS process's env as well, which is not redundant: harness.restartSrv() rebuilds the
   // server's env line from process.env, so a module that restarts srv after this one would silently
   // drop a server-ONLY variable and every deploy-gap/bundle-staleness fact below it would go null
-  // while still looking like a real failure. Measured exactly that way (12 reds in steward-core,
-  // 2026-08-03, when another module started restarting srv further down the run). Planting it here
+  // while still looking like a real failure. Measured exactly that way (12 reds, 2026-08-03, when another module started restarting srv further down the run). Planting it here
   // makes process.env the single source restartSrv already reads, for every future caller.
   process.env.FLEET_REPO_DIR = GAP_REPO;
 
@@ -1014,7 +1013,7 @@ export async function run(ctx: Ctx): Promise<void> {
     check("precondition: slot 15 persisted its Codex context budget and it is broken on disk before the restart",
       rec?.harness === "codex" && had === JSON.stringify(CTX_PROFILE), `${stError} ${JSON.stringify(rec)} had=${had}`);
   }
-  // --- context-size proxy setup (consumed in the steward section below): the fact is PINNED-slot
+  // --- context-fill setup (consumed in e2e/session-facts.ts): the fact is PINNED-slot
   // only, and this suite runs with FLEET_CMD=true, so no slot ever gets a session uuid pinned at
   // pane creation (server.ts: only a claude BASE_CMD pins one). The one legitimate way in is the
   // same door the server itself uses on a deploy — restore from the state file — so a uuid is
@@ -1038,7 +1037,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // pass against it by accident; pinning the 200k twin here is what makes the live pct assertion
     // able to fail. Restored from the state file like every other slot field (server.ts, SLOT_MODEL_RE).
     if (rec) rec.model = PLANTED_MODEL;
-    // K9 S3b-2: steward-core plants 150 349 of this 200k window (75 %) — over the cap, where the fleet's value
+    // K9 S3b-2: session-facts plants 150 349 of this 200k window (75 %) — over the cap, where the fleet's value
     // is now a new session. Slot 2 chose „nur Hinweis“, or Fleet hands it over under the api-error checks
     // that read its transcript (core run 1014094103: five reds, the slot at session 2).
     if (rec) rec.handover = { thresholdPct: null, nudge: true, keepCache: null, keepCacheIdleMin: 50, atThreshold: "hint",
@@ -1070,8 +1069,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // auto-③ can be observed inside the suite's budget
     "FLEET_AUTO_REVIEW_MS", "FLEET_AUTO_REVIEW_IDLE_MS",
     // same reason, for the two scheduler ticks: dropping them here would silently restore the
-    // 5s/8s production intervals for everything that runs after this restart (steward-outcomes
-    // polls for a dispatch), while the harness kept sizing its windows from the wrapper's value.
+    // 5s/8s production intervals for everything that runs after this restart, while the harness kept sizing its windows from the wrapper's value.
     // This list is hand-kept — harness.restartSrv() forwards every FLEET_* and this one does not
     // — so a new server knob has to be added in both places.
     "FLEET_AUTOS_TICK_MS", "FLEET_DISPATCH_TICK_MS",
@@ -1085,17 +1083,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // same two-numbers-for-one-gate failure the line above describes, and on the git tick it would
     // silently put the ~190 s this cut removes back into everything that runs after this restart.
     "FLEET_GIT_TICK_MS", "FLEET_FOUNDING_BOOT_GRACE_MS", "FLEET_SEND_BOOT_WAIT_MS",
-    // without this the post-restart server reverts to the prod journal cap (6) and the honest
-    // filter-then-count cap 429s the later anchor fixtures — the leaky slice-window cap used to
-    // let exactly those extra POSTs through, which is how this gap stayed invisible until the fix
-    "FLEET_STEWARD_JOURNAL_PER_HOUR",
-    // and the steward send idle gate: steward-core.ts#settleForSteward waits the wrapper's 800 ms,
-    // so a server restarted here without it gates typed sends at the 60 s default and answers
-    // "target slot not idle" to a settled lane. Invisible in the full suite only because
-    // verify-queue/deploy-facts/errors call harness.restartSrv() in between and restore it;
-    // `--shard 1/4` (core alone) failed five steward checks on it, twice, 2026-09-13/14.
-    "FLEET_STEWARD_MIN_IDLE_MS",
-    "FLEET_SUMMARY_CMD", "FLEET_ENHANCE_CMD", "FLEET_MERGE_CMD", "FLEET_COMMIT_CMD", "FLEET_DIGEST_CMD",
+    "FLEET_SUMMARY_CMD", "FLEET_ENHANCE_CMD", "FLEET_MERGE_CMD", "FLEET_COMMIT_CMD",
     "FLEET_REVIEW_CMD"]
     .filter((k) => process.env[k])
     .map((k) => `${k}='${process.env[k]!.replaceAll("'", "'\\''")}' `)
@@ -1174,7 +1162,7 @@ export async function run(ctx: Ctx): Promise<void> {
     api.slots[1].lastOutput > 0 && idleAfterBoot >= 0 && idleAfterBoot < 60_000,
     `now-lastOutput=${idleAfterBoot}ms lastOutput=${api.slots[1].lastOutput}`);
   // the planted uuid rode the restore, so slot 2 is now a PINNED slot: give it a transcript of a
-  // KNOWN byte size, which the context-size-proxy checks in the steward section read back.
+  // KNOWN byte size and no usage record in it, which session-facts reads as "cannot tell".
   const PLANTED_TR_BYTES = 4097;
   const PLANTED_TR = api.slots[1].cwd
     ? `${process.env.HOME}/.claude/projects/${api.slots[1].cwd.replace(/[^a-zA-Z0-9]/g, "-")}/${PLANTED_SID}.jsonl`
@@ -2033,6 +2021,5 @@ export async function run(ctx: Ctx): Promise<void> {
   ctx.gapRepo = GAP_REPO;
   ctx.auditPath = auditPath;
   ctx.plantedTranscript = PLANTED_TR;
-  ctx.plantedTranscriptBytes = PLANTED_TR_BYTES;
   ctx.plantedModel = PLANTED_MODEL;
 }

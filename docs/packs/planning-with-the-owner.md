@@ -2,15 +2,16 @@
 
 Read this when the owner brings you what bothers him about a system and asks for a plan, a diagnosis or a red-team
 view, and you are expected to judge, not to build. It is for a planning seat: a seat without a standing role that
-reads code and live state, runs helpers, and hands the orchestrator a plan she can give out as work.
+reads code and live state, runs helpers, and hands the seat that leads the work a plan to give out as work.
 
 ## Before you judge, read what already decided
 
 - **The owner's standing decisions come before any judgment.** Read the corrections door
   (`GET /api/self/konzepte/k-owner-korrekturen/leseansicht`), the system's own model (`docs/konstellation/modell.md`,
-  `docs/start/system-concept.md`, `docs/start/direction.md`), and ask the orchestrator through the mailbox what runs
-  where and what the owner decided outside the ledger. The ledger is not complete: a correction can live only in a
-  draft or in the orchestrator's notebook. *Trap:* a strong model's judgment that recommends removing something reads
+  `docs/start/system-concept.md`, `docs/start/direction.md`), and ask whoever opened you (`your-seat-in-fleet`: a seat
+  through the mailbox, the person in your pane) what runs where, what the owner decided outside
+  the ledger and which seat your plan goes to. The ledger is not complete: a correction can live only in a draft or in
+  a seat's notebook. *Trap:* a strong model's judgment that recommends removing something reads
   as authoritative. Hold it against the standing decisions first; one such recommendation can contradict several of
   them at once, and the owner has already said that the old parts are to be carried into the new system, not removed.
 - **Count what the owner has already said.** Much of what a first diagnosis finds is his own analysis from an earlier
@@ -48,10 +49,10 @@ reads code and live state, runs helpers, and hands the orchestrator a plan she c
 
 ## Use the system you are analysing
 
-- **Helpers as seats where it matters.** Pane subagents win on cost and breadth; a Fleet seat wins for another provider,
-  other rights, another machine or anything that must outlive you. A planning seat that runs a dozen helpers
-  outside Fleet's constellation shows `GET /api/self/constellation` empty, and the owner notices: it is the very
-  dynamic such a plan tends to describe. Decide per round and say which you chose.
+- **Helpers as seats where it matters.** A pane subagent is the cheaper helper; a round that brings a reason in
+  setting-up-agents (One agent or two) runs its helpers as seats. A planning seat that runs a dozen helpers outside
+  Fleet's constellation shows `GET /api/self/constellation` empty, and the owner notices: it is the very dynamic such
+  a plan tends to describe. Decide per round and say which you chose.
 - **Give your successor what you lacked** (`POST /api/self/einrichten` with the packs you had to go find) and give
   your children the context packs the task needs, not your whole luggage.
 
@@ -60,8 +61,8 @@ reads code and live state, runs helpers, and hands the orchestrator a plan she c
 - A work plan in your notebook with one status per step; the standing handover rewritten at every finished step; the
   handover point only after a finished step. Background agents end with your session: if one is close, wait; if not,
   write its brief into the handover so the successor can restart it.
-- Commit the plan on your branch as soon as the owner says it fits in substance; send its path to the orchestrator only
-  after that, and say in the message which questions are still open.
+- Commit the plan on your branch as soon as the owner says it fits in substance; send its path to the seat that opened you, or to
+  the one the person named (above), only after that, and say in the message which questions are still open.
 
 ## Done
 

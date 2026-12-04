@@ -115,13 +115,12 @@ describe("Fleets Rollen als Subagenten eines Claude-Sitzes", () => {
   }, LIFE_DEADLINE_MS * 2);
 
   // (Prüfung Bau 6, Runde 2) eine stehende Rolle bekommt beim Spawn keine Subagenten: einrichten nennt ihr auch keine
-  test("die Orchestratorin und der Steward: keine Agent-Datei, und GET einrichten nennt keinen Subagenten", async () => {
+  test("die Orchestratorin: keine Agent-Datei, und GET einrichten nennt keinen Subagenten", async () => {
     const f = fixture();
-    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Orchestratorin", bibliothek: true }),
-      post("/api/slots/2/open", { cwd: f.repo, label: "⚙ steward", bibliothek: true }), "save"]);
-    const [o, st] = await life(f, [as(f, 1, { method: "GET", path: "/api/self/einrichten" }), as(f, 2, { method: "GET", path: "/api/self/einrichten" })]);
-    expect([agenten(f, 1), agenten(f, 2)]).toEqual([[], []]);
-    expect([o?.body.jetzt, st?.body.jetzt]).toMatchObject([{ subagents: [] }, { subagents: [] }]);
+    await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Orchestratorin", bibliothek: true }), "save"]);
+    const [o] = await life(f, [as(f, 1, { method: "GET", path: "/api/self/einrichten" })]);
+    expect(agenten(f, 1)).toEqual([]);
+    expect(o?.body.jetzt).toMatchObject({ subagents: [] });
   }, LIFE_DEADLINE_MS * 2);
 
   // (offener Punkt der Prüfung) einrichten nennt der Nachfolgerin keine Rolle, die derselbe Sitz an seats/open nicht nennen dürfte

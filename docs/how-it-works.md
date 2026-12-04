@@ -39,13 +39,13 @@ door only, it runs as a repair of a red main — and the check proves it, `ci/re
 integration branch as one commit. A session may land its own branch only after the owner approved
 that exact tip and with a usable merge check.
 
-**Task and kinds** *(on ice)*. A queue row (`server/types.ts` `Task`) carries text, an optional compiled brief,
+**Task and kinds** *(kept, started by hand)*. A queue row (`server/types.ts` `Task`) carries text, an optional compiled brief,
 a target repo, a chosen agent (`spawn`), a file surface and a card. Four kinds exist
 (`server/types.ts#TASK_KINDS`) and only `auftrag` is executable — `richtung`, `notiz` and `betrieb`
 are advisory and every dispatch path skips them. A row is created `pending` and only an owner act
 moves it to `queued` (`server.ts#releaseTask`).
 
-**Program** *(on ice)*. A Program is an owner-confirmed bracket around rows, with a bound Project MAIN session.
+**Program** *(kept, started by hand)*. A Program is an owner-confirmed bracket around rows, with a bound Project MAIN session.
 Its statuses are `proposed · confirmed · active · complete` (`server/types.ts#PROGRAM_STATUSES`) and
 only the owner promotes between them. A bound MAIN gets its own doors — file a row, release it,
 raise attention, read a derived lifecycle projection (`server.ts#programExecutionView`) — and
@@ -66,8 +66,11 @@ verdict reaches the Programs, if any, whose rows the land covered.
 
 ## The life of one row
 
-*On ice.* Steps 1 to 4 belong to the queue and do not run while it is on ice;
-work starts as a branch instead (above).
+*Kept, started by hand.* Steps 1 to 4 belong to the queue. They run only for a row the owner released (step 3) or
+for a Program with its own dispatch grant: step 2 only when `FLEET_CARD_MS` is set, step 4 only when the dispatcher's
+runtime flag `server.ts#dispatchOn` is on (or the row's Program holds a grant, `server.ts#programDispatchOn`) and
+`FLEET_DISPATCH_REPO` names a repo; the owner can also start a released row by hand. Work that starts as a branch
+(above) skips them.
 Steps 7 to 9 still hold when the owner lands a lane (`POST /api/slots/<n>/merge`).
 
 1. **Filed** — the owner or a bound Program MAIN writes a `pending` row.
@@ -114,7 +117,7 @@ even then only with `FLEET_HARNESS_AUTOMATION=1`. Design notes: `docs/harness-ad
 
 One page, one bundle: a terminal grid with xterm.js and direct stdin, a sidebar of all slots with
 activity dots, a queue board that renders each row's lifecycle, card, file surface and brief
-(`src/client.ts#renderQueue`, `#renderQueueDetail`) and a Programs view (both on ice), an ops dialog, a per-pane
+(`src/client.ts#renderQueue`, `#renderQueueDetail`) and a Programs view (both kept, started by hand), an ops dialog, a per-pane
 conversation view that renders the agent's transcript as structured messages, a directory picker,
 prompt history, export, and share links — and below 700px the same page becomes a phone layout with
 a key row, a live-typing bar and a keyboard-safe shell. The guest share page, the helper portal and
@@ -143,11 +146,12 @@ Env worth knowing: `FLEET_HOST`, `FLEET_PORT`, `FLEET_SOCK`, `FLEET_TOKEN`, `FLE
 The two harness lists are comma lists of ids for THIS machine (restart needed): `FLEET_HARNESSES_OFF`
 always wins, and `FLEET_HARNESSES_ON` is only the explicit opt-in for the off-by-default
 `pi-zai-unfenced` seat on Linux (`pi-deepseek` needs none there: its fence is the admission).
-The dispatcher, on ice, reads `FLEET_DISPATCH_REPO` and `FLEET_DISPATCH_MAX_LANES` (default 3).
+The dispatcher, kept and off until switched on, reads `FLEET_DISPATCH_REPO` and `FLEET_DISPATCH_MAX_LANES` (default 3).
 
-## Where the parts on ice live
+## Where the parts kept and started by hand live
 
-These parts are on ice. They still compile, run their tests and hold pins in
+These parts stay and are being refined. Nothing in them starts on its own: a row or a Program runs after the owner
+releases it, cards and the dispatcher need their switch. They compile, run their tests and hold pins in
 `e2e/pins.ts`. Each place is named by its symbol, which survives changes to server.ts.
 
 - **Task queue.** `server/types.ts#Task`, `#TASK_KINDS`;

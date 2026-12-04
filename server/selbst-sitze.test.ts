@@ -118,8 +118,8 @@ describe("eine Rolle ist ein Datensatz auf dem Regal", () => {
   });
   test("Fleets eigene Rollen und jeder Name, den Fleet als Rolle liest, sind verboten", () => {
     const dir = frisch();
-    const label = (n: string): boolean => /orchestrator|steward/i.test(n);
-    for (const name of ["Steward", "orchestratorin", "Lane", "program-main", "Main", "Owner", "Controller", "Orchestrator (Prüfer)", "Orchestrator-Gehilfe"]) {
+    const label = (n: string): boolean => /orchestrator/i.test(n);
+    for (const name of ["orchestratorin", "Lane", "program-main", "Main", "Owner", "Controller", "Orchestrator (Prüfer)", "Orchestrator-Gehilfe"]) {
       const a = rolleFormen({ name, text: "x" }, WIRKSAM, dir, label, VON);
       expect(a, name).toMatchObject({ ok: false, status: 409 });
     }
@@ -261,7 +261,7 @@ describe("Runde 2 · eine Öffnerin beendet ein Kind, das sie öffnete", () => {
     expect(grund(undefined)).toContain("no live seat");
     expect(grund(sitz(2, { cwd: null }))).toContain("no live seat");
   });
-  test("ein Sitz in einer Rolle von Fleet (Lane, Steward, Orchestratorin) und ein anderer Besetzer desselben Platzes werden nicht beendet", () => {
+  test("ein Sitz in einer Rolle von Fleet (Lane, Orchestratorin) und ein anderer Besetzer desselben Platzes werden nicht beendet", () => {
     const r = kindBeenden(oeffnerin, kind, true, undefined);
     expect(r).toMatchObject({ ok: false, status: 409 });
     expect(r.ok ? "" : r.error).toContain("Fleet's own role");
@@ -312,7 +312,10 @@ describe("S5 · die Regalrollen", () => {
       expect(fleet.packs.some((p) => p.id === nicht)).toBe(false);
     }
     // Fleet-only-Packs (`seat-start` ohne `seat-choice`) erscheinen nur im Fleet-Repo, nicht im Fremdordner
-    expect(fremd.packs.some((p) => p.id === "made-with-love")).toBe(false);
+    expect(fremd.packs.some((p) => p.id === "testinstanz-abnahme")).toBe(false);
+    expect(fleet.packs.some((p) => p.id === "testinstanz-abnahme")).toBe(true);
+    // made-with-love trägt seat-start UND seat-choice (Owner: in allen Projekten wählbar) und steht darum in beiden Katalogen
+    expect(fremd.packs.some((p) => p.id === "made-with-love")).toBe(true);
     expect(fleet.packs.some((p) => p.id === "made-with-love")).toBe(true);
     // regalKatalogAusWissen lässt private, importierte, persönliche, textlose und doppelte Quellen-Aliase draußen
     const ausWissen = regalKatalogAusWissen({

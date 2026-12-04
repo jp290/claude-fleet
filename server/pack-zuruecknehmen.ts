@@ -15,7 +15,7 @@ export interface ZurueckZiel {
   readonly slot: number;
   readonly lebt: boolean;
   readonly lane: boolean;
-  /** MAIN, Orchestratorin, steward: a start from its role, not from an opener's list */
+  /** MAIN, Orchestratorin: a start from its role, not from an opener's list */
   readonly stehendeRolle: boolean;
   readonly bibliothek: BibliothekWahl | null;
   /** what is already taken back for the next start (SlotSelbst.zurueck) */
@@ -43,7 +43,7 @@ export function zuruecknehmenPruefen(rufer: ZurueckRufer, ziel: ZurueckZiel, bod
   if (!wy.ok) return nein(400, "why", wy.error);
   if (!ziel.lebt) return nein(409, "not-live", `slot ${ziel.slot} holds no seat — a pack is taken back from a live seat's line`);
   if (ziel.lane) return nein(409, "lane", `slot ${ziel.slot} is a lane — its start comes from its card, not from an opener's list`);
-  if (ziel.stehendeRolle) return nein(409, "standing-role", `slot ${ziel.slot} has a standing role (MAIN, Orchestratorin, steward) — its start comes from that role, not from an opener's list`);
+  if (ziel.stehendeRolle) return nein(409, "standing-role", `slot ${ziel.slot} has a standing role (MAIN, Orchestratorin) — its start comes from that role, not from an opener's list`);
   if (rufer.art === "sitz" && rufer.slot === ziel.slot) return nein(409, "own-seat", "a seat can't take back what its opener named — ask your opener, or take out a pack you got without a name with POST /api/self/einrichten ohne");
   if (rufer.art === "sitz" && !rufer.oeffnerin) return nein(409, "not-opener", `you did not open slot ${ziel.slot} — only its opener (or a successor in the opener's line) and the owner take back a pack the opener named`);
   const liste = Array.isArray(ziel.bibliothek) ? ziel.bibliothek : [];

@@ -275,35 +275,24 @@ await runSessionRollover([8, 10, 11]);
 // …and a pack's MCP server on every spawn cause, read off the resident claude's argv (e2e/slots.ts).
 await runPackMcpSpawn((target) => paneArgv(target, "claude"));
 
-// steward-authenticated fetch helpers — reused by branch 4's fresh-for-gates test below.
-const stewTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-const stewH = { "content-type": "application/json", authorization: `Bearer ${stewTok}` };
-const stewPost = (path: string, body: unknown) => fetch(BASE + path, { method: "POST", headers: stewH, body: JSON.stringify(body) });
-const stewGet = (path: string) => fetch(BASE + path, { headers: stewH });
+// --- branch 4: the cached agent reading under a REAL claude, and THE safety invariant:
+// cache-for-reads / fresh-for-gates. The main suite can't test either (FLEET_CMD=true
+// short-circuits claudeAlive to a constant true). ---
 
-// --- branch 4: Tier-1 signal surface under a REAL claude — the cached `alive` reading on the
-// steward read routes, and THE safety invariant: cache-for-reads / fresh-for-gates. The main
-// suite can't test either (FLEET_CMD=true short-circuits claudeAlive to a constant true). ---
-
+// the CACHED reading, as the owner poll serves it (agentInfo, refreshed on the git tick): `alive`
+// only while the tick last saw an agent in the pane
 interface SigSlot { id: number; alive: boolean | null }
-const sigFor = async (slot: number): Promise<SigSlot | undefined> =>
-  ((await (await stewGet("/api/steward/sessions")).json()) as { slots: SigSlot[] }).slots.find((x) => x.id === slot);
+const sigFor = async (slot: number): Promise<SigSlot | undefined> => {
+  const row = ((await (await get("/api/sessions")).json()) as { slots: { id: number; agent: string | null }[] })
+    .slots.find((x) => x.id === slot);
+  return row ? { id: row.id, alive: row.agent === null ? null : row.agent === "alive" } : undefined;
+};
 
-// slot 1 has been a bare shell since branch 1 — the cached reading must say so (≤ one tick)
-let sigDead: SigSlot | undefined;
-for (let i = 0; i < 60; i++) {
-  sigDead = await sigFor(1);
-  if (sigDead?.alive === false) break;
-  await Bun.sleep(250);
-}
-check("steward sessions: a dead-claude pane reads alive=false from the cache", sigDead?.alive === false, JSON.stringify(sigDead));
-
-// ...and the same pane on the OWNER poll, which is the surface that had nothing to say about this
-// at all. `alive:false` above is the steward's reduced question („[Zitat entfernt]“); it cannot tell a
-// pane that is GONE from a pane that is alive with no agent behind it, and only the second one is
-// silent — it accepts keystrokes and executes them. That distinction is the fact this names, and it
-// is claimed for every harness, so the CLAUDE path owes the proof as much as the foreign one does
-// (fleet-e2e-harness.ts branch 6 makes the same assertion under FLEET_CMD=harn).
+// slot 1 has been a bare shell since branch 1 — on the OWNER poll it must say more than „[Zitat entfernt]“: a
+// pane that is GONE differs from a pane that is alive with no agent behind it, and only the second
+// one is silent — it accepts keystrokes and executes them. That distinction is the fact this names,
+// and it is claimed for every harness, so the CLAUDE path owes the proof as much as the foreign one
+// does (fleet-e2e-harness.ts branch 6 makes the same assertion under FLEET_CMD=harn).
 interface PollSlot { id: number; agent: string | null }
 let ownerAgent: string | null | undefined;
 for (let i = 0; i < 60; i++) {
@@ -356,21 +345,31 @@ for (let attempt = 0; attempt < 3 && !freshProven; attempt++) {
     await Bun.sleep(100);
   }
   await Bun.sleep(800); // let the exit-variant claude die and the pane settle at the shell
+  // the probe is a scheduled auto, the gated unattended path (canDeliver): its refusal lands in the
+  // auto's own lastResult. The text is a shell no-op on purpose — if the gate ever wrongly opened,
+  // what reaches the pane is a bare shell.
   const cacheBefore = (await sigFor(3))?.alive;
-  const r = await stewPost("/api/steward/send", { slot: 3, kind: "continue_nudge", ref: "continue" });
-  const rj = (await r.json()) as { error?: string };
+  const created = await post("/api/slots/3/autos", { text: ": e2e-fresh-for-gates-probe", everySec: null, inSec: 1, idleSec: 0 });
+  const autoId = ((await created.json()) as { auto?: { id?: string } }).auto?.id ?? "";
+  let lastResult: string | null = null;
+  for (let i = 0; i < 80 && autoId && lastResult === null; i++) {
+    const sx = (await (await get("/api/sessions")).json()) as { autos: { id: string; lastResult: string | null }[] };
+    lastResult = sx.autos.find((a) => a.id === autoId)?.lastResult ?? null;
+    if (lastResult === null) await Bun.sleep(100);
+  }
   const cacheAfter = (await sigFor(3))?.alive;
-  gateRefused = r.status === 409 && (rj.error ?? "").includes("no agent running");
-  sigDetail = `attempt ${attempt}: status=${r.status} error=${rj.error} cacheBefore=${cacheBefore} cacheAfter=${cacheAfter}`;
+  if (autoId) await post(`/api/autos/${autoId}/delete`, {});
+  gateRefused = (lastResult ?? "").includes("no agent running");
+  sigDetail = `attempt ${attempt}: auto=${created.status} lastResult=${lastResult} cacheBefore=${cacheBefore} cacheAfter=${cacheAfter}`;
   if (!gateRefused) break; // a delivered send is a real gate failure — never retry past it
   // proof condition: the cache read alive on BOTH sides of the refusal, so the refusing
   // check cannot have come from the cache
   if (cacheBefore === true && cacheAfter === true) freshProven = true;
 }
-check("fresh-for-gates: a steward send into a cache-alive-but-actually-dead pane is refused (409 not-alive)", gateRefused, sigDetail);
+check("fresh-for-gates: a scheduled send into a cache-alive-but-actually-dead pane is refused (no agent running)", gateRefused, sigDetail);
 check("the refusal fired WHILE the cache still read alive — the gate reads FRESH, never the cache", freshProven, sigDetail);
 const cap3 = await tmuxOut("capture-pane", "-t", "s3", "-p");
-check("nothing was typed into the bare shell despite the stale cache", !cap3.out.includes("[steward]"), cap3.out.slice(-120));
+check("nothing was typed into the bare shell despite the stale cache", !cap3.out.includes("e2e-fresh-for-gates-probe"), cap3.out.slice(-120));
 
 // --- Slot.model reaches the spawn string: FLEET_CMD here IS `claude` (the fake binary),
 // so slotCmd must append `--model <m>` to the pane command — the main suite (FLEET_CMD=true)

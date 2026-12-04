@@ -7,7 +7,6 @@
 
 export const SEND_TRY_MS = 15_000;
 export const SEND_GIVE_UP_MS = 120_000;
-export const SEND_ID_MS = 10 * 60_000; // shorter than the server keeps a name (server/send-once.ts)
 const RETRY_PAUSE_MS = 2_000;
 const WEAK_LINE_BYTES_PER_S = 2_000; // a long text on 64 kbit/s (6 KB/s, shared): its upload is not silence
 

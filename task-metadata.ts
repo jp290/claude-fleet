@@ -362,7 +362,7 @@ function processesForPath(path: string): Exclude<TaskProcess, "cross-cutting">[]
     || path.startsWith(".claude/")) return ["harness-adapter"];
   if (path.startsWith("public/") || path.startsWith("src/")) return ["client-ui"];
   if (path === "watchdog.sh" || path === "register.sh" || path === "state.sh"
-    || path === "attic/atlas.sh" || path === "attic/steward-arena.sh" || path.endsWith(".plist")
+    || path === "attic/atlas.sh" || path.endsWith(".plist")
     || path === "package.json" || path === "bun.lock" || path === ".gitignore"
     || path === "HANDOFF.md" || path === "INTAKE.md" || path === "SHARING.md") return ["betrieb"];
   // `server/` is the split's destination for server modules (plan-2026-08-31 §Randbedingung 2).
@@ -371,7 +371,7 @@ function processesForPath(path: string): Exclude<TaskProcess, "cross-cutting">[]
   // entirely, not just that one path. The `.md` block above still wins for a future `server/*.md`.
   if (path === "server.ts" || path.startsWith("server/") || path === "task-metadata.ts"
     || path.endsWith("-prompt.ts")
-    || path === "continuity.ts" || path === "lane-signals.ts" || path === "slotstats.ts") return ["server"];
+    || path === "lane-signals.ts" || path === "slotstats.ts") return ["server"];
   return null;
 }
 

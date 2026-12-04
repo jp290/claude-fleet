@@ -24,6 +24,7 @@ import { kanon, type Fassung } from "./fassung";
 import { weiterAlsManual } from "./eigenes-setup";
 import { klassifiziererDerTuer } from "./klassifizierer";
 import { listeMitWegen, packIdsDerListe, type PackWeg } from "./sitz-wissen";
+import { exportTor, type ExportTorQuelle } from "./export-tor";
 
 export const AGENTEN_DATEI = "agenten.json";
 export const AGENTEN_ROUTE = "/api/agenten";
@@ -557,7 +558,7 @@ export function wahlenAusSlot(s: SlotWahlen): { wahlen: Wahlen; agentMd: { titel
 }
 
 // TEILEN: die Datei trägt den Agenten ganz (Wahlen und Agent-MD) und „derived from“ = seinen Hash hier. Bezüge auf diese Fleet gehen nie hinaus.
-export function agentDatei(a: AgentAnsicht): { datei: Record<string, unknown>; hinweise: string[] } | string {
+export function agentDatei(a: AgentAnsicht, tor?: ExportTorQuelle): { datei: Record<string, unknown>; hinweise: string[] } | string {
   if (a.wahlen.sitz !== undefined) return `agent „${a.id}“ is a seat of a constellation — share it with its constellation (GET /api/k15/konst/<id>/datei)`;
   if (a.wahlen.rolle !== undefined) return `agent „${a.id}“ is a role of this Fleet — a file never carries a role`;
   const { profil: _p, ...gewaehlt } = a.wahlen;
@@ -567,11 +568,13 @@ export function agentDatei(a: AgentAnsicht): { datei: Record<string, unknown>; h
     // der Name der Agent-MD reist mit: er steht im Systemprompt, also im Hash; ein Import behält ihn, wo er frei ist
     ...(a.agentMd ? { agentMd: { titel: a.agentMd.titel, text: a.agentMd.text, profil: a.agentMd.profil } } : {}),
     ...(a.kopieVon ? { kopieVon: { name: a.kopieVon.name, hash: a.kopieVon.hash } } : {}), abgeleitetVon: a.hash };
-  // was nicht in eine geteilte Datei gehört, sagt die Antwort; entscheiden tut der Owner (wie server/sitz-reise.ts#dateiFuer)
+  // DAS TOR (server/export-tor.ts): ein Token oder Schlüssel, ein Wort der Namensliste sperrt die Datei; die Abweisung nennt Feld, Ort und Art
+  const gesperrt = exportTor(datei, tor, "an agent file");
+  if (gesperrt) return gesperrt.error;
+  // was sonst nicht in eine geteilte Datei gehört, sagt die Antwort; entscheiden tut der Owner (wie server/sitz-reise.ts#dateiFuer)
   const text = JSON.stringify(datei);
   const name = hostname().split(".")[0]?.toLowerCase();
   const muster: [string, RegExp][] = [["ein Pfad auf einem Rechner", /\/Users\/|\/home\/|\/private\//], ["eine IP-Adresse", /\b(?:\d{1,3}\.){3}\d{1,3}\b/],
-    ["ein Token", /Bearer\s+\S|x-fleet-self-token:\s*[0-9a-f]|FLEET_[A-Z_]*TOKEN=/i],
     ...(name && name.length >= 4 ? [["der Name dieses Rechners", new RegExp(`\\b${name.replace(/[^a-z0-9-]/g, "")}\\b`, "i")] as [string, RegExp]] : [])];
   const hinweise = muster.flatMap(([was, re]) => { const m = re.exec(text); return m ? [`Vor dem Teilen ansehen: ${was} steht darin („${m[0].slice(0, 40)}“)`] : []; });
   return { datei, hinweise };
@@ -660,6 +663,8 @@ export function zuletztHier(liste: readonly AgentAnsicht[], zeilen: readonly His
 // GET …/:id/datei · POST …/import. server.ts reicht, was nur es kennt, herein.
 export interface AgentenServer {
   dir: string;
+  /** DAS TOR VOR JEDEM EXPORT (server/export-tor.ts): Namensliste und Geheimnisse für GET …/<id>/datei; ohne es sperrt nur ein Token */
+  tor?: ExportTorQuelle;
   k15: () => Promise<unknown>;
   pruefe: WahlenPruefung;
   slotWahlen: (slot: number) => SlotWahlen | null | Promise<SlotWahlen | null>;
@@ -795,7 +800,7 @@ export async function agentenRoute(req: Request, url: URL, q: AgentenServer, jet
     return antwort({ agent: eigeneAnsicht(k), ...(gedeckelt.length ? { gedeckelt } : {}) }, 201);
   }
   if (rest.length === 2 && rest[1] === "datei" && req.method === "GET") {
-    const d = agentDatei(a);
+    const d = agentDatei(a, q.tor);
     return typeof d === "string" ? antwort({ error: d }, 409) : antwort(d);
   }
   return antwort({ error: "not found" }, 404);

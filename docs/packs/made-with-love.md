@@ -2,8 +2,10 @@
 
 Read this while you build something the owner will see ("he" below), and once more before you show it to him: a
 window, a view, a part of the board; for a card, a FLAECHE (the files it may touch) that names `src/` or `public/`.
-It is the one pack for visible work, in the order of the work. `who-it-is-for` comes before it, `testinstanz-abnahme`
-after it (the instance and his look): start your instance, `./testinstanz.sh up`, once the first screen exists.
+It is the one pack for visible work, in the order of the work. `who-it-is-for` comes before it. Show the work once the
+first screen exists: in Fleet's repo in your instance (`testinstanz-abnahme`, `./testinstanz.sh up`); in another project
+by running it and clicking through it as its user in a browser, at the sizes the check below names. The seat that
+opened you or the owner accepts it, not you.
 
 **The bar is the owner's: AAA indie software, made with love.** You understand at a glance what is going on, and
 using it is fun. Calm: it shows what counts now, the engine room only on request. Honest: it claims nothing, raises
@@ -86,9 +88,8 @@ explains, so a word stays only if someone would act wrongly without it.
 
 ## Where the look comes from
 
-The Design canvas (`https://example.com/design-artifact`, concepts 1 to 3; reasoning in
-`~/local-notes/shots-0d51-2026-10-07/`). Its look: Instrument Sans and IBM Plex Mono, ground `#0B0B0C`, moss
-`#8DBE86`, amber `#E3A857`, red `#E5705F`, radii 8·14·26.
+Fleet's own look; another project keeps its own. Instrument Sans and IBM Plex Mono, ground `#0B0B0C`, moss `#8DBE86`,
+amber `#E3A857`, red `#E5705F`, radii 8·14·26.
 
 ## The check that ends visible work
 
@@ -102,4 +103,4 @@ Your report carries these lines, each from an observed result:
    the words.
 4. **The stranger test:** what the screenshot says it is, from the picture alone.
 5. **The pictures** (file paths) of the whole window at 390 px, at his desktop measure, and on the iPad in landscape
-   where the layout changes there; the link without a token (`testinstanz-abnahme`).
+   where the layout changes there; in Fleet's repo also the link without a token (`testinstanz-abnahme`).

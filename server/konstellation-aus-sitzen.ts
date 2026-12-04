@@ -12,7 +12,7 @@ import { realpathSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { rechteGedeckelt } from "../src/sitz";
 import type { Rechte } from "../session-rechte";
-import { alsPack, bausteinSammler, mitSetupHash, persoenlicherTextInDatei, privateTexteAusWissen, pruefeSetupDatei, roleStein, schreibeMehrSitz, type SetupDatei, type SetupEdge,
+import { alsPack, bausteinSammler, mitSetupHash, persoenlichAbgewiesen, persoenlicherTextInDatei, privateTexteAusWissen, pruefeSetupDatei, roleStein, schreibeMehrSitz, type SetupDatei, type SetupEdge,
   type SetupKnowledgeRef, type SetupPack, type SetupRole, type SetupSeat } from "./setup-datei";
 import { gleicheOeffnerin, type Opener } from "./opener";
 import { rolleAusName } from "./selbst-sitze";
@@ -125,7 +125,7 @@ export function setupAusSitzen(e: SitzEingang): { datei: SetupDatei; hinweise: s
   const edges: SetupEdge[] = seats.slice(1).map((s) => ({ from: s.id, to: ids[0]!, kind: "reports-to" }));
   const datei = mitSetupHash({ format: "fleet-setup/1", name: e.name, setupHash: "", derivedFrom: null, derivedFromLine: [], seats, edges, packs, concepts: [], roles });
   const fund = e.wissen ? persoenlicherTextInDatei(datei, privateTexteAusWissen(e.wissen)) : null;
-  if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
+  if (fund) return persoenlichAbgewiesen(fund);
   const gelesen = pruefeSetupDatei(JSON.parse(JSON.stringify(datei)));
   if (typeof gelesen === "string") return `die Datei läse sich nicht selbst: ${gelesen}`;
   return { datei, hinweise };

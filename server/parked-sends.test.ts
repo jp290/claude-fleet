@@ -58,7 +58,7 @@ function autoParkWelt() {
       !!s.cwd && s.id === o.slot && s.openedAt === o.openedAt && s.selfToken === o.selfToken,
     holdBackoffMs: () => 1_000,
     randomBytes: (n: number) => Buffer.alloc(n, 3),
-    audit: () => {}, logError: () => {}, logPrompt: () => {}, saveHistory: () => {},
+    audit: () => {}, logError: () => {}, logPrompt: () => {}, ownerKopfNachTippen: () => {}, saveHistory: () => {},
     saveState: () => {}, saveStateNow: async () => {},
   };
   const api = new Function("deps", `with (deps) { ${compiledAutoPark}\nreturn { tickAutos, tickParkedSends, parkedSends }; }`)(deps) as {
@@ -164,6 +164,17 @@ describe("Geparkte Sendungen überleben einen Fleet-Neustart (Mangel 351)", () =
       null,
     ], 2);
     expect(restored.map((p) => p.sendId)).toEqual(["s1", "s2"]);
+  });
+
+  test("der Absender eines Sitzes übersteht die Platte; ein unlesbarer fällt allein weg, der Eintrag bleibt", () => {
+    const base: PersistedParkedSend = {
+      sendId: "v1", occupant: { slot: 2, openedAt: 1000, selfToken: "tok" }, receiver: { slot: 2, openedAt: 1000, sessionId: "sess-1" },
+      text: "Hallo", submit: true, parkedAt: 1000, deadlineAt: 2000, holds: 1, nextProbeAt: 1500, draftChars: 12,
+    };
+    const mit = { ...base, von: { slot: 5, openedAt: 900 } };
+    expect(restoreParkedSends(JSON.parse(JSON.stringify(parkedSendsForDisk([mit]))), 2)).toEqual([mit]);
+    expect(parkedSendsForDisk([base])[0]).not.toHaveProperty("von");
+    expect(restoreParkedSends([{ ...base, von: { slot: "5", openedAt: 900 } }], 2)).toEqual([base]);
   });
 
   test("geparkter One-Shot nach SendNotAccepted (uncertain): wird verbraucht und nie ein zweites Mal getippt", async () => {

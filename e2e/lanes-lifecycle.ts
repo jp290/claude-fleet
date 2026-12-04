@@ -1687,18 +1687,16 @@ export async function run(lc: LaneCtx): Promise<void> {
       // other credential's path shows up in one of the four bodies below.
       check("testinstanz list gives the OWNER an open-ready link carrying the instance's own token file",
         instance?.openUrl === `http://100.64.0.1:8912/?token=${tiToken}`, JSON.stringify(body));
-      const stewardTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
       let selfTok = "";
       try { selfTok = (JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as
         { slots?: Record<string, { selfToken?: string }> }).slots?.[String(emptyBranch.slot)]?.selfToken ?? ""; } catch { /* mid-write */ }
       const share = (await (await post(`/api/slots/${emptyBranch.slot}/share`, { mode: "view", password: "tilistpass123" })).json()) as { id?: string };
       const shareAuth = await post(`/s/${share.id}/auth`, { password: "tilistpass123" });
       const shareCookie = (shareAuth.headers.get("set-cookie") ?? "").split(";")[0];
-      check("testinstanz credential probe fixtures: steward token, the lane's self token and a guest cookie exist",
-        !!stewardTok && /^[0-9a-f]{32}$/.test(selfTok) && shareAuth.ok && shareCookie.startsWith(`share_${share.id}=`),
-        `steward=${!!stewardTok} self=${/^[0-9a-f]{32}$/.test(selfTok)} share=${shareAuth.status}`);
+      check("testinstanz credential probe fixtures: the lane's self token and a guest cookie exist",
+        /^[0-9a-f]{32}$/.test(selfTok) && shareAuth.ok && shareCookie.startsWith(`share_${share.id}=`),
+        `self=${/^[0-9a-f]{32}$/.test(selfTok)} share=${shareAuth.status}`);
       const others: Array<[string, Record<string, string>]> = [
-        ["steward", { authorization: `Bearer ${stewardTok}` }],
         ["self", { "x-fleet-self-token": selfTok }],
         ["self as bearer", { authorization: `Bearer ${selfTok}` }],
         ["share", { cookie: shareCookie }],
@@ -2123,8 +2121,8 @@ export async function run(lc: LaneCtx): Promise<void> {
   // --- the second completion FACT is served beside doneLooking, with the same lane-only scope.
   // The isolated server keeps foreign-harness automation OFF, so its policy-reduced `alive` fact
   // cannot honestly manufacture the positive Pi case here; prompts.ts owns that positive matrix.
-  // This integration half proves the served field is present and remains false for the identical
-  // dirty+zero-ahead shape on Claude — paired with positive git/adapter reads, never a null reader.
+  // The integration half below opens a Claude lane with the identical dirty+zero-ahead shape and
+  // reads it off the OWNER poll for the lane ↔ task join.
   {
     const hostShape: LaneSignalView = { alive: true, idleMs: 5000, git: { dirty: 1, ahead: 0 },
       gitOp: false, merge: null, observed: true, awaiting: null, hostCommits: true };
@@ -2137,13 +2135,9 @@ export async function run(lc: LaneCtx): Promise<void> {
       && laneHostCommitLooking({ ...hostShape, git: { dirty: 0, ahead: 1 } }, 1500) === false
       && laneDoneLooking({ ...hostShape, git: { dirty: 0, ahead: 1 } }, 1500) === true);
 
-    type SignalSlot = { id: number; git: { dirty: number; ahead: number } | null;
-      hostCommits: boolean; hostCommitLooking: boolean; doneLooking: boolean };
-    const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
+    type SignalSlot = { id: number; git?: { dirty: number; ahead: number } | null };
     const signal = async (slot: number): Promise<SignalSlot | undefined> =>
-      ((await (await fetch(BASE + "/api/steward/sessions",
-        { headers: { authorization: `Bearer ${svTok}` } })).json()) as { slots: SignalSlot[] })
-        .slots.find((s) => s.id === slot);
+      ((await (await get("/api/sessions")).json()) as { slots: SignalSlot[] }).slots.find((s) => s.id === slot);
 
     const clRes = await post("/api/lanes", { repo: REPO });
     const cl = (await clRes.json()) as { ok?: boolean; slot?: number; cwd?: string; error?: string };
@@ -2155,20 +2149,15 @@ export async function run(lc: LaneCtx): Promise<void> {
       let clV: SignalSlot | undefined;
       for (let i = 0; i < 60; i++) {
         clV = await signal(cl.slot);
-        if (clV?.git?.dirty === 1 && clV.git.ahead === 0 && clV.hostCommits === false) break;
+        if (clV?.git?.dirty === 1 && clV.git.ahead === 0) break;
         await Bun.sleep(500);
       }
-      const readerReady = clV?.git?.dirty === 1 && clV.git.ahead === 0 && clV.hostCommits === false;
-      check("host-commit fact probe prerequisite: steward reads the dirty+zero-ahead tree and adapter fact",
-        readerReady, JSON.stringify(clV));
-      if (readerReady) {
-        check("hostCommitLooking is served false for Claude dirt (that state stays stalled-dirty)",
-          clV?.hostCommitLooking === false && clV.doneLooking === false, JSON.stringify(clV));
-      }
+      check("host-commit fact probe prerequisite: the owner poll reads the dirty+zero-ahead tree",
+        clV?.git?.dirty === 1 && clV.git.ahead === 0, JSON.stringify(clV));
       // --- the workbench's lane ↔ task join (src/client.ts qLaneJoins) over this same lane, from the
       // OWNER poll it actually reads. Two facts, both about a lane no task row ever named: it hangs
       // on no row however same-repo it is (the join is the dispatcher's pointer, never a repo
-      // guess), and its state line carries the dirty count the steward view just confirmed, with
+      // guess), and its state line carries the dirty count the poll just confirmed, with
       // running/idle said only where output was observed and UNKNOWN where it was not.
       {
         type PollSlot = { id: number; cwd: string | null; openedAt?: number; lastOutput: number;
@@ -2211,9 +2200,8 @@ export async function run(lc: LaneCtx): Promise<void> {
     if (cl.cwd) spawnSync("git", ["worktree", "remove", "--force", cl.cwd], { cwd: REPO });
   }
 
-  // --- OWNER.md rides into a lane like CLAUDE.md does. It is the owner model the steward ritual
-  // names as a load duty, and until this landed neither a lane nor the steward worktree ever saw
-  // it. Two halves, and the second is the one that could break the fleet: its ABSENCE in the
+  // --- OWNER.md rides into a lane like CLAUDE.md does: until this landed no lane ever saw it.
+  // Two halves, and the second is the one that could break the fleet: its ABSENCE in the
   // primary must not break a spawn (the copy loop skips a missing file), so the no-file case is
   // asserted FIRST, on a tree where the file genuinely does not exist yet. ---
   {
@@ -3373,9 +3361,9 @@ export async function run(lc: LaneCtx): Promise<void> {
           && lhAfter.laneSuccessions === 1 && lhAfter.openedAt !== lhBefore?.openedAt && lhAfter.selfToken !== heirTok,
         JSON.stringify(lhAfter).slice(0, 300));
       const lhCodexDefault = (cmd: string): boolean =>
-        /(^|\s|;)codex --no-daemon --sandbox danger-full-access --ask-for-approval never(?:\s|$)/.test(cmd)
+        /(^|\s|;)codex --no-daemon --sandbox workspace-write --ask-for-approval never(?:\s|$)/.test(cmd)
           && cmd.includes("--model 'gpt-6.1-sol'") && !cmd.includes("--dangerously-bypass-approvals-and-sandbox");
-      check("(lane-harness) the pane was spawned as codex with the explicit full-access default and chosen model, without bypass",
+      check("(lane-harness) the pane was spawned as codex with the explicit workspace-write default and chosen model, without bypass",
         lhCodexDefault(lhCmd), lhCmd.slice(-220));
       check("(lane-harness) the start-form claim rejects a bypass added to the actual command",
         lhCodexDefault(lhCmd) && !lhCodexDefault(`${lhCmd} --dangerously-bypass-approvals-and-sandbox`));

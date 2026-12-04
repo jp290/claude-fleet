@@ -1,7 +1,7 @@
-import { $, el, RECENT_MS, listsKnown, tasksList, SlotInfo, TEntry, WorktreeInfo, api, autosList, baseName, closeFxMenu, copyText, fleet, fmtDur, fmtTs, focused, fxAsked, fxGit, fxInputEl, fxMenu, fxOpenSet, fxQuery, fxRestoreAfterPaint, fxScroll, fxSearchInput, fxStartDrag, fxFolder, fxTree, fxTreeOf, fxView, instanceLinks, instanceName, isMobile, switchLinks, landsEnabled, laneBandNames, laneLabel, laneNameOfBranch, loadTree, openActivity, openAkte, openExplorer, openExportDlg, openMergeDiff, openPacks, openSetupFiles, openSteine, openReview, openShareDlg, paintTree, panes, post, refresh, rememberShas, renderDiffInto, reviewBody, serverNow, showSlot, slotState, slotsEl, stacksOf, startRename } from "./client";
+import { $, el, RECENT_MS, listsKnown, tasksList, SlotInfo, TEntry, WorktreeInfo, api, autosList, baseName, closeFxMenu, copyText, fleet, fmtDur, fmtTs, focused, fxAsked, fxGit, fxInputEl, fxMenu, fxOpenSet, fxQuery, fxRestoreAfterPaint, fxScroll, fxSearchInput, fxStartDrag, fxFolder, fxTree, fxTreeOf, fxView, instanceName, isMobile, switchLinks, landsEnabled, laneBandNames, laneLabel, laneNameOfBranch, loadTree, openActivity, openAkte, openExplorer, openExportDlg, openMergeDiff, openSetupFiles, openSteine, openReview, openShareDlg, paintTree, panes, post, refresh, rememberShas, renderDiffInto, serverNow, showSlot, slotState, slotsEl, stacksOf, startRename } from "./client";
 import { folderCount, folderNote } from "./ordner-text";
 import { loadPrograms, openQueue, programsList, programsPoll, programsRead, qSelect } from "./queue";
-import { prefBool, prefJSON, prefNumber, prefSet, prefSetBool, prefText } from "./prefs";
+import { prefBool, prefJSON, prefNumber, prefSet, prefSetBool } from "./prefs";
 import { COLUMN_FULL, SIZE_SPEC, chatSize, onChatSize } from "./chatsize";
 import { currentRailScale, initRails, onRailScale } from "./rails";
 import { popover } from "./popover";
@@ -22,7 +22,7 @@ import { PLA_ACK_KEY, postLandAlarm, plaHolder, plaNeedsOwner, type PlaHolder } 
 import { porcelainPath } from "./gitpath";
 import { icon, type IconName } from "./icons";
 import { botOn } from "./bot";
-import { devbtn, deviceOnlineMs, devicesSection, helperDevicesInfo } from "./devices";
+import { deviceOnlineMs, helperDevicesInfo } from "./devices";
 import { compTray, serverClock } from "./composer";
 import { rightsSection, wireRights } from "./rights";
 import { perfRebuild } from "./perfmarks";
@@ -32,7 +32,8 @@ import { fassungKurz } from "./fassung-zeile";
 import { GRUPPE, setupDateien, umfeldZeilen, type SetupDatei, type UmfeldGruppe, type UmfeldTeil, type UmfeldZeile } from "./fassung-umfeld-zeilen";
 import { startSteine, type StartStein } from "./start-steine";
 import { gegenVorgaengerin, type Block as BriefBlock, type Fassung as BriefFassung } from "./start-brief";
-import { stehSatz } from "./stehen";
+import { stehSatz, stehZusatz } from "./stehen";
+import { blickBox, type FassungKurz } from "./setup-blick";
 
 // WHAT THIS INSTANCE IS (ranke-notiz R11, card 2026-10-06): the instance.source of the sessions
 // poll — set only on an instance testinstanz.sh started, never on the live fleet. Null there, and
@@ -166,7 +167,7 @@ export interface BriefSuccession {
   rail: "lane" | "standard-main" | "game-maker-main" | "handoff";
   fill: { usedTokens: number; windowTokens: number; pct: number } | null;
   thresholdPct: number | null;
-  thresholdOff: "steward" | "waiting" | "unpinned" | "harness" | "fleet" | "rail" | "session" | "setup" | null;
+  thresholdOff: "waiting" | "unpinned" | "harness" | "fleet" | "rail" | "session" | "setup" | null;
   nudges: number; nudgedAt: number | null; gaveUp: boolean; maxNudges: number;
   // the fill the newest ask was written at (server.ts#successionFacts), an older server sends none
   nudgedPct?: number | null;
@@ -178,7 +179,7 @@ export interface BriefSuccession {
   sessionPct?: number | null;
   // K9 S2 (server.ts#successionFacts): the warm switch in force and where it comes from, the prompt
   // cache as the transcript says it, the newest compaction of this occupant. An older server sends none.
-  keepCache?: { on: boolean; from: "session" | "fleet"; fleetOn: boolean; exempt: "steward" | "lane" | "harness" | null;
+  keepCache?: { on: boolean; from: "session" | "fleet"; fleetOn: boolean; exempt: "lane" | "harness" | null;
     idleMin: number; lifetimeMin: number; hourCap: number; warmTurns: number;
     // S2b: the fleet's duration, and the warm turn's own text (null = the fleet's) — an older server sends none
     fleetIdleMin?: number; text?: string | null; fleetText?: string; textMax?: number;
@@ -1058,7 +1059,6 @@ export function gateLockHead(lk: GateInfo["lock"]): HTMLElement {
 export let meterSuites: SuiteOfferRow[] = [];
 // the running merge checks and hand runs (server.ts#checkRunsView, Mangel 54)
 export let meterChecks: CheckRunRow[] = [];
-export const METER_WORD: Record<MeterStation, string> = { wait: RUN_STATE.waiting, run: RUN_STATE.running, helper: "on a helper", done: "done" };
 // a finished ball says HOW it finished — the station alone would call a red run "done"
 export const meterState = (b: MeterBall): string =>
   b.station === "wait" ? RUN_STATE.waiting : b.station !== "done" ? RUN_STATE.running
@@ -1343,9 +1343,8 @@ export function renderSuiteMeter() {
 }
 
 // --- is a deploy due? ------------------------------------------------------------------------
-// Landing is not deploying, and building is not landing. Both facts existed already but were
-// served only to the steward, so the owner — the only principal who restarts srv or runs the
-// build — could not see either. Drawn ONLY when something is actually due: an idle fleet gets no
+// Landing is not deploying, and building is not landing. Both facts are
+// the owner's, the only principal who restarts srv or runs the build. Drawn ONLY when something is actually due: an idle fleet gets no
 // row at all, and an UNKNOWN (null) draws nothing either, because a permanent "can't tell" line
 // is the same noise the suite-gate line just had removed.
 export interface DeployGapInfo { bootHead: string | null; head: string | null; behindCount: number | null; codeBehind: boolean | null }
@@ -1989,6 +1988,9 @@ function sessionSection(c: BoardCtx): HTMLElement {
     if (since) meta.title = `Session since ${new Date(since).toLocaleString("en-GB")}`;
     idsec.appendChild(meta);
   }
+  // THE SETUP AT A GLANCE (src/setup-blick.ts): Agent · Role · Reads · Reports to, right under the name, and the five parts below them
+  const blick = blickVon(c);
+  if (blick) idsec.appendChild(blick);
   // THE OWNER'S OWN BOT (the right owner.bot, set in Setup below): only its seat shows this, and it opens /bot — a page of its own
   // that holds only the chat with this seat (src/bot.ts)
   if (s.ownBot) {
@@ -2025,7 +2027,7 @@ function sessionSection(c: BoardCtx): HTMLElement {
   if (s.steht) {
     const satz = stehSatz(s.steht);
     const w = el("div", `bwait ${satz.owner ? "owner" : "main"}`, satz.text);
-    w.title = `Since ${new Date(s.steht.seit).toLocaleTimeString()}. Fleet types nothing more there.`;
+    w.title = stehZusatz(s.steht);
     idsec.appendChild(w);
   }
   if (s.awaiting) {
@@ -2137,7 +2139,7 @@ function contextRow(c: BoardCtx): HTMLElement {
   sw.setAttribute("aria-controls", `bueb-${c.slot}`);
   sw.onclick = () => toggleHandover(c, open);
   // that and when Fleet nudged stands on the block's first line right below, not twice
-  const v: (Node | string)[] = [el("span", "fill", fill), " · ", sw];
+  const v: (Node | string)[] = [el("span", "fill", fill), el("span", "sep", " · "), sw];
   const mug = keepWarmButton({ slot: c.slot, openedAt: c.s.openedAt, sc, open, lane: sc.kind === "lane" || sc.rail === "lane", handoverAt: c.s.standingHandover?.at,
     repaint: () => paintHandover(c), succeeded: () => { handoverOpen = null; void renderBoard(); } });
   if (mug) v.push(" ", mug);
@@ -2265,7 +2267,7 @@ function belongsLinks(c: BoardCtx): HTMLElement[] {
 // --- 3 CHANGES: the uncommitted tree, Commit, Land lane as THE action, Rebase only when behind, and
 // Shelve · Park for review behind the ⋯ beside it (G4.2)
 function changesSection(c: BoardCtx, brief: BriefInfo): HTMLElement {
-  const { s, slot, mg, ahead, behind } = c;
+  const { slot, mg, ahead, behind } = c;
   const work = el("div", "bsec bchanges");
   work.appendChild(sectionHead(SECTION.changes, "session"));
   // an interrupted rebase/merge (e.g. a deploy that killed the server mid-land) wedges commit + land
@@ -2614,12 +2616,7 @@ function moreSection(c: BoardCtx): HTMLElement {
   const { s, slot, brief, noGit, facts, prompts, outlineErr } = c;
   const sec = el("div", "bsec bmoresec");
   sec.appendChild(sectionHead(SECTION.more, "session"));
-  const setup = facts?.setup;
-  const packs = setup?.packs ?? [];
-  const gave = s.gaveItself?.length ?? 0;
-  const setupSum = [setup?.profile ?? "standard", packs.length ? `${packs.length} ${packs.length === 1 ? "Pack" : "Packs"}` : "",
-    s.browser ? "Browser" : "", s.container ? "Container" : "", gave ? `gave itself ${gave} stone${gave === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
-  sec.appendChild(boardTab("setup", SECTION.setup, setupSum, (body) => setupBody(c, body)));
+  // the Setup tab is gone: what it held stands at the foot of „All five parts“ under the session's name (blickVon)
   sec.appendChild(boardTab("rechte", SECTION.rights, rightsSummary(s), (body) => {
     // the rights block unchanged (src/rights.ts#rightsSection) — its own head is this tab's
     const r = rightsSection(s);
@@ -2673,7 +2670,7 @@ function moreSection(c: BoardCtx): HTMLElement {
 // vor dem Start dieselben acht Zeichen; null = die Antwort kam nicht, dann steht keine Zeile. Darunter, was den Sitz außer Fleets Zeile formt
 // (src/fassung-umfeld-zeilen.ts).
 // `neu`: after a succession in which the seat gave itself something, what this start has that the one before it didn't (src/start-brief.ts)
-interface FassungGelesen { hash: string; zeilen: UmfeldZeile[]; dateien: SetupDatei[]; steine: StartStein[]; nachgefuehrt: string[]; neu: BriefBlock[]; at: number;
+interface FassungGelesen { hash: string; kurz: FassungKurz | null; teile: UmfeldTeil[]; zeilen: UmfeldZeile[]; dateien: SetupDatei[]; steine: StartStein[]; nachgefuehrt: string[]; neu: BriefBlock[]; at: number;
   /** the start moved between its hold and its spawn (server.ts#markiereBewegt): the hash shown before it, null = none was held;
    *  `nachStart`: the slot moved only after the spawn (server.ts#markiereNachStart), the held start runs and nothing else was shown */
   bewegt?: { gezeigt: string | null; satz: string; nachStart: boolean } }
@@ -2685,23 +2682,39 @@ function fassungLesen(c: BoardCtx, openedAt: number, wohin: HTMLElement | null):
   fassungImFlug.add(key);
   void api(`/api/slots/${slot}/fassung?anlass=laufend`).then(async (r) => {
     const j: unknown = r.ok ? await r.json().catch(() => null) : null;
-    const o = j && typeof j === "object" ? j as { hash?: unknown; teile?: unknown; festgehalten?: { nachgefuehrt?: unknown; bewegt?: { gezeigt?: unknown; satz?: unknown; nachStart?: unknown } } | null; vorgaengerin?: unknown } : null;
+    const o = j && typeof j === "object" ? j as { hash?: unknown; kurz?: unknown; teile?: unknown; festgehalten?: { nachgefuehrt?: unknown; bewegt?: { gezeigt?: unknown; satz?: unknown; nachStart?: unknown } } | null; vorgaengerin?: unknown } : null;
     const h = typeof o?.hash === "string" ? o.hash : null;
     const teile = Array.isArray(o?.teile) ? o.teile as UmfeldTeil[] : [];
     const vorher = o?.vorgaengerin && typeof o.vorgaengerin === "object" && Array.isArray((o.vorgaengerin as BriefFassung).teile) ? o.vorgaengerin as BriefFassung : null;
-    const gelesen = h ? { hash: h, zeilen: umfeldZeilen(teile, c.s.cwd ?? null), dateien: setupDateien(teile, c.s.cwd ?? null),
+    const kurz = o?.kurz && typeof o.kurz === "object" ? o.kurz as FassungKurz : null;
+    const gelesen = h ? { hash: h, kurz, teile, zeilen: umfeldZeilen(teile, c.s.cwd ?? null), dateien: setupDateien(teile, c.s.cwd ?? null),
       steine: startSteine(teile),
       nachgefuehrt: Array.isArray(o?.festgehalten?.nachgefuehrt) ? o.festgehalten.nachgefuehrt.map(String) : [],
       neu: vorher ? gegenVorgaengerin({ teile: teile as BriefFassung["teile"] }, vorher, c.s.cwd ?? "") : [], at: Date.now(),
       ...(o?.festgehalten?.bewegt && typeof o.festgehalten.bewegt.satz === "string" ? { bewegt: {
         gezeigt: typeof o.festgehalten.bewegt.gezeigt === "string" ? o.festgehalten.bewegt.gezeigt : null, satz: o.festgehalten.bewegt.satz,
         nachStart: o.festgehalten.bewegt.nachStart === true } } : {}) } : null;
-    // eine Neulesung, die scheitert, nimmt die alte Antwort nicht weg
-    if (gelesen || !fassungLaeuft.get(key)) fassungLaeuft.set(key, gelesen);
+    // eine Neulesung, die scheitert, nimmt die alte Antwort nicht weg; sie gilt dann als gelesen, damit die nächste erst nach
+    // FASSUNG_FRISCH_MS kommt (sonst fragte blickVon beim Neuzeichnen sofort wieder)
+    const alt = fassungLaeuft.get(key);
+    if (gelesen || !alt) fassungLaeuft.set(key, gelesen); else alt.at = Date.now();
     fassungImFlug.delete(key);
+    // the setup at a glance under the session's name reads the same answer: its box is redrawn with a new one, and only then
+    if (gelesen) repaintBoard();
     if (!wohin?.isConnected) return;
     if (gelesen) fassungZeigen(wohin, gelesen, c); else wohin.closest(".bsrow")?.remove();
   }).catch(() => { if (!fassungLaeuft.get(key)) fassungLaeuft.set(key, null); fassungImFlug.delete(key); wohin?.closest(".bsrow")?.remove(); });
+}
+// the box under the name, from the Fassung this occupant holds: read once per occupant and again after FASSUNG_FRISCH_MS; a read that failed
+// (or a server without `kurz`) draws no box, as Setup draws no start hash then
+function blickVon(c: BoardCtx): HTMLElement | null {
+  const { s, slot } = c;
+  if (!s.openedAt) return null;
+  const key = `${slot}:${s.openedAt}`, gehalten = fassungLaeuft.get(key);
+  if (gehalten === undefined || (gehalten && Date.now() - gehalten.at > FASSUNG_FRISCH_MS)) fassungLesen(c, s.openedAt, null);
+  if (gehalten === null || (gehalten && !gehalten.kurz)) return null;
+  return blickBox(gehalten ? { kurz: gehalten.kurz!, teile: gehalten.teile, hash: gehalten.hash } : null,
+    { key, zustellung: s.zustellung ?? (s.worktree ? "gebuendelt" : "direkt"), fuss: (f) => setupBody(c, f) });
 }
 const FASSUNG_TITLE = "what this session was started with, as a short hash — the start window shows the same one before the start";
 function fassungZeigen(v: HTMLElement, f: FassungGelesen, c: BoardCtx): void {
@@ -2835,10 +2848,9 @@ function setupBody(c: BoardCtx, su: HTMLElement): void {
   const setup = facts?.setup;
   // "Program type" since the founding window (F4): "Profile" is the founding choice there, the
   // machine profile of the PROGRAM needed a name that cannot be read as it. Absence IS standard.
-  row("Program type", setup?.profile ?? "standard",
-    setup?.profile === "game-maker" ? "the owner granted this session's program the game-maker profile"
-      : setup?.profile === "standard" ? "this session's program runs on the standard profile"
-      : "standard by default — this session has no program bracket to grant another profile");
+  // only where it is not standard: standard is what every session has (Strang V, remove before add)
+  if (setup?.profile && setup.profile !== "standard") row("Program type", setup.profile,
+    setup.profile === "game-maker" ? "the owner granted this session's program the game-maker profile" : "this session's program runs on this profile");
   if (s.openedAt) {
     const key = `${slot}:${s.openedAt}`, gehalten = fassungLaeuft.get(key);
     if (gehalten !== null) {
@@ -2868,35 +2880,6 @@ function setupBody(c: BoardCtx, su: HTMLElement): void {
   if (s.browser) row("Browser", "Playwright MCP", "this lane was started with the browser tool attached");
   if (s.container) row("Container", s.containerContext ? `${s.container} · ${s.containerContext}` : s.container,
     "the box and docker context this session's agent runs in");
-  // THE PACKS, and where they come from: a receipt is what this pane actually received; the
-  // program's declaration is the weaker answer and says so rather than passing for delivery
-  const packs = setup?.packs ?? [];
-  if (packs.length) {
-    const r = el("div", "bsrow bspacks");
-    r.appendChild(el("span", "bskey", "Packs"));
-    const list = el("span", "bsval");
-    // every chip OPENS the pack — its pointers in full, and from there the source file itself
-    for (const p of packs) {
-      const chip = el("button", "bspack", p.id) as HTMLButtonElement;
-      chip.title = [p.useWhen, p.privateSourceId ? "a private pack — its source is outside this repo"
-        : `${(p.sources ?? []).length} source${(p.sources ?? []).length === 1 ? "" : "s"} — click to open them`]
-        .filter(Boolean).join(" — ");
-      if (setup) chip.onclick = () => openPacks(setup, p.id);
-      list.appendChild(chip);
-    }
-    r.appendChild(list);
-    su.appendChild(r);
-    const from = setup?.packsFrom === "receipt"
-      ? `delivered with the founding brief${setup.deliveredAt ? ` ${gateAge(Date.now() - setup.deliveredAt)} ago` : ""}`
-        + `${setup.deliveredBytes ? `, ${Math.round(setup.deliveredBytes / 1024)} KB` : ""}`
-      : "declared by this session's program — not proof that this pane received them";
-    const note = el("div", "bsnote", from);
-    if (setup?.omitted.length) note.textContent += ` · ${setup.omitted.length} omitted`;
-    if (setup?.omitted.length) note.title = setup.omitted.map((o) => `${o.id}: ${o.why}`).join("\n");
-    su.appendChild(note);
-    // E34 (docs/design/datenrechte-notiz.md): a pack is a pointer, never a right
-    su.appendChild(el("div", "bsnote", "Packs show it where to read up. They grant no right."));
-  }
   const since = facts?.sessionStart ?? s.openedAt ?? null;
   const foot: string[] = [];
   if (since) foot.push(`open ${gateAge(Date.now() - since)}`);

@@ -312,10 +312,19 @@ reads as his.
 
 - **A tool cleans Fleet's history for the public copy, and you leave it as it is.** `tools/veroeffentlichung.ts` sits in
   the repository, under `tools/`. It clones `--quelle <repo>`, rewrites the clone with the lists of the local binding,
-  read from `~/.config/claude-fleet` (`server/bindung.ts#BINDUNG_DIR`; the tool takes only `--quelle` and `--weiter`),
-  scans before and after and writes a report; `--weiter` goes on rewriting when the scan before it finds a known secret
-  or a private key. The lists stay on this machine: nothing from them goes into a commit, a
+  read from `~/.config/claude-fleet` (`server/bindung.ts#BINDUNG_DIR`, or `--bindung <dir>`), scans before and after
+  and writes a report; `--weiter` goes on rewriting when the scan before it finds a known secret or a private key,
+  `--repack` adds a bounded full repack, `--ohne-bauen` skips build and tests on the copy. Only `refs/heads/main` and the
+  tags the binding releases go into the copy. The scan after reads contents (binary blobs by their text parts),
+  messages, identities and paths; whatever is left that may not stay stops the run with exit 2, and only a clean run
+  writes `<target>/freigabe.json`. The lists stay on this machine: nothing from them goes into a commit, a
   report or a message.
+- **A push leaves only toward the hub or the helper.** The pre-push hook `tools/git-hooks/pre-push` (installed with
+  `bun tools/git-hooks/installieren.ts`, which never overwrites a foreign pre-push hook) refuses every other target,
+  except from a cleaned copy whose `freigabe.json` names each pushed ref with exactly the pushed value. The tool puts
+  the same hook into every copy it builds. Another target is the owner's word in this repo's own config
+  (`fleet.pushtor.erlaubt`), and only the owner sets it. The hook guards against accidents, not against intent: when it
+  refuses your push, stop and ask the owner.
 - **Probe the cleaning on one commit before you ask for a push, about 45 seconds.** `git clone --depth 1` your branch,
   name the branch `main` in the clone (`git branch -m main`; the tool reads `refs/heads/main`), run the tool on it, then
   `git -C <target>/mirror.git grep -c "Zitat entf" main -- README.md docs/packs docs/start docs/self-api.md`. It must

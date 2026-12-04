@@ -4,7 +4,6 @@
 // lesen beide hier; kein DOM, keine Importe.
 export interface Aufgabe { ziel: string; grenze?: string; fertig?: string; beleg?: string; rueckweg?: string }
 export const AUFGABE_FELDER = [["grenze", "Leave alone"], ["fertig", "Done when"], ["beleg", "Proof"], ["rueckweg", "Report back to"]] as const;
-export type AufgabeFeld = typeof AUFGABE_FELDER[number][0];
 export const AUFGABE_MAX = 4000;
 
 // nur mit dem Ziel ist die Nachricht das Ziel selbst, wie vor der Aufgabe; sonst je Feld eine Zeile

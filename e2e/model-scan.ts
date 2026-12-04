@@ -271,6 +271,46 @@ export async function run(check: (name: string, ok: boolean) => void = (name, ok
     match(wiring, /path: "fleet-event", address: \{ kind: "orchestrator" \}/);
     check("model-scan tick: existing server tick persists scan state and uses the orchestrator role delivery", true);
 
+    // Mangel 174: with a fresh Claude catalogue on disk, the DeepSeek and the unfenced GLM seat never borrow it (it would call
+    // their own ids registeredButUnavailable and offer every Claude id as new); the unfenced GLM seat reads the zai catalogue
+    // in its own home, and a reported difference of either survives a restart, so no alarm comes again.
+    const seatsRegister: readonly ModelEntry[] = [
+      { harness: "claude", id: "fixture-claude-present", status: "current" },
+      { harness: "pi-deepseek", id: "deepseek-flash", status: "current" },
+      { harness: "pi-zai-unfenced", id: "glm-present", status: "current" },
+      { harness: "pi-zai-unfenced", id: "glm-absent", status: "current" },
+    ];
+    const seatHome = join(home, "seats");
+    const catDir = join(seatHome, ".claude/cache/model-catalog");
+    await mkdir(catDir, { recursive: true });
+    await writeFile(join(catDir, "seat-cc.json"), JSON.stringify({ version: 2, fetchedAt: now - 1, staleAt: now + MODEL_SCAN_INTERVAL_MS,
+      catalog: { surface: "cc", config: { id: "cc", models: [{ id: "fixture-claude-present" }] } } }));
+    const unfencedHome = join(seatHome, ".config/claude-fleet/pi-zai-agent-unfenced");
+    await mkdir(unfencedHome, { recursive: true });
+    await writeFile(join(unfencedHome, "models-store.json"), JSON.stringify({ zai: { checkedAt: now - 1,
+      models: [{ id: "glm-present" }, { id: "glm-new" }] } }));
+    const seats = (await scanModels({ home: seatHome, env: {}, register: seatsRegister, now })).harnesses;
+    const seat = (h: string) => seats.find((row) => row.harness === h)!;
+    strictEqual(seat("claude").status, "known");
+    deepStrictEqual([seat("pi-deepseek").status, seat("pi-deepseek").available, seat("pi-deepseek").newlyAvailable,
+      seat("pi-deepseek").registeredButUnavailable], ["unknown", null, null, null]);
+    deepStrictEqual([seat("pi-zai-unfenced").status, seat("pi-zai-unfenced").available, seat("pi-zai-unfenced").newlyAvailable,
+      seat("pi-zai-unfenced").registeredButUnavailable], ["known", ["glm-new", "glm-present"], ["glm-new"], ["glm-absent"]]);
+    const seatSent: string[] = [];
+    let seatState = modelScanStateFrom(null);
+    const seatTick = () => makeModelScanTick({ state: seatState, persist: async () => {}, now: () => now,
+      scan: () => scanModels({ home: seatHome, env: {}, register: seatsRegister, now }),
+      send: async (m) => { seatSent.push(m); return true; } })();
+    await seatTick();
+    strictEqual(seatSent.length, 1);
+    strictEqual(seatSent[0], 'Modell-Vorschlag (lokaler Cache; Register unveraendert): pi-zai-unfenced newlyAvailable=["glm-new"] registeredButUnavailable=["glm-absent"]');
+    // a restart: the state goes through JSON, as server.ts persists and reloads it, and the next scan finds the same difference
+    seatState = modelScanStateFrom(JSON.parse(JSON.stringify(seatState)));
+    seatState.lastScanAt = null;
+    await seatTick();
+    strictEqual(seatSent.length, 1);
+    check("model-scan: pi-deepseek is unknown and pi-zai-unfenced reads its own zai catalogue beside a fresh Claude catalogue; its reported difference survives a restart", true);
+
     const override = join(home, "override");
     await mkdir(override);
     await writeFile(join(override, "models_cache.json"), '{"models":[{"slug":"codex-present"}]}');

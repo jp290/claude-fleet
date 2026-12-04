@@ -83,7 +83,7 @@ describe("welcher Sitz Anthropic ist", () => {
     expect(istAnthropic("claude", "glm-5.3")).toBe(false);
     expect(istAnthropic("ein-neuer-harness", null)).toBe(false);
     // die Ablehnung und die Fassungszeile nennen Stein, Marke und Modell
-    expect(persoenlichAbgelehnt("pack x", "pi-zai", "glm-5.3")).toBe("personal pack x is not delivered to a non-Anthropic seat: pi-zai/glm-5.3");
+    expect(persoenlichAbgelehnt("pack x", "pi-zai", "glm-5.3")).toBe("personal pack x is not delivered to a seat that may not carry personal text (only Anthropic models, and Google's on the Mac): pi-zai/glm-5.3");
     expect(weggelassenZeile("pack x", "pi-zai", "glm-5.3")).toBe("− pack x: personal, not delivered to pi-zai/glm-5.3");
   });
 });

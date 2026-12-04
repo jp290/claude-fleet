@@ -227,7 +227,8 @@ async function oneRun(n: number): Promise<Record<string, unknown>> {
       await c.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await c.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     };
-    const FOLD = `document.querySelector('#boardbody .btab[data-tab="setup"] .btabbtn')`;
+    // the fold under the session's name: „All five parts“ opens and closes in place (the Setup tab it replaced is gone)
+    const FOLD = `document.querySelector('#board .bblick .bballe')`;
     for (let i = 0; PHONE && i < PRESSES; i++) {
       // the phone upright: the name pill opens the island, its Info opens the info window, and in it the same fold
       const isl = await press("island", `document.getElementById("mpill")`); if (isl !== null) presses.island!.push(isl);
@@ -244,7 +245,7 @@ async function oneRun(n: number): Promise<Record<string, unknown>> {
       {
         const ms = await press("session", ROW(i % 2)); if (ms !== null) presses.session!.push(ms);
         await Bun.sleep(700);
-        // a fold inside the open info column ("More about this session" → Setup), opened and closed
+        // a fold inside the open info column („All five parts“ under the session's name), opened and closed
         for (let k = 0; k < 2 && INFO; k++) {
           const f = await press("fold", FOLD);
           if (f !== null) presses.fold!.push(f);

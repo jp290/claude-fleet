@@ -5,8 +5,8 @@
 // never dispatched to an agent without an owner promotion. Run via ./e2e-security.sh.
 //
 // Scope note, so this file is not mistaken for the whole story: the main suite (e2e/auth.ts,
-// e2e/intake.ts, e2e/share.ts, e2e/restart.ts, e2e/steward-core.ts) already covers the host /
-// origin guards, the share-host allowlist, owner-token 401s, the steward principal's 403s and
+// e2e/intake.ts, e2e/share.ts, e2e/restart.ts, e2e/security.ts) already covers the host /
+// origin guards, the share-host allowlist, owner-token 401s, the scoped principals' denials and
 // the file modes + audit-log redaction. What lives HERE is what nothing covered: share-secret
 // brute force, the injection charsets that reach a pane command line, the self-token's
 // out-of-scope 403s, pending-never-dispatches, and the client's no-HTML-sink invariant.
@@ -408,7 +408,7 @@ if (DISPATCH_REPO) {
 // ---------------------------------------------------------------------------
 {
   const mode = (p: string): number => { try { return statSync(p).mode & 0o777; } catch { return -1; } };
-  check("§8 fleet.json (owner token, steward token, share secrets) is 0600",
+  check("§8 fleet.json (owner token, helper token, share secrets) is 0600",
     mode(`${ROOT}/fleet.json`) === 0o600, mode(`${ROOT}/fleet.json`).toString(8));
   check("§8 the stream directory is 0700", mode(`${ROOT}/streams`) === 0o700, mode(`${ROOT}/streams`).toString(8));
   const slot1 = (JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as

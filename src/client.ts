@@ -3,13 +3,13 @@ import type { ModelSwitch } from "../server/model-switch";
 import { PERF_BATCH_MAX, type PerfRecord, type PerfJourney, type PerfAttrs } from "./protocol";
 import { perfRebuild } from "./perfmarks";
 import { folderCount, folderLimits } from "./ordner-text";
-import { initQueue, taskText, briefByMain, taskTextBusy, taskTextWaiters, qShell, qPick, qView, qDetailKey, taskCardFull, loadTaskTexts, ProgramDigest, programsPoll, programsList, programsStale, loadPrograms, programMark, qGroupOf, qFirstLine, taskSourceLabel, qWaveProjectionKey, qLaneKey, qLaneJoinOf, renderQueueDetail, qSelect, renderQueue, openQueue, setQueueTreeOn, invalidateQueueList, setProgramsPoll, setProgramsStale, setQueueDetailKey } from "./queue";
+import { initQueue, taskText, briefByMain, taskTextBusy, taskTextWaiters, qShell, qPick, qView, qDetailKey, taskCardFull, loadTaskTexts, ProgramDigest, programsPoll, programsList, loadPrograms, programMark, qGroupOf, qFirstLine, taskSourceLabel, qWaveProjectionKey, qLaneKey, qLaneJoinOf, renderQueueDetail, qSelect, renderQueue, openQueue, setQueueTreeOn, invalidateQueueList, setProgramsPoll, setProgramsStale, setQueueDetailKey } from "./queue";
 import { initFieldPerf } from "./fieldperf";
 import { pasteText } from "./paste";
-import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, BriefSetup, boardBody, boardOpen, termLimitOn, setTermLimit, boardFolds, outline, ReviewFinding, mergeWatch, mergePending, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, gateInfo, postLandLive, meterSuites, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, bundleStaleInfo, ErrorsInfo, errorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setMeterChecks, setDeployGapInfo, setBundleStaleInfo, setMachineState, MachineStateView, takeFxAfterPaint } from "./board";
-import { initComposer, compEl, compOpts, compTray, compFiles, live, liveOn, setComposerSize, growComposer, reshapeSurface, mountComposer, renderParkHint, renderHeldHint, renderFrageHint, renderTarget, cacheTtlFor, tickCacheAge, renderComposerOpts, buildTray, setLive, renderChips, serverClock, cacheAge, CACHE_TTL_MS, promptPlaceholder, optChoices, stageOpt, unstageOpt, applyOpt, setOptsAnywhere } from "./composer";
+import { initBoard, machineSigns, nameWithoutModel, renderWorkplaceField, reloadRankePrefs, reloadGsView, setInstanceSource, BriefInfo, boardOpen, termLimitOn, setTermLimit, boardFolds, ReviewFinding, mergeWatch, showRiskPreview, fetchSlotRisk, doLand, doMergeLand, doShelve, doCommit, sessionActive, boardShell, applyBoard, setBoard, GateInfo, renderSuiteMeter, DeployGapInfo, BundleStaleInfo, deployGapInfo, ErrorsInfo, renderBoard, repaintBoard, postLandAudit, renderPostLandAudit, setPostLandAudit, setGateInfo, setPostLandLive, setErrorsInfo, setMeterSuites, setMeterChecks, setDeployGapInfo, setBundleStaleInfo, setMachineState, MachineStateView, takeFxAfterPaint } from "./board";
+import { initComposer, compEl, compOpts, compFiles, live, liveOn, growComposer, reshapeSurface, mountComposer, renderParkHint, renderHeldHint, renderFrageHint, renderTarget, cacheTtlFor, tickCacheAge, renderComposerOpts, buildTray, setLive, renderChips, serverClock, CACHE_TTL_MS, promptPlaceholder, optChoices, stageOpt, unstageOpt, applyOpt, setOptsAnywhere } from "./composer";
 import { initBot, botOn, syncBot, botReapply, isBotPage } from "./bot";
-import { initDevices, devdlg, devbtn, closeDevDlg, devIsOpen, renderDevBtn, renderDevDlg, devicesSection, helperDevicesInfo, deviceOnlineMs, type HelperDeviceInfo, setDeviceSnapshot } from "./devices";
+import { initDevices, devdlg, closeDevDlg, devIsOpen, renderDevBtn, renderDevDlg, type HelperDeviceInfo, setDeviceSnapshot } from "./devices";
 import { initAttention, attndlg, opsdlg, attnRows, ownerReportRows, opsRows, loadAttention, loadOwnerReports, setAttentionOpen, setOpsEvents, setReportsAwaitingOwner, closeAttnDlg, closeOpsDlg } from "./attention";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -23,7 +23,7 @@ import { selectionMarkdown } from "./mdcopy";
 import { Flakes } from "./flakes";
 import { MarkStage, markFacts, placeMarks, projectHue, type MarkItem } from "./marks";
 import { kostenKurz, kostenTitel, type Kosten } from "./kosten";
-import { harnessMark, icon, type IconName } from "./icons";
+import { icon, type IconName } from "./icons";
 import { modelLabel } from "./modelname";
 import type { ModelEntry, ModelAvailability } from "../model-register";
 import { BoxDraft, DraftBook, historySource, keepDrafts, readKeptDrafts, type HistoryEntry } from "./drafts";
@@ -49,25 +49,17 @@ import { safetySystemNote, type SafetyNote } from "./safety-note";
 import { pendingTakeBack } from "./pending-takeback";
 import { deliveryParts, OWNER_HEADER, type DeliveryPart } from "./delivery-format";
 import { RUECKFRAGE_SATZ, sendFailureMessage, sendFailureToastMs, VERTRAUEN_SATZ } from "./pendingsend";
-import { STEH_SATZ, stehSatz, type StehArt } from "./stehen";
+import { STEH_SATZ, stehSatz, stehWort, type StehArt } from "./stehen";
 import { isSlashLine, slashCommand, slashOutput, slashSentence, type SlashCommand, type SlashOutput } from "./slashcommand";
 import { askRisk, onDialogWillOpen } from "./dialog";
 import { openKonstellation, renderKonstellation } from "./konstellation";
 import { lastSeatLine, type LastSeat } from "./zuletzt";
 import { gitUnquote, porcelainPath } from "./gitpath";
 import { matchTree, treeOf, type TreeNode } from "./filetree";
-import { PLA_ACK_KEY, postLandAlarm } from "./plaudit";
-import { METER_STATIONS, laneDisplayName, laneTail, laneTitleOf, meterKind, meterLine, mmss, shortTitle, suiteMeter, type MeterBall, type MeterStation } from "./suitemeter";
-import { PANE_ACK_STALE_MS, opsOpen, opsUnacked, opsSubject, opsSummary, type OpsPollRow } from "./opsevents";
-import {
-  projectTaskWaves,
-  type ProjectedWaveTask, type TaskCardSize, type TaskWaveProjection, type TaskWaveUnresolved,
-} from "../task-waves";
-import { projectLandWaves, LAND_WAVE_COSTS_2026_09, LAND_WAVE_ROWS_MAX,
-  type BundleProposal, type LandWave, type LandWaveCosts, type LandWaveProjection } from "../task-land-waves";
-// the same first-sentence reduction the dispatched notes block renders with — imported rather than
-// re-spelled so the wave evidence and the brief's note lines cut a row at the same place
-import { noteFirstSentence } from "../task-notes";
+import { PLA_ACK_KEY } from "./plaudit";
+import { laneDisplayName, laneTail, laneTitleOf, shortTitle } from "./suitemeter";
+import { type OpsPollRow } from "./opsevents";
+import { type TaskCardSize } from "../task-waves";
 import type { Task as ServerTask } from "../server/types";
 import type { StartPlan, StartPlanNext } from "../start-plan";
 import type { WaitRow } from "../waits";
@@ -87,7 +79,7 @@ import { GRUPPE, type SetupDatei } from "./fassung-umfeld-zeilen";
 import type { StartStein } from "./start-steine";
 import { loadTimeline, type TimelineEvent, type TimelineKind, type TimelineModel, type TimelineSession } from "./timeline";
 import { flotteNeu, openK15Entwurf } from "./k15-lader";
-import { runningEffort, runningModel } from "./running";
+import { clampCols, clampRows } from "../server/fenster-groesse";
 
 if (/Chrome\/|Chromium\//.test(navigator.userAgent) && !/CriOS\//.test(navigator.userAgent)) {
   const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
@@ -675,6 +667,8 @@ export interface SlotInfo {
   // why else it stands (server.ts#stehView, src/stehen.ts): an open dialog, the safeguard pause, Fleet's message unsent in its
   // field, a screen Fleet cannot read; since when. ABSENT = none. Its one sentence is STEH_SATZ
   steht?: { art: StehArt; seit: number; fehler?: string; resetAt?: number | null };
+  // the subagents it runs beside its turn (server/hintergrund-leiste.ts); absent when none
+  hintergrund?: number;
   // the board's last model/effort switch and what Claude Code made of it (server.ts#startModelSwitch). ABSENT = none
   modelSwitch?: ModelSwitch;
   // Codex rollout discovery is lazy and can terminally refuse ambiguity/loss. This is a typed
@@ -729,8 +723,8 @@ export const agentHarnesses = (): HarnessInfo[] => harnesses.filter((h) => (h.ro
 // what the 2 s poll carries per task — mirrors server.ts's TaskDigest. No `text`: the prompt
 // bodies are fetched once from /api/tasks when the queue overlay opens (see loadTaskTexts).
 // The optional fields are absent, not null, when unset.
-// `source` is the SERVER's own union, imported rather than mirrored: the mirror said
-// owner|intake|steward after ACP-23 added „[Zitat entfernt]“, and the `as` cast in refresh hid it, so every
+// `source` is the SERVER's own union, imported rather than mirrored: the mirror lagged
+// after ACP-23 added "main", and the `as` cast in refresh hid it, so every
 // MAIN-filed row rendered as "owner". A new producer now fails tsc in taskSourceLabel's switch.
 export interface TaskInfo { id: string; source: ServerTask["source"];
   modelSuperseded?: { id: string; supersededBy?: string };
@@ -1409,6 +1403,10 @@ function dropStrip(slot: number, images: DropImage[]): HTMLElement {
   return strip;
 }
 
+// the slots whose tmux window another viewer holds at another size (Pane#onSize): per slot, not per pane, so a layout
+// rebuild that makes new panes for the same slots still knows it gave way
+const gaveWay = new Set<number>();
+
 class Pane {
   private perfSwitch: PerfSpan | null = null;
   private perfChat: PerfSpan | null = null;
@@ -2010,11 +2008,14 @@ class Pane {
   }
 
   // THE WIDTH TOGGLE'S TWO STATES. "Limited" = the pane's terminal runs on the chat column's
-  // width — only where the toggle may exist at all: ONE pane, terminal view, not a phone (the
-  // phone never sees the button, and its layout is always 1). At layout > 1 the button goes AND a
-  // set limit lifts with it (the class is only ever painted under these same conditions).
+  // width — only where the toggle may exist at all: ONE pane, not a phone (the phone never sees
+  // the button, and its layout is always 1). At layout > 1 the button goes AND a set limit lifts
+  // with it (the class is only ever painted under these same conditions). In the chat view too:
+  // there the terminal only hides (visibility), and a full-width box under the chat refitted it
+  // and set the tmux window wide, and the way back narrow again — two resizes and two repaints
+  // per switch. The hidden terminal keeps the box it has in view, so a switch changes no size.
   termIsLimited(): boolean {
-    return termLimitOn && layout === 1 && this.view === "term" && !isMobile();
+    return termLimitOn && layout === 1 && !isMobile();
   }
 
   // visibility + pressed state of the group's conditional member; called from the constructor,
@@ -3028,8 +3029,9 @@ class Pane {
   // the pane socket said how many complete lines the transcript has (server/transcript-push.ts): the running
   // session's chat reads now if it has not got them. A hidden tab (chatMs 0) catches up through chatPump
   private onPush(raw: string): void {
-    let m: { t?: unknown; lines?: unknown };
+    let m: { t?: unknown; lines?: unknown; cols?: unknown; rows?: unknown };
     try { m = JSON.parse(raw) as typeof m; } catch { return; } // not a message this client knows
+    if (m.t === "size") { this.onSize(m.cols, m.rows); return; }
     if (m.t !== "transcript" || typeof m.lines !== "number") return;
     this.pushLines = m.lines;
     if (this.view !== "chat" || this.pastN !== null || !plan().chatMs || m.lines === this.chatTotal) return;
@@ -3127,6 +3129,10 @@ class Pane {
   }
 
   private seedShort = false; // this socket's seed was the conversation view's, not the whole history
+  private firstConnect = false; // the next connect is the first since assign() (Pane#connect, passive)
+  // the sizes this viewer asked for and has not heard back yet, oldest first, as the server clamps them (Pane#onSize).
+  // All of them, not only the last: asks go out every refit debounce, and an answer can take longer than that
+  private asked: string[] = [];
   private frameAt = 0;
   private connect(force = false) {
     if (!this.slot) return;
@@ -3147,8 +3153,17 @@ class Pane {
     this.seedShort = this.view === "chat" || !!chatAtBoot?.(this.index, this.slot);
     const seed = this.seedShort ? CHAT_SEED_LINES : pollPlan(false, dataSaver).seed;
     this.pushLines = null;
+    // passive = no human act behind this connect: a terminal that gave the window away, or a tab out of view or focus
+    // (a reconnect after a dropped line, a tab loading in the background). The server then leaves the window to the
+    // viewer attached before and says its size (server/fenster-groesse.ts); alone on the seat it sets it anyway.
+    // Only the first connect after the slot came into this pane, or the reload button, can be a human act: every
+    // other one (a dropped line, a seat coming back, the view's reseed) is passive even when this viewer held the
+    // window, because another viewer may have taken it while this one was not connected and so not told.
+    const first = this.firstConnect;
+    this.firstConnect = false;
+    const passive = !force && (!first || gaveWay.has(this.slot) || document.hidden || !document.hasFocus());
     const ws = new WebSocket(
-      `${proto}://${location.host}/ws/${this.slot}?cols=${this.term.cols}&rows=${this.term.rows}${force ? "&force=1" : ""}${seed ? `&seed=${seed}` : ""}&push=1`,
+      `${proto}://${location.host}/ws/${this.slot}?cols=${this.term.cols}&rows=${this.term.rows}${force ? "&force=1" : ""}${passive ? "&passive=1" : ""}${seed ? `&seed=${seed}` : ""}&push=1`,
     );
     this.ws = ws;
     ws.binaryType = "arraybuffer";
@@ -3161,7 +3176,9 @@ class Pane {
       this.seatQuietSpent = false; // a line that came up earns the quiet window again
       if (focused === this.index) setConn(true);
       this.hideDown();
-      this.sendResize(true);
+      // a passive connect asks for no size: the server's answer (a size frame, or none when the window is this
+      // viewer's) decides
+      if (!passive) this.sendResize(true);
     };
     ws.onmessage = (e) => {
       if (g === this.gen) { this.frameAt = Date.now(); this.seatSettled(); }
@@ -3266,7 +3283,7 @@ class Pane {
     // size the terminal to its container before connecting — the WS URL carries
     // this size, and connecting at a stale default (e.g. 80x24) would seed scrollback
     // at the wrong width and force an immediate second reseed once refit() catches up
-    if (slot) { this.fit.fit(); this.pinPending = true; this.connect(); }
+    if (slot) { this.fit.fit(); this.pinPending = true; this.firstConnect = true; this.connect(); }
     // an open window keeps the cursor (maengel 242): a layout change rebuilds the panes — widening past the phone width did —,
     // and taking the focus here sent the keys typed into the start window's path field to the seat's shell
     if (!booting && !document.activeElement?.closest(".shellwin")) this.focus();
@@ -3621,6 +3638,9 @@ class Pane {
     // connect() uses for the seed. Guarded on wasFollowing so a deliberately scrolled-up
     // pane (reading scrollback) is left where it is. Uses the jump pill's own threshold so
     // "following" here means exactly what "no pill" means everywhere else.
+    // a terminal that gave the window to another viewer stays at the window's size: fitting it to its own box would
+    // draw lines meant for another width, and asking for its own size would take the window without a human act
+    if (this.slot && gaveWay.has(this.slot)) return;
     const b = this.term.buffer.active;
     const wasFollowing = b.viewportY >= b.baseY - 1;
     this.fit.fit();
@@ -3630,11 +3650,51 @@ class Pane {
     this.resizeTimer = setTimeout(() => this.sendResize(), 500);
   }
 
+  // THE WINDOW IS SHARED (server/fenster-groesse.ts). The server says the tmux window's size whenever a viewer's ask set
+  // it. A terminal of another size takes the window's size and asks nothing back — so two viewers cannot fight — and
+  // keeps it until a human act on this page (claimSize). The size this viewer asked for itself comes back the same way
+  // and only confirms: the window is its own again.
+  private onSize(cols: unknown, rows: unknown): void {
+    if (!this.slot || typeof cols !== "number" || typeof rows !== "number" || cols < 1 || rows < 1) return;
+    this.lastCols = cols;
+    this.lastRows = rows;
+    // this viewer's own answer only confirms: a size it asked for, as the server clamps it (POST /resize). Read
+    // against what it ASKED, not against its box now: the box may have moved during the round trip, and its next
+    // ask may already be out or waiting. The server answers in order, so the asks before it are answered too.
+    const mine = this.asked.indexOf(`${cols}x${rows}`);
+    if (mine >= 0) { this.asked.splice(0, mine + 1); gaveWay.delete(this.slot); return; }
+    this.asked = [];
+    const own = this.fit.proposeDimensions();
+    if (own && own.cols === cols && own.rows === rows) gaveWay.delete(this.slot);
+    else {
+      gaveWay.add(this.slot);
+      clearTimeout(this.resizeTimer); // an ask of this viewer still waiting is older than the one that just set the window
+    }
+    // a foreign answer: the terminal stands at the window's size, its own again or the other viewer's
+    if (this.term.cols === cols && this.term.rows === rows) return;
+    const b = this.term.buffer.active;
+    const wasFollowing = b.viewportY >= b.baseY - 1;
+    this.term.resize(cols, rows);
+    if (wasFollowing) this.pinToBottom();
+  }
+
+  // a human act on this page: a terminal that gave way takes the window back at its own size
+  claimSize(): void {
+    if (!this.slot || !gaveWay.delete(this.slot)) return;
+    this.refit();
+    clearTimeout(this.resizeTimer);
+    this.sendResize();
+  }
+
   private sendResize(force = false) {
     if (!this.slot) return;
+    // a viewer whose line is down hears no size and asks none: another viewer may hold the window by now. Its
+    // reconnect carries its size and the server decides (passive, server/fenster-groesse.ts)
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
     if (!force && this.term.cols === this.lastCols && this.term.rows === this.lastRows) return;
     this.lastCols = this.term.cols;
     this.lastRows = this.term.rows;
+    this.asked = [...this.asked, `${clampCols(this.term.cols)}x${clampRows(this.term.rows)}`].slice(-8);
     void post("/resize", { slot: this.slot, cols: this.term.cols, rows: this.term.rows });
   }
 
@@ -5659,89 +5719,6 @@ export function openExplorer(slot: number, cwd: string, startAt?: string, line?:
   });
 }
 
-// THE CONTEXT PACKS OF ONE SESSION, opened from a chip in the board's setup block. What a pack
-// holds is a POINTER LIST, not text: one anchor string per source, with no end (the validator
-// takes a heading or an identifier, and nothing in this tree cuts a section out of one). So this
-// window shows the pointers in full and then hands over the FILE, read at the commit the receipt
-// names — the reader finds the anchor in it. A window that showed "the pack's content" would be
-// inventing a span that the packs never defined.
-let packsShell: Shell | null = null;
-export function openPacks(setup: BriefSetup, want?: string): void {
-  packsShell?.close();
-  const shell = openShell({
-    id: "packs",
-    title: "Context packs",
-    subtitle: setup.packsFrom === "receipt"
-      ? `delivered with the founding brief${setup.head ? ` · read at ${setup.head}` : ""}`
-      : "declared by this session's program — not proof that this session received them",
-    detailHint: "Pick a pack on the left.",
-    listWidth: 300,
-    onClose: () => { packsShell = null; },
-  });
-  packsShell = shell;
-  const showPack = (p: BriefSetup["packs"][number]) => {
-    shell.detail.replaceChildren();
-    shell.detail.appendChild(el("div", "rvhead", p.id));
-    if (p.useWhen) shell.detail.appendChild(el("div", "cpkwhen", p.useWhen));
-    if (p.privateSourceId) {
-      shell.detail.appendChild(el("div", "hint shellhint",
-        "a private pack: its source lives outside this repo, so the server cannot read it. What the "
-        + "receipt proves is that this opaque source was pointed at — nothing more."));
-      shell.detail.appendChild(el("div", "cpkpath", p.privateSourceId));
-      return;
-    }
-    const sources = p.sources ?? [];
-    if (!sources.length) { shell.detail.appendChild(el("div", "hint shellhint", "this pack names no source.")); return; }
-    shell.detail.appendChild(el("div", "cpksub",
-      `${sources.length} source${sources.length === 1 ? "" : "s"} — an anchor is where to start reading, not a span`));
-    for (const src of sources) {
-      const row = el("button", "cpksrc") as HTMLButtonElement;
-      row.appendChild(el("div", "cpkpath", src.path));
-      row.appendChild(el("div", "cpkanchor", src.anchor));
-      row.title = `${src.path} — open it${setup.head ? ` as it was at ${setup.head}` : ""} and find: ${src.anchor}`;
-      row.onclick = () => showFileView(shell, {
-        // with a receipt the file is read AT the commit it names; a declared pack names no
-        // commit, so its pointer is read against the checkout as it stands
-        ...(setup.repo && setup.head ? { path: src.path, repo: setup.repo, rev: setup.head }
-          : { path: setup.repo ? `${setup.repo}/${src.path}` : src.path }),
-        label: src.path.split("/").pop() ?? src.path,
-        source: setup.head ? `as it was at ${setup.head} — the commit this pack was delivered against`
-          : "as it is on disk right now",
-        back: { label: p.id, go: () => showPack(p) },
-      });
-      shell.detail.appendChild(row);
-    }
-  };
-  const rows: ShellRow[] = [];
-  for (const p of setup.packs) {
-    const r = el("button", "cpkrow") as HTMLButtonElement;
-    r.appendChild(el("span", "cpkid", p.id));
-    const n = p.privateSourceId ? "private" : `${(p.sources ?? []).length}`;
-    r.appendChild(el("span", "cpkn", n));
-    r.onclick = () => { showPack(p); shell.showDetail(true); };
-    shell.list.appendChild(r);
-    rows.push({ el: r, open: () => showPack(p) });
-  }
-  // the ones the plan LEFT OUT ride along with their reason: "which packs does this session have"
-  // is only half an answer without "and which did it not get, and why"
-  if (setup.omitted.length) {
-    shell.list.appendChild(el("div", "cpkhead", "omitted"));
-    for (const o of setup.omitted) {
-      const r = el("div", "cpkrow off");
-      r.appendChild(el("span", "cpkid", o.id));
-      r.appendChild(el("span", "cpkn", o.why));
-      shell.list.appendChild(r);
-    }
-  }
-  shell.setRows(rows);
-  const i = want ? setup.packs.findIndex((p) => p.id === want) : -1;
-  if (setup.packs.length) {
-    const pick = i >= 0 ? i : 0;
-    shell.select(pick, false, false);
-    showPack(setup.packs[pick]);
-  }
-}
-
 // DIE STEINE DES STARTS, JE EIN GANZER TEXT (Owner 29.10., Slot 16): eine Zeile unter „[Zitat entfernt]“ sagt nur, was der Stein
 // dem Agenten gibt — der Klick zeigt Kennung, Autor, Quelle und den ganzen Stein, wie die Fassung ihn trägt. Wie das
 // Setup-Fenster: links die Steine, rechts der Text; kein Zielfenster, denn der Stein ist keine Datei des Ordners.
@@ -5918,7 +5895,14 @@ window.addEventListener("keydown", (e) => {
     closeSheet(true);
   }
 });
-window.addEventListener("resize", () => { for (const p of panes) p.refit(); });
+// a human act on this page — a key, a press, focus, the tab coming into view, its window resized — takes back the tmux
+// window of every slot that gave it to another viewer (Pane#claimSize, server/fenster-groesse.ts). Capture phase, so a
+// handler that stops the event still counts the act.
+const claimSizes = (): void => { for (const p of panes) p.claimSize(); };
+for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, claimSizes, true);
+window.addEventListener("focus", claimSizes);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) claimSizes(); });
+window.addEventListener("resize", () => { claimSizes(); for (const p of panes) p.refit(); });
 
 // crossing the mobile breakpoint (rotation, window resize) rebuilds the panes so
 // per-pane mobile settings (font size, inputMode, forced single layout) re-apply
@@ -6674,7 +6658,7 @@ function sessionsSheet(): HTMLElement[] {
     const c = s.ctx ?? null;
     read.appendChild(el("span", "mshctx" + (c ? "" : " unknown"), c ? `${Math.round(c.pct)}%` : "?"));
     if (s.rueckfrage || s.vertrauen) read.appendChild(el("span", "mshasks", "Asks"));
-    else if (s.steht) { const w = el("span", "mshasks", "Stands"); w.title = stehSatz(s.steht).text; read.appendChild(w); }
+    else if (s.steht) { const w = el("span", "mshasks", stehWort(s.steht.art)); w.title = stehSatz(s.steht).text; read.appendChild(w); }
     const act = el("span", `act ${state}`);
     act.title = STATE_WORD[state];
     read.appendChild(act);
@@ -7195,7 +7179,8 @@ function codexTurnLine(s: SlotInfo): string {
 function outputState(s: SlotInfo, now: number, awake: boolean): OutputState {
   if (s.stalled || s.agent === "no-agent" || s.agent === "no-pane" || codexTurnOf(s)?.turn.state === "failed"
     || codexTurnOf(s)?.turn.error) return "bad";
-  if (awake || now - s.lastOutput < RECENT_MS) return "work";
+  // its turn is over, but a subagent still runs: that is work (server/hintergrund-leiste.ts)
+  if (awake || now - s.lastOutput < RECENT_MS || (s.hintergrund ?? 0) > 0) return "work";
   return now - s.lastOutput >= SLEEP_MS ? "sleep" : "rest";
 }
 // THE FIFTH READING: a session that waits on someone (`awaiting`, a server fact — an open
@@ -8081,12 +8066,12 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
       // lanes are waiting for is in its tooltip, and a hidden lane that works still lights the
       // state below (hidHot).
       if (stack) r1.appendChild(laneCountChip(stack, open));
-      // WHAT IT GAVE ITSELF (POST /api/self/einrichten): the stones its predecessor set for this start, counted; Info → Setup shows them line by line
+      // WHAT IT GAVE ITSELF (POST /api/self/einrichten): the stones its predecessor set for this start, counted; Info → All five parts shows them line by line
       if (s.gaveItself?.length) {
         const n = s.gaveItself.length;
         const g = el("span", "gave", `+${n}`);
         g.title = `gave itself ${n} stone${n === 1 ? "" : "s"} at its start: ${s.gaveItself.map((w) => w === "purpose" ? "its purpose" : w.startsWith("subagent:") ? `subagent ${w.slice(9)}` : `context pack ${w}`).join(", ")}`
-          + " — the board's Info → Setup shows every new line";
+          + " — the board's Info → All five parts shows every new line";
         r1.appendChild(g);
       }
       // AN EDGE (server/kanten.ts): it writes another session directly until a time — the other slot, in the lane count's box
@@ -8152,13 +8137,14 @@ function slotRow(s: ActiveSlot, stack: Stack | undefined, refs: ReadonlyMap<numb
         r1.appendChild(frage);
       } else if (s.steht) {
         // why else it stands, as one word beside the glyph; the sentence in its title (src/stehen.ts)
-        const steht = el("span", "frage", "Stands");
+        const steht = el("span", "frage", stehWort(s.steht.art));
         steht.title = `${stehSatz(s.steht).text}\nsince ${new Date(s.steht.seit).toLocaleTimeString()}`;
         r1.appendChild(steht);
       }
       const live = el("span", `act ${state}`);
       live.title = STATE_WORD[state] + (s.rueckfrage ? ` — permission question: ${s.rueckfrage}` : "")
         + (hidHot && !visible && serverNow - s.lastOutput >= RECENT_MS ? " — a folded lane is active" : "")
+        + (s.hintergrund ? ` — ${s.hintergrund} subagent${s.hintergrund === 1 ? "" : "s"} running in the background` : "")
         + `\nlast output ${sinceShort(serverNow - s.lastOutput) === "now" ? "just now" : `${sinceShort(serverNow - s.lastOutput)} ago`} · ${new Date(s.lastOutput).toLocaleString()}`;
       if (s.codexRecovery) live.title += `\n${codexTurnLine(s)}`;
       r1.appendChild(live);
@@ -9295,8 +9281,6 @@ const AUDIT_CAT: Record<string, string> = {
   slot_restart: "lifecycle",
   auto_fire: "automation", auto_skip: "automation", autos_quiet: "automation", autos_switch: "automation",
   handover_hint_delivered: "automation", migrate_gave_up: "automation",
-  steward_send: "steward", steward_journal: "steward",
-  steward_send_capped: "steward", steward_journal_capped: "steward",
   owner_auth_fail: "security", self_token_missing: "security", self_token_stopped: "security", share_auth_ok: "security", share_create: "security", share_revoke: "security",
   guest_ws_connect: "security", guest_ws_disconnect: "security",
   land_note_fail: "repo",
@@ -12016,6 +12000,7 @@ async function renderHist() {
       const origin = p.label ?? (p.cwd ? baseName(p.cwd) : `slot ${p.slot}`);
       histList.appendChild(histRow(p.text, `${origin} · ${fmtTs(p.ts)}`,
         p.text.startsWith("[fleet") ? "fleet" : p.source === "terminal" ? "owner"
+          // "steward" is history: prompt rows the steward sent before it left Fleet
           : ["auto", "steward"].includes(p.source) ? "fleet" : p.source));
     }
   } else {

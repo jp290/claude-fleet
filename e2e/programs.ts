@@ -162,7 +162,7 @@ interface FleetState {
   messagesLost?: Record<string, unknown>;
   watches?: Record<string, unknown>[];
   events?: Record<string, unknown>[];
-  stewardToken?: string;
+  helperToken?: string;
   // the persisted merge verdicts, keyed by slot id — the ff-lost fixture forges the legacy shape
   // and each rejecting control here to prove the loader validates rather than trusts the file
   merges?: Record<string, { status?: string; landed?: boolean; errorReason?: string; detail?: string;
@@ -494,25 +494,25 @@ export async function run(ctx: Ctx): Promise<void> {
     `same=${confirmAgain.status}:${JSON.stringify(confirmAgainBody)} conflict=${conflictingConfirm.status}`);
 
   // The owner mutation rail recognizes exactly the owner token. A self token uses its scoped
-  // header; the steward uses its ordinary bearer credential. Neither may cross this boundary.
-  const stewardToken = state.stewardToken ?? "";
+  // header; the helper portal's token is a bearer credential of its own. Neither may cross this boundary.
+  const helperToken = state.helperToken ?? "";
   const actions = ["confirm", "activate", "complete", "discard", "bootstrap-main"] as const;
-  const [selfAuth, stewardAuth] = await Promise.all([
+  const [selfAuth, helperAuth] = await Promise.all([
     Promise.all(actions.map((action) => programPost(proposed.id, action, {},
       { "content-type": "application/json", "x-fleet-self-token": plainToken }))),
     Promise.all(actions.map((action) => programPost(proposed.id, action, {},
-      { "content-type": "application/json", authorization: `Bearer ${stewardToken}` }))),
+      { "content-type": "application/json", authorization: `Bearer ${helperToken}` }))),
   ]);
   check("programs owner boundary: self tokens cannot mutate lifecycle or bootstrap Program-MAIN (401)",
     selfAuth.every((r) => r.status === 401), selfAuth.map((r) => r.status).join(","));
-  check("programs owner boundary: steward token cannot mutate lifecycle or bootstrap Program-MAIN (401)",
-    !!stewardToken && stewardAuth.every((r) => r.status === 401), stewardAuth.map((r) => r.status).join(","));
+  check("programs owner boundary: the helper token cannot mutate lifecycle or bootstrap Program-MAIN (401)",
+    !!helperToken && helperAuth.every((r) => r.status === 401), helperAuth.map((r) => r.status).join(","));
 
   // --- THE BOARD'S PROMOTE DOOR, measured at the routes it actually sends. renderProgramDetail
   // sends confirm and then activate with EMPTY bodies, so what the button leans on is not what is
   // already proven above and is NOT repeated here: owner corrections and confirm
   // idempotency/conflict stand at „[Zitat entfernt]“/„[Zitat entfernt]“, the self- and
-  // steward-token 401 across every lifecycle action at "programs owner boundary", and the refused
+  // helper-token 401 across every lifecycle action at "programs owner boundary", and the refused
   // transitions at „[Zitat entfernt]“. These three rows add only what is new.
   const promoteContent = (row: Program | undefined): string =>
     JSON.stringify(Object.keys(content).map((k) => (row as unknown as Record<string, unknown> | undefined)?.[k]));
@@ -1546,6 +1546,8 @@ export async function run(ctx: Ctx): Promise<void> {
   const receiptsBeforeMain = await contextReceipts();
   const mainPending = beginBootstrap(mainProgram.id, {
     cwd: REPO, label: mainLabel, harness: "codex", model: "gpt-5.5", effort: "high",
+    // named, not the default: this MAIN stays the unfenced seat the spawn and filing checks below are about
+    permissions: { sandbox: "danger-full-access", approval: "never" },
   });
   const mainSlot = await waitForLabel(mainLabel);
   check("Program-MAIN success precondition: the founding occupant became observable",
@@ -1611,6 +1613,8 @@ export async function run(ctx: Ctx): Promise<void> {
 
   const repeatSame = await beginBootstrap(mainProgram.id, {
     cwd: REPO, label: mainLabel, harness: "codex", model: "gpt-5.5", effort: "high",
+    // named, not the default: this MAIN stays the unfenced seat the spawn and filing checks below are about
+    permissions: { sandbox: "danger-full-access", approval: "never" },
   });
   const repeatSameBody = await repeatSame.json() as { ok?: boolean; existing?: boolean; program?: Program };
   const repeatDifferent = await beginBootstrap(mainProgram.id, { cwd: ROOT });
@@ -2154,7 +2158,7 @@ export async function run(ctx: Ctx): Promise<void> {
 
     // THE FIXTURE'S LEDGER STRIP (helper 27c928446562, fail 5): at the block's end its planted rows
     // are the NEWEST outcome/audit rows on file, and later families read "the newest audit"
-    // (steward-core's anchor view did exactly that and went red on rows it had never planted).
+    // (a reader of the newest audit went red on rows it had never planted).
     // So the block removes EXACTLY the lines it planted — counted, srv stopped — and the sections
     // after it read the ledger this block found, not this block's fixtures.
     await stopSrv();
@@ -4609,11 +4613,6 @@ export async function run(ctx: Ctx): Promise<void> {
     occupantDirectRefusal.status === 200 && occupantMainRefusal.status === 409
       && occupantWrongTarget.status === 409 && occupantOwnerRefusal.status === 409,
     `direct=${occupantDirectRefusal.status} main=${occupantMainRefusal.status} target=${occupantWrongTarget.status} owner=${occupantOwnerRefusal.status}`);
-  await post(`/api/slots/${occupantSlot}/rename`, { label: "⚙ steward" });
-  const occupantSteward = await selfSend(occupantToken, occupantBody);
-  check("R1 steward send is a named 409", occupantSteward.status === 409
-    && (await occupantSteward.text()).includes("the steward does not send addressed messages"), `status=${occupantSteward.status}`);
-  await post(`/api/slots/${occupantSlot}/rename`, { label: "message-unbound-session" });
   await post(`/api/slots/${occupantSlot}/kill`, {});
   const occupantRecycle = await post(`/api/slots/${occupantSlot}/open`, { cwd: REPO, label: "message-recycled-session" });
   const occupantNewAt = readState().slots?.[String(occupantSlot)]?.openedAt ?? 0;
@@ -8939,7 +8938,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const spawnOkRow = spawnOkBody.task?.id ? await spawnRowOf(spawnOkBody.task.id) : undefined;
   check("task-spawn (1): a MAIN filing persists the validated harness/model/effort triple on a still-pending row",
     spawnOkRes.status === 200 && spawnOkBody.ok === true
-      && JSON.stringify(spawnOkRow?.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "high", permissions: { sandbox: "danger-full-access", approval: "never" } })
+      && JSON.stringify(spawnOkRow?.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "high", permissions: { sandbox: "workspace-write", approval: "never" } })
       && spawnOkRow?.status === "pending",
     `${spawnOkRes.status} ${JSON.stringify(spawnOkRow ?? null)}`);
 
@@ -8973,7 +8972,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const spawnOwnerRow = await spawnOwnerMake({ text: "task-spawn owner codex row",
     harness: "codex", model: "gpt-5.5", effort: "low" });
   check("task-spawn (1d): the owner create door persists the same validated triple",
-    JSON.stringify(spawnOwnerRow.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "low", permissions: { sandbox: "danger-full-access", approval: "never" } }),
+    JSON.stringify(spawnOwnerRow.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "low", permissions: { sandbox: "workspace-write", approval: "never" } }),
     JSON.stringify(spawnOwnerRow));
 
   // (1e) the choice SURVIVES a restart byte-for-byte, and the legacy row stays legacy-shaped —
@@ -8982,7 +8981,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const spawnOkAfterRestart = await spawnRowOf(spawnOkBody.task!.id);
   const spawnPlainAfterRestart = await spawnRowOf(spawnPlainBody.task!.id);
   check("task-spawn (1e): a stored choice survives restart unchanged and an absent one is not backfilled",
-    JSON.stringify(spawnOkAfterRestart?.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "high", permissions: { sandbox: "danger-full-access", approval: "never" } })
+    JSON.stringify(spawnOkAfterRestart?.spawn) === JSON.stringify({ harness: "codex", model: "gpt-5.5", effort: "high", permissions: { sandbox: "workspace-write", approval: "never" } })
       && !!spawnPlainAfterRestart && !("spawn" in spawnPlainAfterRestart),
     `ok=${JSON.stringify(spawnOkAfterRestart?.spawn)} plain=${JSON.stringify(spawnPlainAfterRestart ?? null)}`);
   // the restart reloads persisted switch state — re-assert the stops for the release half below
@@ -10938,31 +10937,21 @@ export async function run(ctx: Ctx): Promise<void> {
     const landForeignRowId = await makeTask({ text: "self-land foreign row", programId: landForeignProgram.id, repo: REPO });
     const landNotizRowId = await makeTask({ text: "self-land advisory row", programId: ladderProgram.id, repo: REPO, kind: "notiz" });
 
-    // (1a) THE TWO SCOPE REFUSALS, and they are the reason this route is on the pre-auth list at
-    // all: the exact self principal IS the boundary. A LANE is refused because it executes the row
-    // it was founded on and does not adjudicate it; the ⚙ steward is refused because it is a
-    // standing role across programs, not the MAIN of one. Both 409, never 401 — nobody should go
-    // looking for a token they already hold.
+    // (1a) THE SCOPE REFUSAL, and it is the reason this route is on the pre-auth list at all: the
+    // exact self principal IS the boundary. A LANE is refused because it executes the row it was
+    // founded on and does not adjudicate it — 409, never 401: nobody should go looking for a token
+    // they already hold.
     const laneProbe = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number; cwd: string };
     const laneProbeTok = await paneEnv(`s${laneProbe.slot}`, "FLEET_SELF_TOKEN") ?? "";
-    const stewardSlot = (await slSess()).slots.find((x) => !x.cwd)?.id ?? null;
-    if (stewardSlot !== null) {
-      await post(`/api/slots/${stewardSlot}/open`, { cwd: REPO, label: "selfland-steward-probe" });
-      await post(`/api/slots/${stewardSlot}/rename`, { label: "⚙ steward" });
-    }
-    const stewardTok = stewardSlot === null ? "" : readState().slots?.[String(stewardSlot)]?.selfToken ?? "";
+    const unboundSlot = (await slSess()).slots.find((x) => !x.cwd)?.id ?? null;
+    if (unboundSlot !== null) await post(`/api/slots/${unboundSlot}/open`, { cwd: REPO, label: "selfland-unbound" });
+    const unboundTok = unboundSlot === null ? "" : readState().slots?.[String(unboundSlot)]?.selfToken ?? "";
     const laneRefusal = await selfLand(laneProbeTok, ladderRowId);
     const laneRefusalText = await laneRefusal.text();
-    const stewardRefusal = await selfLand(stewardTok, ladderRowId);
-    const stewardRefusalText = await stewardRefusal.text();
-    check("self-land scope: a LANE and the ⚙ steward are each refused 409 in their OWN sentence, never 401",
-      /^[0-9a-f]{32}$/.test(laneProbeTok) && /^[0-9a-f]{32}$/.test(stewardTok)
-        && laneRefusal.status === 409 && laneRefusalText.includes("a lane may not land")
-        && stewardRefusal.status === 409 && stewardRefusalText.includes("the steward may not land")
-        && laneRefusalText !== stewardRefusalText,
-      `lane=${laneRefusal.status}:${laneRefusalText.slice(0, 100)} steward=${stewardRefusal.status}:${stewardRefusalText.slice(0, 100)}`);
-    if (stewardSlot !== null) await post(`/api/slots/${stewardSlot}/rename`, { label: "selfland-unbound" });
-    const unboundTok = stewardTok;
+    check("self-land scope: a LANE is refused 409 in its OWN sentence, never 401",
+      /^[0-9a-f]{32}$/.test(laneProbeTok)
+        && laneRefusal.status === 409 && laneRefusalText.includes("a lane may not land"),
+      `lane=${laneRefusal.status}:${laneRefusalText.slice(0, 100)}`);
     const unboundRefusal = await selfLand(unboundTok, ladderRowId);
     const unboundRefusalText = await unboundRefusal.text();
     check("self-land ladder: a session with no MAIN binding gets boundProgramForMain's own sentence, not the ambiguity one",
@@ -11012,7 +11001,7 @@ export async function run(ctx: Ctx): Promise<void> {
       JSON.stringify(slAudits().filter((r) => r.event === "self_land_start").slice(-3)));
     if (typeof ladderRow?.slot === "number") await post(`/api/slots/${ladderRow.slot}/kill`, {});
     await post(`/api/slots/${laneProbe.slot}/kill`, {});
-    if (stewardSlot !== null) await post(`/api/slots/${stewardSlot}/kill`, {});
+    if (unboundSlot !== null) await post(`/api/slots/${unboundSlot}/kill`, {});
 
     // --- (2) THE REAL LAND, in REPO2 — the one repo with its own FLEET_VERIFY_CMD_REPOS entry.
     // Everything above proved what is refused; this proves the act itself: an integration branch
@@ -13516,38 +13505,41 @@ exit 0
     // `laneWatchSignal(laneSignalView(lane, now, "fact"), MERGE_IDLE_MS)`, which adds alive, gitOp
     // and a blocking merge. Measured twice (audits 15d5f056 and 891c7d98, arm (iv)): m1Land fired
     // into `409 not done-looking (no signal)`, because it called waitDoneLooking and never read the
-    // answer. /api/steward/sessions serves exactly those inputs (stewardSlotsView spreads
-    // laneSignalView); its `alive` is the automation fold, which laneSignalView's own note says is
-    // identical to the door's "fact" reading for the default harness these fixture lanes run.
+    // answer. The MAIN's own projection (GET /api/self/program-execution) derives the row's phase from
+    // that same "fact" lane view (server.ts#programPhaseInput) at the auto-review idle gate, which is
+    // not shorter than the door's: `R11 … done-looking` there is the door's predicate holding, and a
+    // RUNNING row's basis names the lane clauses still unmet.
     // `clientAtMs`/`doorAtMs` say WHEN each predicate first held and `doorFailing` names the door
     // clauses still false the moment git + idle alone said ready — the divergence as a number.
     const M1_DOOR_WAIT_ATTEMPTS = 120;
     type M1Ready = { clientAtMs: number | null; doorAtMs: number | null; doorFailing: string[] };
-    const m1WaitDoor = async (slot: number): Promise<{ ok: boolean; ready: M1Ready }> => {
+    const m1WaitDoor = async (slot: number, rowId: string): Promise<{ ok: boolean; ready: M1Ready }> => {
       const t0 = Date.now();
       const ready: M1Ready = { clientAtMs: null, doorAtMs: null, doorFailing: [] };
-      const stewTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
       let last = "no row";
       for (let i = 0; i < M1_DOOR_WAIT_ATTEMPTS; i++) {
-        const res = await fetch(`${BASE}/api/steward/sessions`, { headers: { authorization: `Bearer ${stewTok}` } });
-        const body = res.ok ? (await res.json()) as { slots: (LaneSignalView & { id: number })[] } : null;
-        const row = body?.slots.find((x) => x.id === slot);
-        if (row) {
-          const failing = DONE_LOOKING_RULES.filter((r) => !r.holds(row, MERGE_IDLE_MS)).map((r) => r.prose);
-          const clientHolds = row.git !== null && row.git.dirty === 0 && row.git.ahead > 0
-            && row.observed && row.idleMs !== null && row.idleMs >= MERGE_IDLE_MS;
+        const poll = (await (await get("/api/sessions")).json()) as
+          { now: number; slots: { id: number; lastOutput: number; git?: { dirty: number; ahead: number } | null }[] };
+        const lane = poll.slots.find((x) => x.id === slot);
+        const res = await fetch(`${BASE}/api/self/program-execution`, { headers: { "x-fleet-self-token": ffrTok } });
+        const row = res.ok ? ((await res.json()) as { programs?: { tasks?: { rows?: { id: string; phase: string; phaseBasis: string[] }[] } }[] })
+          .programs?.flatMap((p) => p.tasks?.rows ?? []).find((x) => x.id === rowId) : undefined;
+        if (lane && row) {
+          const failing = row.phaseBasis.filter((b) => b.startsWith("lane predicate unmet: "));
+          const idleMs = lane.lastOutput > 0 ? poll.now - lane.lastOutput : null;
+          const clientHolds = !!lane.git && lane.git.dirty === 0 && lane.git.ahead > 0
+            && idleMs !== null && idleMs >= MERGE_IDLE_MS;
           if (clientHolds && ready.clientAtMs === null) {
             ready.clientAtMs = Date.now() - t0;
             ready.doorFailing = failing;
           }
-          if (laneWatchSignal(row, MERGE_IDLE_MS) === "done-looking") {
+          if (row.phase === "REVIEWABLE" && (row.phaseBasis[0] ?? "").startsWith("R11:")
+            && (row.phaseBasis[0] ?? "").includes("done-looking")) {
             ready.doorAtMs = Date.now() - t0;
             return { ok: true, ready };
           }
-          last = JSON.stringify({ slot, signal: laneWatchSignal(row, MERGE_IDLE_MS), failing,
-            alive: row.alive, gitOp: row.gitOp, merge: row.merge, git: row.git,
-            observed: row.observed, idleMs: row.idleMs });
-        } else last = body ? `slot ${slot} has no row` : `steward view ${res.status}`;
+          last = JSON.stringify({ slot, phase: row.phase, basis: row.phaseBasis, git: lane.git ?? null, idleMs });
+        } else last = !lane ? `slot ${slot} has no row` : res.ok ? `task ${rowId} has no row` : `program-execution ${res.status}`;
         await Bun.sleep(250);
       }
       doneLookingWhy = last;
@@ -13583,7 +13575,7 @@ exit 0
         refusal: `setup: founding brief — ${foundingBriefWhy}` };
       // never fire at a door whose own predicate has not been seen to hold: a refusal there would be
       // this fixture's race, read as the product's verdict
-      const waited = await m1WaitDoor(lane.slot);
+      const waited = await m1WaitDoor(lane.slot, row);
       if (!waited.ok)
         return { row, slot: lane.slot, cwd: lane.cwd, fired: false, dispatch: lane.dispatch,
           refusal: `setup: not done-looking — ${doneLookingWhy}`, ready: waited.ready };
@@ -14967,7 +14959,9 @@ exit 0
     const mpB = await activateNewProgram("One MAIN two programs — B");
     const mpForeign = await activateNewProgram("One MAIN two programs — foreign");
     const mpLabel = "one-main-two-programs";
-    const mpPending = beginBootstrap(mpA.id, { cwd: REPO, label: mpLabel, harness: "codex", model: "gpt-5.5", effort: "high" });
+    // named, not the default: this MAIN files and releases rows of its own, which a fenced codex opener would stamp codex
+    const mpPending = beginBootstrap(mpA.id, { cwd: REPO, label: mpLabel, harness: "codex", model: "gpt-5.5", effort: "high",
+      permissions: { sandbox: "danger-full-access", approval: "never" } });
     const mpSlot = await waitForLabel(mpLabel);
     if (mpSlot !== null) await respawnScreen(mpSlot, ">_ OpenAI Codex (v0.147.0)");
     const mpBoot = await mpPending;

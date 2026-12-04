@@ -1,5 +1,5 @@
 // EINMALIG (Werkzeug des Bausitzes, kein Test): spiegelt server/fassung.test.ts
-// "MAIN, Lane, freie Session und Steward: Startbrief und Startzeile sind byte-gleich"
+// "MAIN, Lane und freie Session: Startbrief und Startzeile sind byte-gleich"
 // und schreibt server/fassung-spawn-bytes-uebrige.json neu — nach der absichtlichen
 // Änderung des Nachfolge-Briefs (Auftrag K8/K11: Englisch, Übernahme-Satz, Hinweis,
 // Shell-Satz). Aufruf: bun ci/regen-fassung-uebrige.ts

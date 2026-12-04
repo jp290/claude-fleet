@@ -34,7 +34,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 199893,
+    "estimatedBytes": 201652,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -74,7 +74,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 8122,
+    "estimatedBytes": 8150,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -205,7 +205,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 18019,
+    "estimatedBytes": 19582,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -225,7 +225,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 3159,
+    "estimatedBytes": 3150,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -246,7 +246,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 3015,
+    "estimatedBytes": 3474,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -267,7 +267,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 6456,
+    "estimatedBytes": 6442,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -388,7 +388,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 11540,
+    "estimatedBytes": 11531,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -428,7 +428,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 11476,
+    "estimatedBytes": 11485,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -495,7 +495,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 5384,
+    "estimatedBytes": 5510,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active",
@@ -516,7 +516,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude",  "pi",  "pi-zai",  "pi-deepseek",  "pi-zai-unfenced",  "pi-unfenced",  "container",  "codex",  "agy"],
     "modes": ["read-only",  "mutating"],
-    "estimatedBytes": 19784,
+    "estimatedBytes": 20991,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -537,7 +537,7 @@
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
     "statt": "operating-a-constellation",
-    "estimatedBytes": 19784,
+    "estimatedBytes": 20991,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -602,7 +602,7 @@
       "read-only",
       "mutating"
     ],
-    "estimatedBytes": 4003,
+    "estimatedBytes": 3990,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -864,7 +864,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 33330,
+    "estimatedBytes": 34679,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -884,7 +884,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 24333,
+    "estimatedBytes": 24233,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -983,7 +983,7 @@
     "reason": "Builds what you see with care for layout, words and calm, and looks at it before it shows you.",
     "scope": "repo-contract",
     "audience": "agent",
-    "triggers": ["seat-start", "visible-surface"],
+    "triggers": ["seat-start", "visible-surface", "seat-choice"],
     "hardness": "guidance",
     "sources": [
       { "id": "made-with-love.text", "path": "docs/packs/made-with-love.md", "anchor": "# Made with love", "sorte": "anleitung", "positions": { "lane": "box", "main": "ausleihe", "orchestratorin": "ausleihe" } }
@@ -991,7 +991,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 7413,
+    "estimatedBytes": 7677,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1031,7 +1031,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 5963,
+    "estimatedBytes": 5925,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1051,7 +1051,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 17881,
+    "estimatedBytes": 17864,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1071,7 +1071,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 4353,
+    "estimatedBytes": 4326,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1111,7 +1111,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 16112,
+    "estimatedBytes": 16097,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"
@@ -1131,7 +1131,7 @@
     "requiredCapabilities": ["tracked-source-read"],
     "harnesses": ["claude", "pi", "pi-zai", "pi-deepseek", "pi-zai-unfenced", "pi-unfenced", "container", "codex", "agy"],
     "modes": ["read-only", "mutating"],
-    "estimatedBytes": 6459,
+    "estimatedBytes": 6377,
     "evidence": "tree-anchor",
     "owner": "owner",
     "status": "active"

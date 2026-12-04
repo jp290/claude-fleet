@@ -1,9 +1,9 @@
 // DAS EIGENE SETUP (server/eigenes-setup.ts): die Bindung des Listenschnitts und die gitignorierten Dateien eines Worktrees nach `.worktreeinclude`
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eigenesSetup, eigenesSetupGewaehlt, listCutFrom, toolsDerTuer, werkzeugSchemaSatz, PERMISSION_MODES, permissionModeDerTuer, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles } from "./eigenes-setup";
+import { eigenesSetup, eigenesSetupGewaehlt, listCutFrom, toolsDerTuer, werkzeugSchemaSatz, PERMISSION_MODES, permissionModeDerTuer, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, istBindung, hauptcheckoutVon, ordnerSteht } from "./eigenes-setup";
 import { weglassenDerTuer, weglassenFuerHarness, weglassenStart, weglassenZeilen } from "./weglassen";
 
 const ordner: string[] = [];
@@ -171,5 +171,50 @@ describe("die gitignorierten Dateien des Nutzers nach .worktreeinclude", () => {
     expect(readFileSync(join(ziel, "schon.txt"), "utf8")).toBe("alt");
     expect(readFileSync(join(ziel, viele[399]!), "utf8")).toBe("x");
     expect(await kopiereWorktreeInclude(quelle, ziel, [".env"])).toBe(0);
+  });
+});
+// Fleet-Lead 2.12., Fixrunde 1 D2: die Bindung einer Fleet und jede Kopie von ihr kommen in keinen Baum
+describe("die Bindung im Zustandsordner und ihre Kopien", () => {
+  test("die Datei im Zustandsordner selbst und eine Datei mit denselben Bytes sind die Bindung, eine andere .env nicht", () => {
+    const zustand = neu(), fremderZustand = neu(), leer = neu(), repo = neu();
+    writeFileSync(join(zustand, ".env"), "FLEET_X=1\n");
+    writeFileSync(join(fremderZustand, ".env"), "FLEET_Y=2\n");
+    writeFileSync(join(repo, "kopie.env"), "FLEET_X=1\n");
+    writeFileSync(join(repo, "kopie-der-anderen.env"), "FLEET_Y=2\n");
+    writeFileSync(join(repo, "eigene.env"), "FLEET_X=1\nMEINS=3\n");
+    expect(istBindung(join(zustand, ".env"), [zustand])).toBe(true);
+    expect(istBindung(join(repo, "kopie.env"), [zustand])).toBe(true);
+    expect(istBindung(join(repo, "eigene.env"), [zustand, fremderZustand])).toBe(false);
+    // jeder genannte Zustandsordner zählt; einer ohne .env und eine fehlende Datei sind keine Bindung
+    expect(istBindung(join(repo, "kopie-der-anderen.env"), [zustand])).toBe(false);
+    expect(istBindung(join(repo, "kopie-der-anderen.env"), [zustand, leer, fremderZustand])).toBe(true);
+    expect(istBindung(join(repo, "kopie.env"), [leer])).toBe(false);
+  });
+  // Fixrunde 2: Fehler fallen in die geschlossene Richtung
+  test("was sich nicht lesen lässt, gilt als Bindung: eine unlesbare .env im Zustandsordner und eine Datei, die Fleet nicht lesen kann", () => {
+    const zu = neu(), leer = neu(), repo = neu();
+    mkdirSync(join(zu, ".env")); // ein Ordner an ihrer Stelle ist für jeden unlesbar, auch für root
+    writeFileSync(join(repo, "eigene.env"), "MEINS=3\n");
+    expect(istBindung(join(repo, "eigene.env"), [zu])).toBe(true);
+    expect(istBindung(join(repo, "eigene.env"), [leer, zu])).toBe(true);
+    expect(istBindung(join(repo, "eigene.env"), [leer])).toBe(false);
+    expect(istBindung(join(repo, "fehlt.env"), [leer])).toBe(true);
+  });
+  test("der Hauptcheckout eines Baums wird gelesen, nicht gefragt; nur ein Ordner, den es nicht gibt, steht nicht", () => {
+    const haupt = neu(), aussen = neu(), keins = neu();
+    const git = (cwd: string, ...args: string[]): void => { Bun.spawnSync(["git", ...args], { cwd }); };
+    git(haupt, "init", "-q");
+    writeFileSync(join(haupt, "a"), "a");
+    git(haupt, "add", "a");
+    git(haupt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "a");
+    git(haupt, "worktree", "add", "-q", "-b", "x", join(aussen, "baum"));
+    expect(hauptcheckoutVon(haupt)).toBe(haupt);
+    expect(realpathSync(hauptcheckoutVon(join(aussen, "baum"))!)).toBe(realpathSync(haupt));
+    expect(hauptcheckoutVon(keins)).toBeNull();
+    writeFileSync(join(keins, ".git"), "gitdir: ../woanders/.git/modules/x\n");
+    expect(hauptcheckoutVon(keins)).toBeNull();
+    expect(ordnerSteht(haupt)).toBe(true);
+    expect(ordnerSteht(join(keins, "fehlt"))).toBe(false);
+    expect(ordnerSteht(join(haupt, "a", "unter-einer-datei"))).toBe(true);
   });
 });

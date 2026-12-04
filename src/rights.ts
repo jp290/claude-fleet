@@ -129,18 +129,3 @@ export function rightsSection(row: SlotInfo): HTMLElement {
 
 // --- the founding window -----------------------------------------------------------------------------
 
-export type FoundingRightsRole = "leer" | "lane" | "orch" | "main";
-// E35: the profile field's rows, per role.
-export function foundingRights(role: FoundingRightsRole, program: string | null): HTMLElement {
-  const box = el("div", "fdrights");
-  const own: Record<FoundingRightsRole, string> = {
-    leer: "None — it is bound to nothing.",
-    lane: "Its task, once one starts it. Founded by hand: none.",
-    orch: "None — the role binds nothing.",
-    main: program ? `Its Program “${program}” and its tasks.` : "Its Program, once you pick one.",
-  };
-  const ex = el("span", "rgv");
-  ex.append(el("span", "", "Fleet standard"), sub("Commands and files. Not selectable here.", true));
-  box.append(kv("Execution", ex), kv("Own work", own[role]));
-  return box;
-}

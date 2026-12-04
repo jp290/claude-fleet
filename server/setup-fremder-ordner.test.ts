@@ -82,6 +82,30 @@ describe("ein importierter Sitz öffnet im fremden Ordner", () => {
     expect(String(imFremden?.body.error)).toContain("has no pack testinstanz-abnahme");
   }, LIFE_DEADLINE_MS * 3);
 
+  // MADE-WITH-LOVE IST IN JEDEM ORDNER WÄHLBAR (Owner: „[Zitat entfernt]“): ein Sitz außerhalb von Fleets Repo
+  // bekommt den Pack für sichtbare Arbeit auf Wahl; im Fleet-Repo kommt er weiter von selbst, und nur dort
+  test("made-with-love: die Tür nimmt ihn im fremden Ordner an, der Start trägt ihn; im Fleet-Repo kommt er weiter von selbst", async () => {
+    const f = fixture();
+    const wurzel = join(import.meta.dir, "..");
+    const [imFremden, imRepo, ohneWahl, repoOhneWahl, vonSelbst, gewaehlt, repoVonSelbst] = await life(f, [
+      post("/api/slots/1/open", { cwd: f.repo, bibliothek: ["made-with-love"] }),
+      post("/api/slots/2/open", { cwd: wurzel, bibliothek: ["made-with-love"] }),
+      post("/api/slots/3/open", { cwd: f.repo }),
+      post("/api/slots/4/open", { cwd: wurzel }),
+      get("/api/slots/3/fassung?anlass=laufend"),
+      get("/api/slots/1/fassung?anlass=laufend"),
+      get("/api/slots/4/fassung?anlass=laufend"),
+    ]);
+    expect({ fremd: imFremden?.status, fehler: imFremden?.body.error }).toEqual({ fremd: 200, fehler: undefined });
+    expect(imRepo?.status).toBe(200);
+    expect([ohneWahl?.status, repoOhneWahl?.status]).toEqual([200, 200]);
+    // gewählt steht er im Start (als Skill, mit seiner Beschreibung); ohne Wahl kommt er im fremden Ordner nicht von selbst
+    expect(wissenText(ok(gewaehlt))).toContain("As skills: made-with-love");
+    expect(wissenText(ok(vonSelbst))).not.toContain("made-with-love");
+    // im Fleet-Repo kommt er ohne Wahl von selbst
+    expect(wissenText(ok(repoVonSelbst))).toContain("made-with-love");
+  }, LIFE_DEADLINE_MS * 3);
+
   test("ein persönlicher Platz ohne Text bei der Person: der Sitz öffnet, die Antwort nennt den Pack beim Namen als weggelassen, der Start als leeren Platz", async () => {
     const f = fixture();
     const [vorlage, datei] = await life(f, [

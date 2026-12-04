@@ -122,10 +122,11 @@ async function codexCliFixtures(serverSource: string, clientSource: string): Pro
     const end = serverSource.indexOf("const codexCliObserver =", start);
     if (start < 0 || end <= start) throw new Error("Codex measurement source missing");
     const source = serverSource.slice(start, end);
-    const fixture = new Function("Bun", "process", "createHash", "realpathSync", "statSync", "CODEX_CLI_VERSION_RE",
+    const stateDir = join(dir, "state"), ownerHome = join(dir, "home");
+    const fixture = new Function("Bun", "process", "createHash", "realpathSync", "statSync", "mkdirSync", "STATE_DIR", "CODEX_CLI_VERSION_RE",
       `${new Bun.Transpiler({ loader: "ts" }).transformSync(source)}
       return { resolveCodexCliBinary, probeCodexCliVersion, makeCodexCliObserver, stopCodexCliProbeGroups };`)(
-      Bun, { env: { PATH: dir }, kill: process.kill.bind(process), on: () => {} }, createHash, realpathSync, statSync, CODEX_CLI_VERSION_RE) as {
+      Bun, { env: { PATH: dir, HOME: ownerHome }, kill: process.kill.bind(process), on: () => {} }, createHash, realpathSync, statSync, mkdirSync, stateDir, CODEX_CLI_VERSION_RE) as {
         resolveCodexCliBinary: () => { path: string; identity: string } | null;
         probeCodexCliVersion: (path: string) => Promise<{ version: string | null; reason: string | null }>;
         makeCodexCliObserver: (resolveBinary?: () => { path: string; identity: string } | null,
@@ -194,17 +195,23 @@ async function codexCliFixtures(serverSource: string, clientSource: string): Pro
     const changed = observer.read();
     check("R3c: switching the spawn binary invalidates an unexpired cache", calls === 3
       && changed.version === "0.160.0" && changed.binary !== first.binary, JSON.stringify(changed));
-    const slow = script("slow", "exec sleep 60"); // never answers within the probe's 2 s, and ends by itself if a killed run leaves it
+    // Real Codex makes $CODEX_HOME/tmp/arg0 (default ~/.codex) on every start, --version included.
+    const arg0 = await fixture.probeCodexCliVersion(script("arg0", "/bin/mkdir -p \"${CODEX_HOME:-$HOME/.codex}/tmp/arg0\"; printf 'codex-cli 0.160.0\\n'"));
+    check("F7: the version probe leaves the owner's ~/.codex untouched; Codex's arg0 folder lands in Fleet's state",
+      arg0.version === "0.160.0" && !existsSync(join(ownerHome, ".codex")) && existsSync(join(stateDir, "codex-probe", "tmp", "arg0")),
+      JSON.stringify(arg0));
+    const slow = script("slow", "exec /bin/sleep 60"); // never answers within the probe's 2 s, and ends by itself if a killed run leaves it
     const timeout = await fixture.probeCodexCliVersion(slow);
     check("R3c: a nonterminating version process is bounded and returns timeout", timeout.version === null && timeout.reason === "timeout");
     const ownerDir = join(dir, "owner");
     mkdirSync(ownerDir);
     const stub = join(ownerDir, "codex"), stubPid = join(ownerDir, "stub.pid"), ownerRunner = join(ownerDir, "owner.ts");
-    writeFileSync(stub, `#!/bin/sh\necho $$ > '${stubPid}'\nexec sleep 60\n`); // no busy loop: a run killed between start and SIGTERM left one spinning for 10 h (2.11.)
+    writeFileSync(stub, `#!/bin/sh\necho $$ > '${stubPid}'\nexec /bin/sleep 60\n`); // no busy loop: a run killed between start and SIGTERM left one spinning for 10 h (2.11.)
     chmodSync(stub, 0o755);
     const runner = `import { createHash } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
+import { mkdirSync, realpathSync, statSync } from "node:fs";
 const CODEX_CLI_VERSION_RE = /^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(?:[-+][A-Za-z0-9.-]{1,40})?$/;
+const STATE_DIR = ${JSON.stringify(stateDir)};
 process.env.PATH = ${JSON.stringify(ownerDir)};
 ${new Bun.Transpiler({ loader: "ts" }).transformSync(source)}
 process.on("SIGTERM", () => process.exit(0));
@@ -1869,7 +1876,7 @@ export async function run(ctx: Ctx): Promise<void> {
         JSON.stringify({ codex: codex?.availability, claude: claude?.availability }));
       const opus = (r: { harness: string; id: string; effort: string | null } | undefined): boolean =>
         r?.harness === "claude" && r.id === "claude-opus-5-5[1m]" && r.effort === "high";
-      const execRoles = ["summaryExec", "commitMsgExec", "enhanceExec", "digestExec", "reviewExec", "mergeExec", "repairExec", "cleanReviewExec", "cardExec"];
+      const execRoles = ["summaryExec", "commitMsgExec", "enhanceExec", "reviewExec", "mergeExec", "repairExec", "cleanReviewExec", "cardExec"];
       check("paused harness: the served role defaults put worker, denk and every *Exec role on claude/opus-5-5[1m]/high, main and orchestrator unchanged",
         opus(cat.modelDefaults.worker) && opus(cat.modelDefaults.denk) && execRoles.every((r) => opus(cat.modelDefaults[r]))
           && JSON.stringify(cat.modelDefaults.main) === JSON.stringify(MODEL_DEFAULTS.main)
@@ -5484,7 +5491,7 @@ export async function run(ctx: Ctx): Promise<void> {
     const tracked = new Set(spawnSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" })
       .stdout.split("\n").filter(Boolean));
     const FIXTURE_PATHS = ["server.ts", "AGENTS.md", "HANDOFF.md", "task-metadata.ts",
-      "continuity.ts", "lane-signals.ts", "slotstats.ts", "server/tmux.ts", "docs/verify-tiering.md"];
+      "clarify-prompt.ts", "lane-signals.ts", "slotstats.ts", "server/tmux.ts", "docs/verify-tiering.md"];
     // Precondition, not a check of the feature: every path below has to BE a tracked file of ROOT,
     // or deriveTaskMetadata drops it and the whole section would pass by measuring nothing.
     const d5Pre = precondition("(d5-live)");
@@ -5671,14 +5678,14 @@ export async function run(ctx: Ctx): Promise<void> {
 
     // the eight fixture notes. `nC` is created BEFORE `nB` and the gap is asserted, because the
     // age rule can only decide between them if their timestamps actually differ.
-    const nA = await mkTask("Notiz A: continuity.ts, lane-signals.ts und slotstats.ts teilen einen Zustand. Zweiter Satz, der nicht erscheinen darf.", "notiz");
-    const nC = await mkTask("Notiz C: continuity.ts und slotstats.ts. Rest.", "notiz");
+    const nA = await mkTask("Notiz A: clarify-prompt.ts, lane-signals.ts und slotstats.ts teilen einen Zustand. Zweiter Satz, der nicht erscheinen darf.", "notiz");
+    const nC = await mkTask("Notiz C: clarify-prompt.ts und slotstats.ts. Rest.", "notiz");
     await Bun.sleep(20);
-    const nB = await mkTask("Notiz B: continuity.ts und lane-signals.ts. Rest.", "notiz");
-    const nD = await mkTask("Notiz D: nur continuity.ts. Rest.", "notiz");
-    const nE = await mkTask("Notiz E: continuity.ts, lane-signals.ts, slotstats.ts, server/tmux.ts und docs/verify-tiering.md. Rest.", "notiz");
-    const nF = await mkTask("Notiz F: continuity.ts, lane-signals.ts und HANDOFF.md. Rest.", "notiz");
-    const nG = await mkTask("Notiz G: continuity.ts und HANDOFF.md. Rest.", "notiz");
+    const nB = await mkTask("Notiz B: clarify-prompt.ts und lane-signals.ts. Rest.", "notiz");
+    const nD = await mkTask("Notiz D: nur clarify-prompt.ts. Rest.", "notiz");
+    const nE = await mkTask("Notiz E: clarify-prompt.ts, lane-signals.ts, slotstats.ts, server/tmux.ts und docs/verify-tiering.md. Rest.", "notiz");
+    const nF = await mkTask("Notiz F: clarify-prompt.ts, lane-signals.ts und HANDOFF.md. Rest.", "notiz");
+    const nG = await mkTask("Notiz G: clarify-prompt.ts und HANDOFF.md. Rest.", "notiz");
     const nHub = await mkTask("Notiz Nabe: server.ts, AGENTS.md und HANDOFF.md sind Naben. Rest.", "notiz");
     const fixtureIds = [nA, nB, nC, nD, nE, nF, nG, nHub];
     const rows = await taskRows();
@@ -5707,7 +5714,7 @@ export async function run(ctx: Ctx): Promise<void> {
 
     // (a) SEVEN CANDIDATES, FIVE LINES, IN THE RANKED ORDER.
     const RANK_BRIEF = "N1-RANK-FIXTURE — seven candidates, five lines";
-    const rankId = await mkTask("Auftrag: server.ts, continuity.ts, lane-signals.ts, slotstats.ts und server/tmux.ts.", "auftrag");
+    const rankId = await mkTask("Auftrag: server.ts, clarify-prompt.ts, lane-signals.ts, slotstats.ts und server/tmux.ts.", "auftrag");
     const rank = await dispatchAndRead(rankId, RANK_BRIEF);
     const rankBlock = rank.prompt.slice(RANK_BRIEF.length,
       rank.prompt.indexOf(NATIVE_RULES_MARK) >= 0
@@ -5845,7 +5852,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // ~1.4 KB and not the 211 KB of note text the queue holds. Mutation that breaks it: rendering
     // `text` instead of the first sentence.
     check("(d5-live-a-line) a line is the id, the first sentence and the shared files — never the whole note",
-      rankLines[0] === `- notiz ${nA} · Notiz A: continuity.ts, lane-signals.ts und slotstats.ts teilen einen Zustand. [continuity.ts, lane-signals.ts, slotstats.ts]`
+      rankLines[0] === `- notiz ${nA} · Notiz A: clarify-prompt.ts, lane-signals.ts und slotstats.ts teilen einen Zustand. [clarify-prompt.ts, lane-signals.ts, slotstats.ts]`
       && !rankBlock.includes("der nicht erscheinen darf"),
       JSON.stringify(rankLines[0] ?? ""));
     // (d) THE RECEIPT. Mutation that breaks it: writing the block into the brief but not the ids
@@ -5860,7 +5867,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // there and only the mode withholds them. Mutation that breaks it: computing the block before
     // the clarify branch, or appending it outside the `clarify ? "" :` guard.
     const CLARIFY_BRIEF_UNUSED = "N1-CLARIFY-FIXTURE";
-    const clarifyId = await mkTask("Auftrag clarify: server.ts, continuity.ts, lane-signals.ts, slotstats.ts und server/tmux.ts.", "auftrag");
+    const clarifyId = await mkTask("Auftrag clarify: server.ts, clarify-prompt.ts, lane-signals.ts, slotstats.ts und server/tmux.ts.", "auftrag");
     await post(`/api/tasks/${clarifyId}/brief`, { text: CLARIFY_BRIEF_UNUSED });
     const cSince = Date.now();
     const cRes = await post(`/api/tasks/${clarifyId}/dispatch`, { clarify: true });
@@ -5907,7 +5914,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // the shape a writer is most likely to leave behind as `[]` and a reader most likely to read as
     // "assigned nothing on purpose". Re-attaching afterwards proves the detach removed the
     // assignment and NOT the note: the same id has to resolve again.
-    const n3Task = await mkTask("Auftrag N3: continuity.ts und server/tmux.ts.", "auftrag");
+    const n3Task = await mkTask("Auftrag N3: clarify-prompt.ts und server/tmux.ts.", "auftrag");
     const n3A1 = await n3AssignRes(n3Task, { note: nF, attach: true });
     const n3A2 = await n3AssignRes(n3Task, { note: nG, attach: true });
     const n3AfterAttach = await n3RowOf(n3Task);
@@ -5948,7 +5955,7 @@ export async function run(ctx: Ctx): Promise<void> {
       [n3Bad.status, n3NotANote.status, n3OntoNote.status, n3Malformed.status, n3BadFlag.status,
         n3UnknownTask.status].join("/"));
 
-    // (c) THE DISPATCH. `nF` and `nG` are pinned and intersect continuity.ts; `nHub` is pinned but
+    // (c) THE DISPATCH. `nF` and `nG` are pinned and intersect clarify-prompt.ts; `nHub` is pinned but
     // shares only hub files, so it stays out. A pin scopes an intersecting source; it never widens
     // the delivery surface. Mutation that breaks it: accepting an explicit row before intersection.
     await n3AssignRes(n3Task, { note: nHub, attach: true });
@@ -6060,7 +6067,7 @@ export async function run(ctx: Ctx): Promise<void> {
 
     // (h) THE PREVIEW CAP BOUNDS THE PREVIEW, NEVER THE REACH — live. Seven sources on one row:
     // five get a sentence, two are named, and the lane's read door serves all seven in full.
-    const n3Cap = await mkTask("Auftrag N3 Deckel: continuity.ts, lane-signals.ts, slotstats.ts, server/tmux.ts und docs/verify-tiering.md.", "auftrag");
+    const n3Cap = await mkTask("Auftrag N3 Deckel: clarify-prompt.ts, lane-signals.ts, slotstats.ts, server/tmux.ts und docs/verify-tiering.md.", "auftrag");
     const sevenIds = [nA, nB, nC, nD, nE, nF, nG];
     for (const id of sevenIds) await n3AssignRes(n3Cap, { note: id, attach: true });
     const CAPBRIEF = "N3-CAP-FIXTURE";
@@ -6398,12 +6405,12 @@ export async function run(ctx: Ctx): Promise<void> {
           const mcp = 'mcp_servers.playwright={command="npx",args=["@playwright/mcp@latest"],enabled=false}';
           const trust = `projects={${JSON.stringify(realpathSync(cwd))}={trust_level="trusted"}}`;
           const expected = (id?: string): string => `${id ? `codex resume '${id}'` : "codex"}`
-            + " --no-daemon --sandbox danger-full-access --ask-for-approval never"
+            + " --no-daemon --sandbox workspace-write --ask-for-approval never"
             + ` -c check_for_update_on_startup=false -c ${q(reviewer)} -c ${q(workspace)}`
             + " --model 'gpt-6-astra' -c model_reasoning_effort='high'"
             + (search ? " --search" : "") + ` -c ${q(mcp)} -c ${q(trust)}`;
           const expectedArgv = (id?: string): string[] => [
-            ...(id ? ["resume", id] : []), "--no-daemon", "--sandbox", "danger-full-access",
+            ...(id ? ["resume", id] : []), "--no-daemon", "--sandbox", "workspace-write",
             "--ask-for-approval", "never", "-c", "check_for_update_on_startup=false", "-c", reviewer,
             "-c", workspace, "--model", "gpt-6-astra", "-c", "model_reasoning_effort=high",
             ...(search ? ["--search"] : []), "-c", mcp, "-c", trust,
@@ -6505,8 +6512,8 @@ export async function run(ctx: Ctx): Promise<void> {
     const xCmd = typeof xdJ.slot === "number"
       ? (await tmuxOut("display-message", "-p", "-t", `s${xdJ.slot}`, "#{pane_start_command}")).out : "";
     const xCmdFlat = xCmd.replaceAll("\\", "");
-    check("a DISPATCHED lane spawns the named harness — codex runs full-access, update-disabled, with the given model",
-      /(^|\s|;)codex --no-daemon --sandbox danger-full-access --ask-for-approval never /.test(xCmdFlat)
+    check("a DISPATCHED lane spawns the named harness — codex runs in workspace-write, update-disabled, with the given model",
+      /(^|\s|;)codex --no-daemon --sandbox workspace-write --ask-for-approval never /.test(xCmdFlat)
       && !xCmdFlat.includes("bypass")
       && xCmdFlat.includes("-c check_for_update_on_startup=false")
       && xCmdFlat.includes("--model 'openai/gpt-5-codex'"),
@@ -7243,66 +7250,49 @@ export async function run(ctx: Ctx): Promise<void> {
       && cbInj.includes("«escaped-delimiter»"),
       `R ${cbInj.split("REQUEST>>>").length - 1}/${cbInj.split("<<<REQUEST").length - 1}`);
 
-    // --- the wait is a STATE: while a clarify lane waits, no steward send may reach it ---
+    // --- the wait is a STATE, visible on the owner poll at sense time (2026-08-05): `awaiting`, so a
+    // reader never takes a deliberately parked lane for idle or stalled ---
     const iSlot = iJ.slot as number;
-    // the steward principal travels as a Bearer token (server.ts, tokenFrom → the steward
-    // intercept above the owner gate)
     // retried: saveState writes tmp+rename, and a read that lands mid-write throws — the same
     // guard e2e/self-token.ts uses for this file
-    let persisted: { stewardToken?: string; slots?: Record<string, { selfToken?: string }> } = {};
+    let persisted: { slots?: Record<string, { selfToken?: string }> } = {};
     for (let i = 0; i < 40; i++) {
       try { persisted = JSON.parse(readFileSync(`${ROOT}/fleet.json`, "utf8")) as typeof persisted; } catch { /* mid-write */ }
-      if (persisted.stewardToken && persisted.slots?.[String(iSlot)]?.selfToken) break;
+      if (persisted.slots?.[String(iSlot)]?.selfToken) break;
       await Bun.sleep(100);
     }
     const iPre = precondition("(i) clarify");
-    iPre.need("the clarify lane's own scoped token and the steward token are readable",
-      !!persisted.stewardToken && !!persisted.slots?.[String(iSlot)]?.selfToken);
-    const stewardHdr = { "content-type": "application/json", authorization: `Bearer ${persisted.stewardToken ?? ""}` };
-    // the probe must be a VALID send (continue_nudge takes ref "continue" only) — under the
-    // refusal-priority contract an invalid one answers 400 at the renderer, which would test
-    // the renderer, not the waiting gate
-    const nudge = await fetch(`${BASE}/api/steward/send`, { method: "POST", headers: stewardHdr,
-      body: JSON.stringify({ slot: iSlot, kind: "continue_nudge", ref: "continue" }) });
-    const nudgeJ = (await nudge.json()) as { error?: string };
-    check("(i) a waiting clarify lane refuses every steward send (409 — escalate, never nudge past the owner)",
-      nudge.status === 409 && (nudgeJ.error ?? "").includes("waiting on the owner"),
-      `${nudge.status} ${JSON.stringify(nudgeJ)}`);
-    // the wait is also VISIBLE at sense time (2026-08-05): the steward slots view carries
-    // `awaiting`, so the pulse never reads a deliberately parked lane as idle/stalled. Before
-    // this field the steward learned the state only by bouncing off the send gate above — and
-    // could file "lane looks stalled" notes about a lane parked by design.
-    const senseSlots = ((await (await fetch(`${BASE}/api/steward/sessions`, { headers: stewardHdr })).json()) as
-      { slots: { id: number; awaiting?: "owner" | null; stalled?: boolean; stalledSince?: number | null }[] }).slots;
-    check("(i) the steward's sense surface says the lane is awaiting the owner (not merely idle)",
-      senseSlots.find((s) => s.id === iSlot)?.awaiting === "owner",
-      JSON.stringify(senseSlots.find((s) => s.id === iSlot) ?? null));
+    iPre.need("the clarify lane's own scoped token is readable", !!persisted.slots?.[String(iSlot)]?.selfToken);
+    // the poll spells "no" as absence: awaiting, stalled and stalledSince are omitted when there is nothing to say
+    type SenseSlot = { id: number; awaiting?: "owner" | "main"; stalled?: boolean; stalledSince?: number;
+      agent?: string | null; lastOutput: number; git?: { ahead: number } | null };
+    const senseOf = async (): Promise<SenseSlot | undefined> =>
+      ((await (await get("/api/sessions")).json()) as { slots: SenseSlot[] }).slots.find((s) => s.id === iSlot);
+    const iAwaiting = await senseOf();
+    check("(i) the owner poll says the lane is awaiting the owner (not merely idle)",
+      iAwaiting?.awaiting === "owner", JSON.stringify(iAwaiting ?? null));
     // …and since 2026-08-06 that is mechanical rather than a matter of reading carefully: `stalled`
     // is a deterministic predicate now (lane-signals.ts), and `awaiting` is one of its CLAUSES. This
     // lane is alive, has committed nothing and is silent — the exact shape the fact would otherwise
     // accuse. Parked by design is not stuck.
-    // Asserted on `stalledSince`, which is the CLOCK-INDEPENDENT half: it is null if and only if a
+    // Asserted on `stalledSince`, which is the CLOCK-INDEPENDENT half: it is absent if and only if a
     // NON-clock clause fails, so it cannot pass merely because the idle threshold has not elapsed
-    // yet. The git fact is polled first for the same reason — an unknown git would make it null for
+    // yet. The git fact is polled first for the same reason — an unknown git would make it absent for
     // the wrong reason, and the assertion would prove nothing about `awaiting` at all.
-    type SenseSlot = { id: number; stalled?: boolean; stalledSince?: number | null;
-      alive?: boolean | null; git?: { ahead: number } | null; observed?: boolean };
-    const senseOf = async (): Promise<SenseSlot | undefined> =>
-      ((await (await fetch(`${BASE}/api/steward/sessions`, { headers: stewardHdr })).json()) as
-        { slots: SenseSlot[] }).slots.find((s) => s.id === iSlot);
+    const aliveOf = (s: SenseSlot | undefined): boolean => s?.agent === "alive" || s?.agent === "unprobed";
     let iSense: SenseSlot | undefined;
     for (let i = 0; i < 40; i++) {
       iSense = await senseOf();
-      if (iSense?.git && iSense.alive === true && iSense.observed === true) break;
+      if (iSense?.git && aliveOf(iSense) && iSense.lastOutput > 0) break;
       await Bun.sleep(500);
     }
     // `observed` belongs in the guard as much as the git fact does: a pane that never printed a byte
     // is not stalled either, and without this the assertion below could pass for that reason instead
     iPre.need("non-tautology guard: every other stalled clause holds for the parked lane (alive, observed, ahead=0)",
-      iSense?.alive === true && iSense?.observed === true && iSense?.git?.ahead === 0,
-      JSON.stringify({ alive: iSense?.alive, observed: iSense?.observed, git: iSense?.git ?? null }));
+      aliveOf(iSense) && (iSense?.lastOutput ?? 0) > 0 && iSense?.git?.ahead === 0,
+      JSON.stringify({ agent: iSense?.agent, lastOutput: iSense?.lastOutput, git: iSense?.git ?? null }));
     check("(i) a lane parked on the owner is never `stalled`, however long it waits",
-      iSense?.stalled === false && iSense?.stalledSince === null, JSON.stringify(iSense));
+      !!iSense && iSense.stalled === undefined && iSense.stalledSince === undefined, JSON.stringify(iSense));
 
     // --- the criterion: the lane PROPOSES through its own scoped token, the owner CONFIRMS ---
     const laneSelfTok = persisted.slots?.[String(iSlot)]?.selfToken ?? "";
@@ -7395,13 +7385,10 @@ export async function run(ctx: Ctx): Promise<void> {
       a4.length === 1 && a4.filter((a) => a.status === "open").length === 0, JSON.stringify(a4));
     check("(i) confirming twice is refused (409)",
       (await post(`/api/tasks/${iT.task.id}/criterion-confirm`, {})).status === 409);
-    // and the confirmation released the wait, so the steward may talk to the lane again —
-    // same VALID probe as above, so a 409 here could only mean the wait (or a later gate)
-    const nudge2 = await fetch(`${BASE}/api/steward/send`, { method: "POST", headers: stewardHdr,
-      body: JSON.stringify({ slot: iSlot, kind: "continue_nudge", ref: "continue" }) });
-    check("(i) confirming releases the wait — the slot is a normal lane again (no longer 409-waiting)",
-      nudge2.status !== 409 || !((await nudge2.json()) as { error?: string }).error?.includes("waiting on the owner"),
-      String(nudge2.status));
+    // and the confirmation released the wait: the slot is a normal lane again
+    const iReleased = await senseOf();
+    check("(i) confirming releases the wait — the owner poll no longer says awaiting",
+      !!iReleased && iReleased.awaiting === undefined, JSON.stringify(iReleased ?? null));
     // delete shares archive's sent-guard (2026-08-05): deleting the founding task of a RUNNING
     // lane orphaned it — /api/self/criterion resolves the task by slot+status "sent", so the
     // lane permanently 409'd on its one way to record a criterion. kill first, then delete.
@@ -12247,8 +12234,8 @@ export async function run(ctx: Ctx): Promise<void> {
     const kLogAt = existsSync(`${ROOT}/server.log`) ? readFileSync(`${ROOT}/server.log`, "utf8").length : 0;
 
     // a Codex spawn stores the normalized profile it will actually start with (server.ts#taskSpawnFromBody):
-    // the card's role names none, so the row carries the explicit full-access default beside the triple
-    const CODEX_DEFAULT_PERMISSIONS = { sandbox: "danger-full-access", approval: "never" };
+    // the card's role names none, so the row carries the explicit workspace-write default beside the triple
+    const CODEX_DEFAULT_PERMISSIONS = { sandbox: "workspace-write", approval: "never" };
     // (kr1) SET time, at the create door: the card's role IS the row's spawn (a bare "claude" collapses
     // to null, the one representation of the default harness); the live row's codex triple likewise;
     // a body triple is the choice and the card fills nothing; a role the validators refuse (claude has
@@ -12811,7 +12798,7 @@ export async function run(ctx: Ctx): Promise<void> {
         && mAuftragRow.source === "main" && mAuftragRow.programId === mMainProgram,
       `${mAuftragRes.status} ${JSON.stringify(mAuftragRow)}`);
     // …and the third door's own words on the same row: an unknown category is refused by the SAME
-    // four-value validator the owner and steward routes use, never by a second charset here.
+    // four-value validator the owner route uses, never by a second charset here.
     const mBadKind = await mFile(mToken, { text: "acp23 bad kind", kind: "lane" });
     const mBadKindText = await mBadKind.text();
     check("ACP-23 (3b): an unknown kind is a 400 naming the same four categories the other create doors accept",

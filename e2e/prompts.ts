@@ -1,13 +1,10 @@
 // PURE-function unit tests — no server needed: the merge/repair/clean-review prompt builders,
-// the `done-looking` and `stalled` predicates (lane-signals.ts) and the continuity derivation
-// (continuity.ts), each clause asserted by its negation.
+// the `done-looking` and `stalled` predicates (lane-signals.ts), each clause asserted by its negation.
 import { buildMergePrompt, buildRepairPrompt, buildCleanReviewPrompt, buildAuthorPrompt } from "../merge-prompt";
 import { buildEnhancePrompt } from "../enhance-prompt";
 import { laneDoneLooking, laneHostCommitLooking, laneWatchSignal, laneWatchMessage, laneWatchEventKind,
-  laneWatchPayload, laneQuietSince,
-  DONE_LOOKING_RULES, DONE_LOOKING_PROSE, HOST_COMMIT_LOOKING_RULES,
-  laneStalled, laneStalledSince, STALLED_RULES, STALLED_PROSE, type LaneSignalView } from "../lane-signals";
-import { continuitySummary, CONTINUITY_REGIME_START, CONTINUITY_SOURCES, type ContinuityRecord } from "../continuity";
+  laneWatchPayload, HOST_COMMIT_LOOKING_RULES,
+  laneStalled, laneStalledSince, STALLED_RULES, type LaneSignalView } from "../lane-signals";
 import { contextWindowFor, CONTEXT_WINDOW_BASE, CONTEXT_WINDOW_1M, CONTEXT_WINDOW_GLM_5_3, CONTEXT_WINDOW_GPT,
   FLEET_DEFAULT_MODEL } from "../src/protocol";
 import { check, ROOT } from "./harness";
@@ -653,36 +650,6 @@ export async function run(): Promise<void> {
       laneDoneLooking({ ...OK, alive: null }, T) === false
       && laneDoneLooking({ ...OK, git: null }, T) === false
       && laneDoneLooking({ ...OK, idleMs: null }, T) === false);
-    // --- tier 2 (laneQuietSince): the facts are in, only the clock is still running. It must be
-    // EARLIER than the boolean's flip (that is the whole point) and it must stay conservative:
-    // every clause that makes doneLooking false — except the idle clock — also makes this null.
-    const NOW = 1_000_000;
-    check("quiet-since: reports when the pane went quiet, well before the threshold is reached",
-      laneQuietSince({ ...OK, idleMs: 5000 }, NOW) === NOW - 5000
-      && laneDoneLooking({ ...OK, idleMs: 5000 }, 60_000) === false,
-      String(laneQuietSince({ ...OK, idleMs: 5000 }, NOW)));
-    check("quiet-since: still reported once the predicate itself has flipped (same instant, one source)",
-      laneQuietSince({ ...OK, idleMs: 120_000 }, NOW) === NOW - 120_000
-      && laneDoneLooking({ ...OK, idleMs: 120_000 }, 60_000) === true);
-    check("quiet-since: null on every NON-clock clause the predicate rejects",
-      laneQuietSince({ ...OK, git: { dirty: 1, ahead: 2 } }, NOW) === null
-      && laneQuietSince({ ...OK, git: { dirty: 0, ahead: 0 } }, NOW) === null
-      && laneQuietSince({ ...OK, alive: false }, NOW) === null
-      && laneQuietSince({ ...OK, gitOp: true }, NOW) === null
-      && laneQuietSince({ ...OK, merge: { status: "blocked" } }, NOW) === null);
-    check("quiet-since: null on unknown facts — an unknown is never a timestamp either",
-      laneQuietSince({ ...OK, alive: null }, NOW) === null
-      && laneQuietSince({ ...OK, git: null }, NOW) === null
-      && laneQuietSince({ ...OK, idleMs: null }, NOW) === null);
-    // exactly one clause is the clock — if a second ever gets flagged, tier 2 silently stops
-    // waiting on a real fact
-    check("quiet-since: the clock is exactly one clause of the list, and it is the idle one",
-      DONE_LOOKING_RULES.filter((r) => r.clock).length === 1
-      && DONE_LOOKING_RULES.find((r) => r.clock)?.prose === "idle");
-    // the digest worker's prose rule is GENERATED from the same clause list the predicate iterates
-    check("done-looking: the digest's prose rule is composed from every clause of the predicate",
-      DONE_LOOKING_RULES.every((r) => DONE_LOOKING_PROSE.includes(r.prose))
-      && DONE_LOOKING_PROSE.endsWith("→ done-looking"), DONE_LOOKING_PROSE);
   }
 
   // --- `host-commit-looking`: the distinct completion shape for a harness whose lane produces
@@ -846,7 +813,7 @@ export async function run(): Promise<void> {
       check("stalled and done-looking are mutually exclusive across every combination of facts",
         both === 0 && everStalled > 0, `cases=${cases} both=${both} stalled=${everStalled}`);
     }
-    // --- tier 2 (laneStalledSince), same contract as laneQuietSince next door
+    // --- tier 2 (laneStalledSince): the facts are in, only the clock is still running
     const NOW = 1_000_000;
     check("stalled-since: reports when the pane went quiet, well before the threshold is reached",
       laneStalledSince({ ...ST, idleMs: 5000 }, NOW) === NOW - 5000
@@ -869,127 +836,6 @@ export async function run(): Promise<void> {
     check("stalled-since: the clock is exactly one clause of the list, and it is the idle one",
       STALLED_RULES.filter((r) => r.clock).length === 1
       && STALLED_RULES.find((r) => r.clock)?.prose === "idle");
-    // the worker's prose rule is GENERATED from the same clause list — and it now carries
-    // stalled-dirty as a rider, which was the last hand-written condition rule in that prompt
-    check("stalled: the digest's prose rule is composed from every clause, and carries stalled-dirty",
-      STALLED_RULES.every((r) => STALLED_PROSE.includes(r.prose))
-      && STALLED_PROSE.includes("→ stalled ")
-      && STALLED_PROSE.endsWith("(+ git.dirty>0 → stalled-dirty)"), STALLED_PROSE);
-  }
-
-  // --- the CONTINUITY fact (continuity.ts): per-slot time-to-next-action, bucketed by the surface
-  // that resolved it. PURE-function unit tests against a synthetic journal, so every number below
-  // is arithmetic, not a sample. The load-bearing property is the DIRECTION of the unknowns: a gap
-  // nobody can know (regime boundary, a `backfill` record, a slot's very first activity) must be
-  // EXCLUDED AND COUNTED, never folded in as zero — a zero would make the fleet read as maximally
-  // continuous exactly where the record is thinnest. Each exclusion is therefore asserted twice:
-  // that it did not become a measurement, and that it was reported as an exclusion. ---
-  {
-    const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-    const R = CONTINUITY_REGIME_START;      // 2026-07-19, the journal's regime boundary
-    const NOW = R + 6 * DAY;                // 7-day window opens a day BEFORE the boundary…
-    const QUIET = R + 4 * HOUR;             // …so nothing here is out-of-window by accident
-    const isQuiet = (ts: number) => ts === QUIET; // the injected policy, marking exactly one instant
-    const journal: ContinuityRecord[] = [
-      // slot 1 — a pre-regime record (the reconstructed regime), then a live run
-      { ts: R - HOUR, slot: 1, source: "owner", label: "lane-a" },
-      { ts: R + HOUR, slot: 1, source: "terminal", label: "lane-a" },
-      { ts: R + HOUR + 5 * MIN, slot: 1, source: "auto", label: "lane-a" },
-      { ts: R + HOUR + 25 * MIN, slot: 1, source: "owner", label: "lane-a" },
-      { ts: R + HOUR + 55 * MIN, slot: 1, source: "owner", label: "lane-a" },
-      // slot 2 — a `backfill` record (a source logPrompt's union does not contain), then quiet hours
-      { ts: R + 2 * HOUR, slot: 2, source: "backfill", label: "lane-b" },
-      { ts: R + 3 * HOUR, slot: 2, source: "steward", label: "lane-b" },
-      { ts: R + 3 * HOUR + 10 * MIN, slot: 2, source: "auto", label: "lane-b" },
-      { ts: QUIET, slot: 2, source: "owner", label: "lane-b" },
-      { ts: R + 5 * HOUR, slot: 2, source: "owner", label: "lane-b" },
-      { ts: R + 6 * HOUR, slot: 2, source: "owner", label: "lane-b" },
-      // slot 3 — one lone record: a slot with no prior activity at all
-      { ts: R + 2 * DAY, slot: 3, source: "owner", label: "lane-c" },
-      // a torn line the parser DID hand over but cannot place in time
-      { ts: "not-a-number", slot: 4, source: "owner" },
-    ];
-    // records are handed over in file order on purpose: file order stopped being time order once
-    // backfill entries landed, so the derivation must sort rather than assume
-    const shuffled = [journal[4], journal[0], journal[9], journal[2], journal[12], journal[1],
-      journal[7], journal[11], journal[3], journal[5], journal[10], journal[6], journal[8]];
-    const c = continuitySummary(shuffled, { now: NOW, inQuietHours: isQuiet, malformed: 2 });
-
-    // (1) the measurements themselves: five knowable gaps, and the median/max are the real ones
-    check("continuity: measures the gap to each slot's previous activity (fleet-wide median/max)",
-      c.overall.n === 5 && c.overall.medianMs === 20 * MIN && c.overall.maxMs === 60 * MIN,
-      JSON.stringify(c.overall));
-    // (2) bucketed by the surface that RESOLVED the wait — the "who picked it up" half
-    check("continuity: buckets each resolved gap by its source (owner/auto), with per-source median+max",
-      c.bySource.owner.n === 3 && c.bySource.owner.medianMs === 30 * MIN && c.bySource.owner.maxMs === 60 * MIN
-      && c.bySource.auto.n === 2 && c.bySource.auto.medianMs === 450_000 && c.bySource.auto.maxMs === 10 * MIN,
-      JSON.stringify(c.bySource));
-    // a source that resolved nothing is listed at n:0 with NULL stats — a real count of zero
-    // resolutions, never an unknown wearing a zero
-    check("continuity: a source that resolved nothing is n:0 with null median/max, and every live source is listed",
-      CONTINUITY_SOURCES.every((s) => s in c.bySource)
-      && c.bySource.terminal.n === 0 && c.bySource.terminal.medianMs === null && c.bySource.terminal.maxMs === null
-      && c.bySource.share.n === 0 && c.bySource.steward.n === 0,
-      JSON.stringify(c.bySource));
-    // (3) per slot, with its own resolution counts
-    check("continuity: per-slot median/max and per-slot resolution counts by source",
-      c.slots.length === 2 && c.slots[0].slot === 1 && c.slots[0].label === "lane-a"
-      && c.slots[0].n === 3 && c.slots[0].medianMs === 20 * MIN && c.slots[0].maxMs === 30 * MIN
-      && c.slots[0].bySource.owner === 2 && c.slots[0].bySource.auto === 1
-      && c.slots[1].slot === 2 && c.slots[1].n === 2 && c.slots[1].medianMs === 35 * MIN
-      && c.slots[1].maxMs === 60 * MIN && c.slots[1].bySource.owner === 1 && c.slots[1].bySource.auto === 1
-      && c.slotsOmitted === 0,
-      JSON.stringify(c.slots));
-
-    // --- the exclusions, each asserted as "not a zero" AND "counted" ---
-    // three unknowable gaps: across the regime boundary (slot 1), across the backfill hole
-    // (slot 2), and a slot whose first activity this is (slot 3). Had any been counted as 0 the
-    // fleet-wide n would be 8 and its median would fall to 15min — both asserted above.
-    check("continuity: an unknowable gap is EXCLUDED and counted, never zero (regime edge, journal hole, first activity)",
-      c.excluded.noPrior === 3 && c.excluded.total === 5
-      && c.overall.n === 5 && (c.overall.medianMs ?? 0) === 20 * MIN,
-      JSON.stringify(c.excluded));
-    // a slot whose ONLY record is unknowable contributes no row at all — it can never appear as a
-    // slot with a 0ms gap
-    check("continuity: a slot with no prior activity yields no gap row (it is an exclusion, not a 0)",
-      !c.slots.some((s) => s.slot === 3), JSON.stringify(c.slots.map((s) => s.slot)));
-    // quiet hours excluded at BOTH endpoints: the record inside the window, and the next record
-    // whose wait STARTED inside it (that one would otherwise read as a 60min-slow fleet response)
-    check("continuity: quiet hours excluded at both endpoints of the gap, and counted",
-      c.excluded.quietHours === 2 && c.bySource.owner.n === 3, JSON.stringify(c.excluded));
-    // scope filters are reported separately from exclusions — they are not data loss
-    check("continuity: pre-regime, non-live-source and unparseable records are reported as out of scope",
-      c.outOfScope.preRegime === 1 && c.outOfScope.nonLiveSource === 1
-      && c.outOfScope.malformed === 3 && c.outOfScope.beforeWindow === 0,
-      JSON.stringify(c.outOfScope));
-    // the backfill record is excluded as a RESOLVER too — it never buckets anywhere
-    check("continuity: a backfill record resolves nothing (no bucket, no gap)",
-      !("backfill" in c.bySource) && c.bySource.steward.n === 0, JSON.stringify(c.bySource));
-
-    // (4) window discipline: a record OUTSIDE the window is not measured, but it still ANCHORS the
-    // first in-window gap. Anchoring is not measuring — the alternative (dropping it) would turn a
-    // perfectly knowable gap into a fake `noPrior`.
-    const narrow = continuitySummary(journal, {
-      now: NOW, windowMs: NOW - (R + HOUR + 10 * MIN), inQuietHours: isQuiet,
-    });
-    check("continuity: an out-of-window record still anchors the first measured gap (anchor ≠ measurement)",
-      narrow.from === R + HOUR + 10 * MIN
-      && narrow.outOfScope.beforeWindow === 2   // slot 1's terminal + auto records
-      && narrow.slots.find((s) => s.slot === 1)?.n === 2
-      && narrow.slots.find((s) => s.slot === 1)?.medianMs === 25 * MIN, // 20min and 30min
-      JSON.stringify({ from: narrow.from, outOfScope: narrow.outOfScope, slots: narrow.slots }));
-    // and with no quiet-hours policy at all, the two quiet exclusions become real measurements —
-    // proving the exclusion above is the POLICY, not an accident of the data
-    const noQuiet = continuitySummary(journal, { now: NOW });
-    check("continuity: without a quiet-hours policy the two quiet gaps are measured instead of excluded",
-      noQuiet.excluded.quietHours === 0 && noQuiet.excluded.noPrior === 3
-      && noQuiet.overall.n === 7 && noQuiet.bySource.owner.n === 5,
-      JSON.stringify({ excluded: noQuiet.excluded, overall: noQuiet.overall }));
-    // an empty journal is nulls, never zeros
-    const empty = continuitySummary([], { now: NOW });
-    check("continuity: an empty journal reports null median/max, not 0",
-      empty.overall.n === 0 && empty.overall.medianMs === null && empty.overall.maxMs === null
-      && empty.excluded.total === 0 && empty.slots.length === 0, JSON.stringify(empty.overall));
   }
 
   // --- the context-fill DENOMINATOR (src/protocol.ts, contextWindowFor). The sensor's one number

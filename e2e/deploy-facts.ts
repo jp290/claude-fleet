@@ -1,7 +1,7 @@
 import type { DeployGap as Gap } from "../src/protocol";
 // The two deploy facts on the OWNER's poll: is the running server the committed code, and is the
-// built bundle the committed client. Both existed before this family — but only on /api/steward/*,
-// so the one principal who can act on them could not see them.
+// built bundle the committed client. The owner is the one principal who can act on them, so they
+// stand on his poll.
 //
 // Everything here is driven through FLEET_REPO_DIR, which is what deployGap() and bundleStale()
 // both read. A fixture repo therefore lets the facts be MADE true rather than waited for: the
@@ -106,7 +106,7 @@ export async function run(): Promise<void> {
   await restartSrv({ FLEET_REPO_DIR: FIX });
   {
     const f = await settle((x) => x.deployGap != null);
-    check("§1 /api/sessions carries deployGap — not steward-only any more",
+    check("§1 /api/sessions carries deployGap",
       f.deployGap != null, JSON.stringify(f.deployGap));
     check("§1 /api/sessions carries bundleStale — its twin, same reason",
       f.bundleStale != null, JSON.stringify(f.bundleStale));
@@ -608,10 +608,9 @@ export async function run(): Promise<void> {
         reason?: string; checks?: { ran: number; failed: number } | null }
       interface DeployRowX extends Row { audit?: { at: number; result: string; adjudication?: string }; unaudited?: string }
       // THE LEDGERS THIS SECTION WRITES INTO, snapshotted: its audits are REAL rows (one per measured
-      // tip, plus an adjudication), and later modules count those files — e2e/steward-core.ts asserts
-      // an exact `audits.length`. A row left behind is this section rewriting another module's
-      // fixture (the same rule as e2e/verify-queue.ts §7). Found 2026-10-10 when the `dom` cut put
-      // deploy-facts and core in one shard: steward-core read three §7g rows. Restored below.
+      // tip, plus an adjudication), and later modules count those files. A row left behind is this
+      // section rewriting another module's fixture (the same rule as e2e/verify-queue.ts §7). Found
+      // 2026-10-10 when the `dom` cut put deploy-facts and core in one shard. Restored below.
       const LEDGERS = ["post-land-audits.jsonl", "audit-adjudications.jsonl"].map((f) => `${ROOT}/${f}`);
       const ledgersBefore = LEDGERS.map((f) => existsSync(f) ? readFileSync(f, "utf8") : null);
       const fixGit = (...args: string[]): string => spawnSync("git", ["-C", FIX, ...args], { encoding: "utf8" }).stdout.trim();

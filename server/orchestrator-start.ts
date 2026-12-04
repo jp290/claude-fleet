@@ -160,11 +160,6 @@ export function readOrchestratorStart(repoRoot: string, stateDir: string | null 
     bytes: [teile.direction, teile.rolle, teile.start, ...packs].reduce((sum, datei) => sum + datei.bytes, 0) } };
 }
 
-/** Der Text, den die Session bekommt: alle Startdateien in ihrer Ordnung, durch eine Leerzeile getrennt. */
-export function renderOrchestratorStart(start: OrchestratorStart): string {
-  return [start.direction.text, start.rolle.text, start.start.text, ...start.packs.map((pack) => pack.text)].join("\n\n");
-}
-
 /** Der erste fette Satz der Rolle — der Satz, der in der Fassung unter „Aufgabe“ steht. */
 export function orchestratorRoleSentence(roleText: string): string {
   const line = roleText.split("\n").find((entry) => /^\*\*.+\*\*$/.test(entry.trim()));

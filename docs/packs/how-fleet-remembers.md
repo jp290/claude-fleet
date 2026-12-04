@@ -32,7 +32,7 @@ instead of paying for the same lesson again.
   turn. Each stands as its own `+` line in the start, where the person sees it, it reaches your successor on any
   harness, and saving your setup as an agent takes it along, except on a position of a constellation (a pack marked
   personal stays home until the person frees it). A note reaches only the next session that reads this notebook, on Claude Code.
-- **In a standing role, propose instead.** A lane gets its start from its card; the orchestrator, the steward and a
+- **In a standing role, propose instead.** A lane gets its start from its card; the orchestrator and a
   Program's MAIN from their role. `einrichten` refuses the lane outright; a standing role may read
   with GET what its start holds, but its POST is refused. A change to how such a role works is a sentence about the system, so
   it goes to the owner first, with the sentence it replaces. Until it stands in the role, it stays a note.
@@ -62,8 +62,8 @@ Then (each door below takes your self token; how, is in `fleet-doors`):
 - **Propose a change to another's pack to its holder, in the same turn.** For a pack another seat wrote, that is
   that seat. The door lets a seat the person opened replace what the person's other seats wrote (the old text stays,
   and readers see who changed it); a child or a seat from a file it refuses, and the refusal names whom to propose
-  to, with the slot while that seat's line lives. For Fleet's library, it is whoever keeps
-  Fleet's packs; in Fleet's own repository that is the orchestrator, who lands them. Send the sentence it replaces,
+  to, with the slot while that seat's line lives. For Fleet's library, it is whoever opened
+  you (`your-seat-in-fleet`: a seat through the mailbox, the person in your pane). Send the sentence it replaces,
   the new sentence and the person's words, and meanwhile say the rule in your own pack.
 - **Delete your note once the knowledge stands where it belongs,** in your own pack, a concept or the corrections,
   so the next session doesn't read an older copy beside it. A proposal that still waits keeps its note.

@@ -25,7 +25,7 @@ setup file. How to send your self token and what a 409 means are in `fleet-doors
 - **A seat in a role holds the role's bundle.** A seat opened with `role` (a role id) starts under its bundle: the
   doors hold exactly the role's rights, the handover right (a seat that may not hand over runs full and loses its
   work), and whatever was granted to it — never wider than its opener. A `buendel: "none"` in the start leaves it
-  only those grants and the handover right, which no bundle but the standing steward's loses. Its start names the
+  only those grants and the handover right, which no bundle loses. Its start names the
   bundle as the role's.
 - **A role has an address.** A seat in a role reads mail sent to `{kind:"role", role:"<id>"}` when it is the newest
   live holder.

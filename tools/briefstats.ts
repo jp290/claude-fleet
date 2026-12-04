@@ -8,8 +8,8 @@
 //   bun tools/briefstats.ts                                   # the live ledgers in the cwd
 //   bun tools/briefstats.ts <lane-outcomes.jsonl> <context-receipts.jsonl> [--json]
 //
-// It is a READER. Nothing here collects, schedules, gates or alarms — same stance as slotstats.ts,
-// trailstats.ts and continuity.ts, and the same shape: every input is an argument, so a synthetic
+// It is a READER. Nothing here collects, schedules, gates or alarms — same stance as slotstats.ts
+// and trailstats.ts, and the same shape: every input is an argument, so a synthetic
 // pair of ledgers yields a predictable summary and no test needs a filesystem or a server. The
 // ledger PATHS are the CLI half's business; the function names none.
 //

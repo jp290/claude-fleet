@@ -215,7 +215,7 @@ function spawnPicker(v: HandoverView): HTMLElement {
 // threshold, or the nudge off with nothing at the cap (Mangel 76b)
 // THE COFFEE MUG (owner 2026-11-01): one press keeps the session warm, the next lets it cool — the „[Zitat entfernt]“ switch of the
 // block below, at the Context line where he already looks at a session. The plant in the bar glows warm while it is on. Nothing
-// for a session that cannot be kept warm (a lane, the steward, another agent).
+// for a session that cannot be kept warm (a lane, another agent).
 export function keepWarmButton(v: HandoverView): HTMLButtonElement | null {
   const kc = v.sc.keepCache;
   if (!kc || kc.exempt) return null;

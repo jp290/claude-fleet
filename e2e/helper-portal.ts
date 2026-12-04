@@ -189,8 +189,8 @@ export async function run(h: {
     }
   };
 
-  // token-carrying requests. The portal's own credential is read once through the OWNER route, the
-  // same way the steward's is — that route is the only place it is ever handed out.
+  // token-carrying requests. The portal's own credential is read once through the OWNER route —
+  // that route is the only place it is ever handed out.
   const tokenRes = await get("/api/helper/token");
   const helperToken = ((await tokenRes.json()) as { token?: string }).token ?? "";
   const HH = { "x-fleet-helper-token": helperToken };

@@ -10,7 +10,6 @@
 }
 #shell-found.k15sitz .shellwin { width: calc(100vw - 52px); height: calc(100vh - 52px); max-width: none; background: var(--sf-ground); border-color: var(--sf-line); border-radius: 26px; }
 #shell-found.k15sitz .k15hb, #shell-found.k15sitz .shellsub, #shell-found.k15sitz .shellfoot { display: none; }
-#shell-found.k15 .k15zursitz svg { transform: rotate(90deg); }
 #shell-found.k15sitz .shellhead { border-bottom: 0; padding: 16px 16px 0 22px; }
 #shell-found.k15sitz .shellhead h2 { font-size: 14px; font-weight: 500; color: var(--sf-ink2); }
 #shell-found.k15sitz .shellclose { width: 32px; height: 32px; border: 1px solid var(--sf-line); border-radius: 10px; }
@@ -291,7 +290,6 @@
 .k15sitz .sfart.sfgrp b { color: var(--sf-ink); }
 .k15sitz .sfart + .sfart.sfgrp { margin-top: 6px; }
 .k15sitz .sfpaar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
-.k15sitz .sfgedanke { font-size: 12.5px; color: var(--sf-ink3); margin: 12px 0 4px; line-height: 1.5; }
 .k15sitz .sfserver { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; max-width: 440px; }
 .k15sitz .sfcheck { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 7px; cursor: pointer; color: var(--sf-ink3); text-align: left; font-size: 13px; }
 .k15sitz .sfcheck:hover { background: #18213a; }

@@ -12,14 +12,14 @@ import { createSubscriptionReader } from "./codex-quota";
 import { createClaudeQuotaReader } from "./server/usage";
 import { realSeatGateFrom, realSeatRefusal } from "./server/echte-sitze";
 import { klassifiziererDerTuer, klassifiziererWeiterAlsOeffnerin, mitKlassifizierer, NUTZER_KLASSIFIZIERER_QUELLE, nutzerKlassifizierer, nutzerKlassifiziererText } from "./server/klassifizierer";
-import { autoModeZeile, eigenAutoZeile, hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
+import { autoModeZeile, eigenAutoZeile, hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, keyReadDeny, type KeyPlaces, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
 import { bunInstall, installStand, starteInstall } from "./server/branch-install";
 import { nightlyMemoOf, nightlyOwed, planOverLimitNote, shardedUnknownReason, shutdownReason, type NightlyMemo } from "./server/audit-nacht";
 import { plannedShardSeconds } from "./server/plan-gewicht";
 import { handRunsIn } from "./server/handlaeufe";
 import { faellig, liesAbnahme, mitAbnahme, ohneAbnahme, schreibAbnahme, vonLebt, vonSitz } from "./server/abnahme-instanz";
 import { agyMacOhneEngereWahl, nurImZaun, fremdUngezaeuntHier, kindNieWeiter, spawnNieWeiter, type Oeffnerin } from "./server/kind-weite";
-import { rechteDerTuer, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
+import { SCHLUESSEL_SATZ, rechteDerTuer, schluesselSatzDabei, rechteGeladen, rechteSatz, rechteSettings } from "./server/rechte";
 import { laufModus, letzterModusInDatei } from "./server/lauf-modus";
 import { halteFassung, halteVorgaengerin, holeFassung, holeVorgaengerin, vergissFassung } from "./server/start-fassung";
 import { AUTOMODE_ENVIRONMENT } from "./server/automode-environment";
@@ -32,7 +32,7 @@ import { eigenerPackDerTuer, liesEigenePacks, PLATZ_DER_PERSON_ID, schreibEigene
 import { AENDERUNG_ARTEN, aenderungVon, alleAenderungen, bodyAusText, rolleBodyAusText, liesAenderungen, merkeAenderung, notizbuchAbgleich, notizZurueck, packAusText, packText, pruefeRestores, setupText, textVon, whyDerTuer, zeileFuerAnsicht, type Aenderung, type AenderungArt, type DingWahl, type Wer } from "./server/aenderungen";
 import { darfUeberschreiben, herkunftDesSchreibenden } from "./server/pack-herkunft";
 import { gabeAusText, gabeDerTuer, gabeDing, gabeGehoert, gabeName, gabenFuerLinie, gabeText, gabeVerwehrt, geltendeGaben, nichtDeineGabe, type Gabe, type GabeFremd, type GabeSitz } from "./server/pack-gaben";
-import { fernpostAbgelehnt, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPersoenliches, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
+import { fernpostAbgelehnt, istAnthropic, nachfolgeGespraechDaheim, persoenlichAbgelehnt, persoenlicheAusleiheFehlt, platzDerPersonWeitergabeFehlt, traegtPersoenliches, traegtPlatzDerPerson, weggelassenZeile, wissenFuerSitz } from "./server/datengrenze";
 import { modellVerlauf } from "./src/modell-verlauf";
 import { fassungAufgabeAusSitz, ordnerFehlt, ordnerSatz, ordnerVorschlag, sitzAnsicht, zielAusPosition, zielNachricht } from "./server/position-start";
 import { dateiFuer, geschwister, leererPackPlatzZeile, leererPlatzZeilen, liesNotizbuch, mitSitzWerten, MODUS_RANG, modusAnDerTuer, modusNichtWeiter, modusUnterOeffnerin, modusGrenzeGeladen, modusGrenzeVon, type ModusGrenze, ordnerDerPosition, rechteAnDerTuer, saeNotizbuch, sitzDerTuer, sitzRolleDerDatei, sitzStartGeladen, sitzWissen, type SitzRolleRef, type SitzStart } from "./server/sitz-reise";
@@ -76,7 +76,7 @@ import { laneDoneLooking, laneHostCommitLooking, laneWatchSignal, laneWatchMessa
   laneReviewMessage, LANE_REVIEW_FINDINGS_MAX, LANE_REVIEW_TITLE_MAX, LANE_REVIEW_FILE_MAX, LANE_REVIEW_NOTES_MAX,
   LANE_SUITE_EVENT_FAILS_MAX, LANE_SUITE_EVENT_FAIL_NAME_MAX, LANE_SUITE_EVENT_TAIL_MAX,
   type ClarificationBasis,
-  laneQuietSince, DONE_LOOKING_PROSE, laneStalled, laneStalledSince, STALLED_PROSE,
+  laneStalled, laneStalledSince,
   laneSpentLooking, laneStandNudge, laneStandNudgeText, type LaneStandTrigger,
   MERGE_ERROR_REASONS, type MergeErrorReason, laneDoneLookingMisses, notDoneLookingRefusal } from "./lane-signals";
 import {
@@ -110,11 +110,11 @@ import {
 import { validUseWhen } from "./context-pack-validator";
 import { AGY_COMPOSER, composerArrival, composerBuffer, composerCollapsedPaste, composerDeliveryResidue, composerHoldsExactly, composerRows,
   composerSettledPaste, type ComposerArrival, type ComposerForm } from "./composer";
-import { continuitySummary, type ContinuityRecord, type ContinuitySummary } from "./continuity";
 import { slotStats, type SlotEnding, type SlotEventRecord, type SlotStatsSummary } from "./slotstats";
 import { scanTitleOnly } from "./titlebytes";
 import { AGY_FD_CLOSE, agyStartOrdner, agyZustandWorte } from "./server/agy-zustand";
 import { agyMacZeile } from "./server/agy-mac";
+import { agyModusWache } from "./server/agy-modus";
 import { fleetSelbstEintrag, fleetSelbstMcpConfig } from "./server/selbst-mcp";
 import { buildTrace, type TraceInput, type TraceLiveLane, type TraceRefs } from "./trace-index";
 import { TimelineIndex, timelineStamp, type TimelineReceipt, type TimelineSource } from "./trace-timeline";
@@ -240,7 +240,8 @@ import { endeAufSignal, serverEndet } from "./server/server-ende";
 import { abschliessen as checkAbschliessen, checkLebt, type LaufMarke, markenLesen, markeSetzen } from "./server/check-verlust";
 import { ADJUDICATION_CLEARS_RED, ADJUDICATION_VERDICTS, type AdjudicationVerdict } from "./server/adjudication";
 import { diskAdmission } from "./server/disk-space";
-import { STATE_DIR } from "./server/state-dir";
+import { FLEET_CHECKOUT, STATE_DIR } from "./server/state-dir";
+import { accountHome, outsideStateDirOf } from "./server/state-rule";
 import { antwortDerTuer, antwortText, inhaltDerTuer, liesSeite, loescheSeite, mitFehler, mitGesendet, neueFassung, schreibeSeite, SEITE_LINIE_RE, seitenAdresse, seitenAnsicht, seitenLinien, selbeSendung } from "./server/seiten";
 import { DATEI_GRENZEN, byteBereich, dateiKopf, dateiPfad, dateienDer, dateiSchluessel, istOrdner, liesDatei, loescheDatei, schluesselGilt, schreibeDatei } from "./server/seiten-dateien";
 import { plattenHueterTick } from "./server/platten-hueter";
@@ -267,16 +268,19 @@ import { tokenFrom, cookieToken, cookieName, secretEq, resolvePrincipal, resolve
 import { konzeptIndex, konzeptLeseansicht, konzeptOpOf, konzeptRequest, OWNER_KORREKTUREN, type KonzeptOp, type KorrekturLeser } from "./konzept-ledger";
 import { harvestStep, transcriptTailText, type HarvestCursor } from "./server/transcript-read";
 import { letzteAntworten, vorgaengerinEntscheid } from "./server/nachfolge-tuer";
-import { answeredPrompt, answeredThePerson, createLiveReader, knownRestEmpty, liegtInDerSchlange, promptFromPerson, readFrame, readTranscript, type QueuedPrompt } from "./server/live-state";
+import { createHintergrundLeiste } from "./server/hintergrund-leiste";
+import { answeredPrompt, answeredThePerson, createLiveReader, knownRestEmpty, liegtInDerSchlange, promptFromPerson, readFrame, readTranscript, type QueuedPrompt, type TailState } from "./server/live-state";
 import { expandPaneInboxText } from "./server/pane-inbox";
 import { safetyClassifierOwn, safetySystemNote } from "./src/safety-note";
 import { createTranscriptPush } from "./server/transcript-push";
+import { clampCols, clampRows, connectSetsSize, sizeFrame, tellSize } from "./server/fenster-groesse";
 import { AGY_RUECKFRAGE_SPERRE_RE, AGY_RUECKFRAGE_TASTE, agyRueckfrageAufSchirm, agyRueckfrageDialog, transkriptSchwanz, type AgyRueckfrageDialog } from "./server/agy-rueckfrage";
 import { AGENTENSICHT_RE, AUSWAHL_RE, RUECKFRAGE_RE, rueckfrageAufSchirm, rueckfrageDialog, WARTE_OWNER_GRUND, warteHinweisText, warteSchritt, type RueckfrageDialog, type WarteEpisode } from "./server/warte-hinweis";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben, type Getippt } from "./server/getippt";
-import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
+import { STEH_BOARD_MS, ZAUN_GESCHEITERT_RE, ZAI_ERROR_LINE_RE, ZAI_LIMIT_LINE_RE, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, feldBlick, praesenzAus, stehArtAus, stehHinweisText, stehSchritt, type Praesenz, type StehArt, type StehEpisode } from "./src/stehen";
 import { bindungsOrdner, ladeNachbarn } from "./server/nachbarn";
-import { namenAnDerTuer, namenListe, NAMEN_UNLESBAR, ohneNamen, ohneNamenTief, pfadOhneNamen } from "./server/namen-grenze";
+import { listenPfad, namenAnDerTuer, namenListe, NAMEN_UNLESBAR, ohneNamen, ohneNamenTief, pfadOhneNamen } from "./server/namen-grenze";
+import { bildschirmAufnahme, bildschirmExport, schwaerzer, type ExportTorQuelle, type Schwaerzer } from "./server/export-tor";
 import { sendeAnNachbar, nimmNachbarAn, fehlversuchZaehler, type EinDeps } from "./server/nachbar-tuer";
 import { POSTFACH_FLEET_LABEL, POSTFACH_OWNER_LABEL, isDirectPostfachTarget, planPostfachDelivery, postfachFleetNoteKey, postfachFromSeat, postfachReceiptIds,
   type PostfachEntry, type PostfachPlan } from "./server/postfach-zustellen";
@@ -287,7 +291,7 @@ import { beendeteVersuche, postfachVersuchRow, prunePostfachVersuch, rememberPos
   restorePostfachVersuche, getippteZeiten, vergangeneVersuche, verlasseVersuch, type BeendeterVersuch, type PostfachVersuchMapRow } from "./server/postfach-versuche";
 import { dieselbeSperre, loescheSperre, postfachHindernis,
   type PostfachGate, type PostfachHindernis } from "./server/postfach-befund";
-import { parkedSendsForDisk, restoreParkedSends } from "./server/parked-sends";
+import { parkedSendsForDisk, restoreParkedSends, type OwnerAbsender } from "./server/parked-sends";
 import { RECALL_KINDS, deliveredInField, recall, type RecallKind, type RecallResult } from "./server/recall";
 import { answerStep, checkAnswer, goStep, keyShownIn, parseAskScreen, pressArgs, PRESSED, readStep, typeArgs, type AskResult, type AskStep, type FragePane } from "./server/frage";
 import { lineTail, switchCommand, watchSwitch, type ModelSwitch, type SwitchField } from "./server/model-switch";
@@ -307,7 +311,7 @@ import { instanceDirOf, lastLook, lookHolds, SEEN_FILE } from "./server/instanz-
 import { ereignisMoment, MomentBuch, momentFeld, oeffnungsNachricht, OeffnungsMomente, oeffnungsNotiz, oeffnungsVorspann, vonDerOeffnerin } from "./server/pack-moment";
 import { actAfter, actDecision, type ActResult, type ActRun, autoCompactOff, cacheCooling, cacheView, choiceInput, choicesFor, fleetChoiceOf, handoverLines, HintLedger, hintText, MAX_NUDGES, onHandoverBand, orchestratorContextLine, ownSetting,
   rearmStepOf, settingForSuccessor, SUCCESSION_PREDECESSOR_HINT, SUCCESSION_SHELL_JOBS, SUCCESSION_SHELL_JOBS_DE, SUCCESSION_TAKEOVER, successionBriefText, successorSentence, successorSpawnOf, thresholdOf, thresholdOffOf, thresholdStep, warmDecision, warmTextInput,
-  betweenOrdersLine, istTestinstanz, ownSetupOfferLine, restingHandoverLine, pauseOfferLine, ruheNachfolge, nachtruheNaht, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
+  betweenOrdersLine, istTestinstanz, ownSetupOfferLine, restingHandoverLine, pauseOffer, ruheNachfolge, nachtruheNaht, langBuchStand, type LangAngebot, langesWartenVon, wachePrompt, frischesPauseAngebot, RUHE_NACHFOLGE_SEC_DEFAULT, RUHE_LANG_TOKENS_DEFAULT, type LangesWarten, mitMoment, ZWISCHEN_AUFTRAEGEN_PCT, BRIEF_MAIL_WINDOW_MS, DOOR_LINE, DOOR_LINE_DE, lineStaysInField, type BriefMail, type BriefMailFacts, type CacheView, type HandoverFacts, type HintFacts, type LaneNow, type SessionKind, type Threshold, type ThresholdChoice, type ThresholdOff, type WarmDecision } from "./server/succession";
 import { briefRoom, freshSuccessionAppendix, FRESH_TAIL_MAX, selfStandingNote, spaeteWorte, type FreshTail } from "./server/brief-platz";
 import { readCodexRollout, readCodexFirstTurnEvidence, readPiSession, readAgyConversation, nativeAsk, nativeAnswer, transcriptBinding, askTerminal, ASK_TOOL, CONTINUED_IN_MARK, continuedInTarget, type Binding, type CodexFirstTurnEvidence,
   type ConversationRead, type NativeTranscript, type Occupant, type ReadSeat, type TBlock, type TEntry, type TranscriptOrigin } from "./server/conversation-read";
@@ -316,12 +320,15 @@ import { piCacheFact, piLastUsage, type PiUsage } from "./server/pi-cache";
 import { k15Freigabe, k15Speicher } from "./server/k15-speicher";
 import { konstFassungen } from "./server/konst-fassungen";
 import { bindePosition, k15Laeufe, liesLaeufe, laufGeladen, laufNachfolge, laufZu, merkeLaufNachricht, type LaufServer } from "./server/laeufe";
+import { startZugTokens } from "./server/start-zug";
+import { kuerzeLinien } from "./server/linien-kuerzen";
 import { HISTORIE_MAX, liesHistorie, merkeNachfolge, merkeNachtrag, merkeStart, startHistorie } from "./server/start-historie";
 import { neustartGrund, ZULETZT_NUR_OWNER, zuletztAusHistorie, zuletztName, zuletztSichtbar, type Zuletzt } from "./server/zuletzt-am-platz";
 import { LANE_ROLE_CARD, MAIN_ROLE_CARD, ORCHESTRATOR_CONTEXT_LINE, ORCHESTRATOR_CONTEXT_LINE_CODEX,
   ORCHESTRATOR_ROLE_CARD } from "./server/rollenkarten";
 import { baueFassung, fassungsHash, fuehreNach, textAbschnitt, unknownAbschnitt, type Fassung, type FassungAbschnittEingang,
   type FassungAnlass, type Geliefert } from "./server/fassung";
+import { baueKurz, kurzRolle, ROLLE_SATZ, type FassungKurz, type KurzLauf } from "./server/fassung-kurz";
 import { claudeJsonPfad, vertraueOrdner, vertraueOrdnerPi, vertrauenJetzt, vertrauenJetztPi, vertrauenMerkenIn, vertrauenText, vertrauenTextPi, vertrauenUmDenStart } from "./server/claude-vertrauen";
 import { nurBeiPfaden } from "./server/regel-pfade";
 import { eigenerModus, eigenerStartModus, leseUmfeld, modusStattGeerbtemBypass, PROJEKT_EINSTELLUNG, schwelleAbschnitt, startModusLesen, schwelleAus, umfeldAbschnitte, umfeldOhneClaude, VERWALTETE_EINSTELLUNGEN, warmhaltenAbschnitt } from "./server/fassung-umfeld";
@@ -338,11 +345,11 @@ import { aufgabeAlsText, aufgabeAus, type Aufgabe } from "./src/aufgabe";
 import { DROPS_DIR, dropsDirOf, dropsRootOf, ensureDropsDir, moveLegacyDrops } from "./server/drops";
 import { kindsitzSchnitt, weglassenAlsWahl } from "./server/kindsitz-schnitt";
 import { schlankDerTuer, schlankeBibliothek, schlankeTools } from "./server/schlank-am-board";
-import { EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
+import { istBindung, hauptcheckoutVon, ordnerSteht, EIGENES_SETUP_MINIMUM, EIGENES_SETUP_SATZ, EIGENES_SETUP_TESTINSTANZ, MITGEGEBEN_NICHTS, permissionModeDerTuer, type PermissionModeWahl, weiterAlsManual, werkzeugSchemaSatz, type WerkzeugSchemas, toolsDerTuer, umgebungDerTuer, eigenesSetup, eigenesSetupGewaehlt, readListCut, kopiereWorktreeInclude, worktreeIncludeFiles, type ListCutEntry, type SessionListFrom, type SessionListRole } from "./server/eigenes-setup";
 import { AGENTEN_ROUTE, packHashesVon, ortZugaben as agentOrtZugaben, type OrtModus as AgentOrtModus, agentAnDerTuer, type AgentAnDerTuer, type AgentenServer, herkunftSatz as agentHerkunftSatz, agentBezugGeladen, agentIstFremd, agentenRoute, katalog as agentenKatalog, liesAgenten, ROLLEN, type AgentBezug, type Wahlen as AgentWahlen,
   nichtVomOwner, SUPER_FLEETBOT, type WahlFeld as AgentWahlFeld, type SlotWahlen, wahlenAusSlot } from "./server/agenten";
 import { alsZugestellt, wieZugestellt, zustellungBuchen, zustellungenFrom } from "./server/erste-zustellung";
-import { RICHTUNG_PLATZ, SETUP_ROUTE, hashText, liesKonzept, liesShelf, roleStein, setupAusRolle, setupRoute, startBlockAusSteinen, steineFuerAgentWahl, tuerPackId, type SetupServer } from "./server/setup-datei";
+import { RICHTUNG_PLATZ, SETUP_ROUTE, hashText, liesKonzept, liesShelf, roleStein, rolleAlsDatei, setupRoute, startBlockAusSteinen, steineFuerAgentWahl, tuerPackId, type SetupServer } from "./server/setup-datei";
 import { selfAgentenTuer, selfSetupTuer } from "./server/setup-tueren";
 import { konstellationDerTuer, type SitzBild } from "./server/konstellation-aus-sitzen";
 import { konstellationSicht, liesPositionen, type SichtSlot } from "./server/konstellation-sicht";
@@ -404,7 +411,6 @@ const CODEX_CANDIDATE_LIMIT = 20;
 // the single-instance lock (see claimInstanceLock). Lives next to STATE_FILE because the thing
 // being protected is the DIRECTORY, which is what STATE_FILE and every ledger below derive from.
 const PID_FILE = `${STATE_DIR}/fleet.pid`;
-const STEWARD_JOURNAL_FILE = `${STATE_DIR}/steward-journal.jsonl`;
 // per-lane attributed-outcome trail — one server-stamped fact per lane terminal event (see
 // buildLaneOutcome). Rotated by appendEvent at AUDIT_ROTATE_BYTES, same as AUDIT_FILE.
 const LANE_OUTCOME_FILE = `${STATE_DIR}/lane-outcomes.jsonl`;
@@ -705,8 +711,9 @@ function sitzRechte(rechte: Rechte | null, sitzDeny: readonly string[] | undefin
 }
 // FLEET'S OWN TEXT ON A CLAUDE LINE'S --append-system-prompt, beside Claude Code's rows (the list cut, the auto-mode sentence): the line
 // (agentCmd) and the start number (geliefertVon → server/geliefert-bytes.ts) read it from here
-function claudeAnhang(seat: SeatStart | null, rechte: Rechte | null, agentMd: AgentMd | null): (string | null)[] {
-  return [seat?.rechte || null, rechte ? rechteSatz(rechte) : null, agentMd ? agentMdBlock(agentMd) : null, seat?.text || null];
+// ...and, beside the rights sentence, what the read rules of the owner's key hold (SCHLUESSEL_SATZ) where claudeAppend lets it ride (schluesselSatzDabei)
+function claudeAnhang(seat: SeatStart | null, rechte: Rechte | null, agentMd: AgentMd | null, schluessel = false): (string | null)[] {
+  return [seat?.rechte || null, rechte ? rechteSatz(rechte) : null, schluessel ? SCHLUESSEL_SATZ : null, agentMd ? agentMdBlock(agentMd) : null, seat?.text || null];
 }
 // THE WHOLE --append-system-prompt TEXT OF A CLAUDE LINE, and which of it is Fleet's own (`fleet`, Fassung.geliefert.bytes.anhang). With a list
 // cut, the cut line and the auto-mode sentence beside it are Claude Code's rows (the anatomy's Listenschnitt and Auto-Mode, claudeCodeAnatomie).
@@ -728,9 +735,14 @@ function autoZeileDesStarts(listRole: SessionSpawnRole | null, fleetRepo: boolea
   return { eigen, autoZeile: eigen ? eigenAutoZeile(mode) : autoModeZeile(mode), cut };
 }
 function claudeAppend(a: { readonly listRole: SessionSpawnRole | null; readonly fleetRepo: boolean; readonly permissionMode: PermissionModeWahl | null;
-  readonly seat: SeatStart | null; readonly rechte: Rechte | null; readonly agentMd: AgentMd | null }): { text: string | null; fleet: (string | null)[] } {
-  const { autoZeile, cut } = autoZeileDesStarts(a.listRole, a.fleetRepo, a.permissionMode);
-  const anhang = claudeAnhang(a.seat, a.rechte, a.agentMd);
+  readonly seat: SeatStart | null; readonly rechte: Rechte | null; readonly agentMd: AgentMd | null; readonly startDatei?: string | null }):
+  { text: string | null; fleet: (string | null)[] } {
+  const { eigen, autoZeile, cut } = autoZeileDesStarts(a.listRole, a.fleetRepo, a.permissionMode);
+  // the key's sentence rides beside Fleet's other text, a start file (--append-system-prompt-file) included; a slim start (own setup,
+  // nothing else of Fleet's) gets none (rechte.ts#schluesselSatzDabei)
+  const schluessel = schluesselSatzDabei({ regeln: /^claude(\s|$)/.test(BASE_CMD) && a.listRole !== null, eigen,
+    daneben: [autoZeile, a.startDatei || null, ...claudeAnhang(a.seat, a.rechte, a.agentMd)] });
+  const anhang = claudeAnhang(a.seat, a.rechte, a.agentMd, schluessel);
   if (cut) return { text: [cut.line, autoZeile, ...anhang].filter(Boolean).join("\n"), fleet: anhang };
   const fleet = [autoZeile, ...anhang];
   return { text: fleet.some(Boolean) ? fleet.filter(Boolean).join("\n\n") : null, fleet };
@@ -750,7 +762,7 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
   // THE START ASPECTS (server/session-start.ts): permission mode, classifier environment, compaction and
   // the brief line, for every claude session whose role the spawn knows; null role = the line of before
   const aspects = claude && listRole ? startAspects({ role: listRole, handoverOn, fleetUrl: `http://${HOST}:${PORT}`,
-    tmuxSocket: SOCK, hub: hubFacts(), noBypass: NO_BYPASS }) : null;
+    tmuxSocket: SOCK, hub: hubFacts(), noBypass: NO_BYPASS, keyPlaces: schluesselOrte() }) : null;
   const base = aspects ? withoutSkipPermissions(BASE_CMD) : BASE_CMD;
   let cmd = sessionId && claude
     ? `${base} ${resume ? "--resume" : "--session-id"} ${sessionId}`
@@ -815,7 +827,7 @@ function agentCmd(sessionId: string | null, resume: boolean, model: string | nul
     // ...und die Agent-MD seines Profils (Slot.agentMd, server/agentmd.ts) als eigener Block dahinter
     // ...und Fleets Bibliothek für einen Sitz ohne stehende Rolle (server/sitz-wissen.ts), als letzter Block
     // ...with the auto-mode sentence for the mode this line sets, all on one --append-system-prompt (claudeAppend, which the start number counts)
-    const append = claudeAppend({ listRole, fleetRepo, permissionMode, seat, rechte, agentMd });
+    const append = claudeAppend({ listRole, fleetRepo, permissionMode, seat, rechte, agentMd, startDatei });
     if (append.text) cmd += ` --append-system-prompt ${shellSingleQuote(append.text)}`;
     // ...and the Orchestratorin's start (orchestratorStartDatei), or a seat's library with the purpose its predecessor wrote
     // (seatStartDatei, Slot.selbst; beside an Agent-MD of the owner, never in its place): too large for the line, so a file beside it
@@ -1288,7 +1300,7 @@ const CLAUDE_HARNESS: Harness = {
   // literal now lives: the probe follows the line it belongs to instead of sitting a thousand lines
   // away from it, so an adapter whose worker runs something else cannot forget to move it.
   worker: (o) => ({
-    cmd: `${PATH_EXPORT}claude --session-id ${o.sessionId} --model '${o.model}'${o.effort ? ` --effort '${o.effort}'` : ""} ${o.tools}`,
+    cmd: `${PATH_EXPORT}claude --session-id ${o.sessionId} --model '${o.model}'${o.effort ? ` --effort '${o.effort}'` : ""} ${o.tools}${workerSchluessel(o.tools)}`,
     comms: ["claude"],
     blocks: [CLAUDE_TRUST_DIALOG],
     // NOT behind IS_CLAUDE, unlike `readiness.accept` below: this line runs the claude binary
@@ -1364,7 +1376,7 @@ const CLAUDE_HARNESS: Harness = {
     { name: "/usage", purpose: "Show session cost, plan usage limits, and activity stats" },
   ],
   // Best first; the head of this list is what the Board picker opens on. Owner 2026-09-22: the
-  // orchestrating roles (Orchestratorin, Program-MAINs, steward) run on claude-opus-5-5[1m]/high,
+  // orchestrating roles (Orchestratorin, Program-MAINs) run on claude-opus-5-5[1m]/high,
   // so the successor id leads — both ids answer on this machine (probed with `claude --model <id> -p`)
   // and the installed 2.1.280 registry carries claude-opus-5-5 with context window 1e6.
   models: modelsForHarness("claude"),
@@ -1464,8 +1476,13 @@ const PI_ZAI_BWRAP = (() => {
 // The owner's private deny roots (server/pi-zai-fence.ts#parsePiZaiDenyRoots), set only in the
 // host's gitignored .env. Unlike the three paths above, a missing or invalid value does NOT refuse
 // the boot: every other harness stays usable, and pi-zai alone starts no pi (piZaiFenceFor → null).
-const PI_ZAI_DENY_ROOTS = parsePiZaiDenyRoots(process.env.FLEET_PI_ZAI_DENY_ROOTS);
-if (!PI_ZAI_DENY_ROOTS) console.error("pi-zai: FLEET_PI_ZAI_DENY_ROOTS is missing or invalid — no pi-zai spawn will start pi");
+// Unset is the normal state of a machine that never set pi-zai up, so the boot says it calmly;
+// a value that fails the parse is a real mistake and stays an error.
+const PI_ZAI_DENY_ROOTS = parsePiZaiDenyRoots(process.env.FLEET_PI_ZAI_DENY_ROOTS || undefined);
+if (!PI_ZAI_DENY_ROOTS) {
+  if (process.env.FLEET_PI_ZAI_DENY_ROOTS) console.error("pi-zai: FLEET_PI_ZAI_DENY_ROOTS is invalid — no pi-zai spawn will start pi");
+  else console.log("[fleet] pi-zai not set up (FLEET_PI_ZAI_DENY_ROOTS unset) — only the pi-zai agent needs it");
+}
 // SBPL compares resolved paths, and a path the fence names may not exist yet (the agent dir on a
 // first spawn): resolve the longest existing prefix and keep the rest literally.
 function realpathLoose(p: string): string {
@@ -1473,6 +1490,20 @@ function realpathLoose(p: string): string {
   const parent = dirname(p);
   return parent === p ? p : `${realpathLoose(parent)}/${basename(p)}`;
 }
+// WHERE THE OWNER'S KEY LIES FOR A CLAUDE START (session-start.ts#keyReadDeny): this server's state folder, its checkout and the folder of
+// the checkout's worktrees (laneScaffoldFor copies .env into each), each by its spelling and its real path. The same for every seat, so the
+// line names no seat's folder. The line (agentCmd) and the Fassung (fassungFleetStart) read this one.
+function schluesselOrte(): KeyPlaces {
+  const beide = (p: string): string[] => [...new Set([p, realpathLoose(p)])];
+  return { stateDirs: beide(STATE_DIR), envDirs: beide(FLEET_CHECKOUT), worktreeRoots: beide(`${FLEET_CHECKOUT}.worktrees`) };
+}
+// ...AND ON A WORKER'S LINE (Strang DD, fix round 1): the merge, repair and clean-review workers read their worktree with Read(**), and a
+// worktree carries a .env copy. Their line drops every settings file (--setting-sources ""), so the same rules go on as --disallowedTools,
+// which Claude Code reads as deny rules from the command line (code.claude.com/docs/en/cli-reference: "Deny rules … A scoped rule … denies
+// only calls that match"; permissions: "If a tool is denied at any level, no other level can allow it", so Read(**) does not lift them).
+// A text-only worker has no tool to read with and keeps its line. No sentence: a worker has no start brief.
+const workerSchluessel = (tools: ToolProfile): string =>
+  tools === TEXT_ONLY_TOOLS ? "" : ` --disallowedTools ${keyReadDeny(schluesselOrte()).map(shellSingleQuote).join(" ")}`;
 // The shared temp roots the fence closes like home: /tmp (every session's scratch, suite copies,
 // operator dumps) and, on darwin, the per-user dir that holds $TMPDIR and the user cache dir. Read
 // once: getconf answers for the user, not for this process's possibly overridden TMPDIR.
@@ -1629,7 +1660,7 @@ const PI_ZAI_BWRAP_FAILED = "pi-zai: pi was NOT started - its read fence (bwrap)
 // network with his own reach — and the trailing `exec ${SHELL}` hands a dead agent's pane back to him.
 // What must not happen is an UNATTENDED path typing into that shell, and that is shut by the alive gate
 // rather than a fence: with no pi process, `comms: ["pi"]` finds nothing, the slot reads `no-agent`, and
-// canDeliver refuses autos, dispatch and steward sends.
+// canDeliver refuses autos and dispatch.
 // The key is never on argv and never printed: `$(cat '…')` runs in the pane shell, as in pi-zai.
 // A missing key file does NOT start pi and says which file it wanted — a model offered by the window
 // must never be a pane that dies on its first request.
@@ -1735,7 +1766,7 @@ const PI_HARNESS: Harness = {
   // does NOT admit: no tick can land. EVERY mergeJob call site is a route (server.ts, grep
   // `mergeJob(` — two of them since 2026-08-24, the owner merge route and the Program-MAIN
   // self-land route, and e2e/land-durability.ts holds „[Zitat entfernt]“ by behaviour), so the reachable set for
-  // anything unattended is scheduled autos, dispatch, steward sends, done-looking →
+  // anything unattended is scheduled autos, dispatch, done-looking →
   // /api/self/watch and auto-③ — every one of them a PROMPT into a pane, none a write to main.
   automatable: true,
   allowsLanes: true,
@@ -2547,7 +2578,7 @@ const CONTAINER_HARNESS: Harness = {
   // made (the comment on `automatable` names this adapter as the case), so it fails closed. Setting
   // it true would widen on the ABSENCE of a judgement, which is the mistake the comms repair exists
   // to undo. Note what that costs and does not cost: an owner may still open, drive and land this
-  // slot by hand — only unattended paths (autos, dispatch, steward sends, done-looking, auto-③)
+  // slot by hand — only unattended paths (autos, dispatch, done-looking, auto-③)
   // are shut, and they stay shut even with FLEET_HARNESS_AUTOMATION on.
   automatable: false,
   allowsLanes: true,
@@ -2632,6 +2663,10 @@ const CODEX_CLI_TIMEOUT_MS = 2000;
 const CODEX_CLI_CACHE_MS = 60_000;
 const CODEX_CLI_OUTPUT_MAX = 1024;
 const CODEX_SPAWN_PATH = process.env.PATH;
+// Codex makes `$CODEX_HOME/tmp/arg0` on every start, `--version` included (measured on codex-cli
+// 0.160.0, 1.12.). The probe runs every 30 s whether or not anyone uses Codex, so it gets a
+// CODEX_HOME in Fleet's own state: the owner's ~/.codex changes only when a Codex session runs.
+const CODEX_CLI_PROBE_HOME = `${STATE_DIR}/codex-probe`;
 const codexCliProbeGroups = new Set<number>();
 function stopCodexCliProbeGroups(): void {
   for (const pid of codexCliProbeGroups) {
@@ -2652,9 +2687,10 @@ function resolveCodexCliBinary(): CodexCliBinary | null {
   } catch { return null; }
 }
 async function probeCodexCliVersion(path: string): Promise<{ version: string | null; reason: CodexCliReason | null }> {
-  const start = () => Bun.spawn([path, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
+  const start = () => Bun.spawn([path, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true,
+    env: { ...process.env, CODEX_HOME: CODEX_CLI_PROBE_HOME } });
   let proc: ReturnType<typeof start>;
-  try { proc = start(); }
+  try { mkdirSync(CODEX_CLI_PROBE_HOME, { recursive: true, mode: 0o700 }); proc = start(); }
   catch { return { version: null, reason: "probe-failed" }; }
   codexCliProbeGroups.add(proc.pid);
   const reader = proc.stdout.getReader();
@@ -2974,7 +3010,7 @@ const CODEX_HARNESS: Harness = {
 // What is DELIBERATELY NOT changed by that repair is which WORK automations may then touch the
 // slot. Those are two different questions and the queue row (b28ce533) reserved the second one for
 // the owner: making a foreign-harness slot automation-eligible pulls it into scheduled autos,
-// dispatch, steward sends and auto-③. An explicit Watch subscription is narrower: tickWatches may
+// dispatch and auto-③. An explicit Watch subscription is narrower: tickWatches may
 // deliver only its fixed server-generated completion facts and waives this work-prompt policy at
 // that call site without changing the adapter. At the time the broader policy was decided Pi
 // shipped NO permission layer and Fleet supplied none, so the question was not "does the probe
@@ -3033,7 +3069,6 @@ const WORKER_MODELS = {
   summary: fleetWorkerModel("summary", "SUMMARY", "summaryExec"),
   commitMsg: fleetWorkerModel("commitMsg", "COMMITMSG", "commitMsgExec"),
   enhance: fleetWorkerModel("enhance", "ENHANCE", "enhanceExec"),
-  digest: fleetWorkerModel("digest", "DIGEST", "digestExec"),
   review: fleetWorkerModel("review", "REVIEW", "reviewExec"),
   merge: fleetWorkerModel("merge", "MERGE", "mergeExec"),
   repair: fleetWorkerModel("repair", "REPAIR", "repairExec"),
@@ -4657,8 +4692,7 @@ async function programExecutionView(s: Slot): Promise<Response> {
 // SCOPE IS DERIVED, NEVER ASKED FOR. A lane reads its own task (a wave: its n rows); the bound MAIN
 // of an ACTIVE Program reads that Program (boundProgramForMain — slot AND openedAt, so a recycled
 // occupant is not bound). `task=`/`program=` only NARROW that scope; a foreign subject is a named
-// refusal, never an empty success. Everything else — the steward, an unbound session — gets
-// `no-scope`.
+// refusal, never an empty success. Everything else — an unbound session — gets `no-scope`.
 const MEMORY_VIEWS = ["work", "sources", "evidence", "observations"] as const;
 type MemoryView = typeof MEMORY_VIEWS[number];
 const MEMORY_WORK_MAX_ROWS = 50;
@@ -4675,8 +4709,6 @@ const memoryRefusal = (refusal: string, error: string, status = 409): { ok: fals
 async function memoryScopeFor(s: Slot, url: URL): Promise<MemoryScope> {
   const wantTask = url.searchParams.get("task");
   const wantProgram = url.searchParams.get("program");
-  if (s.label === STEWARD_LABEL)
-    return memoryRefusal("no-scope", "the steward holds no task or Program binding; a cross-program memory reach is a separate, owner-granted cut");
   if (s.worktree) {
     const taskIds = [...new Set([...(s.taskId ? [s.taskId] : []), ...waveRowsOf(s.id).map((t) => t.id)])];
     const programId = s.programId ?? null;
@@ -6774,80 +6806,6 @@ const MERGE_IDLE_MS = Math.max(500, Number(process.env.FLEET_MERGE_IDLE_MS ?? 30
 // merge guard's value and floor — a working claude pane repaints its spinner well inside 3 s.
 const REPORT_DECISION_IDLE_MS = Math.max(500, Number(process.env.FLEET_REPORT_DECISION_IDLE_MS ?? 3000) | 0);
 let persistedToken: string | null = null;
-// --- steward principal: a scoped token bound to whichever slot currently carries the
-// recognized steward label (docs/steward.md, "⚙ steward"), not to a fixed slot id — the
-// steward's worktree can be closed/reopened and the token must keep meaning "whoever is
-// the steward right now". Same shape as FLEET_SELF_TOKEN (token -> principal -> bound
-// slot), generalized one step further (automation-synergies.md finding 6): the self-token
-// route is left untouched below, this is a NEW second instance of the same shape, not a
-// rewire of the first. Persisted like the owner token so it survives restarts; minted once.
-const STEWARD_LABEL = "⚙ steward";
-let stewardToken: string | null = null;
-const STEWARD_SENDS_PER_HOUR = Math.max(1, Number(process.env.FLEET_STEWARD_SENDS_PER_HOUR ?? 10) | 0);
-// the shape a register `key` must have: derived from the THING, not the phrasing
-// (inspektion.md — the slug IS the dedup mechanism, a sloppy one silently re-files)
-const STEWARD_REF_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-// register lines per hour (the Inspektion writes one per seriously-considered finding, refuted
-// ones included, so its honest per-pulse volume is higher than the Rundgang's single record)
-const STEWARD_REGISTER_PER_HOUR = Math.max(1, Number(process.env.FLEET_STEWARD_REGISTER_PER_HOUR ?? 12) | 0);
-// belt over the ledger-counted caps: appendEvent is fire-and-forget on a shared chain, so a
-// tight burst can pass the durable count before the first accepted write reaches disk —
-// check-then-act over an async write (found in review 2026-08-05; the journal write even runs
-// a laneFacts git fan-out between check and append). The ledger stays the restart-proof count
-// of record; this in-memory trail covers only the in-flight window, which a restart cannot
-// race because a restart also drops the requests in flight. Consumers take the MAX of both.
-const capAccepts = new Map<string, number[]>();
-function capAccept(key: string): number {
-  const now = Date.now();
-  capAccepts.set(key, [...(capAccepts.get(key) ?? []).filter((t) => now - t < 3_600_000), now]);
-  return now;
-}
-function capRelease(key: string, stamp: number): void {
-  capAccepts.set(key, (capAccepts.get(key) ?? []).filter((t) => t !== stamp));
-}
-function capRecent(key: string, windowMs: number): number {
-  const now = Date.now();
-  return (capAccepts.get(key) ?? []).filter((t) => now - t < windowMs).length;
-}
-// max rundgang records the journal POST accepts per hour. Unlike the read routes this one is
-// neither cheap nor idempotent: each accepted record fans out laneFacts() — several git
-// subprocesses per ACTIVE lane — and appends to the very file the pulse reads its own delta
-// anchor from. A looping caller therefore burns the box AND, once the log crosses
-// AUDIT_ROTATE_BYTES twice, rotates its own anchor off the end of the .1 generation.
-// 6/h is one per 10 minutes: the same granularity STEWARD_EPISODE_MS already treats as one work
-// episode, and far above the Rundgang's human cadence (it is a watched patrol, not a stream). At
-// that rate the ~1 KB records need weeks to fill one 5 MB generation; an unbounded loop fills two
-// in minutes, and it is the SECOND rotation that discards the anchor.
-const STEWARD_JOURNAL_PER_HOUR = Math.max(1, Number(process.env.FLEET_STEWARD_JOURNAL_PER_HOUR ?? 6) | 0);
-// joint 5's 10-minute effect window (steward-autonomy.md) doubles as the v1 episode
-// boundary: with no sensor loop yet to detect when an intervention actually helped, an
-// "episode" for cap purposes is simply kind×slot within this window of the last send —
-// a fresh window after it elapses is treated as a new episode. This is a deliberate
-// simplification, not the full joint-5 semantics (real outcome-based episode closure
-// needs the journal/effect-sensing this doc's own build order defers).
-const STEWARD_EPISODE_MS = 10 * 60 * 1000;
-// cap counters are NOT kept in memory: they're derived by re-reading audit.jsonl's
-// steward_send events on every send. Audit.jsonl is already the durable, chmod-600,
-// rotated append log (appendEvent above) — a separate in-memory counter would just be a
-// second, restart-fragile copy of the same fact. Cost is one file read per send; sends are
-// capped at STEWARD_SENDS_PER_HOUR, so this is deliberately cheap enough not to matter.
-// The caps are a safety invariant (synergy-findings.md Tier-0 #3): appendEvent rotates
-// AUDIT_FILE to .1 at AUDIT_ROTATE_BYTES, so this must span both generations or the counters
-// reset toward zero right after a rotation. readEventLog is that two-file read, for every
-// ledger reader at once.
-async function stewardRecentSends(): Promise<{ ts: number; kind: string; ref: string; slot: number }[]> {
-  const out: { ts: number; kind: string; ref: string; slot: number }[] = [];
-  for (const e of (await readEventLog(AUDIT_FILE)).rows) {
-    if (e.event !== "steward_send" || typeof e.ts !== "number" || typeof e.slot !== "number"
-      || typeof e.detail !== "string") continue;
-    const [kind, ref] = e.detail.split(":");
-    out.push({ ts: e.ts, kind: kind ?? "", ref: ref ?? "", slot: e.slot });
-  }
-  return out;
-}
-function stewardSlot(): Slot | null {
-  return slots.find((x) => x.cwd && x.label === STEWARD_LABEL) ?? null;
-}
 // public base URL for share links shown in the owner UI (e.g. https://cowork.example.com);
 // empty = links are rendered relative to wherever the owner opened the dashboard
 const SHARE_URL = process.env.FLEET_SHARE_URL ?? "";
@@ -6931,8 +6889,8 @@ function noteComposed(slotId: number, text: string): void {
   list.push({ text: text.trim().slice(0, 5000), ts: Date.now() });
   recentComposed.set(slotId, list);
 }
-function logPrompt(s: Slot, text: string, source: "owner" | "share" | "auto" | "terminal" | "steward", ts: number,
-  sendId?: string, delivery?: PromptDelivery): void {
+function logPrompt(s: Slot, text: string, source: "owner" | "share" | "auto" | "terminal", ts: number,
+  sendId?: string, delivery?: PromptDelivery, by?: OwnerAbsender): void {
   if (source !== "terminal") noteComposed(s.id, text);
   // The six original fields keep their names AND their order (readers only ever add optional keys).
   // What is new is unconditional and is the point of the line: the slot NUMBER identifies a row,
@@ -6940,7 +6898,10 @@ function logPrompt(s: Slot, text: string, source: "owner" | "share" | "auto" | "
   // this text, so a prompt can never be attributed to a session that merely inherited the slot.
   const line = `${JSON.stringify({ ts, slot: s.id, cwd: s.cwd, label: s.label, source, text,
     openedAt: s.openedAt, sessionId: s.sessionId,
-    ...(sendId ? { sendId } : {}), ...(delivery ? { delivery } : {}) })}\n`;
+    ...(sendId ? { sendId } : {}), ...(delivery ? { delivery } : {}),
+    // WHO SPOKE under the owner's head (Analyse R3 H-R3-5): a seat that sent with the owner credential and its self token beside it, by slot
+    // and occupant; the board and the owner's own shell send without one, and their line carries neither key
+    ...(by ? { bySlot: by.slot, byOpenedAt: by.openedAt } : {}) })}\n`;
   promptLogChain = promptLogChain
     .then(() => appendFile(PROMPT_LOG, line, { mode: 0o600 }))
     .then(() => chmodSync(PROMPT_LOG, 0o600)) // prompts can carry secrets, like the stream
@@ -7059,7 +7020,7 @@ function stateSnapshot(): string {
   // comments must not outlive their share — every share-removal path funnels through here
   for (const k of Object.keys(shareComments)) if (!shares.some((sh) => sh.id === k)) delete shareComments[k];
   // `sock` first: the file says which tmux socket its slot rows live on (server/persist.ts#foreignStateOwner)
-  return JSON.stringify({ sock: SOCK, token: persistedToken, stewardToken, helperToken, eigenesSetupBestand: true,
+  return JSON.stringify({ sock: SOCK, token: persistedToken, helperToken, eigenesSetupBestand: true,
     helperClaims: Object.fromEntries(helperClaims), helperLapses, helperDevices: [...helperDevices.values()],
     // the sharded runs, for the claims' reason (a deploy mid-run must not hand the tree to the drain
     // while n helpers still run it). Only written when one exists, so a FLEET_AUDIT_SHARDS=1 state
@@ -7109,7 +7070,7 @@ function stateSnapshot(): string {
 // new truth (which would eat every share, task, lane tag and session pin at once).
 //
 // Four properties this file needs that a plain write+rename does not give (data-audit-2026-07-27
-// item 9), all of them because THIS file is the credential store — owner token, steward token,
+// item 9), all of them because THIS file is the credential store — owner token, helper token,
 // every lane selfToken, every share secret — and losing it is a total lockout, not a lost setting:
 //  1. UNIQUE tmp name. A fixed `fleet.json.tmp` is a shared target: two servers over the same
 //     import.meta.dir interleave into one temp file and both rename it over the state. The
@@ -7925,7 +7886,7 @@ const gitHeadInfo = new Map<number, string | null>();
 // to be about THIS occupant (GET /api/self/overview, C1-9); operationalGitOccupants takes only seats with a reading
 const gitGelesen = new Map<number, number>();
 // per-slot claude-liveness, refreshed on the same slow tick as gitInfo. This cache exists
-// ONLY to give the steward's READ routes a cheap `alive` field — never call the ps/pgrep
+// ONLY to give laneSignalView a cheap `alive` field — never call the ps/pgrep
 // spawns inline on the 100ms sessions poll. The delivery/dispatch GATES (claudeAlive at the
 // send/dispatch sites) must keep calling claudeAlive FRESH: a 10s-stale cache could gate a
 // parentThreadId: the thread a SUBAGENT rollout was spawned from (source.subagent.thread_spawn), null
@@ -8213,7 +8174,7 @@ const agentInfo = new Map<number, AgentState>();
 type PaneModelInfo = { model: string | null; at: number; modelPushedAt?: number };
 const paneModelInfo = new Map<number, PaneModelInfo>();
 // wedged merge/rebase per slot, same tick + same reads-only contract as aliveInfo: the
-// steward overview needs it fleet-wide (the per-slot brief computes it fresh), and the
+// lane signal (laneSignalView) needs it fleet-wide (the per-slot brief computes it fresh), and the
 // commit/land guards keep their own fresh gitOpInProgress calls.
 const gitOpInfo = new Map<number, boolean>();
 // a running lane's REAL hunks since its fork (land-collision-stats.ts#laneHunkRanges), same tick and
@@ -8721,42 +8682,99 @@ async function linkLaneGraph(root: string, path: string): Promise<void> {
     console.log(`graph: lane link skipped for ${basename(path)} — ${e instanceof Error ? e.message : "threw"}`.slice(0, 240));
   }
 }
-// The fenced Pi seats get no copied scaffold: their fence refuses those files' CONTENT inside the cwd
-// anyway, so a copy would be a lie with no reader. `pi-deepseek` joins for the same reason pi-zai is
-// here — same fence, same closed files (owner 2026-10-26).
-const scaffoldFree = (h: Harness): boolean => h === PI_ZAI_HARNESS || h === PI_DEEPSEEK_HARNESS || h === AGY_HARNESS;
-// NO CLAUDE.md IN A WORKTREE (E9, owner 2026-10-23: Fleet stops supporting the hidden layer): neither a
-// rendering nor a copy of the source's gitignored one. A lane or branch session follows the repo's own
-// AGENTS.md, which Claude Code loads only while no CLAUDE.md sits beside it, and its session file.
-async function laneScaffoldFor(root: string, path: string, harness: Harness): Promise<void> {
-  // every harness reads the graph the same way; it is no private scaffold, so it stands before the split
-  await linkLaneGraph(root, path);
-  if (scaffoldFree(harness)) {
-    for (const f of PRIVATE_SCAFFOLD) {
-      if (!existsSync(`${path}/${f}`) || (await git(path, "check-ignore", "-q", f)).code !== 0) continue;
-      rmSync(`${path}/${f}`, { force: true });
-    }
+// THE PRIVATE SCAFFOLD GOES TO CLAUDE CODE ALONE (the owner's rule: his data stays with Anthropic and Google, never with another
+// provider's model; Mein Agent 1.12.: no copy for Codex, agy on the Mac or pi-zai-unfenced). A rule, not a list of exceptions:
+// only the harness that reads these files and is Anthropic's gets them, every other one — today's and the next adapter — none.
+// By id through the data boundary's own rule (server/datengrenze.ts#istAnthropic: an unknown harness is not Anthropic), so an
+// adapter spread from another (AGY_MAC_HARNESS) cannot slip past an object comparison. The tree is checked out before a model
+// is known, so the harness decides: Claude Code runs Anthropic's models.
+const traegtPrivatesGeruest = (h: Pick<Harness, "id">): boolean => istAnthropic(h.id, null);
+// WHERE FLEET'S COPY OF A PRIVATE FILE COMES FROM for a tree of `root`: the checkout's own, else — for Fleet's own checkout, whose .env
+// and OWNER.md moved to the state folder (server/state-dir.ts) — the state folder's. null = Fleet has nothing it would copy. A new tree
+// of Fleet's repo gets no .env any more (privatesGeruestFuer); the source still stands here, because it is how a harness without the
+// scaffold tells the copy an earlier checkout left in a tree from a file of the person's own (geruestFuerFremde).
+function geruestQuelle(root: string, f: string): string | null {
+  if (existsSync(`${root}/${f}`)) return `${root}/${f}`;
+  const ownCheckout = realpathLoose(root) === realpathLoose(import.meta.dir);
+  return ownCheckout && (f === ".env" || f === "OWNER.md") && existsSync(`${STATE_DIR}/${f}`) ? `${STATE_DIR}/${f}` : null;
+}
+// IS A TREE OF `root` ONE OF FLEET'S OWN REPO, WHICH GETS NO .env? `fleetsRepo` is fleetBaumVon's answer. A server without git (a test
+// instance's copy) counts every folder below itself as Fleet's tree, a foreign repo under its home/ included (fix round 1 D1): but a
+// tree is only ever checked out from a git repository, and the copy is none, so there only the copy's own folder is Fleet's repo.
+const baumOhneEnv = (root: string, fleetsRepo: boolean): boolean =>
+  fleetsRepo && (FLEET_GIT_COMMON !== null || realpathLoose(root) === realpathLoose(import.meta.dir));
+// THE STATE FOLDER OF THE FLEET WHOSE MAIN CHECKOUT `root` BELONGS TO, where the rule puts it (server/state-rule.ts), found without
+// asking git (hauptcheckoutVon). It is for a server that does not know that Fleet as its own: a test instance without git, or a moment
+// git fails, asked for a tree of the live Fleet's repo. Where that folder stands the repo is a Fleet's, and its tree gets no .env
+// whatever the bytes — an earlier checkout's copy there may have aged away from the binding (fix round 2). Its .env is also one more
+// binding no tree gets (fix round 1 D2, istBindung). FLEET_ZUSTAND_HEIM: a test names the home the state folders lie under.
+function fleetZustandVon(root: string): string | null {
+  const haupt = hauptcheckoutVon(root);
+  return haupt === null ? null : outsideStateDirOf(haupt, process.env.FLEET_ZUSTAND_HEIM || accountHome());
+}
+// A HARNESS WITHOUT THE SCAFFOLD IN A TREE THAT CARRIES ONE (Fleet-Lead, fix round 1): Fleet removes only what is ITS copy — a
+// regular, gitignored file byte-equal to the source it copies from (geruestQuelle). A private file that is no such copy is the
+// person's own (or one a seat changed): Fleet deletes none of them, and the open does not happen there; the answer names the files
+// and why, never their content. Checked whole before anything is removed, so a refusal leaves the tree as it was.
+// A CLAUDE SEAT THAT WORKS IN THE TREE (claudeSitz, Fleet-Lead fix round 2 d): Fleet pulls no private file from under it, so a harness
+// without the scaffold does not open where such a file stands; a tree without one is no one's loss and opens.
+async function geruestFuerFremde(root: string, path: string, harnessId: string, claudeSitz: number | null = null): Promise<string | null> {
+  const kopien: string[] = [], eigene: string[] = [];
+  for (const f of PRIVATE_SCAFFOLD) {
+    const st = lstatSync(`${path}/${f}`, { throwIfNoEntry: false });
+    if (!st || (await git(path, "check-ignore", "-q", f)).code !== 0) continue; // a tracked file is the repo's own
+    const quelle = geruestQuelle(root, f);
+    const istKopie = st.isFile() && quelle !== null && readFileSync(`${path}/${f}`).equals(readFileSync(quelle));
+    (istKopie ? kopien : eigene).push(f);
+  }
+  const da = [...kopien, ...eigene];
+  if (claudeSitz !== null && da.length)
+    return `a Claude seat (slot ${claudeSitz}) works in this tree with its private ${da.length === 1 ? "file" : "files"} ${da.join(", ")} — harness ${harnessId} gets `
+      + `no private file, and Fleet pulls none from under a working seat, so it does not open here: open it in another tree, or close slot ${claudeSitz} first`;
+  if (eigene.length)
+    return `this tree carries private ${eigene.length === 1 ? "file" : "files"} ${eigene.join(", ")} that ${eigene.length === 1 ? "is" : "are"} not Fleet's copy `
+      + `(not equal to the checkout's) — harness ${harnessId} gets no private file, and Fleet deletes none it did not put there, so it does not open here: `
+      + "move them out of the tree, or open a Claude seat here";
+  for (const f of kopien) rmSync(`${path}/${f}`, { force: true });
+  return null;
+}
+// THE PRIVATE SCAFFOLD OF A TREE, AS THE HARNESS THAT WORKS IN IT GETS IT: Claude Code the copies it lacks (what is there stays), any
+// other harness none (geruestFuerFremde; its refusal is thrown). Run only where Fleet checks a tree out or switches a lane's harness
+// (laneScaffoldFor), as on main: a seat that opens in a tree copies nothing (geruestBeimStart).
+async function privatesGeruestFuer(root: string, path: string, harness: Harness): Promise<void> {
+  if (!traegtPrivatesGeruest(harness)) {
+    const nein = await geruestFuerFremde(root, path, harness.id);
+    if (nein) throw new Error(nein);
     return;
   }
   // A FOREIGN REPO WITH A .worktreeinclude (server/eigenes-setup.ts#worktreeIncludeFiles): the user's own list, Claude Code's rule —
   // every gitignored file a pattern names, CLAUDE.md and .claude/ included, copied like `cp -a` (modes and symlinks kept, a .venv
   // stays runnable) in its own process, so a node_modules does not hold the server; Fleet's repo keeps the fixed list below
-  const eigene = (await fleetBaumVon(root)) === null ? await worktreeIncludeFiles(root) : null;
-  if (eigene) { await kopiereWorktreeInclude(root, path, eigene); return; }
+  const fleetsRepo = (await fleetBaumVon(root)) !== null;
+  // NO .env FOR A TREE OF A FLEET'S REPO: Fleet's own (baumOhneEnv), or one whose main checkout has a Fleet state folder; and from any
+  // other repo none that is a Fleet's binding, a copy of one, or cannot be told from one (istBindung)
+  const zustand = fleetZustandVon(root);
+  const bindungen = [STATE_DIR, ...(zustand === null ? [] : [zustand])];
+  const ohneEnv = baumOhneEnv(root, fleetsRepo) || (zustand !== null && ordnerSteht(zustand));
+  const eigene = fleetsRepo ? null : await worktreeIncludeFiles(root);
+  if (eigene) { await kopiereWorktreeInclude(root, path, eigene.filter((f) => !(f === ".env" && (ohneEnv || istBindung(`${root}/.env`, bindungen))))); return; }
   // copy env scaffolding a fresh checkout lacks — but ONLY files git IGNORES in the source
   // (same rule as claude's .worktreeinclude). A copied *unignored* file shows as untracked
   // and would leave the lane permanently "dirty", blocking `land`. Gitignored copies stay
   // invisible to `git status`, so the lane is landable the moment its real work is committed.
-  // OWNER.md rides along: it is the owner model the steward ritual names as a load duty, it is
-  // gitignored (so the copy cannot dirty the lane), and until then neither a lane nor the steward
+  // OWNER.md rides along: it is the owner model, it is
+  // gitignored (so the copy cannot dirty the lane), and until then no lane
   // worktree ever saw it. A long-lived lane's copy ages against the source (docs/ungoverned-artifacts.md).
-  // Fleet's own checkout keeps .env and OWNER.md in its state folder once they moved there (server/state-dir.ts): a lane
-  // of it reads them from there, as it read them from the checkout before
-  const ownCheckout = realpathLoose(root) === realpathLoose(import.meta.dir);
   for (const f of PRIVATE_SCAFFOLD) {
-    const from = existsSync(`${root}/${f}`) ? root
-      : ownCheckout && (f === ".env" || f === "OWNER.md") && existsSync(`${STATE_DIR}/${f}`) ? STATE_DIR : null;
+    // NO .env IN A TREE OF FLEET'S OWN REPO (Fleet-Lead 2.12.): ctl.sh and testinstanz.sh ask the state folder and the merge check runs
+    // in a fresh clone without one, while Bun loads the copy into every `bun test` in the tree and ties the test to the live binding, and
+    // every copy is one more place a seat reads the owner's binding. Its one reader, the leak pin of e2e/pins.ts, asks the state folder
+    // itself (docs/neuaufbau/maengel.md row 456). A foreign repo's .env goes along as before — unless it is a Fleet's binding or a copy
+    // of one (istBindung): that reaches no tree, so a git failure that hides Fleet's own repo from fleetBaumVon still copies none.
+    if (f === ".env" && ohneEnv) continue;
+    const from = geruestQuelle(root, f);
     if (!from || existsSync(`${path}/${f}`) || f === "CLAUDE.md") continue;
+    if (f === ".env" && istBindung(from, bindungen)) continue;
     if ((await git(root, "check-ignore", "-q", f)).code !== 0) continue; // not ignored → don't dirty the lane
     if (f.includes("/")) mkdirSync(dirname(`${path}/${f}`), { recursive: true });
     // 0600 at creation, NOT "preserve the source's mode": .env is *the* documented place for a
@@ -8765,9 +8783,48 @@ async function laneScaffoldFor(root: string, path: string, harness: Harness): Pr
     // scaffolding, read by the lane's own session under the same uid, so 0600 costs nothing.
     // `mode` on create (never a chmod on a world-readable file) means the copy has no 0644
     // window; the chmod after only pins the exact bits, since `mode` is masked by the umask.
-    writeFileSync(`${path}/${f}`, readFileSync(`${from}/${f}`), { mode: 0o600 });
+    writeFileSync(`${path}/${f}`, readFileSync(from), { mode: 0o600 });
     chmodSync(`${path}/${f}`, 0o600);
   }
+}
+// THE TREE A START IS JUDGED BY, AND WHERE ITS COPIES COME FROM (Fleet-Lead, fix round 2 b): the tree is the cwd's top level (repoRootOf),
+// so a subfolder counts as its tree, and it is a Fleet tree with a source only where git's own register says so — the primary
+// checkout's `git worktree list` names exactly this path. The folder's .git file alone is not believed: anyone can write one that
+// points at another repository. A clone lane's source is Fleet's own record of it (LaneRef). null = a primary checkout, a folder the
+// register does not name, a bare repo's worktree or no repository: Fleet neither copies nor removes anything there.
+async function geruestOrtVon(cwd: string, worktree: LaneRef | null): Promise<{ quelle: string; baum: string } | null> {
+  const baum = await repoRootOf(cwd).catch(() => null);
+  if (!baum) return null;
+  const common = await gitCommonDirOf(baum);
+  const primaer = common && basename(common) === ".git" ? repoCanon(dirname(common)) : null;
+  if (primaer && primaer !== baum) {
+    const liste = await gitRead(primaer, "worktree", "list", "--porcelain");
+    const eingetragen = liste.code === 0 && liste.out.split("\n").filter((z) => z.startsWith("worktree ")).slice(1)
+      .some((z) => repoCanon(z.slice("worktree ".length)) === baum);
+    if (eingetragen) return { quelle: primaer, baum };
+  }
+  return worktree && repoCanon(worktree.repo) !== baum ? { quelle: worktree.repo, baum } : null;
+}
+const imBaum = (cwd: string, baum: string): boolean => { const c = repoCanon(cwd); return c === baum || c.startsWith(`${baum}/`); };
+// THE ONE PLACE EVERY START OF A SEAT PASSES (Fleet-Lead, fix round 2 a, variant e): openSlot, and ensureSlot's restart, heal and wake.
+// Claude Code gets its copies where Fleet checks a tree out (laneScaffoldFor) and nowhere else, so a start of Claude copies nothing. A
+// harness without the scaffold finds none of Fleet's copies in the tree it starts in, does not start over a private file that is no
+// copy, and does not start where a Claude seat (sleeping included: it wakes into the same tree) works with such files. null = start;
+// a string = the sentence why not, naming files, never their content.
+async function geruestBeimStart(s: Slot, cwd: string, worktree: LaneRef | null, h: Harness): Promise<string | null> {
+  if (traegtPrivatesGeruest(h)) return null;
+  const ort = await geruestOrtVon(cwd, worktree);
+  if (!ort) return null;
+  const claude = slots.find((o) => o.id !== s.id && !!o.cwd && traegtPrivatesGeruest(harnessOf(o.harness)) && imBaum(o.cwd, ort.baum));
+  return await geruestFuerFremde(ort.quelle, ort.baum, h.id, claude?.id ?? null);
+}
+// NO CLAUDE.md IN A WORKTREE (E9, owner 2026-10-23: Fleet stops supporting the hidden layer): neither a
+// rendering nor a copy of the source's gitignored one. A lane or branch session follows the repo's own
+// AGENTS.md, which Claude Code loads only while no CLAUDE.md sits beside it, and its session file.
+async function laneScaffoldFor(root: string, path: string, harness: Harness): Promise<void> {
+  // every harness reads the graph the same way; it is no private scaffold, so it stands before the split
+  await linkLaneGraph(root, path);
+  await privatesGeruestFuer(root, path, harness);
 }
 
 // THE ONE SEAM that keeps a clone lane from being a rewrite of this file. Everything Fleet knows
@@ -9869,7 +9926,7 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
   if (sitzAuftrag && zi0.ziel && zi0.ziel !== sitzAuftrag.text.trim() && !sitzAuftrag.text.startsWith(`${zi0.ziel}\n\n`))
     return json({ error: `sitz „${sd.sitz!.pos}“ brings its own file „${sitzAuftrag.titel}“ as its goal — send no goal, or exactly that text` }, 400);
   // optional label AT SPAWN (same validation as /rename): the pane's env is fixed the
-  // moment tmux creates it, so a label-keyed export (FLEET_STEWARD_TOKEN) can only be
+  // moment tmux creates it, so a label-keyed export can only be
   // baked in by naming the slot here — open-then-rename is always too late.
   if (body.label !== undefined && (typeof body.label !== "string" || body.label.length > MAX_LABEL))
     return json({ error: `label must be a string of at most ${MAX_LABEL} chars` }, 400);
@@ -9886,10 +9943,10 @@ async function openSeatInFolderInnen(s: Slot, req: Request, opener: "owner" | "s
     if (traeger) return json({ error: orchestratorVergeben(label!, traeger), holder: traeger.id }, 409);
     orchestratorVorgemerkt.add(s.id);
   }
-  // AN DER SELBST-TÜR GIBT EIN LABEL KEINE ROLLE (Urteil Runde 2): ein Label, das isOrchestratorLabel oder die Steward-Prüfung als Fleets
+  // AN DER SELBST-TÜR GIBT EIN LABEL KEINE ROLLE (Urteil Runde 2): ein Label, das isOrchestratorLabel als Fleets
   // Rolle läse, gäbe dem Kind deren Bundel und Start; und ein Plan gründet eine Rolle, die der Owner im Fenster wählt
   if (opener === "self" && label && roleLabelOf(label))
-    return json({ error: "a label that reads as a role (Orchestrator, steward) would give the seat that role — the owner gives role labels; name the seat otherwise" }, 409);
+    return json({ error: "a label that reads as a role (Orchestrator) would give the seat that role — the owner gives role labels; name the seat otherwise" }, 409);
   if (opener === "self" && body.plan !== undefined)
     return json({ error: "plan is the owner's window — a session opens a seat with harness, model, effort, purpose, role, rechte and goal" }, 400);
   // the mode is read BEFORE the plan is accepted: the plan's library follows it (sitz-wissen.ts#AUTO_MODUS_PACKS), as the window's preview did
@@ -10125,7 +10182,7 @@ function unteragentenDerTuer(body: Record<string, unknown>): { ok: true; wahl: s
 // höchstens FLEET_SELF_SEAT_CAP lebende Kinder, eine gebildete Rolle faltet ihr Bundel in die Rechte, kindNieWeiter deckelt Harness, Sandbox
 // und Rechte — und dann geht es durch denselben Weg wie die Owner-Tür (openSeatInFolder). Die Öffnerin und das Kind sind einander Gegenüber im Postfach.
 async function openSeatFromSelf(s: Slot, req: Request): Promise<Response> {
-  if (s.worktree || s.label === STEWARD_LABEL) return json({ error: "a lane and the steward open no seats — a free session, a MAIN or the Orchestratorin does" }, 409);
+  if (s.worktree) return json({ error: "a lane opens no seats — a free session, a MAIN or the Orchestratorin does" }, 409);
   const roh = await readJson(req);
   if (!roh) return json({ error: "expected application/json" }, 400);
   const fremd = unbekannteSchluessel(roh, SITZ_SCHLUESSEL);
@@ -10183,7 +10240,7 @@ async function endSeatFromSelf(s: Slot, req: Request, slot: number): Promise<Res
   if (fremd) return json({ error: fremd }, 400);
   if (body.openedAt !== undefined && !Number.isInteger(body.openedAt)) return json({ error: "openedAt is the whole number the open answered with" }, 400);
   const ziel = slots[slot - 1];
-  const fleetRolle = !!ziel && (!!ziel.worktree || ziel.label === STEWARD_LABEL || (!!ziel.label && !!roleLabelOf(ziel.label)));
+  const fleetRolle = !!ziel && (!!ziel.worktree || (!!ziel.label && !!roleLabelOf(ziel.label)));
   const frei = kindBeenden(sitzTatsache(s), ziel ? sitzTatsache(ziel) : undefined, fleetRolle, body.openedAt as number | undefined);
   if (!frei.ok) return json({ error: frei.error }, frei.status);
   return await handleSelfRetire(ziel!);
@@ -10338,7 +10395,7 @@ function lageFaktenVon(x: Slot): LageFakten {
   const cache = deliveryCacheState(x);
   const rolle = positionRole(x);
   return { slot: x.id, openedAt: x.openedAt, cwd: x.cwd!, linie: x.linie, openedBy: x.openedBy, lane: !!x.worktree,
-    fleetRolle: rolle !== "generic" ? rolle : x.label === STEWARD_LABEL ? "steward" : null, agent: agentInfo.get(x.id) ?? null,
+    fleetRolle: rolle !== "generic" ? rolle : null, agent: agentInfo.get(x.id) ?? null,
     name: x.label ?? x.rolleStein?.name ?? `Seat ${x.id}`, role: x.rolleStein ? { id: x.rolleStein.id, name: x.rolleStein.name } : null,
     purpose: x.agentMd?.titel ?? null, harness: x.harness, model: x.model, effort: x.effort,
     sleepingAt: x.sleeping?.at ?? null, retiringAt: x.successionRetirement?.at ?? null, lastOutput: x.lastOutput,
@@ -10394,7 +10451,7 @@ async function selfLagebildTuer(s: Slot): Promise<Response> {
   const sicht = konstellationSicht({ ich: sichtSlot(s), lebende: lebende.map(sichtSlot), root: seatRoot(),
     historie: await liesHistorie(STATE_DIR, 5000), positionen: s.sitz ? liesPositionen(STATE_DIR, s.sitz.konst) : null });
   const alle = lebende.map(lageFaktenVon);
-  const orchestratorin = deliveryRecipient({ kind: "orchestrator" }) === s;
+  const orchestratorin = orchestratorinSitz() === s;
   // jeden Sitz sieht, wer das Recht overview.fleet hält (ihr Bundel trägt es; der Owner gibt es einem Sitz dazu) — die Orchestratorin immer, wie bisher
   const flotte = orchestratorin || wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)).has("overview.fleet");
   const ich = alle.find((f) => f.slot === s.id)!;
@@ -10485,7 +10542,7 @@ async function verlaufDingeVon(s: Slot): Promise<DingWahl[]> {
 // gespeicherter Agent mit setup.save oder der Sitz, der aus ihm kam; ein Setup nur seine Linie; eine Notiz nur der Sitz, dessen Notizbuch es ist.
 async function verlaufVerwehrt(s: Slot, art: AenderungArt, ding: string, warPersoenlich: boolean): Promise<{ refusal: string; error: string } | null> {
   // eine Gabe lesen, die sie gab, die sie bekam, und die Orchestratorin — dieselben, die sie zurücknehmen (server/pack-gaben.ts#gabeGehoert)
-  if (art === "gabe") return positionRole(s) === "orchestrator" || gabeLiestLinie(ding, s.linie) ? null : (({ refusal, error }) => ({ refusal, error }))(nichtDeineGabe(ding.slice(ding.indexOf("/") + 1), orchestratorinLebt()));
+  if (art === "gabe") return gibtUeberLinien(s) || gabeLiestLinie(ding, s.linie) ? null : (({ refusal, error }) => ({ refusal, error }))(nichtDeineGabe(ding.slice(ding.indexOf("/") + 1), orchestratorinLebt()));
   const wirksam = () => wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s));
   if (art === "pack") {
     // der Platz der Person nach seiner eigenen Regel, wie an der Ausleih-Tür (contextBorrowRoute): ihren Text liest nur ein Start, der ihn trägt;
@@ -10625,7 +10682,7 @@ async function selfSeiteTuer(s: Slot, openedAt: number, method: string, req: Req
     audit("seite_geloescht", s.id, linie);
     return json({ ok: true, existing: !weg });
   }
-  // a page whose answer could reach no one is no page: the steward holds no mailbox address (messageAddressesFor), so his send would always fail
+  // a page whose answer could reach no one is no page: a seat without a mailbox address (messageAddressesFor) could never be answered
   if (!messageAddressesFor(s).length)
     return json({ error: "this seat has no mailbox address, so the person's answer could never reach it — it cannot have a page" }, 409);
   // the body is read as text, so that broken JSON gets its own sentence instead of a shape error
@@ -10751,7 +10808,9 @@ async function ownerSeiteAntworten(linie: string, body: Record<string, unknown> 
 // (POST /api/self/verlauf/<id>/zurueck, selfGabeSetzen) takes a gift back or gives it again.
 const gabeSitzVon = (x: Slot): GabeSitz => ({ slot: x.id, linie: x.linie ?? "", name: `the session in slot ${x.id}${x.label ? ` („${x.label}“)` : ""}` });
 const lebendeLinie = (linie: string): number | null => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null;
-const orchestratorinLebt = (): number | null => slots.find((x) => x.cwd && positionRole(x) === "orchestrator")?.id ?? null;
+// WER GABEN ÜBER LINIEN GIBT, LIEST UND ZURÜCKNIMMT: die Orchestratorin wie bisher, und wer fleet.doors hält (Ablösung, Schritt a)
+const gibtUeberLinien = (x: Slot): boolean => positionRole(x) === "orchestrator" || hatRecht(x, "fleet.doors");
+const orchestratorinLebt = (): number | null => slots.find((x) => x.cwd && gibtUeberLinien(x))?.id ?? null;
 // WOHER EIN SITZ AN DER TÜR DER GABE KOMMT: aus einer fremden Datei (sitzIstFremd), oder über seine Öffnerinnen — ein Kind ist nie weiter als der Sitz, der es
 // öffnete (die Hand von selfKonstellationTuer), aber das Kind eines Sitzes der Person bleibt der Person, damit ihre Projektsitze bekommen, was ihr Sitz schrieb.
 // Eine Öffnerin, die Fleet nicht mehr sieht (ihre Linie lebt in keinem Sitz), zählt wie eine fremde: ob sie es war, kann niemand mehr sagen.
@@ -10776,7 +10835,7 @@ async function selfGabeGeben(s: Slot, openedAt: number, body: unknown, restores?
   const register = registerIds().has(g.pack);
   const eigen = register ? undefined : liesEigenePacks(STATE_DIR).find((x) => x.id === g.pack);
   const r = slots[g.an - 1];
-  const ich = { slot: s.id, linie: s.linie ?? null, name: gabeSitzVon(s).name, orchestrator: positionRole(s) === "orchestrator", fremd: await gabeFremd(s) };
+  const ich = { slot: s.id, linie: s.linie ?? null, name: gabeSitzVon(s).name, orchestrator: gibtUeberLinien(s), fremd: await gabeFremd(s) };
   const empfaenger = r?.cwd ? { slot: r.id, linie: r.linie ?? null, name: gabeSitzVon(r).name, orchestrator: positionRole(r) === "orchestrator", fremd: await gabeFremd(r),
     sitzOhneRolle: isSeat(r) && !r.worktree, claude: harnessFamilie(r.harness ?? "claude") === "claude", anthropic: traegtPersoenliches(r.harness, r.model),
     harness: `${r.harness || "claude"}/${r.model || "default"}` } : null;
@@ -10806,7 +10865,7 @@ async function selfGabeSetzen(s: Slot, openedAt: number, r: Aenderung, why: stri
     return await selfGabeGeben(s, openedAt, { pack: ziel.pack, an: slot, why }, r.id);
   }
   if (!jetzt) return json({ refusal: "not-in-force", error: "this gift is not in force: it was taken back already (GET /api/self/verlauf lists its rows)." }, 409);
-  if (!gabeGehoert(jetzt, { linie: s.linie ?? null, orchestrator: positionRole(s) === "orchestrator" })) {
+  if (!gabeGehoert(jetzt, { linie: s.linie ?? null, orchestrator: gibtUeberLinien(s) })) {
     const nein = nichtDeineGabe(jetzt.pack, orchestratorinLebt());
     return json({ refusal: nein.refusal, error: nein.error, ...(nein.an ? { an: nein.an } : {}) }, nein.status);
   }
@@ -10825,7 +10884,8 @@ async function selfPackSchreiben(s: Slot, openedAt: number, body: Record<string,
   // alte Text bleibt, die Leser sehen „changed by“); ein Kindsitz und ein Sitz aus einer fremden Datei nur ihre eigenen; den Platz der Person (working-with-the-owner) schreiben sie nie
   const fremdArt = s.openedBy ? "kind" as const : await sitzIstFremd(s) ? "datei" as const : false as const;
   const lage = { slot: s.id, linie: s.linie, agent: s.agent?.id ?? null, fremd: fremdArt !== false };
-  const pk = eigenerPackDerTuer(body === null ? null : rest, registerIds(), positionRole(s) === "orchestrator", fremdArt);
+  // den privaten Pack des Owners schreibt die Orchestratorin, und der Sitz, auf den die Adresse mit mail.relay auflöst (Ablösung, Schritt a)
+  const pk = eigenerPackDerTuer(body === null ? null : rest, registerIds(), positionRole(s) === "orchestrator" || deliveryRecipient({ kind: "orchestrator" }) === s, fremdArt);
   if (!pk.ok) return json({ error: pk.error }, pk.status ?? 400);
   const alt = liesEigenePacks(STATE_DIR).find((x) => x.id === pk.pack.id) ?? null;
   const darf = darfUeberschreiben(alt, lage, (linie) => slots.find((x) => x.cwd && x.linie === linie)?.id ?? null);
@@ -10856,14 +10916,14 @@ async function selfEinrichtenTuer(s: Slot & { cwd: string }, openedAt: number, m
   const ansicht = (x: SlotSelbst | null) => ({ jetzt: { purpose: (x?.jetzt ?? leer).zweck, packs: (x?.jetzt ?? leer).packs, ohne: (x?.jetzt ?? leer).ohne, subagents: (x?.jetzt ?? leer).unteragenten ?? standard },
     naechster: { purpose: (x?.naechster ?? x?.jetzt ?? leer).zweck, packs: (x?.naechster ?? x?.jetzt ?? leer).packs, ohne: (x?.naechster ?? x?.jetzt ?? leer).ohne, subagents: (x?.naechster ?? x?.jetzt ?? leer).unteragenten ?? standard },
     zeilen: einrichtenZeilen(x?.jetzt ?? leer, x?.naechster ?? x?.jetzt ?? leer, standard), gilt: "bei deiner Übergabe (POST /api/self/succeed); ein Neustart behält deinen Start" });
-  // a standing role (Orchestratorin, steward, MAIN) reads what its start holds, and is offered nothing to pass on: its POST is refused below
+  // a standing role (Orchestratorin, MAIN) reads what its start holds, and is offered nothing to pass on: its POST is refused below
   if (method === "GET" && !s.worktree && !isSeat(s)) return json(ansicht(s.selbst));
   // DAS GLEICHE TOR FÜR BEIDE WEGE (D6, fix-1): der GET der Ausleihen steht hinter derselben Schwelle wie der POST —
   // was keine Nachfolgerin bekommen darf, wird ihr auch nicht angeboten
   const noRight = verlangeRecht(s, "text.handover", "POST /api/self/einrichten", "set the purpose and packs its successor starts with");
   if (noRight) return noRight;
   if (s.worktree) return json({ error: "a lane is set up by its card — einrichten is for a seat of its own" }, 409);
-  if (!isSeat(s)) return json({ error: "a seat with a standing role (MAIN, Orchestratorin, steward) gets its start from that role — einrichten is for a seat without one" }, 409);
+  if (!isSeat(s)) return json({ error: "a seat with a standing role (MAIN, Orchestratorin) gets its start from that role — einrichten is for a seat without one" }, 409);
   if (method === "GET") {
     // WAS DIESE BELEGUNG AUSGELIEHEN HAT (Auftrag 5, T6): das Protokoll context-borrows.jsonl, nur zugestellte Zeilen dieser Belegung;
     // was schon für die Nachfolgerin gesetzt ist, wird nicht erneut angeboten. Übernehmen tut es der POST, wie jeden anderen Pack.
@@ -10966,7 +11026,9 @@ async function selfRollenTuer(s: Slot, openedAt: number, req: Request, rolleId: 
   if (rolleId !== undefined) {
     const g = gebildeteAufRegal(STATE_DIR).find((x) => x.role.id === decodeURIComponent(rolleId));
     const stein = g ? roleStein(g.role.id, STATE_DIR) : null;
-    return stein ? json(setupAusRolle(stein)) : json({ error: `no role „${rolleId}“ formed here (GET /api/self/roles)` }, 404);
+    if (!stein) return json({ error: `no role „${rolleId}“ formed here (GET /api/self/roles)` }, 404);
+    const r = await rolleAlsDatei(stein, setupServer);
+    return json(r.body, r.status);
   }
   if (req.method === "GET") return json({ roles: [...regalRollen(), ...gebildeteAntworten(STATE_DIR)] });
   return await selfRolleBilden(s, openedAt, await readJson(req));
@@ -11002,13 +11064,13 @@ function unteragentNeuGebildet(id: string): void {
   }
 }
 // THE SELF DOORS ONTO THE BOARD'S BRANCHES (bau/ohne-owner-token Schnitt 6; Orchestratorin 19.10.: an agent can no longer
-// borrow the owner token to open a partner, the classifier blocks it). Any non-lane session but the steward, in ITS OWN
+// borrow the owner token to open a partner, the classifier blocks it). Any non-lane session, in ITS OWN
 // repo only (same --git-common-dir as its cwd; `repo` defaults to it), and never under a role label: the branch's
 // Board-Name becomes the opened session's label, and a role label there would be the claim Schnitt 0 closed.
 async function selfBranchRequest(s: Slot, body: Record<string, unknown> | null): Promise<
   { ok: true; body: Record<string, unknown> } | { ok: false; response: Response }> {
-  if (s.worktree || s.label === STEWARD_LABEL)
-    return { ok: false, response: json({ error: "a lane and the steward open no branches — a free session, a MAIN or the Orchestratorin does" }, 409) };
+  if (s.worktree)
+    return { ok: false, response: json({ error: "a lane opens no branches — a free session, a MAIN or the Orchestratorin does" }, 409) };
   if (!body) return { ok: false, response: json({ error: "invalid json" }, 400) };
   const ro = await branchRepoOf(body.repo ?? s.cwd);
   if (!ro.ok) return { ok: false, response: json({ error: ro.error }, 400) };
@@ -11048,9 +11110,10 @@ async function modusImBranch(repo: string, branch: string | null, ab: string | n
   const datei = await gitRead(repo, "show", `${ref}:${PROJEKT_EINSTELLUNG}`);
   const projektText = datei.code === 0 ? datei.out : null;
   // ...and its rule files from the same tree, plus what the start copies from the checkout (laneScaffoldFor: the .worktreeinclude list, else
-  // PRIVATE_SCAFFOLD without CLAUDE.md), so a dirty checkout costs no refusal (orchestrator 00000000)
-  const eigene = (await fleetBaumVon(repo)) === null ? await worktreeIncludeFiles(repo).catch(() => null) : null;
-  const kopiert = new Set(eigene ?? PRIVATE_SCAFFOLD.filter((f) => f !== "CLAUDE.md"));
+  // PRIVATE_SCAFFOLD without CLAUDE.md and, in Fleet's own repo, without .env), so a dirty checkout costs no refusal (orchestrator 00000000)
+  const fleetsRepo = (await fleetBaumVon(repo)) !== null;
+  const eigene = fleetsRepo ? null : await worktreeIncludeFiles(repo).catch(() => null);
+  const kopiert = new Set(eigene ?? PRIVATE_SCAFFOLD.filter((f) => f !== "CLAUDE.md" && !(f === ".env" && baumOhneEnv(repo, fleetsRepo))));
   return { projektText, startModus: startModusLesen(repo, claudeConfigDir(), VERWALTETE_EINSTELLUNGEN, modell, projektText).start,
     // ...with the folder the worktree will stand in, where an @-import that leaves the repo resolves (checker 3b, D7); a new branch's
     // name comes only with the start, but every worktree stands one level below <repo>.worktrees/, which is all such an import sees
@@ -11137,7 +11200,7 @@ function selfSpawnCapped(o: Oeffnerin, body: Record<string, unknown>):
   }
   return { ok: true, body: { ...body, variants } };
 }
-const roleLabelOf = (name: string): boolean => isOrchestratorLabel(name) || name.trim() === STEWARD_LABEL;
+const roleLabelOf = (name: string): boolean => isOrchestratorLabel(name);
 // NEUAUFBAU K5 · open a branch on the board (POST /api/branches, and its self door POST /api/self/branches): a NEW one (no
 // `branch`: a name derived from `name`; or a free `branch` name), or an EXISTING one — checked out into a worktree if it has
 // none. A name another branch of the repo carries is refused with that branch, before anything is created.
@@ -11289,6 +11352,7 @@ async function sitzIstFremd(s: Slot): Promise<boolean> {
 // dir als Getter: e2e/lanes-lifecycle.ts#workplacesChecks führt diesen Abschnitt von server.ts ohne STATE_DIR aus; gelesen wird es erst beim Aufruf
 const agentenServer: AgentenServer = {
   get dir() { return STATE_DIR; },
+  get tor() { return EXPORT_TOR; },
   k15: k15Gespeichert,
   pruefe: agentWahlenFehler,
   // DER NAME EINER ROLLE FÜR DIE PERSON (Zeile 151): das Label der eingebauten Rolle („Orchestrator“), sonst der Name
@@ -11323,6 +11387,7 @@ const agentenServer: AgentenServer = {
 // Konstellation, Import mit Vorschau und dann Schreiben. Die Türen liegen hinter demselben Owner-Tor wie K15.
 const setupServer: SetupServer = {
   get dir() { return STATE_DIR; },
+  get tor() { return EXPORT_TOR; },
   get repoRoot() { return BIBLIOTHEK?.root ?? REPO_DIR; },
   bibliothek: async () => (await seatKnowledgeFor(BIBLIOTHEK?.root ?? REPO_DIR, "claude")).knowledge,
   eigenePacks: async () => liesEigenePacks(STATE_DIR),
@@ -11382,6 +11447,8 @@ async function openBoardBranch(roh: Record<string, unknown> | null, by: Slot | n
   const ho = harnessIdOf(body);
   if (!ho.ok) return json({ error: `unknown harness (one of: ${HARNESSES.map((x) => x.id).join(", ")})` }, 400);
   const h = harnessOf(ho.harness);
+  // THE BRANCH DOOR ASKS WHETHER THE HARNESS MAY WORK ON A BRANCH (Mein Agent 1.12.), as POST /api/branches does: before a worktree exists
+  if (!h.allowsLanes) return json({ error: `harness ${h.id} is main-session only — it may not work on a branch, so the branch door does not open it` }, 400);
   const paused = harnessPausedError(h);
   if (paused) return json({ error: paused }, 409);
   const mo = modelOf(body, h);
@@ -11735,6 +11802,9 @@ async function landPruefungVorab(repo: string, main: string, branch: string): Pr
 // Leitungen, die ein Sitz in seiner eigenen Umgebung ohnehin liest — der Home-Pfad (auch als Slug in Zustandsordnern) und die Adresse
 // seiner Tür ($FLEET_SELF_URL). Ein Treffer ganz darin zählt nicht; dasselbe Wort im Fließtext zählt.
 const namenHier = () => namenListe(bindungsOrdner());
+// DAS TOR VOR JEDEM EXPORT (server/export-tor.ts): dieselbe Liste, und die Geheimnisse dieses Prozesses; Setup-, Agent-, Konstellations- und Rollendatei
+const EXPORT_TOR: ExportTorQuelle = { namen: () => namenHier(), geheimnisse: () => exportGeheimnisse(),
+  listenPfad: () => listenPfad() };
 const namenFrei = (): string[] => [homedir(), homedir().replaceAll("/", "-").replace(/^-+/, ""), `${HOST}:${PORT}`];
 const sitzOhneNamen = (harness: string | null | undefined, model: string | null | undefined): boolean => !traegtPersoenliches(harness, model);
 /** Der Text, wie ihn ein Sitz mit diesem Harness und Modell bekommt: wo er persönlichen Text trägt unverändert, sonst ohne die Wörter der Liste. */
@@ -13073,6 +13143,16 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     await tmux("set", "-g", "history-limit", "50000");
     if (!sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
     const h = harnessOf(occupant.harness);
+    // THE PRIVATE SCAFFOLD AT EVERY START (geruestBeimStart): a restart, a heal and a wake are asked as an open is (openSlot asked it
+    // already). A heal leaves a refused slot standing without a pane, as agyOrdnerBelegt does; a restart or a wake answers the sentence.
+    if (cause !== "open") {
+      const geruestNein = await geruestBeimStart(s, occupant.cwd, s.worktree ?? null, h);
+      if (!sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
+      if (geruestNein) {
+        if (cause === "heal") return;
+        throw new Error(geruestNein);
+      }
+    }
     // RESUME when the harness's own conversation evidence still exists (transcript .jsonl, pi's
     // create-or-attach id, codex's exact rollout file) — asking claude's question of another
     // harness loses work. Narrativ: server-narrativ-archiv.md#ensureslot
@@ -13107,8 +13187,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     }
     const candidate = resume ? priorSessionId! : crypto.randomUUID();
     const fleetCheckout = h.id === "claude" && /^claude(\s|$)/.test(BASE_CMD) && fleetCheckoutForSpawn(s, occupant);
-    // self-scheduling credential: EVERY session with a cwd gets it, lane or not, ⚙ steward
-    // included — it reaches only this slot's own row and its /api/self planning family; the two
+    // self-scheduling credential: EVERY session with a cwd gets it, lane or not — it reaches only this slot's own row and its /api/self planning family; the two
     // lane-only questions keep their 409s. Why the widening is safe: server-narrativ-archiv.md#ensureslot
     // …plus the two facts a hook in the pane cannot derive (.claude/hooks/lane-permission.ts): WHERE
     // this server listens — the pane has no other host source, and none may be written into a
@@ -13116,9 +13195,6 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
     // /api/self route answers 409 on. FLEET_SELF_SLOT is in every pane and says nothing about it.
     // The tokens themselves travel in a file the pane reads and deletes, written right before the pane starts (server/selbst-zeile.ts,
     // direction step 13): no token stands in the pane's command line, which tmux and the shell show to every `ps`.
-    // the steward token is keyed on the steward LABEL, not the worktree flag. Env is only injectable
-    // at spawn, so a live relabel takes effect on the pane's next (re)spawn, never patched in.
-    const stewardSelf = occupant.label === STEWARD_LABEL && stewardToken ? stewardToken : null;
     // A second ensure may have reached the same absent pane while the probes above ran. Join its
     // exact spawn instead of issuing a duplicate. No await separates this check from map.set.
     const concurrentSpawn = slotSpawnInflight.get(s.id);
@@ -13235,7 +13311,7 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
           logError("ensureSlot:self-token", new Error(`slot ${s.id}: a pane started without its self token; started again`));
         }
         selfLine = selfExport({ dir: `${STATE_DIR}/pane-env`, slot: occupant.slot, openedAt: occupant.openedAt, token: occupant.selfToken,
-          url: `http://${HOST}:${PORT}`, lane: !!s.worktree, stewardToken: stewardSelf });
+          url: `http://${HOST}:${PORT}`, lane: !!s.worktree });
       } catch (e) {
         if (paneEnv) removeEnvFile(paneEnv.file);
         if (cause === "heal") { logError("ensureSlot:self-file", e); return; }
@@ -13279,7 +13355,8 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
         const detail = created.timedOut
           ? `timed out after ${TMUX_NEW_SESSION_TIMEOUT_MS}ms`
           : `exited ${created.code ?? "unknown"}`;
-        const unavailable = new TmuxNewSessionUnavailable(`tmux new-session unavailable (${detail})`);
+        // tmux's own sentence when it said one of its known ones (server/tmux.ts#tmuxSagt), never its raw stderr
+        const unavailable = new TmuxNewSessionUnavailable(`tmux new-session unavailable (${detail})${created.said ? `: tmux says ${created.said}` : ""}`);
         if (cause === "heal") {
           logError("ensureSlot:new-session", unavailable);
           return;
@@ -13411,9 +13488,9 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
     orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
   // ...but a pi or agy seat reads Fleet's library through its start file (server/sitz-wissen.ts, server.ts#piStartDatei, #agyPrepare).
   const pi = startAlsDatei(h.id);
-  // the same reading tickMigrate takes: no handover for the steward, none at a 0 % base — and Claude Code's own
+  // the same reading tickMigrate takes: no handover at a 0 % base — and Claude Code's own
   // compaction stays on where Fleet does not act at the cap (server/succession.ts#autoCompactOff)
-  const handoverOn = h.id === "claude" && occupant.label !== STEWARD_LABEL
+  const handoverOn = h.id === "claude"
     && autoCompactOff(thresholdFor(s).basePct, thresholdChoiceOf(s, sessionKindOf(s)));
   // A SEAT IN FLEET'S REPO (checkout and every worktree of it) starts without the owner's own rules (eigeneRegelnExcludes);
   // a seat without a standing role outside it starts in its own setup (server/eigenes-setup.ts)
@@ -13441,7 +13518,7 @@ async function spawnZeile(s: Slot, occupant: SlotSpawnOccupant, h: Harness, ctx:
   const notizbuch = h.id === "claude" ? await notizbuchFuerStart(occupant.cwd, listRole, occupant.agentMd?.profil || null, eigen, occupant.notizbuchWahl) : null;
   if (!current()) return null;
   // A SEAT THAT BUILDS (bauTools): its own tools and excludes; its ambient MCP stays (Playwright: 14 of 56 building seats)
-  const bau = listRole === "generic" && !eigen && occupant.label !== STEWARD_LABEL && isBauCwd(occupant.cwd);
+  const bau = listRole === "generic" && !eigen && isBauCwd(occupant.cwd);
   // FLEETS BIBLIOTHEK FÜR EINEN SITZ OHNE STEHENDE ROLLE (server/sitz-wissen.ts), auf jedem Spawn neu am Kopf gelesen.
   // Ist sie nicht zu haben, startet der Sitz ohne sie, wie vorher; der Grund steht im Log.
   let seat: SeatStart | null = null;
@@ -13777,6 +13854,12 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
     throw new Error(`FLEET_MAX_SESSIONS reached (${FLEET_MAX_SESSIONS} occupied or reserved, including sleeping sessions)`);
   // Defence in depth for every caller, including future ones that bypass openLaneInSlot.
   if (worktree && !h.allowsLanes) throw new Error(`harness ${h.id} is main-session only — it cannot open a lane`);
+  if (boardBranch && !h.allowsLanes) throw new Error(`harness ${h.id} is main-session only — it may not work on a branch`);
+  // THE PRIVATE SCAFFOLD AT THE ONE PLACE EVERY START PASSES (geruestBeimStart; ensureSlot asks it for a restart, a heal and a wake).
+  // Before the singleton reservation below, so a throw here holds none, and before any teardown, so a refusal ends nothing.
+  const geruestNein = await geruestBeimStart(s, cwd, worktree, h);
+  assertOpenOccupant();
+  if (geruestNein) throw new Error(geruestNein);
   if (h.singleton) {
     if (singletonSpawn.has(h.id) || slots.some((other) => other.id !== s.id && other.cwd
       && harnessOf(other.harness).id === h.id))
@@ -13835,7 +13918,7 @@ async function openSlot(s: Slot, cwdRaw: string, worktree: LaneRef | null = null
   // still EXISTS, so a dead pane would otherwise hand its wait to the next occupant.
   s.awaiting = null;
   // the caller may name the session AT SPAWN — the only moment a label-keyed env export
-  // (FLEET_STEWARD_TOKEN, see ensureSlot) can be baked in.
+  // can be baked in.
   s.label = label;
   s.openedAt = treeLease?.founding?.target.openedAt ?? Date.now(); // a Program founding target identity
   // is chosen before its durable marker; every other open retains the exact legacy clock read here.
@@ -14655,7 +14738,6 @@ type SendPath =
   | "succession"        // the successor's founding brief on POST /api/self/succeed
   | "lane-harness"      // the continuation brief after the owner switched a live lane's harness
   | "auto"              // a scheduled check-in firing (tickAutos)
-  | "steward"           // the steward's own send door
   | "fleet-event"       // a watch event or a fleet-report recovery reaching its receiver
   | "clarification-reply" // a MAIN answering a worker's clarification
   | "report-decision"   // an owner/MAIN decision on a fleet-report reaching the worker
@@ -14716,7 +14798,6 @@ const DELIVERY_SOURCE: Record<SendPath, string | null> = {
   "succession": "succession brief",
   "lane-harness": "continuation brief after a harness switch (POST /api/slots/:id/lane-harness)",
   "auto": "scheduled check-in",
-  "steward": "steward send door",
   "fleet-event": "Fleet event (watch, report, land)",
   "clarification-reply": "answer from the MAIN to a question",
   "report-decision": "decision on a fleet-report",
@@ -14748,7 +14829,6 @@ const DELIVERY_MEANING: Record<Exclude<SendPath, UnheadedPath>, string> = {
   "succession": "next step: continue the handed-over work · limit: the same order and the same role",
   "lane-harness": "next step: continue the work of the lane on the new harness · limit: the same order and worktree",
   "auto": "next step: answer the check-in within your current order · limit: no new authority",
-  "steward": "next step: check the steward notice · limit: your existing role",
   "fleet-event": "next step: read the event and act within your role · limit: no new authority",
   "clarification-reply": "next step: carry on with the answer · limit: your card",
   "report-decision": "next step: follow the decision on the report · limit: the lane does not land",
@@ -14844,15 +14924,22 @@ const conversationLive = (slot: number, sessionId: string): boolean => { const s
 function hintsGivenForDisk(): Record<string, unknown> {
   const hints = hintLedger.snapshot(conversationLive);
   const between = [...zwischenZeileBuch].filter(([slot, sid]) => conversationLive(slot, sid)).map(([slot, sessionId]) => ({ slot, sessionId }));
-  return hints.length || between.length ? { [HINTS_GIVEN_KEY]: { hints, between } } : {};
+  const lang = [...langBuch].filter(([slot]) => !!slotFrom(slot)?.cwd).map(([slot, e]) => ({ slot, ...e }));
+  return hints.length || between.length || lang.length ? { [HINTS_GIVEN_KEY]: { hints, between, ...(lang.length ? { lang } : {}) } } : {};
 }
 function hintsGivenLoad(v: unknown): void {
   if (!v || typeof v !== "object") return;
-  const { hints, between } = v as { hints?: unknown; between?: unknown };
+  const { hints, between, lang } = v as { hints?: unknown; between?: unknown; lang?: unknown };
   hintLedger.restore(hints);
   for (const r of Array.isArray(between) ? between : []) {
     const { slot, sessionId } = (r ?? {}) as { slot?: unknown; sessionId?: unknown };
     if (Number.isInteger(slot) && (slot as number) > 0 && typeof sessionId === "string" && sessionId) zwischenZeileBuch.set(slot as number, sessionId);
+  }
+  for (const r of Array.isArray(lang) ? lang : []) {
+    const { slot, warum, openedAt, lineageId, zuletzt } = (r ?? {}) as Record<string, unknown>;
+    if (Number.isInteger(slot) && (slot as number) > 0 && (warum === "maschine-aus" || warum === "nachtruhe") && typeof openedAt === "number"
+      && (lineageId === null || typeof lineageId === "string"))
+      langBuch.set(slot as number, { warum, openedAt, lineageId, ...(typeof zuletzt === "number" ? { zuletzt } : {}) });
   }
 }
 function zwischenZeileBuchen(s: Slot, path: SendPath): void {
@@ -14896,9 +14983,7 @@ function betweenOrdersLineFor(s: Slot): string | null {
     cacheCold: (() => { const c = deliveryCacheState(s); return c.at !== null && c.cache === "kalt"; })() });
 }
 // The per-slot, per-DAY counter /api/sessions serves. Kept in memory and SEEDED from the ledger at
-// boot — the opposite choice from stewardRecentSends one region up, and for the reason that
-// separates them: that counter is read once per send (capped at 6/h), this one rides the 2 s owner
-// poll, where a two-generation ledger read per response is not affordable. Seeding is what keeps a
+// boot: it rides the 2 s owner poll, where a two-generation ledger read per response is not affordable. Seeding is what keeps a
 // restart from answering 0 for a day that already had sends, which would be the same number as
 // "nothing was typed" and the wrong one.
 interface InboundDay { day: string; sends: number; bytes: number }
@@ -15342,7 +15427,10 @@ const DELIVERY_BUNDLE_SEC = Math.max(0, Number(process.env.FLEET_DELIVERY_BUNDLE
 function deliveryAddress(s: Slot): DeliveryAddress {
   const bound = boundProgramsForMain(s)[0];
   if (bound) return { kind: "program", id: bound.id };
-  if (!s.worktree && isOrchestratorLabel(s.label)) return { kind: "orchestrator" };
+  // nur die Halterin des Labels, solange die Adresse bei ihr ist (Ablösung, Schritt a): eine Lieferung an ihren Sitz, nachdem sie die Adresse
+  // abgab, bleibt bei ihrem Sitz; die eigenen Lieferungen des Sitzes mit mail.relay tragen seine Slot-Adresse und wandern nicht mit dem Recht
+  // (Post an die Rolle nennt ihre Adresse selbst, etwa tickModelScan)
+  if (!s.worktree && isOrchestratorLabel(s.label) && !labelOhneAdresse(s)) return { kind: "orchestrator" };
   return { kind: "slot", id: s.id };
 }
 function deliveryAddressKey(address: DeliveryAddress): string {
@@ -15359,10 +15447,7 @@ function deliveryRecipient(address: DeliveryAddress): Slot | null {
     if (!s?.cwd || s.openedAt !== main?.openedAt) return null;
     return program?.status === "active" || boundProgramsForMain(s).length > 0 ? s : null;
   }
-  if (address.kind === "orchestrator") {
-    const candidates = orchestratorLabelHolders();
-    return candidates.length === 1 ? candidates[0]! : null;
-  }
+  if (address.kind === "orchestrator") return weiterleitungsHalter();
   const s = slotFrom(address.id);
   return s?.cwd ? s : null;
 }
@@ -15373,15 +15458,19 @@ function deliveryRecipient(address: DeliveryAddress): Slot | null {
 // conflict below, so the two can never disagree about who holds the label.
 // WHO A ROLE SELF DOOR ANSWERS (bau/ohne-owner-token): a bound Program-MAIN, or else the one Orchestratorin the
 // role address resolves to — read off the slot at every call, never off a body. The binding wins over a label, as
-// on the message rail (messageSenderFor). A lane, the steward and every other session hold neither.
+// on the message rail (messageSenderFor). A lane and every other session hold neither.
+// Seit der Ablösung (Schritt a) heißt die Rolle "orchestrator" hier: wer Fleets Türen öffnet (oeffnetFleetTueren) — die Orchestratorin
+// über ihr Bundel und jeder Sitz, dem der Owner fleet.doors gab. Der Halter von mail.relay bekommt hier nichts.
 type SelfDoorRole = "orchestrator" | "program-main";
 function selfDoorRoleOf(s: Slot): SelfDoorRole | null {
-  if (!s.cwd || s.worktree || s.label === STEWARD_LABEL) return null;
+  if (!s.cwd || s.worktree) return null;
+  // die Zusage des Owners schlägt die Bindung: eine gebundene MAIN, der er fleet.doors gab, öffnet die Türen über ganz Fleet
+  if (s.rechte?.recht?.includes("fleet.doors")) return "orchestrator";
   if (boundProgramsForMain(s).length) return "program-main";
-  return deliveryRecipient({ kind: "orchestrator" }) === s ? "orchestrator" : null;
+  return oeffnetFleetTueren(s) ? "orchestrator" : null;
 }
-const SELF_DOOR_ROLE_REFUSAL = "this door answers the Orchestratorin and a bound Program-MAIN only — "
-  + "a lane, the steward and an unbound session have no role here";
+const SELF_DOOR_ROLE_REFUSAL = "this door answers the Orchestratorin, a seat the owner gave fleet.doors and a bound Program-MAIN only — "
+  + "a lane and any other session have no role here";
 // EINE VORSCHAU ÜBER EINEN NOCH NICHT BELEGTEN SLOT: er wird die aufgelöste Orchestratorin nur, wenn kein anderer Sitz das Label trägt — mit
 // einem zweiten Träger löst die Rolle sich nicht auf (deliveryRecipient), und der neue Sitz startet mit den Rechten, der Schwelle und dem
 // Warmhalten eines freien Sitzes. So rechnet die Vorschau, was der laufende Sitz dann trägt (Hash der Vorschau = Hash des Sitzes).
@@ -15389,6 +15478,27 @@ const wuerdeOrchestratorin = (s: Slot): boolean => !s.worktree && isOrchestrator
 function orchestratorLabelHolders(): Slot[] {
   return slots.filter((s) => s.cwd && !s.worktree && isOrchestratorLabel(s.label));
 }
+// IHR EIGENER SITZ: die eine lebende Halterin des Labels — was nur ihr Sitz trägt (Rollenbundel, Art, Warmhalten), nie die Adresse
+function orchestratorinSitz(): Slot | null {
+  const c = orchestratorLabelHolders();
+  return c.length === 1 ? c[0]! : null;
+}
+// DIE ADRESSE "orchestrator" BEKOMMT EINEN NEUEN HALTER (Ablösung der Orchestratorin, Schritt a, operativ genau wie
+// vorher): der eine lebende Sitz, dem der Owner mail.relay gab — kein Lane, keine gebundene MAIN, denn die lesen die Rolle
+// nicht (messageAddressesFor). Gibt es keinen, gilt wie bisher die eine Halterin des Labels; gibt es mehrere Zusagen oder keinen von beiden,
+// löst sie auf niemanden auf, und der Owner empfängt (escalateMessage). Nur die Zusage zählt: kein Bundel trägt mail.relay.
+function weiterleitungsKandidaten(): Slot[] {
+  return slots.filter((s) => s.cwd && !s.worktree && s.rechte?.recht?.includes("mail.relay") === true && !boundProgramsForMain(s).length);
+}
+function weiterleitungsHalter(): Slot | null {
+  const r = weiterleitungsKandidaten();
+  return r.length ? (r.length === 1 ? r[0]! : null) : orchestratorinSitz();
+}
+// ein Sitz, der das Label trägt, die Adresse aber nicht mehr hält, weil der Owner mail.relay einem anderen gab: er schreibt und liest
+// unter seiner eigenen Sitzungsadresse weiter, bis er endet, wie jeder Sitz
+const labelOhneAdresse = (s: Slot): boolean => isOrchestratorLabel(s.label) && weiterleitungsKandidaten().length > 0;
+// WER FLEETS TÜREN ÖFFNET (fleet.doors): die Orchestratorin wie bisher (ihr Bundel trägt das Recht), und jeder Sitz, dem der Owner es gab
+const oeffnetFleetTueren = (s: Slot): boolean => orchestratorinSitz() === s || hatRecht(s, "fleet.doors");
 // THE ROLE ADDRESS'S CONFLICT, NAMED INSTEAD OF LOST (Befund Portfolio-Koordination, 2026-10-05):
 // two holders leave "orchestrator" resolving to nobody, and every reader of deliveryRecipient — the
 // message rail's 409, a MAIN's null receiver, the attention hand-off — only ever saw the absence.
@@ -16303,7 +16413,7 @@ function createAutoForSlot(s: Slot, body: Record<string, unknown> | null, opts: 
     return json({ error: `everySec must be ≥ ${AUTO_MIN_EVERY_SEC}` }, 400);
   if (everySec === null && inSec < 1) return json({ error: "one-shot needs inSec ≥ 1" }, 400);
   // perpetual: a recurring auto that re-arms instead of expiring at the runs cap. Owner-only —
-  // a steward/self principal minting an immortal schedule would be an un-gated autonomy
+  // a self principal minting an immortal schedule would be an un-gated autonomy
   // escalation (the run-forever cadence decision is the owner's, per prove-before-schedule).
   const perpetual = body.perpetual === true;
   if (perpetual && !opts.allowPerpetual) return json({ error: "perpetual autos are owner-only" }, 403);
@@ -16410,9 +16520,6 @@ async function createWatchForSlot(s: Slot, body: Record<string, unknown> | null)
     if (!t.worktree) return json({ error: kind === "lane"
       ? "target is not a lane — done-looking only classifies lanes"
       : "target is not a lane — no merge operation can exist" }, 409);
-    if (t.label === STEWARD_LABEL) return json({ error: kind === "lane"
-      ? "the ⚙ steward is never classified done-looking"
-      : "the ⚙ steward has no merge operation to subscribe to" }, 409);
     // lane ONLY: aliveInfo folds harnessAutomatable into `alive` and BOTH looking predicates require
     // it, so a lane whose harness the policy declines can never be classified — the tick's `stay
     // armed, ask again` would be a silent forever-wait (measured 2026-08-29, see
@@ -16788,7 +16895,7 @@ async function mintCommandJobEvents(j: CommandJob, notifyLane = false): Promise<
 
 // The main-session succession rail. Unlike /api/self/watch it changes session topology, but it is
 // still hard-bound to the self-token's own slot: the caller can name neither the predecessor nor
-// the successor slot. Lanes have their land path; the steward is a standing role. Both therefore
+// the successor slot. Lanes have their land path. They therefore
 // get a recognized-principal 409, never a misleading 401.
 const MAX_SUCCESSION_CARRY = 500;
 const successionInflight = new Set<string>();
@@ -17102,11 +17209,12 @@ function debtAdopter(by: "owner" | Slot | null, d: SuccessionDebt): { wer: strin
   if (by === "owner") return { wer: "the owner open" };
   if (!by?.cwd) return { nein: "a self open without an opener" };
   if (istOeffnerin({ slot: by.id, cwd: by.cwd, linie: by.linie }, d.openedBy)) return { wer: `an open of its opener (slot ${by.id})` };
-  const orch = rechteRollen(by).includes("orchestrator");
-  if (orch && !d.openedBy) return { wer: `the Orchestratorin's open (slot ${by.id})` };
+  // eine Schuld ohne Opener übernimmt, wer Fleets Türen öffnet (fleet.doors): die Orchestratorin wie bisher, oder der Sitz, dem der Owner es gab
+  if (oeffnetFleetTueren(by) && !d.openedBy)
+    return { wer: rechteRollen(by).includes("orchestrator") ? `the Orchestratorin's open (slot ${by.id})` : `the open of slot ${by.id}, which holds fleet.doors` };
   return { nein: d.openedBy
     ? `the debt belongs to its opener (slot ${d.openedBy.slot}${d.openedBy.linie ? `, line ${d.openedBy.linie}` : ""}) — only she or the owner takes it up`
-    : "only the owner or the Orchestratorin takes up a debt without an opener" };
+    : "only the owner, the Orchestratorin or a seat holding fleet.doors takes up a debt without an opener" };
 }
 function adoptSuccessionDebt(s: Slot, by: "owner" | Slot | null): SuccessionDebt | null {
   const now = Date.now();
@@ -17215,15 +17323,12 @@ async function resendSuccessionDebt(id: string): Promise<Response> {
   }
 }
 
-// THE TWO REFUSALS ARE NO LONGER ONE. The steward's holds on both doors — a standing role does not
-// migrate, whatever it is asked. The LANE's holds on /retire only: retiring would end the session
+// The LANE's refusal holds on /retire only: retiring would end the session
 // and leave the committed work as an orphan worktree, so a lane still has exactly one way out
 // there. On /succeed it now has a rail of its own (succeedLane), which is the opposite of the old
 // sentence's premise: a lane whose context is full cannot always land, and telling it to land was
 // telling it to do the one thing it was too full to do well.
 function successionScopeError(s: Slot, opts: { lane: "refuse" | "own-rail" }): Response | null {
-  if (s.label === STEWARD_LABEL)
-    return json({ error: "the ⚙ steward is a standing role — it does not migrate" }, 409);
   if (s.worktree && opts.lane === "refuse")
     return json({ error: "a lane lands — it does not migrate" }, 409);
   return null;
@@ -17409,20 +17514,16 @@ function lineageDraft(role: LineageRole, lineageId: string, pred: LineageSeat,
 }
 
 // ONE state cut: the new record, `supersededBy` on the record that handed the line to the
-// predecessor, the successor's line id, and the bounded retention — the oldest SUPERSEDED record of
-// a line goes first, and a record addressed to a live holder is never the one pruned.
+// predecessor, the successor's line id, and the bounded retention (server/linien-kuerzen.ts): per line the
+// oldest SUPERSEDED record goes first; over the global cap whole lines no slot holds go, the longest-resting
+// first, and the history of a held line (this successor's included) is never cut by it.
 function writeLineageHandover(draft: LineageHandover, successor: Slot, at: number): LineageHandover {
   const to = { slot: successor.id, openedAt: successor.openedAt };
   const record: LineageHandover = { ...draft, at, to };
   const marked = lineageHandovers.map((r) => r.lineageId === draft.lineageId && r.supersededBy === null
     && r.to.slot === draft.from.slot && r.to.openedAt === draft.from.openedAt ? { ...r, supersededBy: to } : r);
-  const all = [...marked, record];
-  const line = all.filter((r) => r.lineageId === draft.lineageId);
-  const overLine = new Set(line.slice(0, Math.max(0, line.length - LINEAGE_RECORDS_PER_LINE)).filter((r) => r.supersededBy !== null));
-  const kept = all.filter((r) => !overLine.has(r));
-  const overAll = kept.length - LINEAGE_RECORDS_MAX;
-  const dropAll = new Set(overAll > 0 ? kept.filter((r) => r.supersededBy !== null).slice(0, overAll) : []);
-  lineageHandovers = kept.filter((r) => !dropAll.has(r));
+  const held = new Set([draft.lineageId, ...slots.flatMap((s) => s.lineageId ? [s.lineageId] : [])]);
+  lineageHandovers = kuerzeLinien([...marked, record], held, LINEAGE_RECORDS_PER_LINE, LINEAGE_RECORDS_MAX);
   successor.lineageId = draft.lineageId;
   return record;
 }
@@ -18105,7 +18206,12 @@ async function switchLaneHarness(s: Slot, req: Request): Promise<Response> {
     status: statusShown, footer: laneExitFooter(ho.harness, selfPosition(s).receiver, laneVarianteOf(hold.map((h) => h.task))), korrekturen });
   // the private scaffold follows the harness that will run in this tree (laneScaffoldFor): a switch
   // TO pi-zai removes the copies before its pane starts, a switch away from it writes them again
-  await laneScaffoldFor(ref.repo, expected.cwd, hh);
+  // ...and a switch to a foreign harness over a private file that is no copy of Fleet's is refused here, before the session ends
+  // ...and the one place's answer (geruestBeimStart: a Claude seat working in the tree keeps its files) comes before the session ends too
+  const geruestNein = await geruestBeimStart(s, expected.cwd, ref, hh);
+  if (geruestNein) return json({ error: geruestNein }, 409);
+  try { await laneScaffoldFor(ref.repo, expected.cwd, hh); }
+  catch (e) { return json({ error: e instanceof Error ? e.message : "the private scaffold could not follow the harness" }, 409); }
   // the lane's MCP profile and Remote Control ride along only where the NEW harness can carry them
   // (browserOf/remoteOf refuse them elsewhere); a box rides along only into a harness that has one
   return await restartLaneSession(s, { cwd: expected.cwd, ref, label: s.label, harness: ho.harness,
@@ -18170,11 +18276,7 @@ async function handleSelfSucceed(s: Slot, req: Request): Promise<Response> {
     // holder of an Orchestrator label (orchestratorLabelHolders), and her self doors follow from it: a non-lane
     // session that does not hold one may not hand one to its successor — it would take the empty seat, or silence
     // the role address as a second holder. A lane's successor stays a lane and holds that role whatever its label
-    // says. The steward is its label alone, lane or not (ensureSlot exports FLEET_STEWARD_TOKEN on it, stewardSlot
-    // finds it), and the steward itself never succeeds (successionScopeError), so no self succession passes it on.
-    // Naming a session to either role stays the owner's rename.
-    if (label === STEWARD_LABEL)
-      return json({ error: "the ⚙ steward label is a role — no session passes it to a successor; naming the steward is the owner's rename (POST /api/slots/:id/rename)" }, 409);
+    // says. Naming a session the Orchestratorin stays the owner's rename.
     if (!s.worktree && isOrchestratorLabel(label) && !isOrchestratorLabel(s.label))
       return json({ error: "an Orchestrator label passes only from the Orchestratorin to her successor — naming a session the Orchestratorin is the owner's rename (POST /api/slots/:id/rename)" }, 409);
     // REFUSED, NEVER CUT (2026-10-11: a 504-character carry arrived ending mid-word at 500, and its
@@ -18557,7 +18659,7 @@ async function succeedGeneric(s: Slot, opts: GenericSuccession): Promise<Respons
 // handover rides the brief as the predecessor's older prose beside it (freshSuccessionAppendix).
 // The remaining rails keep their own gate and are refused by name: a lane hands over by its own
 // `handoff` report, a game-maker MAIN through a checkpoint only it can commit.
-type OwnerSucceedRefusal = "not-active" | "asleep" | "slot-changing" | "steward" | "lane"
+type OwnerSucceedRefusal = "not-active" | "asleep" | "slot-changing" | "lane"
   | "game-maker" | "in-flight" | "busy" | "pointer-uncommitted" | "setting-changed";
 type OwnerSucceedNo = { code: number; reason: OwnerSucceedRefusal; error: string };
 const ownerSucceedNo = (code: number, reason: OwnerSucceedRefusal, error: string): OwnerSucceedNo => ({ code, reason, error });
@@ -18568,7 +18670,6 @@ function ownerSucceedRailRefusal(s: Slot): OwnerSucceedNo | null {
   if (slotTeardownInflight.has(s.id) || restarting.has(s.id) || slotSpawnInflight.has(s.id) || laneSpawn.has(s.id)
     || mergeInflight.has(s.id))
     return ownerSucceedNo(409, "slot-changing", "slot is stopping, restarting or spawning — nothing was handed over");
-  if (s.label === STEWARD_LABEL) return ownerSucceedNo(409, "steward", "the ⚙ steward is a standing role — it does not migrate");
   if (s.worktree)
     return ownerSucceedNo(409, "lane", "a lane hands over by its own `handoff` fleet-report and POST /api/self/succeed — that report is written in a turn of the lane itself");
   const bound = boundProgramsForMain(s);
@@ -18899,7 +19000,7 @@ async function handleOwnerSucceed(s: Slot, stillWanted: (() => string | null) | 
 // must fill. It files no report, writes no inbox entry and decides nothing.
 async function handleSelfHandover(s: Slot, req: Request): Promise<Response> {
   const railNo = ownerSucceedRailRefusal(s);
-  if (railNo && (railNo.reason === "steward" || railNo.reason === "game-maker"))
+  if (railNo && railNo.reason === "game-maker")
     return json({ error: railNo.error, reason: railNo.reason }, railNo.code);
   const lane = railNo?.reason === "lane";
   const openedAt = s.openedAt, cwd = s.cwd!, token = s.selfToken;
@@ -19556,8 +19657,8 @@ async function openClarification(s: Slot, body: Record<string, unknown> | null):
 }
 
 // SCOPE FOLLOWS ROLE, NOT WORKTREE-NESS. The old branch asked "does this session have a worktree"
-// and answered worker-scoped, which made a receiver that happens to run in a worktree (the ⚙ steward
-// is exactly that shape) blind to every row it is the receiver of. Being a worker and being a
+// and answered worker-scoped, which made a receiver that happens to run in a worktree
+// blind to every row it is the receiver of. Being a worker and being a
 // receiver are two exact bindings, both derived server-side; the caller sees the union of the rows
 // it is actually bound to, and worktree-ness appears nowhere in the predicate.
 function clarificationsFor(s: Slot): ClarificationRequest[] {
@@ -21323,7 +21424,7 @@ async function korrekturLeserFor(s: Slot): Promise<KorrekturLeserAnswer> {
 // needs no pick at all — the entry id names its Program, which must be one of the caller's.
 type InboxScope = { ok: true; program: Program } | { ok: false; response: Response };
 function inboxProgramFor(s: Slot, programId?: string): InboxScope {
-  if (s.worktree && s.label !== STEWARD_LABEL)
+  if (s.worktree)
     return { ok: false, response: json({ error: "a lane has no program inbox — a lane files its result, its MAIN reads the inbox" }, 409) };
   const bound = boundProgramForMain(s, programId);
   if (!bound.ok) return { ok: false, response: json({ error: bound.error }, 409) };
@@ -21578,16 +21679,14 @@ async function readProgramInboxEntry(s: Slot, id: string): Promise<Response> {
 // by anyone who is not a bound MAIN is refused, never quietly ignored.
 type MessageSender = { ok: true; from: MessageAddress } | { ok: false; response: Response };
 function messageSenderFor(s: Slot, programId?: string): MessageSender {
-  if (s.worktree && s.label !== STEWARD_LABEL)
+  if (s.worktree)
     return { ok: false, response: json({ error: "a lane does not address principals — a lane files its result, and its MAIN speaks for the program" }, 409) };
-  if (s.label === STEWARD_LABEL)
-    return { ok: false, response: json({ error: "the steward does not send addressed messages" }, 409) };
   const bound = boundProgramForMain(s, programId);
   if (bound.ok) return { ok: true, from: { kind: "program", id: bound.program.id } };
   if (bound.why !== "unbound" || programId !== undefined) return { ok: false, response: json({ error: bound.error }, 409) };
   if (deliveryRecipient({ kind: "orchestrator" }) === s)
     return { ok: true, from: { kind: "role", role: "orchestrator" } };
-  if (s.cwd && s.openedAt > 0 && !isOrchestratorLabel(s.label) && !programs.some((p) => p.status === "active"
+  if (s.cwd && s.openedAt > 0 && (!isOrchestratorLabel(s.label) || labelOhneAdresse(s)) && !programs.some((p) => p.status === "active"
     && p.main?.slot === s.id && p.main.openedAt === s.openedAt))
     return { ok: true, from: { kind: "session", slot: s.id, openedAt: s.openedAt } };
   return { ok: false, response: json({ error: bound.error }, 409) };
@@ -21602,7 +21701,7 @@ function messageSenderFor(s: Slot, programId?: string): MessageSender {
 // generic succession records (lineageHandovers on its lineageId). openSlot clears both, so a
 // recycled slot reads nothing addressed to whoever held it before.
 function messageAddressesFor(s: Slot): MessageAddress[] {
-  if (!s.cwd || s.openedAt <= 0 || s.label === STEWARD_LABEL) return [];
+  if (!s.cwd || s.openedAt <= 0) return [];
   const before = (kind: "session" | "lane", openings: number[]): MessageAddress[] => openings
     .filter((openedAt) => openedAt !== s.openedAt).map((openedAt) => ({ kind, slot: s.id, openedAt }));
   if (s.worktree) return [{ kind: "lane", slot: s.id, openedAt: s.openedAt },
@@ -21617,7 +21716,7 @@ function messageAddressesFor(s: Slot): MessageAddress[] {
   // messages lay unread when she held only the role (brief postfach-sitz-antwort, 24.10.: nine reports of two seats).
   if (!bound.length && deliveryRecipient({ kind: "orchestrator" }) === s)
     out.push({ kind: "role", role: "orchestrator" }, ...session());
-  if (!out.length && !isOrchestratorLabel(s.label) && !programs.some((p) => p.status === "active"
+  if (!out.length && (!isOrchestratorLabel(s.label) || labelOhneAdresse(s)) && !programs.some((p) => p.status === "active"
     && p.main?.slot === s.id && p.main.openedAt === s.openedAt))
     out.push(...session());
   // DIE ADRESSE EINER GEBILDETEN ROLLE liest ihr jüngster lebender Inhaber (server/selbst-sitze.ts#neuesterInhaber), hinter seiner eigenen
@@ -21859,7 +21958,7 @@ function postfachZeugen(s: Slot, from: MessageAddress, to: MessageAddress, reply
 }
 
 // „ARBEITET MIT“ AUS DEM VERTRAG: wen dieser Sitz heute anschreiben darf, gefragt bei jedem lebenden Platz mit den Zeugen, die auch das
-// Senden fragt. Ein Sitz ohne Absenderadresse im Postfach (Lane, MAIN, Steward) hat hier keine Liste; seine Zeile bleibt `selfPosition`.
+// Senden fragt. Ein Sitz ohne Absenderadresse im Postfach (Lane, MAIN) hat hier keine Liste; seine Zeile bleibt `selfPosition`.
 async function postfachGegenseiten(s: Slot): Promise<string[] | null> {
   const sender = messageSenderFor(s);
   if (!sender.ok || (sender.from.kind !== "session" && sender.from.kind !== "role")) return null;
@@ -22046,7 +22145,7 @@ async function sendMessageFor(s: Slot, body: Record<string, unknown> | null): Pr
     if (sender.from.kind !== "program")
       return json({ error: "only a bound Program-MAIN may address its own lane" }, 409);
     const lane = slotFrom(to.slot);
-    if (!lane?.cwd || !lane.worktree || lane.label === STEWARD_LABEL || lane.openedAt !== to.openedAt)
+    if (!lane?.cwd || !lane.worktree || lane.openedAt !== to.openedAt)
       return json({ error: "the addressed lane occupant is no longer live" }, 409);
     const row = tasks.find((t) => t.id === lane.taskId && t.slot === lane.id && t.status === "sent")
       ?? tasks.find((t) => lane.originId !== null && (t.id === lane.originId || t.originId === lane.originId)
@@ -22128,7 +22227,10 @@ async function kantenTuer(s: Slot, req: Request, id: string | null): Promise<Res
   const orchestratorin = sender.ok && sender.from.kind === "role" && sender.from.role === "orchestrator";
   // Das Schreiben an dieser Tür ist das Recht `edge.grant`; die Rolle Orchestratorin trägt es als Bundel,
   // der Owner kann es jeder anderen Sitzung zusagen (Owner 2026-10-26). Die harten Enden-Grenzen bleiben.
-  const right = () => verlangeRecht(s, "edge.grant", `${req.method} /api/self/kanten${id === null ? "" : "/<id>"}`, "grant or close an edge");
+  // fleet.doors (Ablösung, Schritt a) öffnet sie ebenso und zeigt jede Kante, wie bisher der Orchestratorin — nicht dem Halter von mail.relay.
+  const tueren = oeffnetFleetTueren(s);
+  // ...das Schreiben öffnet fleet.doors als Recht (ihr Bundel trägt es), nicht ihr Sitz allein: mit `buendel: "none"` vergibt sie keine Kante, wie bisher
+  const right = () => hatRecht(s, "fleet.doors") ? null : verlangeRecht(s, "edge.grant", `${req.method} /api/self/kanten${id === null ? "" : "/<id>"}`, "grant or close an edge");
   const now = Date.now();
   const view = (k: Kante) => ({ id: k.id, between: [k.a.slot, k.b.slot], why: k.why, at: k.at, until: k.until, endedAt: k.endedAt,
     live: kanteLebt(k, now), untilText: uhrzeit(k.endedAt ?? k.until),
@@ -22139,7 +22241,7 @@ async function kantenTuer(s: Slot, req: Request, id: string | null): Promise<Res
   if (req.method === "GET") {
     if (id !== null) return json({ error: "GET /api/self/kanten lists every edge; there is no single-edge read" }, 400);
     const seat = s.cwd ? { slot: s.id, cwd: s.cwd, linie: s.linie } : null;
-    const mine = kantenGestutzt(kantenBook, now).filter((k) => orchestratorin || (seat !== null && kanteBeruehrt(k, seat)));
+    const mine = kantenGestutzt(kantenBook, now).filter((k) => tueren || (seat !== null && kanteBeruehrt(k, seat)));
     return json({ kanten: mine.map(view) });
   }
   // Die Sätze an die Enden kommen von der Sitzung, die die Kante gab: von der Rolle, wenn es die Orchestratorin
@@ -23155,7 +23257,7 @@ async function selfLandTaskForMain(s: Slot, id: string, switches: LandSwitches =
   if (binding.programs.every((p) => p.main!.sessionId !== s.sessionId))
     return identityRefusal(sessionIdMatchOf(binding.programs[0]!.main!.sessionId, s.sessionId));
   // The land right is checked after the instance lock and the binding bracket, whose sentences tell
-  // the caller more (the lane/steward refusals sit in the route above), and before the row is read
+  // the caller more (the lane refusals sit in the route above), and before the row is read
   // or anything starts. A bound MAIN carries land.program in its bundle; an owner-granted seat can
   // reach this line too, and a seat with the bundle removed is refused here by name.
   const noRight = verlangeRecht(s, "land.program", `POST /api/self/tasks/${id}/land`, "land a Program row");
@@ -23539,7 +23641,7 @@ async function createTaskForMain(s: Slot, occupant: SlotStreamOccupant,
     return json({ error: `this door reads text and kind only beside the optional spawn triple (harness, model, effort), optional permissions, an optional card, optional variants, an optional files PROPOSAL, optional base and optional repo — [${extra.join(", ")}] is not read; a filed row is always pending (release it with POST /api/self/tasks/:id/release)` }, 400);
   if (typeof body.text !== "string" || !body.text.trim())
     return json({ error: "text must be a non-empty string" }, 400);
-  // (3) THE KIND, through the SAME four-value validator the owner and steward create routes use —
+  // (3) THE KIND, through the SAME four-value validator the owner create route uses —
   // never a second charset. The default is the owner's word: notiz. `auftrag` is reachable and only
   // by naming it, which is the autonomy the promotion explicitly preserved. `richtung` and `betrieb`
   // come along because they are advisory in exactly the way notiz is (taskKindNote says so of all
@@ -23708,7 +23810,7 @@ async function createTaskForMain(s: Slot, occupant: SlotStreamOccupant,
   adoptReviewFromCard(t);
   const variantRows = variantChoice.variants ? variantRowsFor(t, variantChoice.variants) : [];
   tasks = capTasks([...tasks, t, ...variantRows]);
-  // saveStateNow, not the debounced saveState the steward's filing uses. This row is the INPUT to
+  // saveStateNow, not the debounced saveState. This row is the INPUT to
   // an unattended release, and a filing lost inside the debounce window would vanish exactly the
   // way an unlisted `source` vanishes at the next boot: silently, with every check still green.
   await saveStateNow();
@@ -24226,7 +24328,7 @@ function inQuietHours(ts: number): boolean {
 }
 
 // The single pre-delivery choke-point. EVERY path that types machine-generated text into a pane —
-// scheduled autos, the steward's direct send, the lane dispatcher, the merge/land idle guard and
+// scheduled autos, the lane dispatcher, the merge/land idle guard and
 // an explicitly subscribed Watch — funnels through here, so the master stop (`autosOn`), quiet
 // hours, a FRESH claude-alive check, and the idle gate can never again reach one path but silently
 // skip another (the drift that was
@@ -24990,8 +25092,8 @@ async function dispatchTask(next: Task, free: Slot, ownerAct: boolean, clarify =
       // the attended click is a release for EVERY row it started, exactly as it is for the head
       if (ownerAct) follower.releasedBy = "owner";
     }
-    // the wait is a STATE, not just a sentence in the prompt: while it holds, the steward's send
-    // gate refuses this slot, so nothing automated can nudge the lane past the owner's decision
+    // the wait is a STATE, not just a sentence in the prompt: while it holds, the lane
+    // predicates decline this slot, so nothing automated can nudge the lane past the owner's decision
     free.awaiting = clarify ? "owner" : null;
     saveState();
     return { ok: true, slot: free.id, branch: wt.branch,
@@ -25103,7 +25205,7 @@ const LANE_EXIT_HANDOFF_CODEX = `you are laying the baton down DELIBERATELY (don
 // model name: codex is the one adapter whose native auto-compaction Fleet relies on (owner,
 // 2026-09-30) and whose spawn line carries its compaction budget (CODEX_HARNESS, Slot.context).
 // Every seam that would otherwise hand a codex session a context-derived stop or succession — the
-// lane footer, the Orchestrator's CONTEXT line, the steward's context-only handoff — asks this one
+// lane footer, the Orchestrator's CONTEXT line — asks this one
 // predicate. tickMigrate and the pulse band keep their own CLAUDE-only gate: they are a claude
 // fact, and narrowing them to "not codex" would hand pi a band its owner ruled out (2026-09-06).
 function nativeCompaction(harness: string | null): boolean {
@@ -25126,11 +25228,10 @@ function selfPosition(s: Slot, outcomes: Record<string, unknown>[] = []) {
     if (live?.cwd && live.openedAt === main?.openedAt)
       receiver = { role: "program-main", slot: live.id, openedAt: live.openedAt };
   } else if (role === "program-main") {
-    const candidates = slots.filter((x) => x.cwd && !x.worktree && x.id !== s.id && isOrchestratorLabel(x.label));
-    if (candidates.length === 1) {
-      const orchestrator = candidates[0]!;
+    // wohin die Bitten einer MAIN gehen: der Halter der Adresse "orchestrator" (seit Schritt a der Sitz mit mail.relay, sonst das Label)
+    const orchestrator = weiterleitungsHalter();
+    if (orchestrator && orchestrator !== s)
       receiver = { role: "orchestrator", slot: orchestrator.id, openedAt: orchestrator.openedAt };
-    }
   }
   const waitingOnMe = [
     ...messages.entries.filter((m) => m.readBy === null && messageInboundFor(s, m))
@@ -25420,7 +25521,6 @@ async function fassungWissen(s: Slot, rolle: FassungRolle, cwd: string, eigen: b
       return [unknownAbschnitt("wissen", `programMainContextPlan: ${e instanceof Error ? e.message : String(e)}`)];
     }
   }
-  if (s.label === STEWARD_LABEL) return [unknownAbschnitt("wissen", "der Steward hat keinen Kontextplan")];
   return fassungSeatWissen(cwd, s.harness ?? null, s.bibliothek, { slot: s.id, openedAt: s.openedAt,
     spawn: s.spawn?.openedAt === s.openedAt ? s.spawn.bibliothek ?? null : null, compactionAt: s.compaction?.at ?? null, jetzt: await jetztFassung(s) }, s.sitz, eigen,
     startDazuVon(s).dazu, s.model, packHashesDesAgenten(s.agent), rollenPacksVon(s), tuerenZeile(s), startDazuVon(s).autoren, s.selbst?.jetzt.unteragenten ?? null,
@@ -25606,7 +25706,8 @@ function fassungFleetStart(listRole: SessionSpawnRole | null, rechte: Rechte | n
         : "Fleet legt seinen Start als GEMINI.md in den eigenen agy-Zustand des Sitzes, den agy als Regeln in jeden Zug liest: den Zweck, die Zeile seiner Server-Rechte und die ")
         + `Packs aus seiner Bibliothek.${serverRechte ? `\n${RECHTE_VERWEIS}` : ""}\nClaude-Code-Regeln und Werkzeuglisten setzt Fleet auf dieser Zeile nicht.`, false), start: null, darf: [] };
   if (!listRole) return { zusatz: unknownAbschnitt("systemzusatz", "Fleet legt nur auf die Claude-Zeile eigene Teile; dieser Harness bekommt keine"), start: null, darf: [] };
-  const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS });
+  const aspects = startAspects({ role: listRole, handoverOn: false, fleetUrl: "", tmuxSocket: "", hub: null, noBypass: NO_BYPASS,
+    keyPlaces: schluesselOrte() });
   // what the door left out of ~/.claude, read as agentCmd reads it (weglassenStart, mitWeglassen); paths shown with ~
   const weg = weglassenStart(weglassen, claudeConfigDir());
   const flags = claudeMcpFlags(mcp.browserMcp && !weg.strictMcp, mcp.packMcp, selbstMcpEintrag(weglassen));
@@ -25745,7 +25846,7 @@ async function fassungFuerNeuenPlan(o: { rolle: FassungRolle; harness: string; m
           : o.rolle === "lane" ? "lane" : "generic"], o.harness, null,
           // a new plan has no opener yet; the person's own setup has nobody to write to (00000000)
           o.rolle !== "program-main" && o.rolle !== "orchestrator" && o.rolle !== "lane" && !eigen ? { oeffner: null } : null).join("\n"), true), ...fleet.darf, ...umfeld.darf],
-    arbeitet: [...fassungArbeitetFuerPlan(o.rolle, o.harness, o.repoRoot), ...fassungLaufwerte({ art, claude, onBand: onHandoverBand(o.harness), steward: false, eigen: null,
+    arbeitet: [...fassungArbeitetFuerPlan(o.rolle, o.harness, o.repoRoot), ...fassungLaufwerte({ art, claude, onBand: onHandoverBand(o.harness), eigen: null,
       wahl: fleetChoiceOf(art), warmFleet: art === "orchestrator" || art === "program-main", eigenesSetup: eigen }), ...umfeld.arbeitet],
     claudeCode: o.claudeCode ?? null,
   });
@@ -25856,15 +25957,15 @@ const markiereEigenes = (liest: FassungAbschnittEingang[]): FassungAbschnittEing
 // thresholdChoiceOf, keepCacheFleetOn). Gezeigt wird die Einstellung, nicht der Augenblick: ob die Session gerade wartet oder noch keine
 // Unterhaltung hat, ändert ihr Setup nicht. Ein Slot, den eine Vorschau stempelt, steht nicht in `slots`; seine Art kommt aus der Rolle.
 const KEEP_CACHE_AUS_WORT: Record<KeepCacheExempt, string> = {
-  steward: "the steward is not kept warm", lane: "a lane hands over with its handoff report and is not kept warm",
+  lane: "a lane hands over with its handoff report and is not kept warm",
   harness: "only a Claude session has the measured cache lifetime",
 };
-function fassungLaufwerte(o: { art: SessionKind; claude: boolean; onBand: boolean; steward: boolean; eigen: HandoverSetting | null;
+function fassungLaufwerte(o: { art: SessionKind; claude: boolean; onBand: boolean; eigen: HandoverSetting | null;
   wahl: ThresholdChoice; warmFleet: boolean; eigenesSetup: boolean }): FassungAbschnittEingang[] {
   const t = thresholdOf(o.art, railEnvPct(o.art), o.eigen?.thresholdPct ?? null, o.eigenesSetup);
   // die Schwelle folgt dem Band (Claude + pi), das Warmhalten bleibt Claudes gemessene Cache-Lebensdauer
-  const aus = schwelleAus({ steward: o.steward, onBand: o.onBand, fleetPct: MIGRATE_PCT, art: o.art, basePct: t.basePct, from: t.from });
-  const exempt: KeepCacheExempt | null = o.steward ? "steward" : o.art === "lane" ? "lane" : !o.claude ? "harness" : null;
+  const aus = schwelleAus({ onBand: o.onBand, fleetPct: MIGRATE_PCT, art: o.art, basePct: t.basePct, from: t.from });
+  const exempt: KeepCacheExempt | null = o.art === "lane" ? "lane" : !o.claude ? "harness" : null;
   return [
     schwelleAbschnitt({ art: o.art, basePct: t.basePct, capPct: t.capPct, von: t.from, envName: o.art === "lane" ? "FLEET_LANE_MIGRATE_PCT" : "FLEET_MIGRATE_PCT",
       aus, wahl: o.wahl, hinweis: o.eigen?.nudge ?? true }),
@@ -25879,7 +25980,7 @@ function fassungLaufwerteFuer(s: Slot, eigenesSetup = spawnImEigenenSetup(s)): F
   const art: SessionKind = live ? sessionKindOf(s) : s.worktree ? "lane" : wuerdeOrchestratorin(s) ? "orchestrator"
     : boundProgramsForMain(s).length ? "program-main" : s.cwd && isBauCwd(s.cwd) ? "bau" : "session";
   return fassungLaufwerte({ art, claude: harnessOf(s.harness) === CLAUDE_HARNESS, onBand: onHandoverBand(harnessOf(s.harness).id),
-    steward: s.label === STEWARD_LABEL, eigen: ownHandover(s),
+    eigen: ownHandover(s),
     wahl: thresholdChoiceOf(s, art), warmFleet: live ? keepCacheFleetOn(s) : art === "orchestrator" || art === "program-main", eigenesSetup });
 }
 
@@ -25940,7 +26041,7 @@ async function startLageVon(s: Slot) {
   const fleetBaum = harnessFamilie(spawnPick.harness) === "claude" ? await fleetBaumVon(cwd) : null;
   // a seat in its own setup and a seat that builds, read as ensureSlot reads them
   const eigen = eigenesSetup({ claude: harnessFamilie(spawnPick.harness) === "claude", role: spawnRolle, fleetRepo: fleetBaum !== null });
-  const bau = spawnRolle === "generic" && !eigen && s.label !== STEWARD_LABEL && isBauCwd(cwd);
+  const bau = spawnRolle === "generic" && !eigen && isBauCwd(cwd);
   return { rolle, spawnPick, cwd, spawnRolle, fleetBaum, eigen, bau };
 }
 type StartLage = Awaited<ReturnType<typeof startLageVon>>;
@@ -26098,6 +26199,29 @@ async function fassungFuerSlot(s: Slot, anlass: FassungAnlass, saat: import("./s
     geliefert: await geliefertVorDemSpawn(s).catch((e: unknown) => { logError("fassungFuerSlot:geliefert", e); return null; }),
   });
 }
+// WAS NUR DER LAUFENDE SITZ WEISS, für das Setup auf einen Blick (server/fassung-kurz.ts): seine Rolle mit Namen und Satz, die Rechte über
+// sie hinaus (dieselbe Ansicht wie die Rechte-Zeile seiner Fassung), wem er berichtet (dieselben Empfänger wie Postfach und Lane-Fuß) und den
+// Effort, den sein Transkript nennt (derselbe Leser wie der Composer). Was Fleet davon nicht weiß, bleibt null.
+async function fassungKurzLauf(s: Slot): Promise<KurzLauf> {
+  const rolle = positionRole(s);
+  const name = (x: Slot): string => x.label || basename(x.cwd ?? "") || `Slot ${x.id}`;
+  const regalId = s.rolleStein?.id ?? s.sitz?.rolle ?? (s.agent ? liesAgenten(STATE_DIR).find((a) => a.id === s.agent!.id)?.wahlen?.rolle : null) ?? null;
+  // the name the seat holds; the shelf is read only for a seat that holds none (its sentence never comes from the shelf: fassung-kurz.ts#kurzRolle)
+  const regalName = typeof regalId !== "string" ? null
+    : s.rolleStein?.name ?? ROLLE_SATZ[regalId]?.name ?? roleStein(regalId, STATE_DIR, BIBLIOTHEK?.root ?? REPO_DIR)?.role.name ?? null;
+  const rolleKurz = kurzRolle(rolle, typeof regalId === "string" && regalName ? { id: regalId, name: regalName } : null);
+  const empfaenger = rolle === "orchestrator" ? null : selfPosition(s).receiver;
+  const oeffner = isSeat(s) ? postfachWem(s).oeffner : null;
+  const an = oeffner !== null ? slotFrom(String(oeffner)) : empfaenger ? slotFrom(String(empfaenger.slot)) : null;
+  // a lane without a living MAIN names nobody (its footer says „unbekannt“); everyone else without a slot to report to reports to the person
+  const berichtetAn = an?.cwd ? { slot: an.id, name: name(an) } : rolle === "lane" || rolle === "program-main" ? null : { slot: null, name: "you" };
+  const mehr = rechteAnsicht(s.rechte, rechteRollen(s), harnessOf(s.harness).id, rolleBundelVon(s)).granted.filter((id) => id !== "owner.bot").length;
+  const effortLaeuft = await transcriptPayload(s, 2 ** 31 - 1).then((t) => t.effort ?? null).catch(() => null);
+  return { art: rolle === "lane" ? "lane" : isSeat(s) ? "sitz" : "frei", rolle: rolleKurz, rechteMehr: mehr, berichtetAn, effortLaeuft };
+}
+const fassungKurz = async (s: Slot, f: Pick<Fassung, "teile">): Promise<FassungKurz> =>
+  baueKurz(f, await fassungKurzLauf(s).catch((e: unknown) => { logError("fassungKurzLauf", e); return null; })
+    ?? { art: "frei", rolle: null, rechteMehr: 0, berichtetAn: null, effortLaeuft: null });
 // DER START HÄLT SEINE FASSUNG FEST (server/start-fassung.ts): gerechnet aus denselben Bausteinen wie die Zeile, die gleich gespawnt wird,
 // und abgelegt unter Slot und Belegung. Eine Fassung, die sich nicht rechnen lässt, bricht den Start nicht ab; dann fehlt die Datei, und
 // `anlass=laufend` rechnet wie vor dem Festhalten.
@@ -28391,8 +28515,8 @@ function ueberlastDeps(s: UeberlastSettings): UeberlastDeps {
   },
   empfaenger: () => ueberlastHalter().filter((x) => !x.sleeping).map((x) => x.id),
   nieBitten: () => {
-    const o = deliveryRecipient({ kind: "orchestrator" });
-    return new Set([...ueberlastHalter().map((x) => x.id), ...(o ? [o.id] : [])]);
+    const o = deliveryRecipient({ kind: "orchestrator" }), sitz = orchestratorinSitz();
+    return new Set([...ueberlastHalter().map((x) => x.id), ...(o ? [o.id] : []), ...(sitz ? [sitz.id] : [])]);
   },
   signal: (pid, sig) => process.kill(pid, sig),
   sleep: (ms) => Bun.sleep(ms),
@@ -29122,11 +29246,13 @@ async function dirInfo(raw: string): Promise<DirInfo> {
 //
 // This list is DERIVED, and that is the fix. It used to be two hand-maintained constants against
 // runWorker's eight call sites, and it had been wrong for as long as there were more than two
-// workers: commit-message, ✨ enhance, ⏫ merge resolver, its repair round, ② clean review and the
-// 🧭 steward digest all wrote unmarked transcripts into the slot directories they ran in. Now the
-// mark is a required field of each worker's contract (src/protocol.ts), so a worker that has no
-// mark does not compile and a mark that exists is in this list by construction.
-const BACKGROUND_MARKS = Object.values(WORKER_CONTRACTS).map((c) => c.mark);
+// workers: commit-message, ✨ enhance, ⏫ merge resolver, its repair round and ② clean review all
+// wrote unmarked transcripts into the slot directories they ran in. Now the mark is a required field
+// of each worker's contract (src/protocol.ts), so a worker that has no mark does not compile and a
+// mark that exists is in this list by construction. A RETIRED worker's mark stays: its transcripts
+// are still on disk (history: the digest worker of the steward, which left Fleet).
+const RETIRED_WORKER_MARKS = ["read-only SENSING worker for a fleet steward"];
+const BACKGROUND_MARKS = [...Object.values(WORKER_CONTRACTS).map((c) => c.mark), ...RETIRED_WORKER_MARKS];
 const sniffedSummarizer = new Set<string>(); // positive verdicts only — a marker can't un-happen
 function sniffSummarizer(path: string): boolean {
   if (sniffedSummarizer.has(path)) return true;
@@ -29640,7 +29766,7 @@ const timelineIndex = new TimelineIndex({
 // against — the same reading the delivery cache edge uses (deliveryCacheState: 3600 on a 1 h write,
 // 300 on a 5 min one or when the file names none). Only for the slot's LIVE record: a past session's
 // copy (pastTranscript) would re-key the per-slot context cache under a stranger's session id.
-// `native` (row 1e01b4f3) — the owner's two transcript routes only; share, steward, the export and
+// `native` (row 1e01b4f3) — the owner's two transcript routes only; share, the export and
 // the pulse never pass it, so their payloads and rights stay exactly what they were. With it, native
 // Claude Code question calls and their answers arrive typed (server/conversation-read.ts#nativeAsk),
 // and the payload says WHERE the conversation came from and whether it is the current occupant's
@@ -29723,6 +29849,12 @@ const liveReader = createLiveReader({
   transcript: (id) => { const s = slots[id - 1]; return s?.cwd ? transcriptFile(s) : null; },
   paintMark: (id) => slots[id - 1]?.offset ?? 0,
   identity: (id) => { const s = slots[id - 1]; return s?.cwd ? `${s.openedAt}\0${s.sessionId ?? ""}` : null; },
+});
+// what runs beside each Claude seat's turn, for the bar's dot (server/hintergrund-leiste.ts); read on the warte tick's beat
+const hintergrundLeiste = createHintergrundLeiste({
+  sitze: () => slots.filter((s) => s.cwd && !s.sleeping && harnessOf(s.harness) === CLAUDE_HARNESS).map((s) => ({ id: s.id, openedAt: s.openedAt })),
+  // three ticks of the warte beat (WARTE_TICK_MS, declared further down)
+  lesen: async (id) => (await liveReader.read(id)).background, now: Date.now, frischMs: 15_000,
 });
 
 // THE BOARD'S MODEL/EFFORT SWITCH AFTER IT TYPED (server/model-switch.ts, Mangel 53 S-b): one watch per slot; a
@@ -29965,29 +30097,19 @@ function conversationSource(s: Slot): { file: string | null; why: string | null 
 // whole), then key-shaped patterns. Counts what it replaced — the export says how much it hid.
 // `paths` false keeps host and home as written: the owner-input ledger cuts SECRETS only, because its
 // text must stay the owner's words (recordOwnerLaneInput).
-function exportRedactor(paths = true): { clean(t: string): string; hits(): number } {
-  const exact: [string, string][] = [];
-  const secret = (v: string | undefined | null) => { if (v && v.length >= 12) exact.push([v, "[redacted]"]); };
-  secret(TOKEN);
-  for (const o of slots) secret(o.selfToken);
-  for (const [k, v] of Object.entries(process.env)) if (/TOKEN|SECRET|PASSWORD|API_KEY/.test(k)) secret(v);
-  if (paths && HOST !== "127.0.0.1" && HOST !== "0.0.0.0" && HOST !== "localhost") exact.push([HOST, "<host>"]);
-  exact.sort((a, b) => b[0].length - a[0].length);
-  const patterns: RegExp[] = [
-    /\bsk-ant-[A-Za-z0-9_-]{16,}/g, /\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}/g,
-    /\b((?:FLEET_[A-Z_]*TOKEN|[A-Z_]*API_KEY|[A-Z_]*SECRET)=)[^\s'"]+/g, /(x-fleet-self-token:\s*)[^\s'"]+/gi, /([?&]token=)[^\s&'"]+/g,
-  ];
-  let n = 0;
-  return {
-    clean(t: string): string {
-      let out = t;
-      for (const [v, r] of exact) if (out.includes(v)) { n += out.split(v).length - 1; out = out.split(v).join(r); }
-      for (const re of patterns) out = out.replace(re, (_m: string, keep?: string) => { n++; return `${typeof keep === "string" ? keep : ""}[redacted]`; });
-      if (paths && HOME && out.includes(HOME)) { n += out.split(HOME).length - 1; out = out.split(HOME).join("~"); }
-      return out;
-    },
-    hits: () => n,
-  };
+// `namen`: dazu jedes Wort der Namensliste dieser Maschine (server/export-tor.ts#schwaerzer) — was als Datei die Maschine verlässt, der
+// Bildschirm und das Gespräch eines Slots.
+function exportRedactor(paths = true, namen = false): Schwaerzer {
+  return schwaerzer({ geheimnisse: exportGeheimnisse(),
+    host: paths && HOST !== "127.0.0.1" && HOST !== "0.0.0.0" && HOST !== "localhost" ? HOST : null, home: paths ? HOME : null,
+    namen: namen ? namenHier() : null,
+    // ...and, here only, the looser shapes the export redacted before the gate knew a value's form (a door's own text loses its example too)
+    muster: [/\b((?:FLEET_[A-Z_]*TOKEN|[A-Z_]*API_KEY|[A-Z_]*SECRET)=)[^\s'"]+/g, /(x-fleet-self-token:\s*)[^\s'"]+/gi, /([?&]token=)[^\s&'"]+/g] });
+}
+// the secrets that never leave as they are: the owner's token, every seat's self token, and every *TOKEN/SECRET/PASSWORD/API_KEY of this process
+function exportGeheimnisse(): string[] {
+  return [TOKEN, ...slots.map((o) => o.selfToken), ...Object.entries(process.env).flatMap(([k, v]) => /TOKEN|SECRET|PASSWORD|API_KEY/.test(k) && v ? [v] : [])]
+    .filter((v): v is string => typeof v === "string" && v.length >= 12);
 }
 // the switches, applied: a block survives only when its kind is on; an entry with nothing left
 // is dropped; a harness-injected turn (meta) is not the owner's words and never exported as them
@@ -30012,7 +30134,7 @@ function renderConversation(entries: TEntry[], pick: ConversationPick, fmt: Expo
       n: e.n, role: e.role, ...(pick.time && e.ts ? { ts: e.ts } : {}),
       content: e.blocks.map((b) => b.t === "text" ? { type: "text", text: r(b.text) }
         : b.t === "thinking" ? { type: "thinking", thinking: r(b.text) }
-        : b.t === "tool" ? { type: "tool_use", name: b.name ?? "tool", input: r(b.text) }
+        : b.t === "tool" ? { type: "tool_use", name: r(b.name ?? "tool"), input: r(b.text) }
         : { type: "tool_result", content: r(b.text) }),
     })).join("\n") + (entries.length ? "\n" : "");
   }
@@ -30028,7 +30150,7 @@ function renderConversation(entries: TEntry[], pick: ConversationPick, fmt: Expo
         const t = r(b.text);
         if (b.t === "text") lines.push("", t);
         else if (b.t === "thinking") lines.push("", "**Reasoning**", "", ...t.split("\n").map((l) => `> ${l}`));
-        else { const f = fence(t); lines.push("", b.t === "tool" ? `**Tool: ${b.name ?? "tool"}**` : "**Tool result**", "", f, t, f); }
+        else { const f = fence(t); lines.push("", b.t === "tool" ? `**Tool: ${r(b.name ?? "tool")}**` : "**Tool result**", "", f, t, f); }
       }
     }
     return lines.join("\n") + "\n";
@@ -30039,7 +30161,7 @@ function renderConversation(entries: TEntry[], pick: ConversationPick, fmt: Expo
       const t = esc(r(b.text));
       if (b.t === "text") return `<div class="text">${t}</div>`;
       if (b.t === "thinking") return `<div class="thinking"><b>Reasoning</b>${t}</div>`;
-      return `<div class="tool"><b>${b.t === "tool" ? `Tool: ${esc(b.name ?? "tool")}` : "Tool result"}</b><pre>${t}</pre></div>`;
+      return `<div class="tool"><b>${b.t === "tool" ? `Tool: ${esc(r(b.name ?? "tool"))}` : "Tool result"}</b><pre>${t}</pre></div>`;
     }).join("") + "</section>").join("\n");
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8">
@@ -30442,7 +30564,7 @@ async function workerViaCodexExec(prompt: string, cwd: string,
 }
 
 // Tool floor for the five throwaway TEXT-ONLY agents (the summary's Claude rollback, review,
-// commit message, enhance, steward digest). Each prompt already says "do NOT use any tools" — prose
+// commit message, enhance). Each prompt already says "do NOT use any tools" — prose
 // addressed to a model that, without this, holds the owner's whole interactive allow list.
 // `--tools ""` cuts the built-in tools out of the session entirely; being a capability cut rather
 // than a permission rule, it is the one form ~/.claude/settings.json cannot widen (an --allowedTools
@@ -30561,8 +30683,8 @@ async function summaryViaSession(prompt: string, cwd: string, doneMark: string,
 }
 
 // Every throwaway agent in this file is spawned through here. The call sites (summary, 🔍 review,
-// commit message, ✨ enhance, ⏫ merge resolver, its repair round, ② clean review, 🧭 steward
-// digest, ↻ refine — deliberately unnumbered here, the count decayed three times)
+// commit message, ✨ enhance, ⏫ merge resolver, its repair round, ② clean review,
+// ↻ refine — deliberately unnumbered here, the count decayed three times)
 // differ in exactly four things — the FLEET_*_CMD stand-in, the tool profile,
 // the done-mark and the timeout — and shared the same four lines otherwise, which had already
 // drifted apart (one site passed no explicit timeout where its sibling did). Collapsed so a fix
@@ -30604,7 +30726,6 @@ const WORKER_ROUTES = {
   merge: codexWorkerRoute(process.env.FLEET_WORKER_ROUTE_MERGE, "merge"),
   repair: codexWorkerRoute(process.env.FLEET_WORKER_ROUTE_REPAIR, "repair"),
   cleanReview: codexWorkerRoute(process.env.FLEET_WORKER_ROUTE_CLEANREVIEW, "cleanReview"),
-  digest: codexWorkerRoute(process.env.FLEET_WORKER_ROUTE_DIGEST, "digest"),
   card: codexWorkerRoute(process.env.FLEET_WORKER_ROUTE_CARD, "card"),
 } satisfies Record<WorkerName, WorkerRouteConfig>;
 function workerRouteFor(worker: WorkerName): WorkerRouteConfig {
@@ -30817,7 +30938,7 @@ const REVIEW_CONTEXT_TOTAL_CAP = 100_000;
 // has no current content; renames appear as A+D and are excluded with them (no -M on purpose —
 // keeps the parse two-column, and a rename's context value is marginal). Ranked by changed volume
 // so the budget goes where the review is. Every exclusion is NAMED in the emitted blocks, never
-// silent — same stance as continuity/slotstats: an omission the reader cannot see is a lie.
+// silent — same stance as slotstats: an omission the reader cannot see is a lie.
 async function reviewContextBlocks(cwd: string, base: string | null): Promise<string[]> {
   const excluded = new Set<string>();
   const candidates = new Set<string>();
@@ -31164,7 +31285,7 @@ function taskAnsatzReviews(t: Pick<Task, "id" | "programId">): Record<string, un
 // may do — it is not wired to land/merge/dispatch, and nothing reads its result to decide anything.
 // It removes a WAIT, never a CHECK.
 // Guard rails, each one load-bearing:
-//   · LANES ONLY, never the ⚙ steward (a planning pane's diff is not lane work).
+//   · LANES ONLY (a planning pane's diff is not lane work).
 //   · ONCE PER GIT STATE — the existing HEAD+status cache key, not a timer. An unchanged tree
 //     never re-spawns; a failure is remembered by KEY so it is a non-event, not a retry storm.
 //   · Never a second concurrent agent: an inflight review (the owner's own click, or ours)
@@ -31265,7 +31386,6 @@ async function tickAutoReview(optInOnly: boolean): Promise<void> {
     for (const s of slots) {
       if (autoReviewRunning >= AUTO_REVIEW_MAX_CONCURRENT) break;
       if (!s.cwd || !s.worktree) continue;          // a non-lane slot has no lane diff to review
-      if (s.label === STEWARD_LABEL) continue;      // the planning pane is not lane work
       const optIn = laneReviewTask(s);
       if (optInOnly && !optIn) continue;
       if (reviewInflight.has(s.id)) continue;       // one agent per slot, whoever started it
@@ -31579,7 +31699,6 @@ function laneAutoCloseRefusal(s: Slot, now: number): string | null {
   // report c07c58b5 accepted, closed killed-empty by the tick. The mark is the land's, not a report's.
   if (s.worktree.keptAt !== undefined)
     return "a land kept this lane — only its MAIN's next land or a kill ends it";
-  if (s.label === STEWARD_LABEL) return "the planning pane is a standing role, not a spent lane";
   if (slotTeardownInflight.has(s.id) || restarting.has(s.id))
     return "a teardown or restart already holds this slot";
   // the ~10s gitOp cache inside the predicate cannot see a job that started since; these can.
@@ -31917,14 +32036,14 @@ function auditSubjectOf(row: Record<string, unknown>): AuditSubject {
 // backlog row spawns its lane in its target repo, and the assignment doors refuse every cross-repo
 // reach. Six mis-deliveries were measured on the audit half alone (2026-09-04); re-measured
 // 2026-09-21 on the live prompts.jsonl: 27 of 111 audit pings landed in a checkout of another repo.
-// Eligibility is therefore repo-SCOPED here, in one place: non-lane, not the steward, not awaiting
+// Eligibility is therefore repo-SCOPED here, in one place: non-lane, not awaiting
 // the owner, and the session's own repository (repoKeyOf, canonical on both sides) IS the target
 // repo. Longest-idle first among OBSERVED panes, the ranking both ticks always used; a rejected
 // oldest candidate does not starve the next deliverable one.
 async function receiversInRepo(repo: string): Promise<Slot[]> {
   const ranked: Array<{ s: Slot; key: string | null }> = [];
   for (const s of slots) {
-    if (!s.cwd || s.worktree !== null || s.label === STEWARD_LABEL || s.awaiting === "owner") continue;
+    if (!s.cwd || s.worktree !== null || s.awaiting === "owner") continue;
     ranked.push({ s, key: await repoKeyOf(s) });
   }
   return ranked.filter((x) => x.key === repo).map((x) => x.s)
@@ -32056,7 +32175,7 @@ async function tickAuditPing(): Promise<void> {
         await saveStateNow();
         return;
       }
-      if (!s.cwd || s.worktree !== null || s.label === STEWARD_LABEL || s.awaiting === "owner"
+      if (!s.cwd || s.worktree !== null || s.awaiting === "owner"
         || backlogSessionKey(s) !== session
         // canDeliver probed asynchronously: a recycled slot must not inherit the repo scope the
         // receiver list was built on, any more than it inherits the session identity above.
@@ -32873,7 +32992,7 @@ interface SuccessionFacts {
 // branch's own worktree (POST /api/branches/open → worktreePathFor); every other session like a MAIN.
 function sessionKindOf(s: Slot): SessionKind {
   if (s.worktree) return "lane";
-  if (deliveryRecipient({ kind: "orchestrator" }) === s) return "orchestrator";
+  if (orchestratorinSitz() === s) return "orchestrator";
   if (boundProgramsForMain(s).length) return "program-main";
   return s.cwd && isBauCwd(s.cwd) ? "bau" : "session";
 }
@@ -32928,7 +33047,7 @@ function selfContextView(s: Slot): Record<string, unknown> {
 const handoverNudgeOn = (s: Slot): boolean => !(s.handover && s.handover.occupant.openedAt === s.openedAt && !s.handover.nudge);
 // THE BAR'S TWO GLOWS (owner 2026-11-01, the coffee mug): a session kept warm, and a session with no succession the owner could
 // set — the board's „[Zitat entfernt]“ (src/handover-now.ts#planOf) where its gate is one he can open (not lockedGate: not the fleet's
-// master switch, another agent, the steward, a session waiting for him or not yet pinned). Both are omitted from the poll row when false.
+// master switch, another agent, a session waiting for him or not yet pinned). Both are omitted from the poll row when false.
 function noSuccessionHere(s: Slot): boolean {
   if (!s.cwd) return false;
   const t = thresholdFor(s);
@@ -32937,7 +33056,7 @@ function noSuccessionHere(s: Slot): boolean {
   return !handoverNudgeOn(s) && thresholdChoiceOf(s, t.kind) === "hint";
 }
 function successionThresholdOff(s: Slot, t: Threshold): ThresholdOff | null {
-  return thresholdOffOf({ steward: s.label === STEWARD_LABEL, awaitingOwner: s.awaiting === "owner", pinned: !!s.sessionId,
+  return thresholdOffOf({ awaitingOwner: s.awaiting === "owner", pinned: !!s.sessionId,
     harness: harnessOf(s.harness).id, fleetPct: MIGRATE_PCT, threshold: t });
 }
 // A PROGRAM-MAIN'S LINE IS ITS PROGRAM (docs/self-api.md §Linien-Record): it never carries a
@@ -33059,8 +33178,8 @@ function patchHandover(s: Slot, body: Record<string, unknown> | null): Response 
     atThreshold: at?.ok ? at.choice : cur?.atThreshold ?? null,
     setAt: Date.now(), occupant: { slot: s.id, openedAt: s.openedAt },
   };
-  // the switch is refused ON where no warm turn can happen: the steward is exempt by the owner's card,
-  // and a lane hands over by its own report
+  // the switch is refused ON where no warm turn can happen: a lane hands over by its own report,
+  // and only a claude session has the prompt-cache lifetime the switch acts on
   if (next.keepCache) {
     const exempt = keepCacheExempt(s);
     if (exempt) return json({ refusal: exempt, error: KEEP_CACHE_EXEMPT_WHY[exempt] }, 409);
@@ -33105,14 +33224,12 @@ function patchHandover(s: Slot, body: Record<string, unknown> | null): Response 
 // the warm turn at the default 50 min plus one 60 s tick is planned before that (a busy or held pane can
 // push it later). A session whose cache tier reads 5 min, or that compacted after its last call, gets
 // nothing: there is no cache left to keep.
-type KeepCacheExempt = "steward" | "lane" | "harness";
+type KeepCacheExempt = "lane" | "harness";
 const KEEP_CACHE_EXEMPT_WHY: Record<KeepCacheExempt, string> = {
-  steward: "the ⚙ steward is a standing role — keepCache does not apply to it",
   lane: "a lane hands over by its own `handoff` fleet-report and is not kept warm",
   harness: "only a claude session has the measured prompt-cache lifetime keepCache acts on",
 };
 function keepCacheExempt(s: Slot): KeepCacheExempt | null {
-  if (s.label === STEWARD_LABEL) return "steward";
   if (s.worktree) return "lane";
   if (harnessOf(s.harness) !== CLAUDE_HARNESS) return "harness";
   return null;
@@ -33154,7 +33271,7 @@ const ownHandover = (s: Slot): HandoverSetting | null =>
 // THE FLEET'S VALUE for the kind of session: a Program-MAIN with a live binding, or the one slot the
 // role address "orchestrator" resolves to — the sessions the next owner or lane turn lands in
 function keepCacheFleetOn(s: Slot): boolean {
-  return boundProgramsForMain(s).length > 0 || deliveryRecipient({ kind: "orchestrator" }) === s;
+  return boundProgramsForMain(s).length > 0 || orchestratorinSitz() === s;
 }
 // the switch in force: the session's own, else the fleet's value; never on an exempt or empty slot
 function keepCacheOn(s: Slot): boolean {
@@ -33593,20 +33710,29 @@ async function vorgaengerinTuer(s: Slot): Promise<Response> {
 //  So the hint waits for no
 // rest: Claude Code takes a prompt typed during a turn as a queued command, and the session picks the
 // point. THE ACT (S3b) does wait: Fleet compacts or opens a new session only at a resting session.
-// the newest send through the owner's door to this slot came from a seat (POST /send): slot → the occupant it was typed to. Only the pause
-// offer reads it (answeredThePerson); process-local, a restart forgets it and the head counts as the person's again
+// the newest send through the owner's door that reached this slot's pane (POST /send, typed or uncertain) came from a seat: slot → the occupant
+// it was typed to. A refused or parked send leaves it as it was. Only the pause offer reads it (answeredThePerson); process-local, a restart
+// forgets it and the head counts as the person's again
 const ownerKopfVonSitz = new Map<number, number>();
+// a text through the owner's door reached the pane of `slot`'s occupant `openedAt` (typed, or uncertain: then its head may stand in the
+// transcript): the mark follows its sender, a seat (`von`, server/parked-sends.ts#OwnerAbsender) or the person (none)
+function ownerKopfNachTippen(slot: number, openedAt: number, von: OwnerAbsender | undefined): void {
+  if (von) ownerKopfVonSitz.set(slot, openedAt);
+  else ownerKopfVonSitz.delete(slot);
+}
 let migrateTickBusy = false;
 async function tickMigrate(): Promise<void> {
   const now = Date.now();
   // `pause`: the offer at the pause (server/succession.ts#pauseOfferLine), typed only if the seat rests right after answering the person;
-  // otherwise the item is what it would have been without it (`nurPause`: nothing)
-  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string; pause?: string; nurPause?: boolean; off?: ThresholdOff | null }[] = [];
+  // otherwise the item is what it would have been without it (`nurPause`: nothing). `zeile` is planned from the tail as last read, `neu`
+  // decides it again from a freshly read one (Mängel 460)
+  const due: { s: Slot; sessionId: string; lane: boolean; facts: HintFacts; ruhend?: string; pause?: { zeile: string; neu: (tail: TailState | null) => string | null }; pauseLang?: LangesWarten | null;
+    nurPause?: boolean; off?: ThresholdOff | null }[] = [];
   const acts: { s: Slot; sessionId: string; facts: HintFacts }[] = [];
   // Fleet's own succession at rest (ruheNachfolge): asked in full below, after the hints, with the rest probe
   const ruhe: { s: Slot; sessionId: string; fillPct: number; usedTokens: number }[] = [];
   for (const s of slots) {
-    if (!s.cwd || s.label === STEWARD_LABEL || s.awaiting === "owner" || !s.sessionId) continue;
+    if (!s.cwd || s.awaiting === "owner" || !s.sessionId) continue;
     // THE HARNESSES ON FLEET'S BAND, on both rails (server/succession.ts#onHandoverBand): Claude and the
     // pi adapters, which measure their fill through their `context` reader and their conversation through
     // their own reader. Codex stays out because it compacts its own window natively (owner, 2026-09-06),
@@ -33625,25 +33751,33 @@ async function tickMigrate(): Promise<void> {
     // Nur Claude: Claude Codes Gespräch sagt, wessen Prompt der letzte war (server/live-state.ts#answeredThePerson)
     const pauseChoice = thresholdChoiceOf(s, threshold.kind);
     const off = successionThresholdOff(s, threshold);
-    const pauseLine = handoverNudgeOn(s) && harnessOf(s.harness).id === "claude" && !zwischenZeileErhalten(s)
-      ? pauseOfferLine({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice: pauseChoice, off,
-        lang: RUHE_NACHFOLGE_SEC > 0 ? langesWarten(s, now) : null, langTokens: RUHE_LANG_TOKENS }) : null;
+    // `tail`: aus welchem Stand des Gesprächs das lange Warten gelesen wird; hier der zuletzt gelesene (`planen`: ein nie gelesener plant das
+    // gesenkte Angebot trotzdem), vor dem Tippen der frische, und der entscheidet (Mängel 460)
+    const pauseAngebot = (tail: TailState | null, planen: boolean): { text: string; lang: LangesWarten | null } | null =>
+      handoverNudgeOn(s) && harnessOf(s.harness).id === "claude" && !zwischenZeileErhalten(s)
+        ? pauseOffer({ fillPct: fill.pct, usedTokens: fill.usedTokens, threshold, choice: pauseChoice, off,
+          ...(RUHE_NACHFOLGE_SEC > 0 ? langFuer(s, Date.now(), tail, planen) : { lang: null }) }) : null;
+    const angebot = pauseAngebot(liveReader.tailOf(s.id), true);
+    const pauseLine = angebot?.text ?? null;
     const pauseCache = pauseLine ? cacheStateOf(s, now).state : "warm";
-    const pause = pauseLine && hintLedger.due(s.id, s.sessionId, "hint", now, pauseCache) ? pauseLine : undefined;
+    const pause = pauseLine && hintLedger.due(s.id, s.sessionId, "hint", now, pauseCache)
+      ? { zeile: pauseLine, neu: (frisch: TailState | null) => pauseAngebot(frisch, false)?.text ?? null } : undefined;
+    // the reason of a long wait that brought the offer: booked once it is typed (langBuch); the fresh offer reads the same, so the same reason
+    const pauseLang = pause ? angebot?.lang ?? null : null;
     const pauseFacts: HintFacts = { fillPct: fill.pct, usedTokens: fill.usedTokens, windowTokens: fill.windowTokens, threshold, step: "hint",
       cache: pauseCache, choice: pauseChoice };
     if (RUHE_NACHFOLGE_SEC > 0 && harnessOf(s.harness).id === "claude" && threshold.kind !== "lane" && !keepCacheOn(s) && ownAtThreshold(s) === null
       && !(thresholdActOf(s) && now - thresholdActOf(s)!.at < MIGRATE_COOLDOWN_MS))
       ruhe.push({ s, sessionId: s.sessionId, fillPct: fill.pct, usedTokens: fill.usedTokens });
     if (threshold.basePct <= 0) {
-      if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true, off });
+      if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, pauseLang, nurPause: true, off });
       continue;
     }
     if (fill.pct < threshold.basePct) {
       // UNTER DER BASIS nur die ruhende Übergabe-Zeile (W3 Auftrag 16, Punkt 5, server/succession.ts#restingHandoverLine); der Cache
       // wird erst ab der Marke gelesen, und sie zählt im selben einen Hinweis je Gespräch
       if (threshold.kind === "lane" || fill.pct < ZWISCHEN_AUFTRAEGEN_PCT || !handoverNudgeOn(s)) {
-        if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+        if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, pauseLang, nurPause: true });
         continue;
       }
       const cache = cacheStateOf(s, now);
@@ -33652,9 +33786,9 @@ async function tickMigrate(): Promise<void> {
         cooling: !keepCacheOn(s) && cacheCooling(cache, now) });
       const ruhendDue = !!ruhend && hintLedger.due(s.id, s.sessionId, "due", now, cache.state);
       if (pause) {
-        due.push(ruhendDue ? { s, sessionId: s.sessionId, lane: false, ruhend: ruhend!, pause, facts: { fillPct: fill.pct, usedTokens: fill.usedTokens,
+        due.push(ruhendDue ? { s, sessionId: s.sessionId, lane: false, ruhend: ruhend!, pause, pauseLang, facts: { fillPct: fill.pct, usedTokens: fill.usedTokens,
           windowTokens: fill.windowTokens, threshold, step: "due", cache: cache.state, choice } }
-          : { s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+          : { s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, pauseLang, nurPause: true });
         continue;
       }
       if (ruhendDue)
@@ -33684,8 +33818,8 @@ async function tickMigrate(): Promise<void> {
     // a session the owner switched the hint off for gets none (Slot.handover); its act still comes
     // ...and a seat that already got the between-orders line is not asked a second time at the base (step "hint"); at the due step the hint stays
     if (handoverNudgeOn(s) && hintLedger.due(s.id, s.sessionId, step, now, cache.state) && !(step === "hint" && zwischenZeileErhalten(s)))
-      due.push({ s, sessionId: s.sessionId, lane: threshold.kind === "lane", facts, ...(pause ? { pause } : {}) });
-    else if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, nurPause: true });
+      due.push({ s, sessionId: s.sessionId, lane: threshold.kind === "lane", facts, ...(pause ? { pause, pauseLang } : {}) });
+    else if (pause) due.push({ s, sessionId: s.sessionId, lane: false, facts: pauseFacts, pause, pauseLang, nurPause: true });
     const acted = thresholdActOf(s);
     // cold under the cap is no act but the owner's offer (actDecision „[Zitat entfernt]“): no rest probe for it
     if (choice !== "hint" && step === "due" && !(cache.state === "kalt" && fill.pct < threshold.capPct)
@@ -33696,7 +33830,7 @@ async function tickMigrate(): Promise<void> {
   if (migrateTickBusy) return;
   migrateTickBusy = true;
   try {
-    for (const { s, sessionId, lane, facts, ruhend, pause, nurPause, off } of due) {
+    for (const { s, sessionId, lane, facts, ruhend, pause, pauseLang, nurPause, off } of due) {
       const pendingKey = `${s.id}:${sessionId}`;
       if (fleetSendParked(`migrate:${pendingKey}`)) continue;
       // no idle gate (above); quiet hours and a live pane still hold
@@ -33712,8 +33846,13 @@ async function tickMigrate(): Promise<void> {
       // ...und hat er der Person eben geantwortet, ruht aber noch nicht (die Stille nach dem Ende des Zugs), wartet der Eintrag auf die Pause
       const live = pause ? await liveReader.read(s.id) : null;
       const tail = pause ? liveReader.tailOf(s.id) : null;
+      // DAS ANGEBOT AUS DEM FRISCHEN STAND (Mängel 460): der erste Teil las das lange Warten aus dem zuletzt gelesenen Gespräch; hat die Person
+      // seitdem geschrieben, zählt eine ältere Wache nicht mehr, und unter der Marke kommt kein Angebot. Hier wird der echte Prompt auch gemerkt,
+      // bevor das Angebot ihn verdeckt
+      if (pause) merkeEchtenPrompt(s, tail);
+      const pauseJetzt = pause ? frischesPauseAngebot(pause.zeile, pause.neu(tail)) : null;
       const kopfVonSitz = ownerKopfVonSitz.get(s.id) === s.openedAt;
-      const geantwortet = !!pause && answeredThePerson(tail, kopfVonSitz);
+      const geantwortet = !!pauseJetzt && answeredThePerson(tail, kopfVonSitz);
       const amPause = geantwortet && await ruhtZwischenAuftraegen(s);
       if (geantwortet && !amPause) continue;
       // Own-setup seats have no Fleet threshold (basePct 0): offer once only at known rest after a complete
@@ -33735,7 +33874,7 @@ async function tickMigrate(): Promise<void> {
       // ruhende Zeile: sie verbraucht den einen Hinweis (MAX_NUDGES) und verlangt die Übergabe, für die „make durable first“ geschrieben ist.
       // Nur an einen Harness, für den der Pack gilt (seine Zahlen sind Claudes Cache)
       const moment = claim.attempt.nudges === 0 ? ereignisMoment(REPO_DIR, "succession-threshold", s.harness) : undefined;
-      const text = amPause ? mitMoment(pause!, moment) : eigenBereit ? mitMoment(eigenAngebot!, moment)
+      const text = amPause ? mitMoment(pauseJetzt!, moment) : eigenBereit ? mitMoment(eigenAngebot!, moment)
         : ruhend ? mitMoment(ruhend, moment) : hintText(moment ? { ...facts, moment } : facts);
       const beforeSend = async (current: Slot): Promise<void> => {
         if (current !== s || s.sessionId !== sessionId)
@@ -33749,11 +33888,24 @@ async function tickMigrate(): Promise<void> {
         // DIE RUHENDE ZEILE NIE IN EINEN SITZ, DER ARBEITET (W16-5): gefragt direkt vor dem Paste, wie compactAtThreshold es tut
         if (!amPause && !eigenBereit && ruhend && (!(await ruhtZwischenAuftraegen(current)) || keepCacheOn(current) || !cacheCooling(cacheStateOf(current, Date.now()), Date.now())))
           throw new DeliveryCancelled(`resting line for ${pendingKey}: the seat works again or its cache is no longer cooling`);
+        // DER ECHTE PROMPT VOR FLEETS ZEILE (Mängel 460): jede dieser Zeilen verdeckt im Gespräch den neuesten echten Prompt, gegen den
+        // langesWarten eine Wache misst; er wird darum direkt vor dem Paste aus einem frisch gelesenen Stand gemerkt (nur Claude: nur sein
+        // Gespräch sagt, ob ein Prompt eine solche Zeile war)
+        if (harnessOf(current.harness).id === "claude") {
+          await liveReader.read(current.id);
+          const frisch = liveReader.tailOf(current.id);
+          merkeEchtenPrompt(current, frisch);
+          // ...und das Angebot an der Pause ist aus diesem Stand noch dasselbe: kein gesenktes Angebot aus einem überholten Prompt
+          if (amPause && frischesPauseAngebot(pauseJetzt!, pause!.neu(frisch)) === null)
+            throw new DeliveryCancelled(`pause offer for ${pendingKey}: from the fresh conversation the offer is no longer due or reads otherwise`);
+        }
       };
       // a delivered hint, typed at once or out of the parked list: counted, kept, logged
       const migrateDelivered = (current: Slot, acceptance: Acceptance): void => {
         const sentAt = Date.now();
         const counted = hintLedger.delivered(claim, sentAt, facts.fillPct);
+        // the offer of a long wait, once per line and reason (server/succession.ts#langBuchStand): its successor does not get it again
+        if (amPause && pauseLang) langBuch.set(current.id, { warum: pauseLang, openedAt: current.openedAt, lineageId: current.lineageId ?? null });
         saveState(); // the count rides the state file (hintsGivenForDisk): a restart does not ask this conversation again
         // THE ONE HINT, NAMED FOR WHAT HAPPENED (Strang D „Das Lagebild stimmt“): the delivery stands in the log as
         // a handover hint delivered — the path says which line went out (pause offer, own-setup offer, resting line, threshold hint).
@@ -33874,14 +34026,50 @@ async function ohneHintergrund(s: Slot): Promise<boolean> {
 // (isHelperClaimCandidate: vom Owner aktiv gewollt und frisch gesehen) — die Maschine, auf die er wartet, ist aus; sonst die Nachtruhe, die
 // läuft oder beginnt, bevor sein Cache kalt würde (server/succession.ts#nachtruheNaht mit der Lebensdauer seines Caches; Orchestratorin
 // 6ab23c74: ein schon kalter Cache ist kein Zeichen mehr). Null: nichts davon.
-function langesWarten(s: Slot, now: number): LangesWarten | null {
-  const eigene = watches.filter((w) => w.slot === s.id && w.armed && w.slotOpenedAt === s.openedAt);
-  const ohneMaschine = eigene.some((w) => {
+// Die Wache zählt nur, wenn er sie nach seinem neuesten echten Prompt gestellt hat (server/succession.ts#langesWartenVon, Mängel 460), gelesen
+// aus `tail`: ohne Angabe der zuletzt gelesene Stand (liveReader.tailOf), vor dem Tippen des Angebots an der Pause der frische. Nur eine Frage.
+// `planen`: nur der erste Gang von tickMigrate; ein nie gelesenes Gespräch (tail null) plant dort das gesenkte Angebot, das der zweite Gang
+// aus dem frischen Stand bestätigt oder verwirft (server/succession.ts#langesWartenVon `ungelesen`)
+function langesWarten(s: Slot, now: number, tail: TailState | null = liveReader.tailOf(s.id), planen = false): LangesWarten | null {
+  const ohneMaschine = (w: Watch): boolean => {
     if (w.kind === "job") { const j = commandJobs.get(w.jobId); return !!j && j.state === "open" && j.claim === null; }
     return w.kind === "audit" && !helperClaims.has(w.repo);
-  });
-  if (ohneMaschine && ![...helperDevices.values()].some((d) => isHelperClaimCandidate(d, now))) return "maschine-aus";
-  return nachtruheNaht(now, quietHours, deliveryCacheReading(s, false).ttlSec * 1000) ? "nachtruhe" : null;
+  };
+  const wachen = watches.filter((w) => w.slot === s.id && w.armed && w.slotOpenedAt === s.openedAt && ohneMaschine(w)).map((w) => w.created);
+  const gemerkt = promptVorAngebot.get(s.id);
+  return langesWartenVon({ wachen, prompt: tail?.prompt, vorAngebot: gemerkt && gemerkt.sessionId === s.sessionId ? gemerkt.at : null,
+    zwischenZeile: zwischenZeileErhalten(s), helferNimmtAn: wachen.length > 0 && [...helperDevices.values()].some((d) => isHelperClaimCandidate(d, now)),
+    nachtruhe: () => nachtruheNaht(now, quietHours, deliveryCacheReading(s, false).ttlSec * 1000), ungelesen: planen && tail === null });
+}
+// der neueste echte Prompt je Sitz, gemerkt aus einem frisch gelesenen Gespräch, bevor Fleets eigene Übergabe-Zeile ihn verdeckt
+// (server/succession.ts#wachePrompt); nach einem Neustart fehlt er, und die Wache zählt nicht
+const promptVorAngebot = new Map<number, { sessionId: string; at: number | null }>();
+// `tail` kommt aus liveReader.read direkt davor, nie aus einem alten Stand: sonst hielte er einen Prompt, den die Person schon überholt hat
+function merkeEchtenPrompt(s: Slot, tail: TailState | null): void {
+  const { promptAt, merken } = wachePrompt(tail?.prompt, null, zwischenZeileErhalten(s));
+  if (merken && s.sessionId) promptVorAngebot.set(s.id, { sessionId: s.sessionId, at: promptAt });
+}
+// WEM FLEET DAS ANGEBOT DES LANGEN WARTENS GAB, je Slot (server/succession.ts#langBuchStand): seine Nachfolge auf derselben Linie bekommt es für
+// diesen Grund nicht noch einmal, solange er anhält. Reitet mit den Hinweisen im Zustand (hintsGivenForDisk): ein Neustart fragt nicht neu.
+const langBuch = new Map<number, LangAngebot>();
+// DAS LANGE WARTEN, WIE ES DIE MARKE SENKT (server/succession.ts#pauseOffer, #ruheNachfolge): sein Grund, die Einstellung, der gemessene Start
+// des Sitzes oder seiner Vorgängerin (server/start-zug.ts, nur gelesen, wenn das Warten lang ist) und der Grund, für den seine Linie schon übergab
+// `tail`, `planen`: wie langesWarten (ohne Angabe der zuletzt gelesene Stand)
+function langFuer(s: Slot, now: number, tail?: TailState | null, planen = false): { lang: LangesWarten | null; langTokens: number; startTokens: number | null; langGeerbt: LangesWarten | null } {
+  const lang = langesWarten(s, now, tail, planen);
+  // the predecessor: the line record's (a generic or supervisor line), else a Program-MAIN's from its Program's lineage, in its own folder
+  const programVon = programMainLineOf(s)?.past.at(-1) ?? null;
+  const von = lineageStateOf(s)?.record?.from
+    ?? (programVon ? { openedAt: programVon.openedAt, sessionId: programVon.sessionId ?? null, cwd: s.cwd } : null);
+  const vorher = langBuch.get(s.id) ?? null;
+  const { geerbt, eintrag } = langBuchStand(vorher, { openedAt: s.openedAt, lineageId: s.lineageId ?? null, vonOpenedAt: von?.openedAt ?? null }, lang);
+  if (eintrag === null) { if (langBuch.delete(s.id)) saveState(); }
+  else if (eintrag !== vorher) { langBuch.set(s.id, eintrag); saveState(); }
+  if (lang === null || geerbt === lang) return { lang, langTokens: RUHE_LANG_TOKENS, startTokens: null, langGeerbt: geerbt };
+  const eigene = harnessOf(s.harness).id === "claude" ? transcriptFile(s) : null;
+  const vorgaengerin = von?.sessionId && von.cwd ? `${projDir(von.cwd)}/${von.sessionId}.jsonl` : null;
+  const startTokens = (eigene ? startZugTokens(eigene) : null) ?? (vorgaengerin ? startZugTokens(vorgaengerin) : null);
+  return { lang, langTokens: RUHE_LANG_TOKENS, startTokens, langGeerbt: geerbt };
 }
 // eine Nachfolge dieser Besetzung ist begonnen oder unterwegs (dieselbe Frage wie ownerSucceedRailRefusal)
 const nachfolgeUnterwegs = (s: Slot): boolean => successionStarted.get(s.id) === s.selfToken || successionInflight.has(s.selfToken);
@@ -33938,7 +34126,7 @@ function ruheFacts(s: Slot, sessionId: string, fillPct: number, usedTokens: numb
     fleetMarkPct: RUHE_NACHFOLGE_PCT, fillPct, usedTokens, keepCache: keepCacheOn(s),
     offeredAt: hint && hint.nudges > 0 ? hint.lastAt : null, betweenGiven: zwischenZeileErhalten(s),
     promptAt: liveReader.tailOf(s.id)?.prompt?.at ?? null, resting, cache: cacheStateOf(s, now), restSec: RUHE_NACHFOLGE_SEC, now,
-    lang: langesWarten(s, now), langTokens: RUHE_LANG_TOKENS, abgelehnt: liveReader.tailOf(s.id)?.angebotAbgelehnt === true };
+    ...langFuer(s, now), abgelehnt: liveReader.tailOf(s.id)?.angebotAbgelehnt === true };
 }
 // the owner's own choice at the threshold for this occupant, as he set it; null = Fleet's value
 const ownAtThreshold = (s: Slot): ThresholdChoice | null =>
@@ -34108,6 +34296,8 @@ type ParkedSend = {
   draftChars: number;
   // absent = the owner's own /send (whenFree) or task comment, byte for byte as before
   fleet?: ParkedFleetSend;
+  // the seat that sent it with the owner credential (POST /send, its self token beside it); absent = the person
+  von?: OwnerAbsender;
 };
 type ParkedSettled = {
   sendId: string; receiver: SendReceiver; parkedAt: number; at: number;
@@ -34227,7 +34417,8 @@ async function tickParkedSends(): Promise<void> {
         const ts = Date.now();
         s.history = [...s.history, { text: p.text, ts, source: p.text.startsWith("[fleet") ? "fleet" as const : "owner" as const }].slice(-MAX_HISTORY);
         saveHistory(s);
-        logPrompt(s, p.text, "owner", ts, p.sendId, acceptance === "unobservable" ? "unobserved" : "sent");
+        logPrompt(s, p.text, "owner", ts, p.sendId, acceptance === "unobservable" ? "unobserved" : "sent", p.von);
+        ownerKopfNachTippen(p.receiver.slot, p.receiver.openedAt, p.von);
         settleParked(p, "delivered", "the composer was free and Fleet typed into it", acceptance);
         ownerDirty = true;
       } catch (e) {
@@ -34247,7 +34438,8 @@ async function tickParkedSends(): Promise<void> {
         }
         // typed in part or not accepted: the /send route's uncertain case, and it is never retried —
         // a second paste of a text that may already sit in the pane is the duplicate this avoids
-        logPrompt(s, p.text, fleet ? "auto" : "owner", Date.now(), p.sendId, "uncertain");
+        logPrompt(s, p.text, fleet ? "auto" : "owner", Date.now(), p.sendId, "uncertain", fleet ? undefined : p.von);
+        if (!fleet) ownerKopfNachTippen(p.receiver.slot, p.receiver.openedAt, p.von);
         settleParked(p, "uncertain", `send outcome uncertain: ${String(e instanceof Error ? e.message : e).slice(0, 160)}`,
           e instanceof SendNotAccepted ? e.acceptance : undefined);
         if (!fleet) ownerDirty = true;
@@ -39019,9 +39211,9 @@ function suiteOfferWait(offeredAt = Date.now()): SuiteOfferWait {
       + (want > VERIFY_WAIT_MS ? ` — later than the ${Math.round(VERIFY_WAIT_MS / 60_000)} min wait cap, so the wait stops at the cap` : ""),
   };
 }
-// The portal's own credential. Server-minted and persisted like the steward's, and deliberately
+// The portal's own credential. Server-minted and persisted like the owner's, and deliberately
 // NEITHER the owner token (which opens the whole board) NOR a slot's self token (which is scoped to
-// one pane and rotates under it). Scope is by POSITION, the same model the steward token uses: the
+// one pane and rotates under it). Scope is by POSITION, the same model the owner token uses: the
 // handler below is the only thing this token can reach.
 let helperToken: string | null = null;
 const helperJobId = (repo: string): string => createHash("sha256").update(repo).digest("hex").slice(0, 12);
@@ -39412,7 +39604,7 @@ async function snapshotIntegrationTree(repo: string, sha: string, dir: string,
 // knob this one was configured with is wrong for that one:
 //   · FLEET_POSTLAND_AUDIT_CMD would make the inner server audit its OWN lands, recursively,
 //     forever. One level deep by construction, not by the command's good manners.
-//   · the credentials (owner token, the scoped per-lane and steward tokens) must not reach it, for
+//   · the credentials (owner token, the scoped per-lane tokens) must not reach it, for
 //     the same reason e2e-isolated.sh unsets them: tmux bakes its server's env into every pane.
 //   · the production BEHAVIOUR knobs are the subtle one. The live srv runs with
 //     FLEET_CLEAN_REVIEW=shadow and a real FLEET_VERIFY_CMD; e2e-isolated.sh overrides much of the
@@ -40552,14 +40744,12 @@ async function laneSuiteOfferDoor(s: Slot, wt: NonNullable<Slot["worktree"]>, re
 // THE TARGET OF A PROXY OFFER: a LIVE lane. A slot without a worktree is not a lane (a plain
 // session, a MAIN, an empty place), and a worktree slot without a cwd has no tree to take — both
 // answer 409 in one sentence, since either way there is no lane tree on that place to hand over.
-// The steward carries a worktree but is a standing role, not a lane, exactly as the self doors
-// that exclude it say.
 function laneSuiteProxyTarget(raw: string):
   { ok: true; lane: Slot; wt: NonNullable<Slot["worktree"]> } | { ok: false; response: Response } {
   const id = Number(raw);
   const t = Number.isInteger(id) && id >= 1 ? slots[id - 1] : undefined;
   if (!t) return { ok: false, response: json({ error: `no slot ${raw}` }, 404) };
-  if (!t.worktree || !t.cwd || t.label === STEWARD_LABEL)
+  if (!t.worktree || !t.cwd)
     return { ok: false, response: json({ error: `slot ${t.id} is not a live lane — a suite offer hands over a lane's own working tree` }, 409) };
   return { ok: true, lane: t, wt: t.worktree };
 }
@@ -42342,7 +42532,7 @@ async function helperAuthed(req: Request, url: URL): Promise<boolean> {
   audit("helper_auth_fail"); // never the attempted token itself
   return false;
 }
-// Scope by POSITION, exactly the steward token's model: this handler is the only surface the helper
+// Scope by POSITION: this handler is the only surface the helper
 // token can reach, and it returns null for every path that is not its own, so the owner's routes
 // below are untouched by its existence.
 async function handleHelperRoute(req: Request, url: URL): Promise<Response | null> {
@@ -42352,8 +42542,7 @@ async function handleHelperRoute(req: Request, url: URL): Promise<Response | nul
   // regex literal tested against it. A
   // `startsWith` prefix would be a working route the perimeter pin is structurally blind to — which
   // is the exact failure that pin exists to prevent. It also settles /api/helper/token by leaving it
-  // OUT: reading the portal's credential is the OWNER's act and lives below the owner gate, beside
-  // /api/steward/token. A prefix guard would have swallowed it and answered the owner 403.
+  // OUT: reading the portal's credential is the OWNER's act and lives below the owner gate. A prefix guard would have swallowed it and answered the owner 403.
   if (!/^\/(helper|api\/helper\/(jobs|device|claim|result|bundle\/[0-9a-f]{12}|artifact\/[0-9a-f]{12}))$/.test(url.pathname)) return null;
   if (!(await helperAuthed(req, url))) return json({ error: "unauthorized" }, 401);
   if (url.pathname === "/helper" && req.method === "GET")
@@ -42683,7 +42872,7 @@ async function handleHelperRoute(req: Request, url: URL): Promise<Response | nul
 //     and race an audit that finishes mid-rewrite (runs take minutes and land whenever they land) —
 //     a lost row, or a torn write that costs the entire history instead of one line.
 // What the owner asked for is preserved where it is observable: every read surface JOINS the rail in
-// and serves `adjudication` ON the row (the API trail and the steward's ledger projection below), so
+// and serves `adjudication` ON the row (the API trail and the ledger projection below), so
 // a consumer sees the field the brief specified and never the plumbing.
 //
 // KEY = the row's `at`. Not `mainSha`: coalescing plus the drain's stated at-least-once residual
@@ -46347,7 +46536,7 @@ function verdictRetryDue(): Slot[] {
 // red gate. They were written inline until 2026-09-04, when the bounded ff retry below gained a
 // SECOND place that has to answer them — a retry round verifies a different tree and can come back
 // any of these four ways. A second copy of the wording is exactly the drift this repo pins against
-// elsewhere: the steward relay quotes `detail` verbatim, so two copies would eventually tell the
+// elsewhere: a relay that quotes `detail` verbatim would make two copies eventually tell the
 // same situation two ways. Called only where `verify` exists and `ok !== true`, so this is total.
 // --- THE GATE THAT NEVER SPAWNED (M1) ----------------------------------------------------------
 // The clean path takes the suite mutex ITSELF before the gate (mergeJob below). When the machine
@@ -47184,7 +47373,7 @@ async function mergeJob(s: Slot, cwd: string, root: string, branch: string, main
           // returned above and never reaches this branch.
           const resolvedBy = pre.clean ? carriedBy : "agent";
           // A red/skipped verify on THIS tree must be readable in the sentence itself, not only
-          // in the verify field (2026-08-05): the steward relay quotes `detail` verbatim and a
+          // in the verify field (2026-08-05): a relay quotes `detail` verbatim and a
           // confirm-land never re-verifies — a carried resolution whose gate was red read as a
           // plain "review the diff, then land" invitation. The repairNote branch already names
           // its own verify outcome, so this only speaks when no repair round did.
@@ -48195,7 +48384,7 @@ async function schlankeBibliothekAn<B extends { wahl: BibliothekWahl | null; gen
 }
 // THE SUBAGENTS A START WITHOUT ITS OWN LIST GETS (server/unteragenten.ts): Fleet's, where a Claude seat's library is on, read with the seat's own
 // setup the way its spawn reads it (seatStartFor's `an`), so einrichten and the successor's brief name only what a start really carries. The spawn
-// gives them only to a seat whose list role is generic: a lane, a bound MAIN, the Orchestratorin and the steward get none
+// gives them only to a seat whose list role is generic: a lane, a bound MAIN and the Orchestratorin get none
 async function unteragentenStandardVon(s: Slot): Promise<readonly string[]> {
   if (harnessOf(s.harness).id !== "claude" || !s.cwd || !isSeat(s)) return [];
   const listRole = spawnListRole({ claude: true, lane: !!s.worktree, orchestrator: positionRole(s) === "orchestrator", boundMain: boundProgramsForMain(s).length > 0 });
@@ -48431,18 +48620,18 @@ function rolleRechteZeile(s: Slot | null, rolle: "lane" | "program-main" | "orch
   const rollen = s ? rechteRollen(s) : [];
   return serverRechteZeile(s?.rechte ?? null, rollen.includes(rolle) ? rollen : [rolle], harness, s ? rolleBundelVon(s) : null);
 }
-// a seat without a standing role: no lane, no bound MAIN, not the Orchestratorin (positionRole) and not the steward
-const isSeat = (s: Slot): boolean => positionRole(s) === "generic" && s.label !== STEWARD_LABEL;
+// a seat without a standing role: no lane, no bound MAIN, and not the Orchestratorin (positionRole)
+const isSeat = (s: Slot): boolean => positionRole(s) === "generic";
 // WER WIE EIN SITZ AUSLEIHT (plan packs-wirken Bauschritt 3, Leser F7): ein Sitz ohne Rolle und die Orchestratorin. Sie hat keine Karte und
 // kein Programm, und memoryScopeFor gab ihr darum jede Ausleihe als `no-scope` (27 von 51 am 5.11., alle von ihr); Packs aus Fleets Register
 // und ihre eigenen leiht sie jetzt auf dem Weg eines Sitzes. Erkannt wird sie an ihrer Rolle (positionRole → isOrchestratorLabel), wie an
-// jeder anderen Tür: live heißt ihr Slot „Orchestratorin“ oder „Orchestrator (Opus)“. Der Steward ist eine andere Rolle und bleibt, wie er war.
+// jeder anderen Tür: live heißt ihr Slot „Orchestratorin“ oder „Orchestrator (Opus)“.
 // memoryScopeFor bleibt, wie es ist: das Gedächtnis über Programme hinweg ist ein eigener Schnitt, den der Owner gibt (GET /api/self/memory
 // sagt ihr weiter no-scope).
 const borgtWieSitz = (s: Slot): boolean => isSeat(s) || positionRole(s) === "orchestrator";
 
 // DIE ROLLEN, DIE EIN SITZ GLEICHZEITIG TRÄGT (Richtung Schritt 2, Owner 2026-10-26). Gelesen aus denselben
-// Prädikaten wie die Türen: das Steward-Label, die Program-Bindung, der Worktree und die AUFGELÖSTE
+// Prädikaten wie die Türen: die Program-Bindung, der Worktree und die AUFGELÖSTE
 // Orchestratorin (deliveryRecipient, nicht ein zweites Label). Keine Ansprüche = generic.
 function rechteRollen(s: Slot): RechtRolle[] {
   const rollen: RechtRolle[] = [];
@@ -48450,17 +48639,18 @@ function rechteRollen(s: Slot): RechtRolle[] {
   // also entscheidet dort das Label, das die Öffnung stempeln würde. Am laufenden Sitz bleibt die AUFGELÖSTE
   // Orchestratorin die einzige Quelle (ein zweiter Labelträger trägt das Bundel nicht).
   const orchestrator = slots.includes(s)
-    ? deliveryRecipient({ kind: "orchestrator" }) === s
+    ? orchestratorinSitz() === s
     : wuerdeOrchestratorin(s);
   if (orchestrator) rollen.push("orchestrator");
   if (boundProgramsForMain(s).length > 0) rollen.push("program-main");
   if (s.worktree) rollen.push("lane");
-  if (s.label === STEWARD_LABEL) rollen.push("steward");
   return rollen.length ? rollen : ["generic"];
 }
 // DIE EINE RECHTSPRÜFUNG AN DEN TÜREN: nach dem Self-Token und vor dem Body/der Türlogik, damit ein fehlendes
 // Recht immer zuerst antwortet und sich selbst nennt. Ein Recht ist ein Schlüssel zur Tür, kein Ersatz für ihre
 // harten Grenzen (eigener Branch, Binding, grünes Gate): die bleiben darunter bestehen.
+// ob ein Sitz ein Recht wirksam hält: dieselbe Rechnung wie verlangeRecht, ohne Antwort
+function hatRecht(s: Slot, id: RechtId): boolean { return wirksameMitRolle(s.rechte, rechteRollen(s), rolleBundelVon(s)).has(id); }
 function verlangeRecht(s: Slot, id: RechtId, door: string, was: string = RECHT_WAS[id]): Response | null {
   const rolle = rolleBundelVon(s);
   const rollen = rechteRollen(s);
@@ -48819,7 +49009,7 @@ async function konstellationDateiFor(id: string, repoRaw: string | null): Promis
   // im eigenen Setup (ein Repo, das nicht Fleets ist) startet ein Sitz ohne Rolle mit dem Modus seines Nutzers, auf einer Testinstanz mit `auto`
   const eigen = (await fleetBaumVon(repo)) === null;
   const modus = !eigen ? PERMISSION_MODE.generic : NO_BYPASS ? "auto" : eigenerModus(repo, process.env.CLAUDE_CONFIG_DIR || `${homedir()}/.claude`);
-  return await dateiFuer(form as Record<string, unknown>, { laeufe, modus, eigenesSetup: eigen,
+  return await dateiFuer(form as Record<string, unknown>, { laeufe, modus, eigenesSetup: eigen, tor: EXPORT_TOR,
     bibliothek: async () => (await seatKnowledgeFor(repo, "claude")).knowledge,
     notizbuch: async (profil) => { const n = await notizbuchFuerStart(repo, "generic", profil); return n.art === "eigen" && n.pfad ? liesNotizbuch(n.pfad) : null; } });
 }
@@ -50551,8 +50741,7 @@ const orchestratorRoleCard = (harness: string | null): string =>
   `${ORCHESTRATOR_ROLE_CARD}\n${nativeCompaction(harness) ? ORCHESTRATOR_CONTEXT_LINE_CODEX : ORCHESTRATOR_CONTEXT_LINE}`;
 
 // WHICH LABEL IS THE ROLE. The owner names the role in the pane label and always has — the live
-// fleet carries „[Zitat entfernt]“, so an exact-equality test the way STEWARD_LABEL uses one
-// would recognise nothing. A leading word boundary is the whole rule: "Orchestrator (Opus)",
+// fleet carries „[Zitat entfernt]“, so an exact-equality test would recognise nothing. A leading word boundary is the whole rule: "Orchestrator (Opus)",
 // "🎛 Orchestrator" and "Orchestratorin" are the role, and a label that merely CONTAINS the letters
 // inside another word is not. A lane is never asked — the two seams below are non-lane only.
 const ORCHESTRATOR_LABEL_RE = /(^|[^\p{L}])orchestrator/iu;
@@ -51273,7 +51462,7 @@ async function attachProgramToLiveMain(program: Program, body: Record<string, un
   if (program.status !== "active")
     return json({ error: `cannot bind Program-MAIN for a ${program.status} program` }, 409);
   const target = slotFrom(body.slot);
-  if (!target?.cwd || target.worktree || target.label === STEWARD_LABEL)
+  if (!target?.cwd || target.worktree)
     return json({ error: `slot ${body.slot} holds no live non-lane session — a Program joins a MAIN that is already running` }, 409);
   const live = program.main ? slotFrom(program.main.slot) : undefined;
   if (program.main && !program.founding && live?.cwd && live.openedAt === program.main.openedAt) {
@@ -52101,7 +52290,7 @@ async function claimInstanceLock(): Promise<void> {
     await Bun.sleep(100);
   }
 }
-// The owner token from FLEET_TOKEN or the state file, and the steward/helper tokens — the boot calls
+// The owner token from FLEET_TOKEN or the state file, and the helper token — the boot calls
 // it after the state is loaded; a test that imports server.ts calls it to get an owner token.
 function adoptTokens(): void {
   if (process.env.FLEET_TOKEN) {
@@ -52110,8 +52299,7 @@ function adoptTokens(): void {
     if (!persistedToken) persistedToken = randomBytes(24).toString("hex");
     TOKEN = persistedToken;
   }
-  if (!stewardToken) stewardToken = randomBytes(16).toString("hex"); // same width as selfToken
-  if (!helperToken) helperToken = randomBytes(16).toString("hex"); // same width, same persistence
+  if (!helperToken) helperToken = randomBytes(16).toString("hex"); // same width as selfToken
 }
 // The persisted state from `file` into the module's state — the boot calls it with STATE_FILE; a test
 // that imports server.ts calls it with a planted file. Body unindented, like the entry-point guards.
@@ -52125,8 +52313,8 @@ if (existsSync(file)) {
     const stateOwner = foreignStateOwner((persisted as { sock?: unknown }).sock, SOCK);
     if (typeof persisted.token === "string") persistedToken = persisted.token;
     bestandOffen = (persisted as { eigenesSetupBestand?: unknown }).eigenesSetupBestand !== true;
-    if (typeof (persisted as { stewardToken?: unknown }).stewardToken === "string")
-      stewardToken = (persisted as { stewardToken: string }).stewardToken;
+    // a `stewardToken` an older build persisted is not read: the steward left Fleet, nothing answers it,
+    // and the next save writes the file without it
     if (typeof (persisted as { helperToken?: unknown }).helperToken === "string")
       helperToken = (persisted as { helperToken: string }).helperToken;
     // A CLAIM MUST SURVIVE A RESTART (the deploy ritual restarts srv ~10×/day): a helper still
@@ -53377,7 +53565,7 @@ for (const s of slots) {
   s.titleCarry = "text";
   // ...and the restart must not leave the pane looking IDLE SINCE THE EPOCH: lastOutput 0 disarmed
   // canDeliver's busy gate and auto-③'s idle clause on every deploy. Boot time is the honest
-  // reading — unknown is never permission (pulseLastOutput). Narrativ: server-narrativ-archiv.md#boot-slot-rehydration
+  // reading — unknown is never permission. Narrativ: server-narrativ-archiv.md#boot-slot-rehydration
   s.lastOutput = Date.now();
   bootOutputStamps.set(s.id, { openedAt: s.openedAt, at: s.lastOutput });
   if (existsSync(historyPath(s.id))) {
@@ -53928,8 +54116,15 @@ let workerCodexCache: unknown = null;
 try {
   workerCodexCache = JSON.parse(readFileSync(resolve(process.env.CODEX_HOME ?? resolve(homedir(), ".codex"), "models_cache.json"), "utf8"));
 } catch { /* unavailable sensor stays unknown */ }
+// one line per distinct selection: a fresh machine has nine roles on one model, and nine equal
+// lines bury the login line under them
+const workerLines = new Map<string, string[]>();
 for (const [role, selection] of Object.entries(WORKER_MODELS)) {
-  console.log(`[fleet] worker ${role} model=${selection.model} effort=${selection.effort ?? "cli-default(unknown)"} source=${selection.modelSource} effortSource=${selection.effortSource}`);
+  const line = `model=${selection.model} effort=${selection.effort ?? "cli-default(unknown)"} source=${selection.modelSource} effortSource=${selection.effortSource}`;
+  workerLines.set(line, [...workerLines.get(line) ?? [], role]);
+}
+for (const [line, roles] of workerLines) console.log(`[fleet] worker ${roles.join(",")} ${line}`);
+for (const [role, selection] of Object.entries(WORKER_MODELS)) {
   for (const warning of workerModelWarnings(selection, workerCodexCache))
     console.warn(`[fleet] WORKER MODEL ${role} model=${selection.model}: ${warning}`);
 }
@@ -54018,372 +54213,31 @@ setInterval(() => void tickKeepCache().catch((e: unknown) => logError("tickKeepC
 setInterval(() => void tickApiStallResume().catch((e: unknown) => logError("tickApiStallResume", e)), API_STALL_TICK_MS);
 setInterval(() => void tickRateLimitResume().catch((e: unknown) => logError("tickRateLimitResume", e)), RATE_LIMIT_TICK_MS);
 setInterval(() => void tickWarteHinweis().catch((e: unknown) => logError("tickWarteHinweis", e)), WARTE_TICK_MS);
+setInterval(() => void hintergrundLeiste.tick().catch((e: unknown) => logError("hintergrundLeiste", e)), WARTE_TICK_MS);
 // self-heal: recreate any activated slot whose pane died (crash, accidental kill-session).
 // ensureSlot is a cheap no-op (three tmux queries) per healthy slot
 setInterval(healAlleSlots, 2000);
 });
 }
 
-type StewardKind = "state_relay" | "lifecycle_op" | "continue_nudge" | "pulse";
-// static suffix every intervention template carries (steward-autonomy.md joint 5's
-// "verification-suffix" item — not itself an intervention, just a constant line).
-const STEWARD_VERIFY_SUFFIX = " Verifiziere dein Ergebnis, bevor du fertig meldest.";
-
-// --- kind:"pulse" (docs/attic/steward-pulse-v2.md phase A). The ONE steward kind that carries a
-// composed text field — `question`. That is a deliberate exception to the free-text refusal, and
-// four properties keep it from re-opening the hole the typed kinds closed:
-//   1. the DATA block is rendered FROM the deterministic fact layer (briefPayload +
-//      transcriptFact + lastOutput), never from the caller. The steward can ask ABOUT a state,
-//      it can never assert one — and a slot whose facts are unreadable is refused outright
-//      (400), the same "no trust-me path" renderStewardMessage's refs already enforce.
-//   2. `question` is ONE line, capped at PULSE_QUESTION_MAX, control characters refused. It is
-//      interpolated INSIDE the fixed scaffold, so it can neither forge a DATA line nor append
-//      an instruction after the reply template.
-//   3. the skepsis-prelude and the [pulse-reply] line are mandatory scaffold, not politeness:
-//      they make a WRONG question cheap to discard (one line) instead of expensive to obey.
-//      THE GUARD (steward-nudge.md §9, steward-pulse-v2.md): facts and one question — never a
-//      diagnosis, because a diagnosis gets conformed to even when it is wrong. The receiver is
-//      sighted; the steward is not.
-//   4. phase A is WATCHED. Nothing fires this endpoint on its own — no auto-trigger is wired to
-//      it, deliberately (the naive transcript-mtime rule fires mid-burst; a real moment-trigger
-//      needs transcript-quiet AND pane-idle, steward-pulse-v2.md). And a pulse carries NO
-//      STEWARD_VERIFY_SUFFIX: it is a question, not a work order.
-const PULSE_QUESTION_MAX = 240;
-const PULSE_QUOTE_MAX = 200;
-// THE HANDOVER BAND, as a pulse FACT — not a second migrate rail. tickMigrate NUDGES at its own
-// thresholds (server/succession.ts#thresholdOf) and is armed per fleet; this number is the owner's
-// rule about context QUALITY („[Zitat entfernt]“, 2026-09-06),
-// and all the pulse does with it is say that the band is reached, in the same DATA block that
-// carries the measurement. A controller had no way to hear it at all: notiz 76862eb3 (slot 12,
-// 2026-09-02) missed the band because no pulse and no steward view named its ctx.
-const PULSE_BAND_PCT = 25;
-const PULSE_TAIL_BYTES = 128 * 1024;
-// the "letzte sichtbare Ausgabe" fact: the session's own last assistant text, read from the
-// transcript JSONL — the same ground truth the prompt harvester reads, never a pane capture
-// (which repaints and drifts). Tail-read: a transcript runs to megabytes and a pulse must not
-// slurp one. The quote is flattened to a single line and its [pulse-reply] marker is defused —
-// the session's own output is echoed back into its own prompt, so it must not be able to forge
-// a scaffold line or a reply that a later harvest would read as this session's verdict.
-// PINNED slots only, and NOT via transcriptFile(): its newest-by-mtime fallback hands back
-// whatever file in this cwd's project dir was touched last, which is another session's transcript
-// whenever several slots share a cwd. transcriptFact one region below refuses that fallback for
-// exactly this reason ("a fact that silently swaps subject is worse than no fact") — and a QUOTE
-// swapping subject is worse still: the pulse would read a stranger's sentence back to this
-// session as its own last output. Unpinned, or no transcript on disk yet → "unbekannt".
-async function pulseLastOutput(s: Slot): Promise<string> {
-  if (!s.cwd || !s.sessionId) return "unbekannt";
-  const file = `${projDir(s.cwd)}/${s.sessionId}.jsonl`;
-  try {
-    const f = Bun.file(file);
-    const text = f.size > PULSE_TAIL_BYTES ? await f.slice(f.size - PULSE_TAIL_BYTES).text() : await f.text();
-    const lines = text.split("\n").filter((l) => l.trim() !== "");
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let e: TEntry | null = null;
-      try { e = viewEntry(JSON.parse(lines[i]), i + 1); } catch { continue; } // torn line (sliced head, partial tail)
-      if (!e || e.role !== "assistant") continue;
-      const said = e.blocks.filter((b) => b.t === "text").map((b) => b.text).join(" ").replace(/\s+/g, " ").trim();
-      if (said) return trim(said.replaceAll("[pulse-reply]", "(pulse-reply)"), PULSE_QUOTE_MAX);
-    }
-    return "unbekannt";
-  } catch {
-    return "unbekannt";
-  }
-}
-
-// The hardening from automation-synergies.md finding 2: the server renders the FULL
-// message from its own template plus deterministic server-side facts (mergeLast, gitInfo)
-// — the caller supplies only `kind` + `ref`, selecting which template/fact, never text.
-// A `ref` that doesn't match a real, currently-true deterministic fact is rejected outright
-// (no "trust me, that's the state" path) — this is what makes mislabeling structurally
-// impossible rather than merely audited after the fact. `kind:"pulse"` is the one kind that also
-// takes a composed `question` — still no caller-supplied FACTS, only a caller-supplied QUESTION,
-// bounded and rendered inside the fixed scaffold (see the pulse block above for why that holds).
-async function renderStewardMessage(kind: StewardKind, ref: string, s: Slot, question: string):
-  Promise<{ text: string } | { error: string }> {
-  if (kind === "continue_nudge") {
-    if (ref !== "continue") return { error: "continue_nudge takes ref 'continue' only" };
-    return { text: `[steward] Mach weiter.${STEWARD_VERIFY_SUFFIX}` };
-  }
-  if (kind === "pulse") {
-    // the DATA block comes from the shared fact layer, never re-derived here (compiler-program.md:
-    // the pulse and the ✨ enhancer render the SAME briefPayload facts). No facts → no pulse.
-    const p = await briefPayload(s);
-    if (!p) return { error: "no deterministic git facts for this slot — a pulse never ships an unfactual DATA block" };
-    const tf = transcriptFact(s);
-    // THE MEASUREMENT, not the stand-in. "Kontext-Indiz: N KB Transkript" was phase B's proxy from
-    // before contextFill existed, and its own note says what it cannot be ("bytes are a PROXY, not
-    // a token count … it can never be turned into a percentage"). contextFill answers the same
-    // question with the number the owner poll has carried since 2026-08-07 — one reader, one cache,
-    // no second reading of the file. The KB line stays as the NAMED fallback for every slot the
-    // number cannot be had for (unpinned, no usage record, no denominator): "unbekannt (N KB
-    // Transkript)" says both that Fleet cannot tell and what it can still see. No estimate, ever.
-    const fill = contextFill(s);
-    // commit subjects are session-authored text echoed back into the session's own prompt —
-    // the same forgery surface as the quoted last output (pulseLastOutput above), so the
-    // [pulse-reply] marker is defused the same way before it can fake a reply line
-    const subjects = (p.commits.slice(0, 2).map((c) => c.subject).join(" · ") || "keine")
-      .replaceAll("[pulse-reply]", "(pulse-reply)");
-    return { text: [
-      "[steward-pulse] DATA:",
-      `- branch/commits: ${p.branch ?? "unbekannt"} · +${p.ahead}/-${p.behind} · ${subjects}`,
-      `- letzte sichtbare Ausgabe: ${await pulseLastOutput(s)}`,
-      // lastOutput 0 = this pane's output was never observed (nothing has streamed since the slot
-      // opened). That is "cannot tell", not "idle since the epoch" — the same honesty rule the
-      // deploy-gap/transcript facts follow: an unknown renders unbekannt, never a fabricated number.
-      `- idle: ${s.lastOutput ? `${Math.round(Math.max(0, Date.now() - s.lastOutput) / 1000)}s` : "unbekannt"} · Kontext: ${
-        fill ? `${fill.pct} %`
-        : tf ? `unbekannt (${Math.round(tf.bytes / 1024)} KB Transkript)` : "unbekannt"}`,
-      // CLAUDE ONLY, the same sentence tickMigrate states at its own gate: contextFill answers for
-      // codex/pi/pi-zai too, but Codex compacts its own window and a Pi/GLM session at 80 % is
-      // operating state, not succession pressure (owner, 2026-09-06). And the pointer is the rail's
-      // own exit — a lane has no HANDOFF.md to write (it hands over by its report), so naming that
-      // file at a lane would name a medium it must not use.
-      ...(fill && fill.pct >= PULSE_BAND_PCT && harnessOf(s.harness) === CLAUDE_HARNESS
-        ? [`- Band: ${PULSE_BAND_PCT} % erreicht — ${s.worktree
-          ? "Übergabe vorbereiten (fleet-report `handoff`, dann POST /api/self/succeed)"
-          : "HANDOFF.md vorbereiten"}`] : []),
-      `FRAGE: ${question}`,
-      "Prüfe kritisch, ob diese Frage dir gerade hilft. Antworte mir in EINER Zeile:",
-      "[pulse-reply] hilfreich | unnötig | falsch — <halber Satz warum>. Dann arbeite weiter.",
-    ].join("\n") };
-  }
-  if (kind === "lifecycle_op") {
-    if (ref === "commit") {
-      const gi = gitInfo.get(s.id);
-      if (!gi || gi.dirty === 0) return { error: "no uncommitted changes on record for this lane" };
-      return { text: `[steward] Committe deine Arbeit, bevor du weitermachst.${STEWARD_VERIFY_SUFFIX}` };
-    }
-    // a CONTEXT-ONLY nudge, so it is refused BY NAME where the harness compacts its own window
-    // (nativeCompaction): sending it would be the percentage stop the owner struck for codex on
-    // 2026-09-30. Refused, not rewritten — this ref never was a deliberate succession, and widening
-    // lifecycle_op into an identity change is not the steward's to do. Every other ref stays.
-    if (ref === "handoff")
-      return nativeCompaction(s.harness)
-        ? { error: `lifecycle_op handoff is a context-only nudge and harness ${harnessOf(s.harness).id} compacts its own window natively — not sent; a deliberate handover stays the session's own act` }
-        : { text: `[steward] Kontext nähert sich der Grenze — schreib ein /handoff.${STEWARD_VERIFY_SUFFIX}` };
-    if (ref === "verify") {
-      // the land CLAIM is gated on the land FACT — `landed`, the one field of MergeLast that says
-      // this merge actually completed. The predecessor read "a verdict exists and is not
-      // interrupted", which rendered "Lane gelandet" for blocked/error/resolved just as readily
-      // (state-reality-divergence.md row 11): the receiver then verifies against a premise that is
-      // FALSE, which is strictly worse than no send at all. A non-landed verdict is not silently
-      // swallowed either — the refusal names the status, and blocked/error keep their own truthful
-      // surface in state_relay/merge_blocked, which relays the verdict's real detail verbatim.
-      const mv = mergeLast.get(s.id);
-      if (!mv?.landed)
-        return { error: mv ? `this lane did not land (merge status: ${mv.status}) — no land claim to make`
-          : "no merge verdict on record for this lane" };
-      return { text: `[steward] Lane gelandet — führe deine Verifikation aus und melde das Ergebnis.${STEWARD_VERIFY_SUFFIX}` };
-    }
-    return { error: "unknown lifecycle_op ref" };
-  }
-  // state_relay: "Status: <fact verbatim from the deterministic source>." — no interpretation
-  // added, so the verification suffix is deliberately NOT appended here (playbook item 1).
-  const m = mergeLast.get(s.id);
-  if (ref === "merge_blocked") {
-    if (!m || (m.status !== "blocked" && m.status !== "error")) return { error: "no blocked/error merge verdict on record" };
-    return { text: `[steward] Status: ${m.detail}` };
-  }
-  if (ref === "merge_resolved") {
-    if (!m || m.status !== "resolved") return { error: "no resolved merge verdict on record" };
-    return { text: `[steward] Status: ${m.detail}` };
-  }
-  return { error: "unknown state_relay ref" };
-}
-
-// same delivery gates tickAutos applies before an unattended prompt reaches a pane (joint 4:
-// only via the gated send path, never raw tmux) — a one-shot steward send gets the same
-// idle + claude-alive re-verification an auto's scheduled fire gets, just evaluated inline
-// instead of on a timer. STEWARD_MIN_IDLE_MS mirrors createAutoForSlot's idleSec default (60s).
-const STEWARD_MIN_IDLE_MS = Number(process.env.FLEET_STEWARD_MIN_IDLE_MS ?? 60_000) | 0;
-async function handleStewardSend(body: Record<string, unknown> | null): Promise<Response> {
-  if (!body) return json({ error: "expected application/json" }, 400);
-  if ("text" in body) return json({ error: "free text not accepted — send kind + ref, the server renders the message" }, 400);
-  const kind = body.kind;
-  if (kind !== "state_relay" && kind !== "lifecycle_op" && kind !== "continue_nudge" && kind !== "pulse")
-    return json({ error: "kind must be state_relay | lifecycle_op | continue_nudge | pulse" }, 400);
-  // pulse's one composed field (see PULSE_QUESTION_MAX). Refused, never silently repaired: a
-  // truncated or de-newlined question is a DIFFERENT question, and the steward must learn that
-  // its send did not go out rather than discover a mangled one in the transcript.
-  let question = "";
-  if (kind === "pulse") {
-    if (typeof body.question !== "string") return json({ error: "pulse requires { question }" }, 400);
-    question = body.question.trim();
-    if (!question) return json({ error: "empty question" }, 400);
-    if (question.length > PULSE_QUESTION_MAX)
-      return json({ error: `question must be one line of at most ${PULSE_QUESTION_MAX} chars` }, 400);
-    if (/[\u0000-\u001f\u007f]/.test(question)) return json({ error: "question must be a single line" }, 400);
-  }
-  // one pulse template, so its ref is server-fixed and a body ref is ignored — same stance as
-  // /api/steward/autos ignoring a spoofed `slot`. It still rides the outcome row as class:"pulse".
-  const ref = kind === "pulse" ? "pulse" : typeof body.ref === "string" ? body.ref : "";
-  const s = slotFrom(body.slot);
-  if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
-  // Guard order is a pinned CONTRACT (e2e steward-core/-outcomes/tasks), most-meaningful answer
-  // first: an INVALID request answers 400 even when the slot is waiting, automation is stopped
-  // or a cap is exhausted (a blocked lane must never be told "Lane gelandet" just because a
-  // policy gate answered first), a valid one hits the FREE policy gates (awaiting-owner, master
-  // stop, quiet hours — plain field checks) before the caps, and only a valid, deliverable one
-  // can be told 429. The expensive fresh gates (claudeAlive subprocess, idle) come last,
-  // directly before the paste. Deliberately NOT cost-first: a throttled caller still pays the
-  // render fan-out, because refusal-priority is the contract — reordering that is an owner
-  // decision, not an optimization.
-  const rendered = await renderStewardMessage(kind, ref, s, question);
-  if ("error" in rendered) return json({ error: rendered.error }, 400);
-  // a lane told to stop and wait for the owner IS the playbook's `awaiting-human`: escalate,
-  // never answer in the owner's stead. A free policy gate BEHIND the render (rendering is not
-  // sending — sendText sits below, behind canDeliver), so no send of any kind can arrive as
-  // the nudge that resumes work the owner has not approved, while an invalid request to a
-  // waiting slot is still answered as invalid (400), not as the wait (409).
-  if (s.awaiting === "owner")
-    return json({ error: "slot is waiting on the owner (clarify lane) — escalate, never nudge past it" }, 409);
-  if (s.awaiting === "main")
-    return json({ error: "slot is waiting on Program-MAIN for a clarification answer — never nudge past it" }, 409);
-  const policy = await canDeliver(s, { now: Date.now(), alive: false });
-  if (!policy.ok) {
-    if (policy.gate === "kill-switch") return json({ error: "automation is paused (autosOn is off)" }, 409);
-    // the else-branch used to ASSUME quiet hours, which was true while those were the only two
-    // gates this call could return. A third one made the assumption a wrong answer.
-    if (policy.gate === "harness")
-      return json({ error: `harness ${harnessOf(s.harness).id} is not automatable — no unattended path may drive it (FLEET_HARNESS_AUTOMATION off)` }, 409);
-    return json({ error: "quiet hours — steward sends are muted" }, 409);
-  }
-  const recent = await stewardRecentSends();
-  const now = Date.now();
-  const withinHour = recent.filter((r) => now - r.ts < 3_600_000).length;
-  if (Math.max(withinHour, capRecent("send:hourly", 3_600_000)) >= STEWARD_SENDS_PER_HOUR) {
-    audit("steward_send_capped", s.id, `${kind}:${ref}:hourly`);
-    return json({ error: `hourly steward send cap (${STEWARD_SENDS_PER_HOUR}) reached` }, 429);
-  }
-  const episodeKey = `send:episode:${kind}:${s.id}`;
-  const sameEpisode = recent.some((r) => r.kind === kind && r.slot === s.id && now - r.ts < STEWARD_EPISODE_MS)
-    || capRecent(episodeKey, STEWARD_EPISODE_MS) > 0;
-  if (sameEpisode) {
-    audit("steward_send_capped", s.id, `${kind}:${ref}:episode`);
-    return json({ error: "cap: 1 per kind×slot per episode" }, 429);
-  }
-  // the in-memory belt: check+consume atomic (no await between the cap reads above and these
-  // stamps), and every non-delivery exit below releases what it took — a refused or failed
-  // send must not eat the episode
-  const hourlyStamp = capAccept("send:hourly");
-  const episodeStamp = capAccept(episodeKey);
-  const release = (): void => { capRelease("send:hourly", hourlyStamp); capRelease(episodeKey, episodeStamp); };
-  // the shared delivery choke-point, fresh directly before the paste: claude-alive + idle, plus
-  // the policy gates once more against a mid-request toggle (was synergy-findings.md Tier-0 #1)
-  const verdict = await canDeliver(s, { now: Date.now(), idleMs: STEWARD_MIN_IDLE_MS });
-  if (!verdict.ok) {
-    release();
-    if (verdict.gate === "kill-switch") return json({ error: "automation is paused (autosOn is off)" }, 409);
-    if (verdict.gate === "not-alive") return json({ error: "no agent running in target pane" }, 409);
-    if (verdict.gate === "blocked-screen")
-      return json({ error: `target pane is on a blocking screen (${verdict.detail ?? "declared block"}) — a paste there would be silently eaten` }, 409);
-    if (verdict.gate === "quiet-hours") return json({ error: "quiet hours — steward sends are muted" }, 409);
-    if (verdict.gate === "harness")
-      return json({ error: `harness ${harnessOf(s.harness).id} is not automatable — no unattended path may drive it (FLEET_HARNESS_AUTOMATION off)` }, 409);
-    return json({ error: "target slot not idle" }, 409);
-  }
-  try {
-    await sendText(s, rendered.text, true, { path: "steward" });
-  } catch (e) {
-    release();
-    return json({ error: e instanceof Error ? e.message : "send failed" }, 502);
-  }
-  const ts = Date.now();
-  s.history = [...s.history, { text: rendered.text, ts, source: "fleet" as const }].slice(-MAX_HISTORY);
-  saveHistory(s);
-  logPrompt(s, rendered.text, "steward", ts);
-  audit("steward_send", s.id, `${kind}:${ref}`);
-  return json({ ok: true, text: rendered.text });
-}
-
-// steward reads are a reduced cut of the owner's views (never share passwords, never full
-// thinking/tool-result payloads — same capability-asymmetry stance as the guest cut below).
-// the steward's durable pulse ledger (docs/attic/steward-intelligence.md §3 — the self-model's home),
-// written via the same appendEvent chain as audit. The FILE is a NARRATIVE log and MAY rotate;
-// readStewardJournal reads across the single .1 generation so the Rundgang's delta anchor (its
-// own last record) survives a rotation boundary.
-// The file is MULTI-KIND — propose_outcome records interleave with the pulse's own — so the
-// delta anchor must be read with `kind` FILTERED. Reading "the last record" would anchor the
-// pulse on a foreign record written between two pulses, silently destroying its baseline.
-const RUNDGANG_KIND = "rundgang";
-// the Inspektion's register (inspektion.md §3) as a journal kind. It lived as a loose jsonl in
-// the steward WORKTREE — which is disposable by design, and when the worktree was replaced on
-// 2026-08-05 the register silently stayed behind in the dead tree, zeroing the channel's dedup
-// memory (its own doc calls a returning dismissed finding "this channel's worst failure mode").
-// Here it survives worktree churn, rides readStewardJournal's rotation awareness (5 MB × 2
-// generations ≫ a year of pulses), and gets SERVER timestamps — the first live pulse invented
-// round-minute times, and a register whose timestamps are fiction cannot be audited.
-const INSPEKTION_KIND = "inspektion";
-const INSPEKTION_VERDICTS = ["filed", "refuted", "observation", "kandidat"];
-async function stewardInspektionWrite(body: Record<string, unknown>): Promise<Response> {
-  if (typeof body.revier !== "number" || !Number.isInteger(body.revier) || body.revier < 1 || body.revier > 5)
-    return json({ error: "revier must be an integer 1..5" }, 400);
-  if (typeof body.key !== "string" || !STEWARD_REF_RE.test(body.key))
-    return json({ error: "key must match [a-z0-9][a-z0-9._-]{0,63}" }, 400);
-  if (typeof body.titel !== "string" || !body.titel.trim() || body.titel.length > 200)
-    return json({ error: "titel must be a non-empty string of at most 200 chars" }, 400);
-  if (typeof body.cite !== "string" || !body.cite.trim() || body.cite.length > 160)
-    return json({ error: "cite must be file:line you actually read, at most 160 chars" }, 400);
-  if (typeof body.verdict !== "string" || !INSPEKTION_VERDICTS.includes(body.verdict))
-    return json({ error: `verdict must be one of ${INSPEKTION_VERDICTS.join(" | ")}` }, 400);
-  if (body.task !== undefined && body.task !== null && typeof body.task !== "string")
-    return json({ error: "task must be a task id string or null" }, 400);
-  // same durable-ledger cap stance as the rundgang write below, counted per kind; own constant
-  // because one honest inspection writes several lines (refuted findings included)
-  const { rows } = await readEventLog(STEWARD_JOURNAL_FILE);
-  const recent = rows.filter((r) =>
-    r.kind === INSPEKTION_KIND && typeof r.ts === "number" && Date.now() - r.ts < 3_600_000);
-  if (Math.max(recent.length, capRecent("journal:inspektion", 3_600_000)) >= STEWARD_REGISTER_PER_HOUR) {
-    audit("steward_journal_capped", stewardSlot()?.id, `inspektion-hourly:${STEWARD_REGISTER_PER_HOUR}`);
-    return json({ error: `hourly inspektion register cap (${STEWARD_REGISTER_PER_HOUR}) reached` }, 429);
-  }
-  capAccept("journal:inspektion"); // no await between the check above and this line — atomic
-  writeStewardJournal({
-    kind: INSPEKTION_KIND, revier: body.revier, key: body.key,
-    titel: body.titel.trim(), cite: body.cite.trim(), verdict: body.verdict,
-    task: typeof body.task === "string" ? body.task.slice(0, 16) : null,
-  });
-  audit("steward_journal", stewardSlot()?.id, `inspektion:${body.key}:${body.verdict}`);
-  return json({ ok: true, ts: Date.now() });
-}
-function writeStewardJournal(rec: Record<string, unknown>): void {
-  // ts last so it always wins: spreading rec after the stamp would let a future caller
-  // override the "server-stamped" time silently — the spread order IS the guarantee
-  appendEvent(STEWARD_JOURNAL_FILE, { ...rec, ts: Date.now() });
-}
-async function readStewardJournal(tail: number, kind?: string, ref?: string): Promise<Record<string, unknown>[]> {
-  const { rows } = await readEventLog(STEWARD_JOURNAL_FILE); // both generations, chronological
-  // both filters run BEFORE the tail. `ref` is what makes the journal's dedup memory
-  // key-addressed instead of a 50-row recency window: without it, a dismissed finding older
-  // than 50 register rows silently fell out of the read-first step and returned to the owner —
-  // the exact failure mode the register exists to prevent (2026-08-05). It matches BOTH slug
-  // fields, because the two channels named theirs differently before this existed: register
-  // rows carry `key`, propose_outcome/task rows carry `ref`.
-  return rows.filter((r) => (kind === undefined || r.kind === kind)
-    && (ref === undefined || r.ref === ref || r.key === ref)).slice(-tail);
-}
-
-// Tier-1 signal-sharing (synergy-findings.md): the facts the server already computes, handed
-// to the steward's SENSES so the pulse reasons from them instead of re-inferring in the LLM.
+// A lane's merge verdict as the done-looking predicate reads it (laneSignalView).
 // `alive`/`gitOp` come from the ~10s tickGit caches — READS ONLY; every delivery/dispatch gate
 // (canDeliver) keeps its FRESH claudeAlive call, a stale cache must never gate a send.
 // `errorReason` rides along because the done-looking predicate reads THIS view (laneSignalView),
 // and it is the field that tells a lost fast-forward from every other error. Present only where
 // the verdict has one, so the board's existing merge row is byte-identical for every other status.
-function stewardMergeView(slotId: number): { status: string; detail: string; conflicted: string[];
+function laneMergeView(slotId: number): { status: string; detail: string; conflicted: string[];
   at: number; errorReason?: MergeErrorReason } | null {
   const m = mergeLast.get(slotId);
   // A LIVING JOB OUTRANKS THE ROW IT WROTE. mergeJob's first act, before its first await, is a
   // DURABLE INTENT row — status "interrupted", "the server was interrupted mid-run" — so a restart
   // inside the run leaves a record rather than a hole. Read while that job is still RUNNING the row
-  // says the opposite of the truth, and THIS view is where the steward reads it: measured 2026-09-02
-  // 03:20 and 06:18, /api/steward/sessions answered "interrupted" for the slot whose land gate the
-  // SAME digest reported as "land gate running" in `gate.reports`, and the digest rendered the
-  // attention "slot 8 merge status is interrupted" — a false alarm on every land.
+  // says the opposite of the truth: measured 2026-09-02 03:20 and 06:18, a read of this view
+  // answered "interrupted" for the slot whose land gate reported "land gate running" in
+  // `gate.reports` — a false alarm on every land.
   // The predicate is the one the owner poll and needsMergeReview already read (a reserved OR
   // in-flight job), not a second copy of the question, so "interrupted" goes back to meaning what
-  // it says: a persisted intent with no living job behind it. The digest inherits this for free —
-  // runStewardDigest reasons from stewardSlotsView, which is this fact.
+  // it says: a persisted intent with no living job behind it.
   if (mergeInflight.has(slotId) || mergeStart.has(slotId))
     return { status: "running", detail: "a merge job is running here",
       // the intent row's own `at` IS the job's start. The only window where it is absent is between
@@ -54392,29 +54246,8 @@ function stewardMergeView(slotId: number): { status: string; detail: string; con
   return m ? { status: m.status, detail: m.detail, conflicted: m.conflicted ?? [], at: m.at,
     ...(m.errorReason ? { errorReason: m.errorReason } : {}) } : null;
 }
-// The lane's founding intent: the Task that is RUNNING in this slot right now.
-//
-// The comment that stood here claimed "detachSlotTasks/land keep slot-attribution honest, so
-// find-by-slot is safe", and it was wrong about the land half. detachSlotTasks nulls `slot` on an
-// abort, but landLane deliberately does not: the field is the row's record of WHICH SLOT ran it,
-// and that history is worth keeping. So after one slot recycling, several rows legitimately name
-// the same slot, `find` returned whichever came first — the OLDEST — and the view attributed the
-// new lane to a task that had finished days earlier. Live on 2026-08-04: slot 2 was claimed by
-// 0b4568f2 (done, landed 07-28) and by 9fc24684 (sent, that day), and the older one won.
-//
-// So the two sides mean different things and the read must say which it wants: `Task.slot` is
-// "the slot this task ran in", while THIS function asks "the task this slot is running". Only
-// `sent` is that — dispatchTask is the sole writer of the pair, landLane moves the row to `done`,
-// and every other exit (abort, boot recovery) nulls the slot. Requiring it rather than merely
-// preferring it is the point: if some future path ever attaches a slot to a non-sent row, this
-// answers null — "no founding task recorded" — instead of confidently naming the wrong one.
-function stewardTaskView(slotId: number): { id: string; status: Task["status"]; source: Task["source"]; text: string } | null {
-  const t = tasks.find((x) => x.slot === slotId && x.status === "sent");
-  return t ? { id: t.id, status: t.status, source: t.source, text: trim(t.text, 300) } : null;
-}
-
 // the deterministic inputs the done-looking predicate reads (lane-signals.ts). Built HERE, by the
-// one function both readers go through — the steward view that reports the label and the auto-③
+// one function every reader goes through — the owner poll that reports the label and the auto-③
 // tick that acts on it can never be looking at differently-assembled facts.
 //
 // `liveness` picks WHICH of the tick's two liveness maps feeds `alive`, and the default is the gate.
@@ -54436,7 +54269,7 @@ function laneSignalView(s: Slot, now: number, liveness: "automation" | "fact" = 
       : agent === undefined ? null : agent === "alive" || agent === "unprobed",
     gitOp: gitOpInfo.get(s.id) ?? null,
     idleMs: s.cwd ? Math.max(0, now - s.lastOutput) : null,
-    merge: stewardMergeView(s.id),
+    merge: laneMergeView(s.id),
     // lastOutput 0 = this pane's output was never observed. It is NOT idleMs:null — the line above
     // happily turns it into ~1.79e12 ms — so the `stalled` clause list tests this fact separately
     // (lane-signals.ts). done-looking ignores it and is unaffected.
@@ -54446,32 +54279,8 @@ function laneSignalView(s: Slot, now: number, liveness: "automation" | "fact" = 
   };
 }
 
-// --- context-size proxy (docs/attic/steward-pulse-v2.md phase B): the steward can see that a session
-// is running but not how full its context is. The deterministic stand-in is the session's own
-// transcript JSONL — it grows monotonically with the conversation, one stat per slot per read.
-// Two things this fact deliberately does NOT claim:
-//   1. bytes are a PROXY, not a token count — tool_result payloads and thinking blocks inflate
-//      the file far past what the model holds. It ranks a session against its own history and
-//      against its peers; it can never be turned into a percentage.
-//   2. PINNED slots only. transcriptFile()'s newest-by-mtime fallback can flap between files when
-//      several sessions share a cwd (see the harvester's note), and a fact that silently swaps
-//      subject is worse than no fact — unpinned slot → null, "cannot tell". Same for a slot whose
-//      transcript does not exist yet (claude writes it on the first prompt): null, never 0.
-function transcriptFact(s: Slot): { bytes: number; mtime: number } | null {
-  if (!s.cwd || !s.sessionId) return null;
-  try {
-    const st = statSync(`${projDir(s.cwd)}/${s.sessionId}.jsonl`);
-    return { bytes: st.size, mtime: Math.round(st.mtimeMs) };
-  } catch {
-    return null;
-  }
-}
-
-// --- context FILL: the same question transcriptFact above answers with a proxy, answered with the
-// number itself. It stands NEXT TO that fact rather than replacing it, because the two are not the
-// same measurement and the older one says so in its own first rule: "bytes are a PROXY, not a token
-// count … it can never be turned into a percentage". This one can, from a different field of the
-// same file — claude writes a `message.usage` object on every assistant line, and the three INPUT
+// --- context FILL: how full a session's context is, as the number itself (transcript bytes are a
+// proxy that can never be turned into a percentage; this can) — claude writes a `message.usage` object on every assistant line, and the three INPUT
 // counters in it are what the model is holding.
 //
 // output_tokens is deliberately NOT in the sum. The fill is what lies in the window as input; the
@@ -54479,8 +54288,8 @@ function transcriptFact(s: Slot): { bytes: number; mtime: number } | null {
 // with what the owner's own status line shows (measured 2026-08-07: 150 349 summed input tokens
 // against a 1M window = 15.0%, and the pane read 15%).
 //
-// SIX absences, and every one of them is `null` — never 0, for the reason transcriptFact states
-// and this inherits wholesale ("a fact that silently swaps subject is worse than no fact"):
+// SIX absences, and every one of them is `null` — never 0 ("a fact that silently swaps subject is
+// worse than no fact"):
 //   1. no pinned sessionId. transcriptFile's newest-by-mtime fallback can flap between files when
 //      several slots share a cwd, so an unpinned slot is "cannot tell", not "guess".
 //   2. no usage file on disk yet — claude and pi write one only after starting the session.
@@ -54592,8 +54401,7 @@ function receiptModel(s: Slot): { model: string; modelOrigin: ModelOrigin } {
 function contextFill(s: Slot): ContextFill | null {
   return contextReading(s).ctx;
 }
-// contextFill and the API-error round off ONE cached tail read. The owner poll and the steward
-// view call this once per slot and derive both facts from the answer, so apiStall costs no second
+// contextFill and the API-error round off ONE cached tail read. The owner poll calls this once per slot and derive both facts from the answer, so apiStall costs no second
 // stat and no second read; every other caller keeps asking contextFill for the number alone.
 function contextReading(s: Slot): { ctx: ContextFill | null; apiError: ApiErrorLine | null; permissionMode?: string | null } {
   const none = { ctx: null, apiError: null };
@@ -54707,8 +54515,7 @@ function deliveryCacheReading(s: Slot, refresh = true): DeliveryCacheFact {
   return { at: read && typeof read !== "number" ? read.at ?? null : null,
     ttlSec: 1800, ttlQuelle: "codex" };
 }
-// the newest REAL `message.usage` in the file's TAIL. Tail-read for the same reason pulseLastOutput
-// is: a transcript runs to megabytes and neither the poll nor a tick may slurp one. A usage line
+// the newest REAL `message.usage` in the file's TAIL. Tail-read: a transcript runs to megabytes and neither the poll nor a tick may slurp one. A usage line
 // that sits entirely beyond the tail therefore reads as "no usage line" → null, which is the honest
 // answer this file's rules already demand for every other thing it cannot see.
 function readUsedTokens(file: string, size: number): number | null {
@@ -55075,12 +54882,11 @@ function readCodexContext(file: string, size: number): ContextRead | null {
   return null;
 }
 
-// --- `stalled`: ONE derivation, because it now has TWO readers ---------------------------------
+// --- `stalled`: ONE derivation ------------------------------------------------------------------
 // The fleet's word for "this lane stopped working" (lane-signals.ts, STALLED_RULES). NOTHING acts
 // on it: no tick reads it, there is no auto-kill and no nudge — it exists so a stopped lane can be
 // SEEN, and counted, at all. That sentence is exactly why it moved here. Until 2026-09-17 the only
-// carrier was the steward view, and reaching that route needs FLEET_STEWARD_TOKEN, which ensureSlot
-// bakes into a pane ONLY when its label is `⚙ steward`. Counted that day on the live state file:
+// carrier was the steward view (gone since), which only a pane labelled `⚙ steward` could reach. Counted that day on the live state file:
 // 0 of 11 active slots wore the label, while 3 lanes and 5 MAIN/orchestrator sessions polled
 // /api/sessions. A fact whose whole purpose is being seen sat on the one route nobody read — a
 // REACHABILITY defect, not an open question about what to do with it. Cost on record: lane
@@ -55089,8 +54895,8 @@ function readCodexContext(file: string, size: number): ContextRead | null {
 //
 // So it takes the correction deployGap/bundleStale already took (their note, further down): serve
 // the fact where the principals who can act already look, through the SAME function, never a second
-// copy. That is what this helper is — `stalled` and `stalledSince` are one derivation, so the
-// steward view and the owner poll can never drift into two answers about one lane. The lanes-only
+// copy. That is what this helper is — `stalled` and `stalledSince` are one derivation, so every
+// reader and the owner poll can never drift into two answers about one lane. The lanes-only
 // guard lives here too, and `awaiting` stays subtracted inside the predicate rather than here, so
 // no future caller can forget it (the 2026-08-05 miss the field's own comment names).
 //
@@ -55099,10 +54905,10 @@ function readCodexContext(file: string, size: number): ContextRead | null {
 // briefs/lane-stalled-fact.md) is precisely what stayed unreachable while nobody could count them.
 function stalledFacts(s: Slot, sig: ReturnType<typeof laneSignalView>, now: number):
   { stalled: boolean; stalledSince: number | null } {
-  const lane = !!s.cwd && !!s.worktree && s.label !== STEWARD_LABEL;
+  const lane = !!s.cwd && !!s.worktree;
   return {
     stalled: lane && laneStalled(sig, STALLED_IDLE_MS),
-    // the timestamp tier, exactly as doneLookingSince is for done-looking: the moment the pane went
+    // the timestamp tier: the moment the pane went
     // quiet with every non-clock clause already holding — non-null well before the boolean flips.
     stalledSince: lane ? laneStalledSince(sig, now) : null,
   };
@@ -55489,7 +55295,7 @@ function warteMelder(s: Slot): Slot | null {
 function warteAdresse(s: Slot): { to: MessageAddress | undefined; anOwner: boolean; grund: "keine" | "mehrere" | "selbst" } {
   const receiver = warteMelder(s);
   const anOwner = !receiver && !s.worktree;
-  const wer = orchestratorLabelHolders().length;
+  const wer = weiterleitungsKandidaten().length || orchestratorLabelHolders().length;
   const grund = wer === 0 ? "keine" as const : wer > 1 ? "mehrere" as const : "selbst" as const;
   const to: MessageAddress | undefined = receiver ? messageAddressesFor(receiver)[0]
     : anOwner ? { kind: "role", role: "orchestrator" } : undefined;
@@ -55519,6 +55325,8 @@ function warteZeileSchreiben(s: Slot, a: ReturnType<typeof warteAdresse>, key: s
 // person is told once per stand, through the waiting notice's own address.
 const stehEpisoden = new Map<number, StehEpisode>();
 const stehGesehen = new Map<number, number>();
+// which log is an agy seat's own, and how far it is read (server/agy-modus.ts); in memory only, a restart reads the log again
+const agyModus = agyModusWache({ baum: (slot) => paneBaumPids(sess(slot)) });
 function stehView(s: Slot, now: number): { art: StehArt; seit: number; fehler?: string; resetAt?: number | null } | null {
   const ep = stehEpisoden.get(s.id);
   if (!(ep && ep.openedAt === s.openedAt && now - ep.seit >= STEH_BOARD_MS && now - (stehGesehen.get(s.id) ?? 0) <= 3 * WARTE_TICK_MS)) return null;
@@ -55588,7 +55396,9 @@ async function fleetRestPruefen(s: Slot, p: Praesenz | null, now: number): Promi
   // a seat that works or waits has no rest of ours to submit; one that spoke lately is not looked at — but the repaint of an Enter
   // that sent nothing is output too, so output alone never ends a stand: only an empty or other field does
   if (p?.status === "busy" || p?.status === "waiting") { fleetRestSteht.delete(s.id); return; }
-  if (s.lastOutput > 0 && now - s.lastOutput < FLEET_REST_RUHIG_MS) return;
+  // a stand already standing is read again on its beat, quiet or not, and pressed only when quiet (src/stehen.ts#feldBlick, strand Y)
+  const blick = feldBlick(fleetRestSteht.has(s.id), s.lastOutput > 0 ? now - s.lastOutput : null, FLEET_REST_RUHIG_MS);
+  if (blick === "nichts") return;
   if (now - (fleetRestGeprueft.get(s.id) ?? 0) < FLEET_REST_TAKT_MS) return;
   fleetRestGeprueft.set(s.id, now);
   const composer = harnessOf(s.harness).composer ?? null;
@@ -55601,6 +55411,7 @@ async function fleetRestPruefen(s: Slot, p: Praesenz | null, now: number): Promi
   const field = await readComposer(s, bound);
   if (field === null) return;
   if (!field) { fleetRestSteht.delete(s.id); return; }
+  if (blick === "lesen") return;
   // FLEET'S, AND EXACTLY WHAT FLEET TYPED (Prüfer D1, D2): the whole field equal to a payload Fleet recorded for this occupant — a
   // send that ended unaccepted (unsentFleetPayloads) or one a server death cut off (the book) — or, folded so its words can't be
   // read, a book entry of this occupant younger than GETIPPT_FRISCH_MS. A head with the person's words after it, a delivery he
@@ -55667,27 +55478,48 @@ async function tickWarteHinweis(now = Date.now()): Promise<string[]> {
         // sensor (anbieterFehlerAus), told like the other stands, and the board's sentence names the error and the reset the pane named.
         // An agy seat the same way, by its own screen's form (agyFehlerAus): its quota names a duration, counted from the pane's last paint.
         const fremdId = harnessOf(s.harness).id;
-        if (s.cwd && !s.sleeping && (/^pi-/.test(fremdId) || fremdId === "agy") && !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS)) {
-          const cap = await warteCapture(s);
-          if (cap === "laeuft" || cap.code !== 0 || slotFrom(s.id) !== s) continue;
+        const fremdRuhig = !(s.lastOutput > 0 && Date.now() - s.lastOutput < WARTE_RUHIG_MS);
+        // AN agy SEAT ON THE MAC THAT agy SET BACK FROM AUTO TO ITS DEFAULT MODE (2.12., server/agy-modus.ts): agy's own log is the
+        // sensor, so it is read whether the pane is quiet or not — such a seat works, asks, works on. The other stands come first.
+        const agyHier = fremdId === "agy" && !!s.cwd && !s.sleeping && fremdUngezaeuntHier(fremdId);
+        const besetzt = s.openedAt;
+        const modusFall = agyHier ? await agyModus.schauen({ slot: s.id, besetzung: String(besetzt), logDir: `${agyCliDir(s.cwd!)}/log` }) : null;
+        if (!agyHier) agyModus.vergessen(s.id);
+        if (slotFrom(s.id) !== s || s.openedAt !== besetzt) continue; // another occupant came while the log was asked for
+        if (s.cwd && !s.sleeping && (/^pi-/.test(fremdId) || fremdId === "agy") && (fremdRuhig || modusFall !== null || stehEpisoden.get(s.id)?.art === "modus")) {
+          const cap = fremdRuhig ? await warteCapture(s) : null;
+          if (slotFrom(s.id) !== s) continue;
+          // the screen, where the pane is quiet and the look returned; without it only the mode's stand is decided
+          const schirm = cap !== null && cap !== "laeuft" && cap.code === 0 ? cap.out : null;
+          // (a quiet pane whose look did not return keeps the stand its screen last showed)
+          const bisher = stehEpisoden.get(s.id)?.art ?? null;
+          if (schirm === null && (bisher === "modus" ? false : modusFall === null || (fremdRuhig && bisher !== null))) continue;
           const a = warteAdresse(s);
-          const fehler = fremdId === "agy" ? agyFehlerAus(cap.out, s.lastOutput > 0 ? s.lastOutput : Date.now()) : anbieterFehlerAus(cap.out);
+          const fehler = schirm === null ? null : fremdId === "agy" ? agyFehlerAus(schirm, s.lastOutput > 0 ? s.lastOutput : Date.now()) : anbieterFehlerAus(schirm);
           // AN agy SEAT WHOSE LINE STARTED NO agy (25.11., two agy checkers an agy lead opened in its own folder): the line says why
           // and leaves a plain shell; told at once, like the pi seat whose fence failed
-          const ungestartet = fremdId === "agy" ? agyUngestartetAus(cap.out) : null;
-          const piArt: StehArt | null = ZAUN_GESCHEITERT_RE.test(cap.out) ? "zaun" : ungestartet ? "ungestartet" : fehler ? "anbieter" : null;
-          const steh = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" || piArt === "ungestartet" ? 0 : WARTE_HINWEIS_MS,
-            warteKannMelden(a), ungestartet ? { fehler: ungestartet, resetAt: null } : fehler ? { fehler: fehler.text, resetAt: fehler.resetAt } : undefined);
+          const ungestartet = schirm !== null && fremdId === "agy" ? agyUngestartetAus(schirm) : null;
+          const piArt: StehArt | null = schirm !== null && ZAUN_GESCHEITERT_RE.test(schirm) ? "zaun" : ungestartet ? "ungestartet" : fehler ? "anbieter"
+            : modusFall ? "modus" : null;
+          // ONE NOTICE PER FALL: the mode's stand begins anew after another stand took its place or its log was not found for a
+          // while, and each new one would be told again, at once, since it counts from the log's time — so a fall that was told stays told
+          const schritt = stehSchritt(stehEpisoden.get(s.id), s.openedAt, piArt, now, piArt === "zaun" || piArt === "ungestartet" ? 0 : WARTE_HINWEIS_MS,
+            warteKannMelden(a) && !(piArt === "modus" && modusFall?.gesagt), ungestartet ? { fehler: ungestartet, resetAt: null } : fehler ? { fehler: fehler.text, resetAt: fehler.resetAt }
+              : modusFall ? { fehler: modusFall.stempel, resetAt: null } : undefined);
+          // the mode's stand began when agy's log says it fell, not at Fleet's first look
+          const steh = schritt.episode?.art === "modus" && modusFall
+            ? { ...schritt, episode: { ...schritt.episode, seit: Math.min(schritt.episode.seit, modusFall.um) } } : schritt;
           if (steh.episode) stehEpisoden.set(s.id, steh.episode); else stehEpisoden.delete(s.id);
           stehGesehen.set(s.id, Date.now());
+          if (steh.melden && steh.episode?.art === "modus" && modusFall) agyModus.merken({ slot: s.id, besetzung: String(besetzt), stempel: modusFall.stempel });
           if (steh.melden && steh.episode) written.push(warteZeileSchreiben(s, a, `steh-hinweis:${s.id}:${s.openedAt}:${steh.episode.art}:${steh.episode.seit}`,
             stehHinweisText({ slot: s.id, label: s.label, art: steh.episode.art, seit: steh.episode.seit, now,
               anOwner: a.anOwner ? WARTE_OWNER_GRUND[a.grund] : undefined, fehler: steh.episode.fehler, resetAt: steh.episode.resetAt }),
             `stand=${steh.episode.art} since=${steh.episode.seit}`));
           // AGY'S OWN TOOL QUESTION (maengel 412) AND COMMAND QUESTION: told like Claude's, once per question, with the tool's
           // name or as „Command · Run this command?“ (the command is model text and stays out of Fleet's sentence)
-          if (fremdId === "agy") {
-            const d = agyRueckfrageAufSchirm(cap.out);
+          if (fremdId === "agy" && schirm !== null) {
+            const d = agyRueckfrageAufSchirm(schirm);
             const zeile = warteFrageSchritt(s, a, d?.frage ?? null, now);
             if (zeile) written.push(zeile);
           }
@@ -55844,7 +55676,7 @@ function rueckfrageRecht(caller: Slot, s: Slot | null): { ok: true; s: Slot; by:
   if (!s?.cwd || s === caller) return { ok: false, response: json({ error: "slot holds no other live session" }, 409) };
   if (warteEmpfaenger(s) === caller) return { ok: true, s, by: `slot ${caller.id} (opener)` };
   if (deliveryRecipient({ kind: "orchestrator" }) === caller) return { ok: true, s, by: `slot ${caller.id} (orchestrator)` };
-  return { ok: false, response: json({ error: "only the seat's opener, or the Orchestratorin, reads or answers its permission question — nothing typed" }, 409) };
+  return { ok: false, response: json({ error: "only the seat's opener, or the holder of the Orchestrator address (the Orchestratorin or the seat the owner gave mail.relay), reads or answers its permission question — nothing typed" }, 409) };
 }
 // AGY'S OWN TOOL AND COMMAND QUESTIONS (server/agy-rueckfrage.ts): the tool dialog names the tool but not the arguments, so the
 // kennung also binds the waiting call from the newest line of the seat's own transcript — the conversation Fleet bound by
@@ -55907,70 +55739,11 @@ async function beantworteRueckfrage(caller: Slot, body: Record<string, unknown> 
   return json({ ok: true, slot: s.id, wahl, kennung, frage });
 }
 
-function stewardSlotsView(now: number) {
-  return slots.map((s) => {
-    const sig = laneSignalView(s, now);
-    const reading = contextReading(s);
-    return {
-      id: s.id, cwd: s.cwd, label: s.label, lastOutput: s.lastOutput,
-      ...sig, worktree: s.worktree, model: s.model,
-      // beside the model it belongs to: the record's effort is what the next spawn reads, and the
-      // steward could not see it at all before 2026-09-02 (the owner poll omits it only when null)
-      effort: s.effort,
-      task: stewardTaskView(s.id),
-      // the owner's standing intention for this session, verbatim — the non-lane counterpart of
-      // `task` above. Served as written (never trimmed or summarized) so a reader can judge it
-      // against the git/idle facts next to it; null means the owner never wrote one, which is
-      // „[Zitat entfernt]“, not „[Zitat entfernt]“.
-      mission: s.mission,
-      // a clarify lane parked on the owner (Slot.awaiting) — served at SENSE time so the pulse
-      // never reads a deliberately-waiting lane as idle/stalled. The send gate already 409s such
-      // a slot (mechanics), but the steward used to learn that only by bouncing off the gate at
-      // send time and could file "lane looks stalled" notes about a lane that is parked by
-      // design (2026-08-05). Escalate-to-owner is the playbook for this state, never a nudge.
-      awaiting: s.awaiting,
-      mergePending: needsMergeReview(s.id),
-      // the deterministic label, served as a FACT next to the facts it is computed from — the
-      // digest worker gets the same rule in prose and may still disagree; this one is the
-      // trigger's own answer, and it is what auto-③ acts on.
-      doneLooking: !!s.cwd && !!s.worktree && s.label !== STEWARD_LABEL
-        && laneDoneLooking(sig, AUTO_REVIEW_IDLE_MS),
-      // the second, deliberately weaker lane completion fact: a fenced harness leaves produced
-      // work dirty and zero-ahead because the host owns the commit. It is a fact, not a gate;
-      // tickWatches reads it, while auto-③ remains on doneLooking alone.
-      hostCommitLooking: !!s.cwd && !!s.worktree && s.label !== STEWARD_LABEL
-        && laneHostCommitLooking(sig, AUTO_REVIEW_IDLE_MS),
-      // second tier (lane-signals.ts): the epoch ms at which every non-clock clause already held
-      // and the pane went quiet — null when a fact is unknown or this is not a reviewable lane.
-      // `doneLooking` flips AUTO_REVIEW_IDLE_MS after this; nothing acts on it, it exists so a
-      // poller can tell "just went quiet" from "quiet for minutes" without lowering the trigger.
-      doneLookingSince: !!s.cwd && !!s.worktree && s.label !== STEWARD_LABEL
-        ? laneQuietSince(sig, now) : null,
-      // `stalled` and `stalledSince` — ONE derivation, shared with the owner poll (stalledFacts
-      // above). Served here as a FACT next to the facts it is computed from, like the two predicates
-      // before it; nothing on this route acts on it either.
-      ...stalledFacts(s, sig, now),
-      // context-size proxy — {bytes, mtime} of this session's transcript, null when unknowable
-      transcriptFact: transcriptFact(s),
-      // …and the same question answered with the NUMBER, in the owner poll's own field and shape
-      // (`ctx: contextFill(s)`): one function, one cache, and a `null` that means "Fleet cannot
-      // measure this pane", never "empty". It rides HERE rather than in laneSignalView because that
-      // view is the pure predicate input (lane-signals.ts: "no git calls, no clock, no I/O") and is
-      // rebuilt per slot on the 2 s owner poll — a file read in it would be paid by every tick that
-      // asks a predicate a question about liveness. This route is on demand.
-      ctx: reading.ctx,
-      // the API-error round, off the same read (apiStallFact) — carried on every slot here, null
-      // when there is none or it cannot be measured; the owner poll omits it when null
-      apiStall: apiStallFact(s, reading.apiError, now),
-    };
-  });
-}
-
 // --- deploy-gap fact: LANDING IS NOT DEPLOYING. The running process is a build of exactly one
 // commit; `main` moves on without it, and the trap fired four times in two days — three ledger
 // rows written by a build that lacked the very field being recorded, plus a gate believed
 // undeployed for a day (HANDOFF 2026-07-25, BACKLOG P-4). So the server stamps its OWN HEAD at
-// boot and every steward read compares it against the repo's CURRENT HEAD.
+// boot and every read compares it against the repo's CURRENT HEAD.
 // Two rules carry the honesty of this fact:
 //   1. every unknown is `null`, never a zero — a failed git call must read as "cannot tell",
 //      NEVER as "deployed". bootHead is captured once, so it survives the repo being moved away.
@@ -56234,11 +56007,12 @@ const DEPLOY_INFLIGHT_MAX_MS = 10 * 60_000;
 // missed it. A kill-session ends it within milliseconds; 20 s also covers a slow tmux under swap.
 const DEPLOY_SURVIVE_MS = Math.max(500, Number(process.env.FLEET_DEPLOY_SURVIVE_MS ?? 20_000) | 0);
 
-// the two principals the verb admits; a marker can only ever name one of them
-type DeployPrincipal = "owner" | "steward";
-// …and the third value only the boot writes: a restart that no principal announced (see
-// recordUnattributedBoot). Never a verb argument, so no route can claim it.
-type DeployBy = DeployPrincipal | "unattributed" | "watchdog";
+// the one principal the verb admits; a marker can only ever name it
+type DeployPrincipal = "owner";
+// …and the values only the boot writes: a restart that no principal announced (see
+// recordUnattributedBoot). Never a verb argument, so no route can claim it. `steward` is history:
+// rows the steward's deploy door wrote before the steward left Fleet still read back.
+type DeployBy = DeployPrincipal | "steward" | "unattributed" | "watchdog";
 interface DeployMarker {
   id: string; at: number; by: DeployPrincipal;
   target: string;                 // the HEAD this deploy set out to put in the running process
@@ -56743,8 +56517,7 @@ async function auditTipVerb(body: Record<string, unknown> | null, by = "owner"):
 // silently overwrite the first and leave one deploy that no boot will ever account for.
 let deployRunning = false;
 landBundleBuildReady = true; // every name rebuildBundleAfterLand reads is initialised from here on
-// The verb itself. Both principals reach it (owner below tokenGate, steward via handleStewardRoute)
-// — the steward is the pulse that SEES the gap, the owner is the hand that has always closed it.
+// The verb itself. The owner reaches it below tokenGate.
 async function deployVerb(by: DeployPrincipal, force = false): Promise<Response> {
   if (deployRunning)
     return json({ ok: false, stage: "preflight", reason: "a deploy is already building — one at a time" }, 409);
@@ -56870,536 +56643,12 @@ await resolveDeployMarker().catch((e: unknown) => {
 });
 }
 
-// --- commit-cursor fact layer: facts are shared, cursors are per-consumer (git-remote model).
-// The server computes ONE deterministic per-lane fact — {head, base, landed, repo} keyed by
-// branch, plus each lane repo's primary checkout keyed by `<repo>:<its branch>` (owner-side lands
-// become observable) — and stamps it SERVER-side into every rundgang journal record. The steward's
-// have-pointer is simply its own prior record; the LLM can never write any of this (same typed
-// choke-point stance as the journal handler). head is read FRESH per call — journal writes and
-// digests are hours apart, so correctness of the fact beats reusing the 10s cache.
-interface LaneFact { head: string | null; base: string | null; landed: boolean; repo: string }
-// The primary checkout's key carries its repo: every lane repo's primary sits on its integration
-// branch, usually `main`, so a bare branch key let whichever repo's git answered first take `main`
-// and dropped the others. A refname cannot contain ':', so this key never meets a lane's.
-const primaryLaneKey = (repo: string, branch: string): string => `${repo}:${branch}`;
-async function laneFacts(): Promise<Record<string, LaneFact>> {
-  const out: Record<string, LaneFact> = {};
-  const repos = new Set<string>();
-  await Promise.all(slots.filter((s) => s.cwd && s.worktree).map(async (s) => {
-    const wt = s.worktree!;
-    repos.add(wt.repo);
-    const hd = await git(s.cwd!, "rev-parse", "HEAD");
-    const head = hd.code === 0 && hd.out ? hd.out : null;
-    const base = await laneBaseRef(s);
-    let landed = false;
-    if (head) {
-      const intRef = base;
-      if (intRef) landed = (await git(wt.repo, "merge-base", "--is-ancestor", head, intRef)).code === 0;
-    }
-    out[wt.branch] = { head, base, landed, repo: wt.repo };
-  }));
-  await Promise.all([...repos].map(async (repo) => {
-    const br = await git(repo, "rev-parse", "--abbrev-ref", "HEAD");
-    if (br.code !== 0 || !br.out || br.out === "HEAD") return;
-    const hd = await git(repo, "rev-parse", "HEAD");
-    out[primaryLaneKey(repo, br.out)] = { head: hd.code === 0 && hd.out ? hd.out : null, base: null, landed: true, repo };
-  }));
-  return out;
-}
-
-// "what changed since my last look", as served data: diff the prior rundgang record's
-// server-stamped lane map against the CURRENT one. Route-computed on every digest GET — the
-// pulse never depends on the digest worker/cache being alive. A prior without lanes (an old
-// record, or no prior at all) → null, never a fake-empty diff.
-interface SinceLastLook {
-  new: string[];
-  advanced: { branch: string; commits: number; shortstat: string; from: string; to: string }[];
-  landed: string[];
-  vanishedUnlanded: string[];
-  rewritten: { branch: string; priorHead: string; head: string }[];
-}
-async function sinceLastLookView(prior: Record<string, unknown> | null): Promise<SinceLastLook | null> {
-  const pl = prior?.lanes;
-  if (typeof pl !== "object" || pl === null || Array.isArray(pl)) return null;
-  type PriorLane = { head?: unknown; base?: unknown; landed?: unknown; repo?: unknown };
-  const cur = await laneFacts();
-  // a record from before the repo-qualified primary key stamped a primary checkout under its bare
-  // branch: re-key it by ITS OWN repo, so it is diffed against that repo's checkout, never another's
-  const priorLanes: Record<string, PriorLane> = {};
-  for (const [b, p] of Object.entries(pl as Record<string, PriorLane>)) {
-    const q = typeof p.repo === "string" && !(b in cur) ? primaryLaneKey(p.repo, b) : null;
-    priorLanes[q && q in cur ? q : b] = p;
-  }
-  const d: SinceLastLook = { new: [], advanced: [], landed: [], vanishedUnlanded: [], rewritten: [] };
-  for (const b of Object.keys(cur)) if (!(b in priorLanes)) d.new.push(b);
-  for (const [b, p] of Object.entries(priorLanes)) {
-    const pHead = typeof p.head === "string" ? p.head : null;
-    const pRepo = typeof p.repo === "string" ? p.repo : null;
-    const c = cur[b];
-    if (!c) {
-      // no slot holds the branch anymore: merged into the integration branch = landed;
-      // otherwise the "sessions vanished" insurance fires (unknown repo/ref → conservative
-      // vanishedUnlanded, never a silent drop). Worktrees share the object DB, so the check
-      // runs in the primary repo even though the lane's tree is gone.
-      let merged = false;
-      if (pHead && pRepo) {
-        const intRef = typeof p.base === "string" && p.base ? p.base : await integrationBranch(pRepo);
-        if (intRef) merged = (await git(pRepo, "merge-base", "--is-ancestor", pHead, intRef)).code === 0;
-      }
-      (merged ? d.landed : d.vanishedUnlanded).push(b);
-      continue;
-    }
-    if (c.landed && p.landed !== true) { d.landed.push(b); continue; }
-    if (!pHead || !c.head || pHead === c.head) continue;
-    // head moved: forward → advanced with O(delta) range stats; history rewritten (rebase) →
-    // flagged honestly with both shas, never a fake delta
-    const anc = await git(c.repo, "merge-base", "--is-ancestor", pHead, c.head);
-    if (anc.code !== 0) { d.rewritten.push({ branch: b, priorHead: pHead, head: c.head }); continue; }
-    const rl = await git(c.repo, "rev-list", "--count", `${pHead}..${c.head}`);
-    const sh = await git(c.repo, "diff", "--shortstat", "--no-color", `${pHead}..${c.head}`);
-    d.advanced.push({ branch: b, commits: rl.code === 0 ? Number(rl.out) || 0 : 0,
-      shortstat: sh.code === 0 ? sh.out : "", from: pHead, to: c.head });
-  }
-  return d;
-}
-
-// --- 🧭 steward digest: the Rundgang's mechanical half as an ephemeral worker
-// (automation-synergies.md Finding 3: "the steward is not his conversation"). The server
-// composes the deterministic payload — prior journal record + the Tier-1 slots view — and a
-// throwaway agent (same machinery as the summarizer) does the sense+interpret pass OUTSIDE
-// the steward's degrading pane context. The worker's verdict is ADVISORY, never a gate input
-// (facts outrank claims, steward-intelligence.md §8); judgment, emission and the journal
-// write stay in the steward pane, which is the only holder of the steward token — the
-// worker cannot send, schedule, or journal by construction (it holds no credential at all).
-// Resilient by contract: on any worker failure the route still returns {prior, slots} with
-// digest:null, so the pulse degrades to manual sensing instead of failing.
-const DIGEST_CMD = process.env.FLEET_DIGEST_CMD ?? null; // tests: subprocess stand-in
-interface StewardDigest { conditions: Record<string, string>; changed: string[]; attention: string[] }
-// `stalled` joined the list on 2026-08-06: the lane that is alive, has committed nothing and has
-// stopped had no word here at all, so the worker had to file it as healthy-running or unknown.
-const DIGEST_CONDITIONS = ["healthy-running", "done-looking", "stalled", "stalled-dirty", "stuck-looping", "awaiting-human", "unknown"];
-function clampDigest(v: unknown): StewardDigest | null {
-  if (typeof v !== "object" || v === null) return null;
-  const j = v as { conditions?: unknown; changed?: unknown; attention?: unknown };
-  const conditions: Record<string, string> = {};
-  if (typeof j.conditions === "object" && j.conditions !== null && !Array.isArray(j.conditions)) {
-    for (const [k, val] of Object.entries(j.conditions as Record<string, unknown>).slice(0, 16)) {
-      if (/^\d+$/.test(k) && typeof val === "string")
-        conditions[k] = DIGEST_CONDITIONS.includes(val) ? val : "unknown";
-    }
-  }
-  const strList = (x: unknown) => Array.isArray(x)
-    ? x.filter((e): e is string => typeof e === "string").slice(0, 12).map((e) => e.slice(0, 300)) : [];
-  return { conditions, changed: strList(j.changed), attention: strList(j.attention) };
-}
-// P3 async digest (demand-triggered bounded-wait): only the `digest` field is cached
-// {digest, computedAt, slotCwd}; prior/slots are recomputed fresh every GET (facts outrank
-// claims, §8). A GET triggers the worker only when the cache is stale, blocks at most a
-// caller-chosen ?wait (default ~30s, clamped ≤60s), and returns fresh-if-ready else the last
-// snapshot (or null on cold cache) plus digestAt/digestAge. INVARIANT: `curl -m` must be ≥ ?wait.
-interface DigestResult { digest: StewardDigest | null; model: string; error?: string; computedAt: number; slotCwd: string }
-// What the `digest` field MEANS on this call. It could not say before, and that was the whole
-// cost: `digest:null` covered "a run is still going", "the run died" and "the worker had nothing
-// to say" with one indistinguishable value, so an advisory channel going quiet read exactly like
-// one with nothing to report (docs/attic/autonomy-map-2026-08-06.md §6.1, the cost paragraph). Closed
-// over five states, computed in ONE place below, and `failed` always travels with `error`.
-type DigestStatus =
-  | "fresh"    // a verdict, computed inside the TTL window
-  | "stale"    // a verdict, but older than the window — served while a refresh is in flight/timed out
-  | "failed"   // the newest run produced no verdict; `error` says why (digest is null)
-  | "pending"  // nothing to serve yet and a run for THIS steward home is in flight
-  | "cold";    // nothing to serve and no run for this home (incl. a previous home's run draining)
-// The Rundgang's own cadence (`.claude/commands/rundgang.md`: "currently a perpetual hourly auto").
-// Not a knob — the TTL below is derived from it and is only meaningful relative to it.
-const DIGEST_PULSE_MS = 60 * 60 * 1000;
-// "fresh enough" window — a repeat GET inside it skips the worker. It was 2 minutes, i.e. far
-// BELOW the pulse interval, and that made the slow worker structurally invisible
-// (docs/attic/autonomy-map-2026-08-06.md §6.1): every hourly pulse found the window cold, spawned a
-// worker, and waited ?wait (30s) on a run whose own budget is SUMMARY_TIMEOUT_MS (180s). A worker
-// needing 30–180s was therefore delivered to nobody, ever — the caller had left, and its result
-// expired long before the next pulse could read it. Above the pulse interval the PREVIOUS run
-// answers the next pulse instead of being thrown away.
-// KNOWN CONSEQUENCE, inherent to "fresh ⇒ don't run" and deliberately not hidden: a worker now
-// runs on every OTHER pulse, so the served verdict is up to one pulse old. `digestAge` gives the
-// number and `digestStatus` gives the word, on every response.
-const DIGEST_TTL_MS = DIGEST_PULSE_MS + 30 * 60 * 1000; // half a pulse of slack for a late-firing auto
-const DIGEST_WAIT_DEFAULT_MS = 30_000;    // fresh-preferring: today's pulse (curl -m 45) needs no ?wait
-const DIGEST_WAIT_MAX_MS = 60_000;        // no caller can request an unbounded block
-function clampDigestWait(raw: string | null): number {
-  const n = raw === null ? NaN : Number(raw); // ?wait is in SECONDS
-  if (!Number.isFinite(n)) return DIGEST_WAIT_DEFAULT_MS;
-  return Math.max(0, Math.min(DIGEST_WAIT_MAX_MS, Math.round(n * 1000)));
-}
-async function runStewardDigest(home: Slot): Promise<DigestResult> {
-  const now = Date.now();
-  const prior = (await readStewardJournal(1, RUNDGANG_KIND))[0] ?? null;
-  const slotsView = stewardSlotsView(now);
-  const prompt = [
-    `You are a ${WORKER_CONTRACTS.digest.mark}. Below: the steward's prior journal`,
-    "record (the delta anchor; null on the first run) and the current deterministic per-slot state.",
-    "Do NOT use any tools — answer directly from the input, in one single message.",
-    "For each ACTIVE slot (cwd set) EXCEPT the steward's own (label \"⚙ steward\"), assign one",
-    `condition from exactly: ${DIGEST_CONDITIONS.join(" / ")}.`,
-    "Deterministic rules, facts only: alive=false → unknown (a dead pane proves nothing else);",
-    "gitOp=true or merge.status error/blocked → awaiting-human;",
-    // both lines are generated from the clause lists themselves — the worker's prose rules and the
-    // deterministic predicates are the SAME source, so they cannot drift apart silently. The second
-    // one also retired the last hand-written condition rule in this prompt (stalled-dirty).
-    `${STALLED_PROSE};`,
-    `${DONE_LOOKING_PROSE}; recent output → healthy-running; anything`,
-    "ambiguous → unknown, never a guess. You cannot see transcripts, so never claim stuck-looping",
-    "unless the prior record already flagged it.",
-    "changed: what differs vs the prior record (empty array if nothing — honesty over content).",
-    "attention: facts that need the owner (failed/blocked merge with its detail, wedged gitOp,",
-    "a dead pane). Facts verbatim, no advice, no owner-voice, no invented findings.",
-    'Respond with STRICT JSON only, no markdown fences, exactly this shape:',
-    `{${doneMark(WORKER_CONTRACTS.digest)}: {"conditions": {"<slotId>": "<condition>"}, "changed": ["..."], "attention": ["..."]}}`,
-    "", "## prior journal record", JSON.stringify(prior),
-    "", "## current slots", JSON.stringify(slotsView),
-  ].join("\n");
-  let digest: StewardDigest | null = null;
-  let error: string | undefined;
-  try {
-    const out = await runWorker(
-      { worker: "digest", cmd: DIGEST_CMD, tools: TEXT_ONLY_TOOLS }, prompt, home.cwd!);
-    const body = out.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
-    let j: { digest?: unknown };
-    try {
-      j = JSON.parse(body) as { digest?: unknown };
-    } catch {
-      const obj = extractJsonObject(out); // real model wrapped the JSON in prose/fences
-      j = obj ? (JSON.parse(obj) as { digest?: unknown }) : {};
-    }
-    digest = clampDigest(j.digest);
-    if (!digest) error = "worker returned no digest object";
-  } catch (e) {
-    error = e instanceof Error ? e.message.slice(0, 300) : "digest worker failed";
-  }
-  return { digest, model: WORKER_MODELS.digest.model, error, computedAt: now, slotCwd: home.cwd! };
-}
-// concurrent pulses share one worker run (the beat is hours apart; a double-fire must not
-// spawn two agents). On completion the run WRITES the cache, then nulls inflight.
-// inflightCwd binds the RUN to the steward home it started for, the way slotCwd binds the
-// cache: without it, a GET after a steward move would join the old home's run and serve (and
-// cache) a verdict computed in the wrong cwd — the cache-drop below only refuses snapshots.
-let digestInflight: Promise<DigestResult> | null = null;
-let digestInflightCwd: string | null = null;
-let digestCache: DigestResult | null = null;
-
-// The continuity fact, read straight off the append-only prompt journal (continuity.ts holds the
-// derivation and the direction discipline). Route-computed like sinceLastLook/deployGap — it is a
-// FACT and must not depend on the digest worker being alive, nor be shapeable by a model. Read on
-// demand rather than cached: the pulse is hours apart, and this is one pass over the same file
-// /api/prompts already re-reads per request.
-async function continuityView(now: number): Promise<ContinuitySummary> {
-  const text = existsSync(PROMPT_LOG) ? await Bun.file(PROMPT_LOG).text() : "";
-  const records: ContinuityRecord[] = [];
-  let malformed = 0;
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    try {
-      records.push(JSON.parse(line) as ContinuityRecord);
-    } catch {
-      malformed++; // a torn mid-append line — a hole, and reported as one
-    }
-  }
-  return continuitySummary(records, { now, malformed, inQuietHours });
-}
-
-// slot health, derived from the audit trail on demand — same stance as continuityView above: a
-// FACT, route-computed, never cached and never shapeable by a model. One pass over the file
-// /api/audit already re-reads per request.
+// slot health, derived from the audit trail on demand: a FACT, route-computed, never cached and
+// never shapeable by a model. One pass over the file /api/audit already re-reads per request.
 async function slotStatsView(now: number): Promise<SlotStatsSummary> {
   const { rows, malformed } = await readLedger<SlotEventRecord>(AUDIT_FILE);
   return slotStats(rows, { now, malformed });
 }
-
-// --- the two ledgers the Rundgang was structurally blind to (docs/attic/mining-2026-07-26.md finding 5:
-// the only two RED post-land audits ever recorded were seen by nobody, because the pulse's single
-// gathering call carried no audit result, no outcome row and no shadow verdict). Both trails keep
-// their owner-only routes untouched; this is a WHITELIST projection for the steward principal —
-// result/timing/branch facts only, never the audit's suite output, the brief hash, the touched
-// files or the reviewers' prose. Route-computed and anchored on the SAME prior journal record as
-// sinceLastLook, so "what fired since my last look" stays served data rather than remembered
-// narrative, and it survives a dead digest worker.
-const LEDGER_ROW_CAP = 20;   // hard per-trail cap: a burst of lands cannot inflate the pulse payload
-const LEDGER_COLD_ROWS = 5;  // no usable anchor (first pulse, or a rotated-away prior): last few rows, not a fake delta
-// `adjudication` rides the projection because it is what makes the pulse's audit rule decidable:
-// an un-adjudicated red is a section-1 candidate, an adjudicated one is closed and stays quiet. The
-// note comes along, capped exactly like `reason` beside it — the steward's job here is to NOT
-// re-raise a settled red, and one line of why is the difference between that and re-deriving it.
-interface LedgerAudit { at: number; result: string; main: string; mainSha: string; covers: string[]; reason?: string;
-  adjudication?: { verdict: string; at: number; by: string; note?: string } }
-interface LedgerOutcome { ts: number; branch: string; disposition: string; verified: boolean | null;
-  // both, or the pulse re-derives the misreading the release field was added to end: on its own
-  // `confirmedByHuman:false` reads as "nobody was watching", and it is `false` on 77 rows a human
-  // released. `releasedBy` is optional here exactly as on the row — absent means the row cannot say.
-  confirmedByHuman: boolean; releasedBy?: "owner" | "machine";
-  shadow: { verdict: string | null; at: number; raw: boolean } | null }
-interface LedgersView { since: number | null; auditConfigured: boolean; audits: LedgerAudit[]; outcomes: LedgerOutcome[] }
-async function ledgersView(prior: Record<string, unknown> | null): Promise<LedgersView> {
-  const since = typeof prior?.ts === "number" ? prior.ts : null;
-  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  const str = (v: unknown): string => (typeof v === "string" ? v : "");
-  const sinceWindow = (rows: Record<string, unknown>[], key: string): Record<string, unknown>[] => {
-    const sorted = [...rows].sort((a, b) => num(b[key]) - num(a[key]));
-    return (since === null ? sorted.slice(0, LEDGER_COLD_ROWS) : sorted.filter((r) => num(r[key]) > since))
-      .slice(0, LEDGER_ROW_CAP);
-  };
-  return {
-    since,
-    // whether tier 2 is armed at all: without it, "no audit row" means nothing — with it, a land
-    // that never grew a row is the silent-gap signature. (The queue no longer dies with srv —
-    // it is durable and boot-resumed since the POSTLAND_AUDIT_QUEUE_FILE land — so a lingering
-    // gap now means the run is still going, repeatedly dying, or unconfigured; not restart loss.)
-    auditConfigured: auditConfiguredAnywhere(),
-    audits: await (async () => {
-      const judged = await adjudicationsByAudit();
-      return sinceWindow((await readEventLog(POSTLAND_AUDIT_FILE)).rows, "at").map((r) => {
-        const covers = Array.isArray(r.covers) ? (r.covers as unknown[]) : [];
-        const adj = judged.get(num(r.at));
-        return {
-          at: num(r.at), result: str(r.result) || "unknown", main: str(r.main), mainSha: str(r.mainSha),
-          covers: covers.map((c) => str((c as { branch?: unknown } | null)?.branch)).filter(Boolean).slice(0, 12),
-          ...(typeof r.reason === "string" ? { reason: r.reason.slice(0, 200) } : {}),
-          ...(adj ? { adjudication: { verdict: adj.verdict, at: adj.at,
-            by: adjudicationByWord(adj.by, (rule) => `rule:${rule}`),
-            ...(adj.note ? { note: adj.note.slice(0, 200) } : {}) } } : {}),
-          ...((): Record<string, unknown> => { // the artefact rail, joined here too
-            const a = artifactViewFor(num(r.at));
-            return a ? { artifact: a } : {};
-          })(),
-        };
-      });
-    })(),
-    outcomes: sinceWindow((await readEventLog(LANE_OUTCOME_FILE)).rows.filter((r) => r.origin !== "main-direct"), "ts").map((r) => {
-      const sh = r.cleanReviewShadow;
-      const shadow = typeof sh === "object" && sh !== null ? sh as { verdict?: unknown; at?: unknown; raw?: unknown } : null;
-      return {
-        ts: num(r.ts), branch: str(r.branch), disposition: str(r.disposition),
-        verified: typeof r.verified === "boolean" ? r.verified : null,
-        confirmedByHuman: r.confirmedByHuman === true,
-        ...(r.releasedBy === "owner" || r.releasedBy === "machine" ? { releasedBy: r.releasedBy } : {}),
-        // absent shadow = the measurement did not run (off/gate mode, or a non-clean land) — null,
-        // never a manufactured pass. `raw: true` means ② produced no explicit verdict at all.
-        shadow: shadow ? { verdict: typeof shadow.verdict === "string" ? shadow.verdict : null,
-          at: num(shadow.at), raw: shadow.raw === true } : null,
-      };
-    }),
-  };
-}
-
-async function handleStewardRoute(req: Request, url: URL): Promise<Response | null> {
-  if (url.pathname === "/api/steward/sessions" && req.method === "GET") {
-    const now = Date.now();
-    // gate: the machine-busy fact + live verify intents (autonomy verbs, Verb 1). The pulse's
-    // own note 05320523 named this blindness: without it the steward cannot tell a finished
-    // pane from one waiting on a suite, nor whether starting ANYTHING next is safe — the two
-    // judgments the Rundgang exists to make. Same gateView() the owner board reads: one
-    // computed answer, not a second hand-rolled one.
-    return json({ now, slots: stewardSlotsView(now), deployGap: await deployGap(), bundleStale: bundleStale(), gate: gateView() });
-  }
-  // VERB 2 for the principal that SEES the gap. The steward reads deployGap/bundleStale on the
-  // route above and until now could only file a note about them — the expiring class that made the
-  // verb necessary (472aba10). Same two functions the owner's routes call, no second copy.
-  if (url.pathname === "/api/deploys" && req.method === "GET") return await deploysRoute(url);
-  if (url.pathname === "/api/deploy" && req.method === "POST") {
-    // Der Steward ist der bestehende Nicht-Owner-Deploy-Türsteher; ohne Steward-Sitz gibt es keine aufrufende
-    // Sitzung, also keine Prüfung und keinen Deploy (Owner 2026-10-26). Der Owner-Schlüssel bleibt daneben.
-    const home = stewardSlot();
-    if (!home) return json({ error: "the steward token has no steward seat to carry fleet.deploy — open the ⚙ steward seat or deploy with the owner's key" }, 409);
-    const noRight = verlangeRecht(home, "fleet.deploy", "POST /api/deploy", "deploy Fleet");
-    if (noRight) return noRight;
-    return await deployVerb("steward");
-  }
-  if (url.pathname === "/api/steward/digest" && req.method === "GET") {
-    const home = stewardSlot();
-    if (!home?.cwd) return json({ error: "no steward slot active" }, 404);
-    const now = Date.now();
-    const prior = (await readStewardJournal(1, RUNDGANG_KIND))[0] ?? null; // fresh every call
-    const slotsView = stewardSlotsView(now);                // fresh every call
-    const waitMs = clampDigestWait(url.searchParams.get("wait"));
-    // a cached digest is bound to one slot (cwd) — drop it if the steward slot moved
-    if (digestCache && digestCache.slotCwd !== home.cwd) digestCache = null;
-
-    // A FAILED run never holds the window. It is still SERVED (as `failed`, with its error — that
-    // is the point of the status), but it can never count as fresh, so the next GET retries. At a
-    // 2-minute TTL a poisoned cache cost one pulse; at a window wider than the pulse interval it
-    // would cost the entire channel for as long as the window lasts, which would be a worse
-    // failure than the one this TTL was widened to fix.
-    const fresh = digestCache && !digestCache.error && now - digestCache.computedAt < DIGEST_TTL_MS ? digestCache : null;
-    let snapshot: DigestResult | null = fresh;
-    if (!fresh) {
-      if (!digestInflight) {
-        digestInflightCwd = home.cwd;
-        digestInflight = runStewardDigest(home)
-          .then((r) => { digestCache = r; return r; })
-          .finally(() => { digestInflight = null; digestInflightCwd = null; });
-      }
-      if (digestInflightCwd === home.cwd) {
-        const inflight = digestInflight;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise<null>((res) => { timer = setTimeout(() => res(null), waitMs); });
-        const raced = await Promise.race([inflight, timeout]);
-        if (timer) clearTimeout(timer);
-        snapshot = raced ?? digestCache; // timeout won → serve the last snapshot (or null on cold cache)
-      }
-      // else: a run for a PREVIOUS steward home is still in flight — let it finish (never two
-      // workers), answer cold, and the next GET starts fresh once it drains
-    }
-    const digestAt = snapshot ? snapshot.computedAt : null;
-    // the one place the five states are decided. Precedence matters: an errored snapshot is
-    // `failed` regardless of its age, because "the worker died 20 seconds ago" is not a fresher
-    // fact than "the worker died an hour ago" — it is the same fact, and the age is beside it.
-    const digestStatus: DigestStatus = snapshot
-      ? snapshot.error ? "failed" : now - snapshot.computedAt < DIGEST_TTL_MS ? "fresh" : "stale"
-      : digestInflightCwd === home.cwd ? "pending" : "cold";
-    return json({
-      now, prior, slots: slotsView,
-      // deterministic per-lane delta vs the prior record's server-stamped lane map —
-      // route-computed, so it works even when the digest worker/cache is dead
-      sinceLastLook: await sinceLastLookView(prior),
-      // is the process serving this digest still the code that is on disk? route-computed for
-      // the same reason as sinceLastLook — it must not depend on the digest worker being alive
-      deployGap: await deployGap(),
-      // deployGap's twin: landed client code is invisible until the bundle is rebuilt.
-      // Route-computed for the same reason — it must not depend on the digest worker.
-      bundleStale: bundleStale(),
-      // the continuity fact: per-slot time-to-next-action over the last 7 days and which surface
-      // resolved each wait. Route-computed for the same reason as its neighbours above. DISPLAY
-      // ONLY — nothing reads it, nothing gates on it, there is no threshold.
-      continuity: await continuityView(now),
-      // the slot fact, continuity's twin: continuity asks whether a slot gets ATTENDED, this asks
-      // whether it HOLDS — identity kept across a crash, how often it falls over, how its sessions
-      // end. Route-computed like its neighbours. DISPLAY ONLY: nothing gates on it, and the
-      // Inspektion's revier 1 reads it so a pulse need not re-aggregate the trail by hand.
-      // Served WHOLE rather than as a whitelist projection like `ledgers` above, and deliberately:
-      // every field is a counter over slot lifecycle events, and its one non-numeric field (`cwd`)
-      // this principal already reads verbatim in `slots` — so there is nothing here to project away.
-      // Anything later added to slotstats.ts that is NOT a counter breaks that argument.
-      slotHealth: await slotStatsView(now),
-      // the two ledgers the pulse used to be blind to: post-land audit results and terminal lane
-      // outcomes (incl. the powerless ② shadow verdict), delta'd against the SAME prior record.
-      // Route-computed for the same reason as its neighbours above — a fact, not a worker's claim.
-      ledgers: await ledgersView(prior),
-      // the machine-busy fact + live verify intents. It hung on /api/steward/sessions alone, with
-      // a comment declaring the blindness closed — but the pulse's ritual makes exactly ONE call,
-      // and it is this one (`.claude/commands/rundgang.md`: "One call gathers everything: GET
-      // /api/steward/digest"), so the closed hole was open at its only consumer
-      // (docs/attic/agent-visibility-2026-08-06.md §4 rank 2). Same gateView() as the sessions route and
-      // the owner board: one computed answer, never a second hand-rolled one. Route-computed like
-      // its neighbours above — the two judgments it feeds (is this pane finished or waiting on a
-      // suite; is starting anything next safe) must not depend on the digest worker being alive.
-      gate: gateView(),
-      digest: snapshot?.digest ?? null,
-      digestAt,
-      digestAge: digestAt !== null ? now - digestAt : null,
-      digestStatus,
-      waitMs,
-      model: snapshot?.model ?? WORKER_MODELS.digest.model,
-      ...(snapshot?.error ? { error: snapshot.error } : {}),
-    });
-  }
-  const briefMatch = /^\/api\/steward\/slots\/(\d+)\/brief$/.exec(url.pathname);
-  if (req.method === "GET" && briefMatch) {
-    const s = slotFrom(briefMatch[1]);
-    if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
-    const p = await briefPayload(s);
-    if (!p) return json(cwdGitBody(await cwdGitState(s.cwd), false), 400);
-    return json({ ...p, worktree: s.worktree, merge: stewardMergeView(s.id), task: stewardTaskView(s.id) });
-  }
-  const trMatch = /^\/api\/steward\/slots\/(\d+)\/transcript$/.exec(url.pathname);
-  if (req.method === "GET" && trMatch) {
-    const s = slotFrom(trMatch[1]);
-    if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
-    const p = await transcriptPayload(s, Number(url.searchParams.get("after") ?? 0));
-    return json({
-      ...p,
-      entries: p.entries.map((e) => ({
-        ...e,
-        blocks: e.blocks.filter((b) => b.t !== "thinking")
-          .map((b) => (b.t === "tool_result" ? { ...b, text: trim(b.text, 400) } : b)),
-      })).filter((e) => e.blocks.length),
-    });
-  }
-  if (url.pathname === "/api/steward/autos" && req.method === "POST") {
-    const home = stewardSlot();
-    if (!home) return json({ error: "no steward slot active" }, 404);
-    return createAutoForSlot(home, await readJson(req));
-  }
-  if (url.pathname === "/api/steward/send" && req.method === "POST")
-    return handleStewardSend(await readJson(req));
-  if (url.pathname === "/api/steward/journal" && req.method === "GET") {
-    const tail = Math.min(50, Math.max(1, Number(url.searchParams.get("tail") ?? 1) | 0));
-    // ?kind= filters BEFORE tailing (readStewardJournal), so tail=50 of the register is 50
-    // register rows, not 50 mixed rows that happen to contain some — the Inspektion's
-    // read-your-register-first step depends on that
-    const kind = url.searchParams.get("kind");
-    if (kind !== null && !/^[a-z_]{1,32}$/.test(kind)) return json({ error: "bad kind" }, 400);
-    // ?ref= answers "have I ruled on THIS condition before" across the WHOLE log — the tail
-    // alone is a recency window, not a memory (see readStewardJournal)
-    const jref = url.searchParams.get("ref");
-    if (jref !== null && !/^[a-zA-Z0-9._-]{1,64}$/.test(jref)) return json({ error: "bad ref" }, 400);
-    return json({ records: await readStewardJournal(tail, kind ?? undefined, jref ?? undefined) });
-  }
-  if (url.pathname === "/api/steward/journal" && req.method === "POST") {
-    const body = await readJson(req);
-    if (!body) return json({ error: "invalid json" }, 400);
-    // two POSTable kinds share the route: absent/explicit "rundgang" falls through to the pulse
-    // record below; "inspektion" appends a register line; anything else is refused rather than
-    // written as a mislabeled pulse record (propose_outcome stays server-written only)
-    if (body.kind === INSPEKTION_KIND) return stewardInspektionWrite(body);
-    if (body.kind !== undefined && body.kind !== RUNDGANG_KIND)
-      return json({ error: `kind must be ${RUNDGANG_KIND} | ${INSPEKTION_KIND}` }, 400);
-    // typed choke-point (same stance as typed sends): build the stored record ONLY from validated
-    // fields, never spread the body, so no free-text/injected key can enter the ledger. The pulse
-    // supplies its own judged counts; trust-sensitive outcome fields are back-filled server-side
-    // later, never pane-asserted here.
-    const counts = body.counts;
-    if (typeof counts !== "object" || counts === null || Array.isArray(counts))
-      return json({ error: "counts must be an object of condition->number" }, 400);
-    const entries = Object.entries(counts as Record<string, unknown>);
-    if (entries.length > 12 || entries.some(([k, v]) => k.length > 40 || typeof v !== "number" || !Number.isFinite(v)))
-      return json({ error: "counts: ≤12 keys, each a finite number" }, 400);
-    if (typeof body.decisions_surfaced !== "number" || !Number.isFinite(body.decisions_surfaced) || body.decisions_surfaced < 0)
-      return json({ error: "decisions_surfaced must be a number ≥ 0" }, 400);
-    if (typeof body.changed !== "boolean") return json({ error: "changed must be a boolean" }, 400);
-    const note = typeof body.note === "string" ? body.note.slice(0, 280) : undefined;
-    // rate cap, LAST of the guards so a malformed body still gets its own 400 and costs nothing.
-    // Counted the way the send caps are counted: off the durable ledger itself (readStewardJournal
-    // spans both generations), never an in-memory counter a restart would reset toward zero. Only
-    // the last cap-many rundgang records can matter — if every one of them is inside the window,
-    // the window is full. A record with a non-numeric ts is not evidence of a recent write and is
-    // dropped here exactly as the anchor readers drop it. Filter FIRST, then count: a positional
-    // slice(-cap) before the in-hour filter undercounts whenever a stale or bad-ts row sits among
-    // the newest cap rows — each such row granted one extra accept (deterministic 13-over-accept,
-    // post-land audit on 8e0f232), because every new append displaced one older in-hour row from
-    // the window and pinned the count below the cap.
-    const { rows: journalRows } = await readEventLog(STEWARD_JOURNAL_FILE);
-    const recentJournal = journalRows.filter((r) =>
-      r.kind === RUNDGANG_KIND && typeof r.ts === "number" && Date.now() - r.ts < 3_600_000);
-    if (Math.max(recentJournal.length, capRecent("journal:rundgang", 3_600_000)) >= STEWARD_JOURNAL_PER_HOUR) {
-      audit("steward_journal_capped", stewardSlot()?.id, `hourly:${STEWARD_JOURNAL_PER_HOUR}`);
-      return json({ error: `hourly steward journal cap (${STEWARD_JOURNAL_PER_HOUR}) reached` }, 429);
-    }
-    capAccept("journal:rundgang"); // atomic with the check: the laneFacts fan-out below must not
-    // reopen the window the durable-ledger read just closed
-    // the per-lane commit-cursor map is SERVER-computed and SERVER-stamped — a body-supplied
-    // `lanes` key is ignored like every other unvalidated field (never-spread): fact, not claim.
-    writeStewardJournal({
-      kind: RUNDGANG_KIND,
-      counts: Object.fromEntries(entries) as Record<string, number>,
-      decisions_surfaced: body.decisions_surfaced,
-      changed: body.changed,
-      ...(note !== undefined ? { note } : {}),
-      lanes: await laneFacts(),
-    });
-    audit("steward_journal", stewardSlot()?.id, `d:${body.decisions_surfaced} c:${body.changed}`);
-    return json({ ok: true, ts: Date.now() });
-  }
-  return null;
-}
-
 
 auditActorScope.enterWith({ kind: "unknown", why: "no-credential" });
 const serveOptions: Bun.Serve.Options<WSData, never> = {
@@ -57718,7 +56967,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // to fix, and the role no-right case below can only be reached by a live bound MAIN (whose
       // bundle carries text.program) or by an owner-granted seat. The right is still checked before
       // any body read or write (Owner 2026-10-26).
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane cannot write its Program's context packs — its MAIN maintains them" }, 409);
       const binding = mainBindingOf(s);
       if (!binding.ok) return json({ error: binding.error }, 409);
@@ -57780,7 +57029,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         programTextDoor[1] === "decisions" ? "write its Program's decisions" : "propose its Program's living text");
       if (noRight) return noRight;
       const decisionDoor = programTextDoor[1] === "decisions";
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: decisionDoor
           ? "a lane cannot write its Program's decisions — its MAIN does"
           : "a lane cannot propose its Program's text — its MAIN does" }, 409);
@@ -57908,12 +57157,12 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // body `slot`, so the route can only ever type into the caller's own pane. NON-LANE-only, the mirror
     // of the lane-only routes: a lane waiting on a lane is a coupling only the owner can make visible.
     // The predicate is deliberately the SAME one done-looking classifies by (laneSignalView) — "whoever
-    // can BE watched cannot watch", so the ⚙ steward may subscribe. Narrativ: server-narrativ-archiv.md#fetch-post-apiselfwatch
+    // can BE watched cannot watch", so a non-lane seat may subscribe. Narrativ: server-narrativ-archiv.md#fetch-post-apiselfwatch
     if (url.pathname === "/api/self/watch" && req.method === "POST") {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); } // flat cost, same as tokenGate
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not subscribe — lane-waits-on-lane is a coupling only the owner can make visible" }, 409);
       return await createWatchForSlot(s, await readJson(req));
     }
@@ -58000,15 +57249,15 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     }
 
     // Worker result reports are the immutable sibling of clarifications on the SAME FleetEvent
-    // transport. Only a real lane may POST (the steward is a standing role, not a lane); GET is
+    // transport. Only a real lane may POST; GET is
     // dual-scoped to the exact worker or receiver occupant. Every identity is derived server-side.
     if (url.pathname === "/api/self/fleet-report" && (req.method === "GET" || req.method === "POST")) {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       if (req.method === "GET") return json({ reports: fleetReportsFor(s).filter((r) => url.searchParams.get("open") !== "1" || !r.decision) });
-      if (!s.worktree || s.label === STEWARD_LABEL)
-        return json({ error: "not a worker lane — MAIN and the steward cannot file a fleet report" }, 409);
+      if (!s.worktree)
+        return json({ error: "not a worker lane — a MAIN cannot file a fleet report" }, 409);
       return openFleetReport(s, await readJson(req));
     }
 
@@ -58016,14 +57265,14 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not judge a fleet report" }, 409);
       return decideFleetReportsBatch(s, await readJson(req));
     }
 
     // a lane's Claude Code hook reporting a dialog only a human could answer (openHarnessBlock). Lane-
     // only on the same predicate FLEET_SELF_LANE is baked from, so hook and door can never disagree
-    // about who is a lane; the steward's worktree counts, because nobody answers its pane either.
+    // about who is a lane.
     // the deliberate answer to a waiting permission question (beantworteRueckfrage)
     if (url.pathname === "/api/self/rueckfrage" && (req.method === "POST" || req.method === "GET")) {
       const p = resolveSelfPrincipal(req);
@@ -58053,7 +57302,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not judge a fleet report — a lane files its own result, it does not accept the results its own MAIN is owed" }, 409);
       return decideFleetReport(s, selfReportDecision[1],
         selfReportDecision[2] === "accept" ? "accepted" : "rejected", await readJson(req));
@@ -58064,7 +57313,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not reply — lane-waits-on-lane is a coupling only MAIN may close" }, 409);
       return replyClarification(s, selfClarificationReply[1], await readJson(req));
     }
@@ -58079,7 +57328,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       if (req.method === "GET") return json({ requests: attentionFor(s) });
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not raise attention — a lane asks its MAIN via clarification" }, 409);
       return openAttention(s, await readJson(req));
     }
@@ -58091,7 +57340,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not withdraw attention — a lane raises no attention to take back" }, 409);
       return withdrawAttention(s, selfAttentionWithdraw[1], await readJson(req));
     }
@@ -58213,10 +57462,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not park itself for review — its bound Program-MAIN decides when the finished lane leaves its slot" }, 409);
-      if (s.label === STEWARD_LABEL)
-        return json({ error: "the steward may not park a Program lane — it is a standing role across programs, not the MAIN of one" }, 409);
       const body = await readJson(req);
       const extra = Object.keys(body ?? {}).filter((key) => !["note", "hours"].includes(key));
       if (extra.length)
@@ -58229,7 +57476,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not change a queue row's worker" }, 409);
       const actor = { slot: s.id, openedAt: s.openedAt };
       return setTaskSpawn(selfTaskSpawn[1]!, req, actor);
@@ -58245,7 +57492,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not file a queue row — a lane executes the row it was founded on, it does not fill the queue its own MAIN releases from" }, 409);
       // THE OCCUPANT IS SNAPSHOT HERE, before the body read on the next line — because that read is
       // the FIRST await on this path, and `s` is a live object a recycle mutates in place. A
@@ -58270,7 +57517,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       const noRight = verlangeRecht(s, "text.program", "POST /api/self/tasks/<id>/notes", "write its Program's row notes");
       if (noRight) return noRight;
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not assign a source — a lane executes the row it was founded on, it does not choose what the rows its own MAIN releases are worked against" }, 409);
       return assignNoteForMain(s, selfTaskNotes[1]!, await readJson(req));
     }
@@ -58281,9 +57528,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // its own work order — precisely what the criterion and refine pairs split propose from promote
     // to prevent ("the producer must not be the one who rewrites the work order it was measured
     // against") — and on any OTHER row it is lane-writes-for-lane, the coupling /api/self/watch
-    // already refuses because only the owner can make it visible. The steward is NOT excluded, for
-    // the reason land/succeed/retire exclude it and this act does not meet: sharpening is neither
-    // terminal nor cross-program, and an unbound steward is refused by the binding anyway.
+    // already refuses because only the owner can make it visible.
     // Placed ABOVE the release route on purpose, like the filing door: that route's pin holds
     // "the release route reads no body" over the source region between its own opening line and the
     // events-ack line, and this handler reads one.
@@ -58295,7 +57540,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not decide a variant group — a lane is one of the variants, and a variant does not judge itself" }, 409);
       return decideVariantForMain(s, selfVariantWinner[1]!, await readJson(req));
     }
@@ -58305,7 +57550,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not sharpen a brief — the brief is the work order a lane was founded on, and the producer does not rewrite what it is measured against" }, 409);
       // After the lane sentence, which tells the caller more than a missing right would; still
       // before the body and the write.
@@ -58322,7 +57567,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // A LANE READS ITS OWN ROW (Charge 4): the card it was founded on, after a compaction took the
       // brief out of its window — its slot's taskId or originId, the same row the outcome names; any
       // other id stays the MAIN's
-      if (s.worktree && s.label !== STEWARD_LABEL) {
+      if (s.worktree) {
         const id = selfTaskRead[1]!;
         if (id !== s.taskId && id !== s.originId)
           return json({ error: "a lane may not read another queue row — it reads only its own here (its slot's taskId or originId); every other row is its MAIN's" }, 409);
@@ -58337,7 +57582,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not comment a MAIN task row — this act belongs to its bound MAIN" }, 409);
       // After the lane sentence, which tells the caller more than a missing right would; still
       // before the body and the write.
@@ -58351,7 +57596,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not withdraw a MAIN task row — this act belongs to its bound MAIN" }, 409);
       return taskDoorForMain(s, selfTaskWithdraw[1]!, "withdraw", await readJson(req));
     }
@@ -58364,7 +57609,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not confirm a card surface — a lane executes the row it was founded on, it does not decide what the rows its own MAIN bundles stand on" }, 409);
       return confirmCardsForMain(s, await readJson(req));
     }
@@ -58380,7 +57625,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       const noRight = verlangeRecht(s, "seat.open", "POST /api/self/tasks/<id>/release", "open a Program lane");
       if (noRight) return noRight;
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not release a queue row — releasing is the bracket above lanes" }, 409);
       return releaseTaskForMain(s, selfTaskRelease[1]);
     }
@@ -58393,7 +57638,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not hold a queue row — holding is the bracket above lanes, like releasing" }, 409);
       const grund = holdGrundFrom(await req.text());
       if ("error" in grund) return json({ error: grund.error }, 400);
@@ -58401,8 +57646,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     }
 
     // ACP · Program-MAIN land. Non-lane only for the same "one edge per role" reason as its three
-    // neighbours, and steward-excluded for the reason succeed/retire exclude it: the steward is a
-    // standing role across programs, not the MAIN of one. Placed BELOW the release route; that
+    // neighbours. Placed BELOW the release route; that
     // route's "reads no body" pin covers the region down to the events-ack line, and this handler
     // reads its switches the way the hold door above reads {grund, until}: the whole text, closed
     // (landSwitchesFrom), never the open JSON reader — no field can name a program, lane, repo or sha.
@@ -58411,10 +57655,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not land — a lane executes the row it was founded on, and its own MAIN adjudicates whether that work reaches the integration branch" }, 409);
-      if (s.label === STEWARD_LABEL)
-        return json({ error: "the steward may not land — it is a standing role across programs, not the MAIN of one" }, 409);
       const switches = landSwitchesFrom(await req.text());
       if ("error" in switches) return json({ error: switches.error }, 400);
       return selfLandTaskForMain(s, selfTaskLand[1], switches);
@@ -58574,7 +57816,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!asked.ok) return asked.response;
       if (url.pathname === "/api/self/branches") {
         if (typeof asked.body.name === "string" && roleLabelOf(asked.body.name))
-          return json({ error: "a Board-Name becomes the session's label — a role label (Orchestrator, steward) is the owner's to give" }, 409);
+          return json({ error: "a Board-Name becomes the session's label — a role label (Orchestrator) is the owner's to give" }, 409);
         return await createBoardBranch(asked.body);
       }
       const record = typeof asked.body.branch === "string" ? findBranch(branchBook, String(asked.body.repo), asked.body.branch) : undefined;
@@ -58667,7 +57909,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s?.cwd) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); }
       if (selfDoorRoleOf(s) !== "orchestrator")
-        return json({ error: "adjudication is the Orchestratorin's or the owner's — a Program-MAIN raises attention, every other session has no role here" }, 409);
+        return json({ error: "adjudication is the Orchestratorin's, a fleet.doors holder's or the owner's — a Program-MAIN raises attention, every other session has no role here" }, 409);
       return await writeAuditAdjudication(await readJson(req), req, s);
     }
     // THE LAND SENSOR WITHOUT THE OWNER TOKEN (bau/ohne-owner-token Schnitt 2): read-only, selfMergesView scopes it
@@ -58921,7 +58163,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const p = resolveSelfPrincipal(req);
       const s = p?.kind === "session" ? slots[p.slot - 1] : undefined;
       if (!s) { await Bun.sleep(400); return json({ error: "unauthorized" }, 401); } // flat cost, same as tokenGate
-      if (s.worktree && s.label !== STEWARD_LABEL)
+      if (s.worktree)
         return json({ error: "a lane may not offer another lane's tree — a lane offers its own on POST /api/self/suite-offer" }, 409);
       const binding = mainBindingOf(s);
       if (!binding.ok) return json({ error: binding.error }, 409);
@@ -58992,7 +58234,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // …and its read half. Bound to the OFFERING session, plus exactly one reader beside it: the
     // current bound MAIN of the program of the lane that offered it, so the MAIN reads its lane's
     // gate steps instead of taking them as a claim (Mangel 143). That half needs the job's
-    // slot + slotOpenedAt to still name a living non-steward lane occupation, and that lane's
+    // slot + slotOpenedAt to still name a living lane occupation, and that lane's
     // programId to be one of the caller's own bound programs (boundProgramForMain: slot AND
     // openedAt). Read only — withdraw stays with the offering session — and it ends with the lane
     // occupation. Everyone else gets the same 404, so the receipt cannot be collected by whoever
@@ -59008,7 +58250,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         const own = !!job && job.slot === s.id && job.slotOpenedAt === s.openedAt;
         const lane = job && !own && !s.worktree
           ? slots.find((x) => x.id === job.slot && x.openedAt === job.slotOpenedAt
-            && x.cwd && x.worktree && x.label !== STEWARD_LABEL)
+            && x.cwd && x.worktree)
           : undefined;
         if (!job || (!own && !(lane?.programId && boundProgramForMain(s, lane.programId).ok)))
           return json({ error: "no such command job on this session" }, 404);
@@ -59228,8 +58470,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     }
 
     // Programs are owner truth after proposal. They deliberately take the same tokenGate as the
-    // task owner API, but are checked before the steward dispatcher so a steward credential is a
-    // plain owner-auth failure (401), never a second authority over confirm/activate/complete.
+    // task owner API: any other credential is a plain owner-auth failure (401), never a second
+    // authority over confirm/activate/complete.
     if (/^\/api\/programs(?:\/[^/]+\/(?:confirm|activate|complete|discard|bootstrap-main|promotion|profile|dispatch|release|release-valid|text-proposals))?$/.test(url.pathname)) {
       if (!(await tokenGate(tokenFrom(req)))) return json({ error: "unauthorized" }, 401);
       return handleOwnerProgramRoute(req, url);
@@ -59237,17 +58479,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
 
 
 
-    // steward principal: AFTER the SHARE_HOSTS gate (unreachable from the tunnel), BEFORE the owner
-    // gate. An out-of-scope path with a valid-but-wrong-scope credential is 403, told apart from
-    // tokenGate's 401 ("not a credential we recognize", with its throttle/audit).
-    const stewardGiven = tokenFrom(req);
-    if (stewardGiven && stewardToken && secretEq(stewardGiven, stewardToken)) {
-      const r = await handleStewardRoute(req, url);
-      return r ?? json({ error: "steward token: route not in scope" }, 403);
-    }
-
-    // helper principal (THE REMOTE HELPER PORTAL): same placement as the steward block. Unlike it this
-    // dispatches on the PATH first, then the credential: the owner's own cookie must open /helper, and a
+    // helper principal (THE REMOTE HELPER PORTAL): AFTER the SHARE_HOSTS gate (unreachable from the
+    // tunnel), BEFORE the owner gate. It dispatches on the PATH first, then the credential: the owner's own cookie must open /helper, and a
     // path-blind interception would make every owner request pay this handler's auth.
     {
       const r = await handleHelperRoute(req, url);
@@ -59555,8 +58788,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // this avoids a race between the initial replay and the first resize
       const colsParam = url.searchParams.get("cols");
       const rowsParam = url.searchParams.get("rows");
-      const cols = colsParam ? Math.min(300, Math.max(20, Number(colsParam) | 0)) : 0;
-      const rows = rowsParam ? Math.min(200, Math.max(10, Number(rowsParam) | 0)) : 0;
+      const cols = colsParam ? clampCols(Number(colsParam)) : 0;
+      const rows = rowsParam ? clampRows(Number(rowsParam)) : 0;
       // force = the client's explicit reload: a plain reconnect only reseeds on an actual width mismatch,
       // force skips that check so "reload" reliably re-derives from tmux's current state.
       const force = url.searchParams.get("force") === "1";
@@ -59569,8 +58802,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       // push = the chat view asks to hear when the transcript grew (server/transcript-push.ts, K10 S2). It is
       // a text frame on a socket every other reader takes as terminal bytes, so only a client that asks gets it
       const push = url.searchParams.get("push") === "1";
+      // passive = no human act behind this connect (server/fenster-groesse.ts): it sets the window only when alone
+      const passive = url.searchParams.get("passive") === "1";
       if (server.upgrade(req, { data: { slot: s.id, queue: [], ready: false, seedUntil: 0,
-        cols, rows, force, seed, push, ownerInput: { occupant, paneId: inputTarget.paneId } } })) return;
+        cols, rows, force, seed, push, passive, ownerInput: { occupant, paneId: inputTarget.paneId } } })) return;
       return new Response("upgrade failed", { status: 400 });
     }
     if (url.pathname === "/api/board-lists" && req.method === "GET") {
@@ -59717,7 +58952,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // fleet pays ~14 bytes for it. Sight only: nothing here retries, suppresses or heals
         // anything. The rows are behind GET /api/errors (see THE ERROR CHANNEL).
         errors: errorsView(),
-        // the deploy facts, same names as on the steward routes so there is ONE vocabulary for
+        // the deploy facts, one vocabulary for
         // them across the fleet. Cached on the git tick; null until it has run once.
         deployGap: deployFacts?.gap ?? null,
         bundleStale: deployFacts?.bundle ?? null,
@@ -59730,9 +58965,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         machineState: machineStateView(pollNow),
         slots: slots.map((s) => {
           const sh = shares.find((x) => x.slot === s.id);
-          // the stopped-lane fact, same single derivation the steward view serves (stalledFacts).
-          // It is on THIS route because this is the one every MAIN and the board already poll; the
-          // steward route kept it where only a `⚙ steward` pane could reach it, and there was none.
+          // the stopped-lane fact, one derivation (stalledFacts).
+          // It is on THIS route because this is the one every MAIN and the board already poll.
           const st = stalledFacts(s, laneSignalView(s, pollNow), pollNow);
           // ctx, apiStall and the cache off ONE tail read per slot per poll (contextReading)
           const reading = contextReading(s);
@@ -59831,6 +59065,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             ...(vertrauenView(s, Date.now()) ? { vertrauen: true } : {}),
             // why else it stands (src/stehen.ts, stehView): a dialog, the safeguard pause, Fleet's rest in its field, an unreadable screen; omitted when none
             ...(() => { const st = stehView(s, Date.now()); return st ? { steht: st } : {}; })(),
+            // the subagents it runs beside its turn (server/hintergrund-leiste.ts): the bar's dot says it works; omitted when none
+            ...(() => { const n = hintergrundLeiste.agents(s.id, s.openedAt); return n > 0 ? { hintergrund: n } : {}; })(),
             // a lane that starts WITH the Playwright MCP; omitted for the default text lane and every non-lane
             ...(s.worktree && s.browser ? { browser: true } : {}),
             ...(s.worktree && s.webSearch ? { webSearch: true } : {}),
@@ -60024,34 +59260,11 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     if (req.method === "GET" && exportMatch) {
       const s = slotFrom(exportMatch[1]);
       if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
-      const cap = await tmux("capture-pane", "-t", paneTarget(sess(s.id)), "-p", "-S", "-");
+      const cap = await tmux(...bildschirmAufnahme(paneTarget(sess(s.id))));
       if (cap.code !== 0) return json({ error: "capture failed — session gone?" }, 500);
       const name = s.label ?? s.cwd.split("/").pop() ?? s.cwd;
-      if (url.searchParams.get("format") === "txt")
-        return new Response(cap.out + "\n", {
-          headers: {
-            "content-type": "text/plain; charset=utf-8",
-            "content-disposition": `attachment; filename="fleet-s${s.id}-${new Date().toISOString().slice(0, 10)}.txt"`,
-          },
-        });
-      const esc = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-      const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>${esc(name)} — Claude Fleet export</title>
-<style>
-  body { margin: 0; background: #fff; color: #1a1a1a;
-    font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; }
-  header { padding: 18px 24px 12px; border-bottom: 1px solid #ddd; }
-  h1 { margin: 0 0 4px; font-size: 15px; }
-  .meta { color: #666; font-size: 11px; }
-  pre { margin: 0; padding: 14px 24px 30px; white-space: pre-wrap; word-break: break-word; }
-  @media print { header { border-bottom-color: #999; } @page { margin: 14mm; } }
-</style></head><body>
-<header><h1>${esc(name)}</h1>
-<div class="meta">slot ${s.id} · ${esc(s.cwd)} · exported ${new Date().toLocaleString()}</div></header>
-<pre>${esc(cap.out)}</pre>
-</body></html>`;
-      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      // secrets, host, home and every word of the names list leave blacked out (server/export-tor.ts#bildschirmExport)
+      return bildschirmExport(cap.out, { name, slot: s.id, cwd: s.cwd }, url.searchParams.get("format") === "txt" ? "txt" : "html", exportRedactor(true, true));
     }
     // the conversation export (row 11e541e0, helpers at conversationPick): ?probe=1 answers whether
     // this slot HAS a readable conversation and, when not, the sentence the menu shows instead.
@@ -60070,13 +59283,13 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         [pick.results, "Tool-Ergebnisse"], [pick.thinking, "Reasoning"], [pick.time, "Zeitstempel"]];
       const picked = `mit: ${words.filter(([on]) => on).map(([, w]) => w).join(", ") || "nichts"}`
         + (words.some(([on]) => !on) ? ` · ohne: ${words.filter(([on]) => !on).map(([, w]) => w).join(", ")}` : "")
-        + " · Geheimnisse, Host-Adresse und Home-Pfad geschwärzt";
+        + " · Geheimnisse, Host-Adresse, Home-Pfad und die Wörter der Namensliste geschwärzt";
       // codex and pi are read through their own readers, which keep the chat view's cuts — said
       // in the file itself, so a shortened block is never mistaken for the whole one
       const cut = harnessOf(s.harness).conversation
         ? "Blöcke sind wie in der Chat-Ansicht gekürzt (Text 20 000/40 000, Reasoning 10 000, Tool-Aufruf 600, Tool-Ergebnis 3 000 Zeichen); gekürzte Stellen enden auf „… [+N chars]“."
         : null;
-      const redact = exportRedactor();
+      const redact = exportRedactor(true, true);
       const name = s.label ?? s.cwd.split("/").pop() ?? s.cwd;
       const out = renderConversation(entries, pick, fmt, { name, slot: s.id, picked, cut, redact });
       const file = `fleet-s${s.id}-${new Date().toISOString().slice(0, 10)}-gespraech.${fmt}`;
@@ -60257,7 +59470,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       });
     }
     // VERB 2 (see the deploy region): build + restart srv, verified by the next boot. Owner-only by
-    // POSITION here; the steward reaches the same two functions through handleStewardRoute. Nothing
+    // POSITION here. Nothing
     // else calls them — no tick, no auto.
     if (url.pathname === "/api/deploys" && req.method === "GET") return await deploysRoute(url);
     if (url.pathname === "/api/deploy" && req.method === "POST")
@@ -60461,11 +59674,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       }
       return json({ error: "method not allowed" }, 405);
     }
-    // owner-only: read the steward's own scoped credential, to paste into the steward
-    // pane's env (FLEET_STEWARD_TOKEN) by hand — same access model as /api/audit.
-    if (url.pathname === "/api/steward/token" && req.method === "GET")
-      return json({ token: stewardToken });
-    // ...and the helper portal's, same access model and same purpose: the owner reads it once and
+    // owner-only: read the helper portal's credential — same access model as /api/audit. The owner reads it once and
     // hands the other machine `http://<this box>/helper?token=…`. Never baked into a tracked file —
     // this repo is public, and the host half of that URL is the owner's own to type.
     if (url.pathname === "/api/helper/token" && req.method === "GET")
@@ -60641,7 +59850,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // ...and a start that moved between the hold and its spawn says so (Prüfer 3, D2): the hash the window showed and why this one runs;
         // a slot that moved only after its spawn says that instead, with no hash shown before (R1-1)
         const bewegt = s.geliefert?.openedAt === s.openedAt ? s.geliefert.bewegt ?? null : null;
-        if (gehalten && nach) return json({ ...nach.fassung, anlass: "laufend", festgehalten: { wie: gehalten.wie, am: gehalten.am,
+        if (gehalten && nach) return json({ ...nach.fassung, kurz: await fassungKurz(s, nach.fassung), anlass: "laufend", festgehalten: { wie: gehalten.wie, am: gehalten.am,
           ...(nach.geaendert.length ? { nachgefuehrt: nach.geaendert, startHash: gehalten.fassung.hash } : {}),
           ...(bewegt?.nachStart ? { bewegt: { gezeigt: null, nachStart: true,
             satz: "The slot changed after this session started: it runs the start that was held; a restart would start another one now." } }
@@ -60649,7 +59858,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             satz: "The start changed between the moment Fleet held it and its spawn; this is the start that runs, not the one shown before it." } } : {}) },
           wahlen, ...selbstTeil });
       }
-      return json({ ...(await fassungFuerSlot(s, anlass)), festgehalten: null, wahlen, ...selbstTeil });
+      const gerechnet = await fassungFuerSlot(s, anlass);
+      return json({ ...gerechnet, kurz: await fassungKurz(s, gerechnet), festgehalten: null, wahlen, ...selbstTeil });
     }
     const chainMatch = /^\/api\/slots\/(\d+)\/succession$/.exec(url.pathname);
     if (req.method === "GET" && chainMatch) {
@@ -61259,7 +60469,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         const run = await testinstanzCommand(import.meta.dir, ["list"], 15_000);
         if (run.code !== 0) return json({ error: "testinstanz list failed" }, 409);
         // owner-only by POSITION (below the tokenGate): the one place a test instance's token
-        // leaves its file — steward, self and share credentials all stop at the gate with a 401.
+        // leaves its file — self, helper and share credentials all stop at the gate with a 401.
         // NOT IN A TEST INSTANCE (Mangel 115): there the owner token is that instance's own, and the
         // list is machine-wide, so one instance's token would open every other one — no openUrl
         return json({ testinstanzen: testinstanzList(run.out, !INSTANCE_SOURCE) });
@@ -61307,7 +60517,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // Per-repo worker override (see repoWorkers): set with a cmd, clear with an empty one.
     // OWNER-ONLY BY POSITION (past the tokenGate above), and here that is the point rather than
     // an accident of placement — this value chooses where a repo's contents get SENT, so the
-    // steward token, a lane's self token and a guest must all be structurally unable to reach it.
+    // a lane's self token and a guest must all be structurally unable to reach it.
     if (url.pathname === "/api/repo-worker" && req.method === "POST") {
       const body = await readJson(req);
       if (!body || typeof body.repo !== "string" || !body.repo.trim()) return json({ error: "expected { repo, worker, cmd }" }, 400);
@@ -61338,9 +60548,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
     // Per-repo unattended lane cap (see repoLaneCaps): set with a number, clear with 0 or null.
     // OWNER-ONLY BY POSITION, past the tokenGate above, and here that is the point rather than an
     // accident of placement: this value decides how many claude sessions the machine may start on
-    // its own in one repository. A lane's self token, the steward token and a guest must all be
-    // structurally unable to reach it — the steward least of all, since it is the principal that
-    // fills the queue this number meters.
+    // its own in one repository. A lane's self token and a guest must both be
+    // structurally unable to reach it.
     // ONE CALL, NO DEPLOY, and that is a requirement rather than a convenience: the moment the
     // owner needs this number is the moment a repo's queue is stalled behind it, and a knob that
     // needs an edit-and-restart is unreachable exactly then.
@@ -62112,7 +61321,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         if (body.presets === null) rolePresets = null;
         else {
           const rp = normalizeRolePresets(body.presets);
-          if (!rp) return json({ error: "presets must be { leer|lane|orch|steward: { base: all|none, plus: [pack ids], minus: [pack ids] } }" }, 400);
+          if (!rp) return json({ error: "presets must be { leer|lane|orch: { base: all|none, plus: [pack ids], minus: [pack ids] } }" }, 400);
           rolePresets = Object.keys(rp).length ? rp : null;
         }
         // on disk before the answer: the window says "gesichert" on this 200
@@ -63022,11 +62231,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         return json({ error: `unknown right(s): ${unbekannt.map(String).join(", ")} — valid right ids: ${RECHT_IDS.join(", ")}`, rights: RECHT_IDS }, 400);
       const rights = [...new Set(asked as RechtId[])];
       const rollen = rechteRollen(s), rolle = rolleBundelVon(s);
-      if (rights.includes("fleet.deploy") && !rollen.includes("steward"))
-        return json({ error: "fleet.deploy opens the steward's existing deploy door in this cut — there is no self deploy door, so the owner grants it only to a steward-labelled seat" }, 409);
-      // the steward is a standing role that does not hand over (POST /api/self/handover and /succeed answer 409): a grant would open no door
-      if (rights.includes(UEBERGABE_RECHT) && rollen.includes("steward"))
-        return json({ error: "the ⚙ steward is a standing role — it does not hand over, so text.handover would open no door for it; nothing was granted" }, 409);
+      if (rights.includes("fleet.deploy"))
+        return json({ error: "fleet.deploy opens no door in this cut — there is no self deploy door, Fleet deploys with the owner's key; nothing was granted" }, 409);
       const before = rechteFuerHarness(s.rechte, harnessOf(s.harness).id);
       s.rechte = mitZusage(before, rights);
       audit("rechte_grant", s.id, `grant=${rights.join(",")} effective=${[...wirksameMitRolle(s.rechte, rollen, rolle)].join(",")}`);
@@ -63148,8 +62354,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           ...(modelPushedAt ? { modelPushedAt } : {}),
           ...(body.push === true ? { modelSwitch: modelSwitches.get(s.id)?.view } : {}) });
       }
-      // the owner writes this slot's standing intention (Slot.mission). Owner-only by CONSTRUCTION: the
-      // steward gate above default-denies, and it must stay that way — a producer that can write the
+      // the owner writes this slot's standing intention (Slot.mission). Owner-only by CONSTRUCTION: it sits
+      // below the owner gate, and it must stay that way — a producer that can write the
       // anchor it is judged against is grading its own drift. `null` and a blank string both clear.
       if (slotMatch[2] === "mission") {
         if (!s.cwd) return json({ error: "slot not active" }, 400);
@@ -63462,13 +62668,22 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       const body = await readJson(req);
       if (!body) return json({ error: "expected application/json" }, 400);
       const s = slotFrom(body.slot);
+      // WHO SPOKE under the owner's head (Prüfer pruef-2 F4): a seat that sends with the owner credential carries its own self token beside it
+      // (ctl.sh#ownerH; server/auth.ts#resolvePrincipal names it `session`), the board and the owner's own shell do not. Every journal line of
+      // this door names that seat (Analyse R3 H-R3-5), and the mark the pause offer reads follows only a text that reached the pane: typed, or
+      // uncertain, because then the head may stand in the transcript under this sender. A refused send leaves the mark standing; a parked one
+      // carries its sender to tickParkedSends, which moves the mark once it types.
+      const principal = resolvePrincipal(req);
+      const von: OwnerAbsender | undefined = principal?.kind === "owner" && principal.session
+        ? { slot: principal.session.slot, openedAt: principal.session.openedAt } : undefined;
       // THE NAME OF A MESSAGE (optional, server/send-once.ts): the board asks again under the same name when no answer
       // came. A name already here answers first: a re-occupied or closed slot would say „nothing typed“ about a message
       // its old occupant did get.
       if (s && typeof body.text === "string" && validClientId(body.clientId)) {
         const repeat = repeatOf(s.id, body.clientId, body.text, () => {
           const sendId = randomBytes(12).toString("hex"), at = Date.now();
-          logPrompt(s, body.text as string, "owner", at, sendId, "uncertain");
+          // the journal names who asks again; the mark stays, for nothing is typed now (the old process's mark died with it)
+          logPrompt(s, body.text as string, "owner", at, sendId, "uncertain", von);
           return json({ error: "send outcome uncertain: the server stopped while typing it",
             receipt: { sendId, at, delivery: "uncertain", receiver: { slot: s.id } } }, 409);
         });
@@ -63497,15 +62712,10 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           occupant: { slot: s.id, openedAt: s.openedAt, sessionId: s.sessionId, label: s.label, lane: s.worktree?.branch ?? null } }, 409);
       if (body.clientId !== undefined && !validClientId(body.clientId)) return json({ error: "bad clientId" }, 400);
       const t: string = body.text;
-      // WHO SPOKE under the owner's head (Prüfer pruef-2 F4): a seat that sends with the owner credential carries its own self token beside it
-      // (ctl.sh#ownerH; server/auth.ts#resolvePrincipal names it `session`), the board and the owner's own shell do not
-      const principal = resolvePrincipal(req);
-      if (principal?.kind === "owner" && principal.session) ownerKopfVonSitz.set(s.id, s.openedAt);
-      else ownerKopfVonSitz.delete(s.id);
       const typeIt = async (): Promise<Response> => {
         // The owner has spoken to this pane, so an OWNER wait has arrived — it holds automation back, never
         // the person it waits for. A "main" wait is a different debt (Program-MAIN's answer to a
-        // clarification) and stays: clearing it would re-open steward nudges (guard in handleStewardSend).
+        // clarification) and stays.
         if (s.awaiting === "owner") s.awaiting = null;
         // THE DELIVERY IDENTITY, minted before the transport is touched so both outcomes can carry
         // the SAME id: the receipt the owner gets back and the journal line are joinable, and the
@@ -63525,7 +62735,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
             const deadlineAt = at + (typeof body.whenFreeTtlSec === "number"
               ? Math.round(body.whenFreeTtlSec * 1000) : PARKED_SEND_TTL_DEFAULT_MS);
             const capped = parkSend(s, { sendId, receiver, text: t, submit, parkedAt: at, deadlineAt,
-              draftChars: e.chars });
+              draftChars: e.chars, ...(von ? { von } : {}) });
             if (capped) return json({ error: `${e.message}; not parked — ${capped}`,
               receipt: { sendId, at, delivery: "refused", receiver } }, 409);
             await saveStateNow();
@@ -63540,7 +62750,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           // History deliberately does NOT gain the entry (it feeds pane-recall, where an entry reads as "this
           // text is in that pane"). No retry and no tick: the owner sees the 409.
           const at = Date.now();
-          logPrompt(s, t, "owner", at, sendId, "uncertain");
+          logPrompt(s, t, "owner", at, sendId, "uncertain", von);
+          ownerKopfNachTippen(receiver.slot, receiver.openedAt, von);
           const acceptance = e instanceof SendNotAccepted ? e.acceptance : undefined;
           return json({ error: `send outcome uncertain: ${String(e instanceof Error ? e.message : e).slice(0, 160)}`,
             receipt: { sendId, at, delivery: "uncertain", ...(acceptance ? { acceptance } : {}), receiver } }, 409);
@@ -63548,7 +62759,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         const ts = Date.now();
         s.history = [...s.history, { text: t, ts, source: t.startsWith("[fleet") ? "fleet" as const : "owner" as const }].slice(-MAX_HISTORY);
         saveHistory(s);
-        logPrompt(s, t, "owner", ts, sendId, acceptance === "unobservable" ? "unobserved" : "sent");
+        logPrompt(s, t, "owner", ts, sendId, acceptance === "unobservable" ? "unobserved" : "sent", von);
+        ownerKopfNachTippen(receiver.slot, receiver.openedAt, von);
         // THE BOARD IS THE OWNER (UI-MAIN-Befund 11.10.): a sentence typed into the board's composer
         // reaches a lane as this POST under the owner COOKIE, and its pane line opens with the
         // `[fleet-delivery · owner credential …]` head the harvester skips — so it reached neither the
@@ -63567,8 +62779,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
       if (!body) return json({ error: "expected application/json" }, 400);
       const s = slotFrom(body.slot);
       if (!s || !s.cwd) return json({ error: "slot not active" }, 400);
-      const c = Math.min(300, Math.max(20, Number(body.cols) | 0));
-      const r = Math.min(200, Math.max(10, Number(body.rows) | 0));
+      const c = clampCols(Number(body.cols));
+      const r = clampRows(Number(body.rows));
       // no-op guard: repaint() forces a visible blank-then-redraw (see below) — skip it
       // when the size hasn't actually changed, so client-side measurement noise (e.g. the
       // keyboard nudging the viewport a few px while typing) can't retrigger it
@@ -63586,6 +62798,8 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         if (!sameSlotStreamOccupant(s, occupant)) return;
         s.cols = c;
         s.rows = r;
+        // every other viewer takes the window's new size instead of drawing at its own (server/fenster-groesse.ts)
+        tellSize(s.clients, c, r);
         // force the TUI to redraw into the new size now, instead of waiting on its own
         // SIGWINCH handling (a plain shell prompt won't reflow on its own at all)
         await repaint(target.windowId);
@@ -63624,11 +62838,13 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         ws.close(4001, "slot changed during connect");
         return;
       }
-      if (cols && rows && (force || cols !== s.cols || rows !== s.rows)) {
+      const others = [...s.clients].filter((c) => c !== ws && !c.data.share).length;
+      if (!ws.data.share && connectSetsSize({ cols, rows, force, passive: ws.data.passive === true, windowCols: s.cols, windowRows: s.rows, others })) {
         // width mismatch (or `force`): tmux reflows pane history on resize-window, so resize-then-capture
-        // replays correctly wrapped scrollback. Trade-off: this resizes the shared pty for every other client
-        // (last connect wins, as /resize). Chained through resizeChain so a concurrent resize cannot slip in
-        // between this resize-window and its capture-pane. Narrativ: server-narrativ-archiv.md#websocket-open
+        // replays correctly wrapped scrollback. This resizes the shared pty for every other client, and each
+        // owner socket among them is told the new size (server/fenster-groesse.ts). Chained through resizeChain so
+        // a concurrent resize cannot slip in between this resize-window and its capture-pane.
+        // Narrativ: server-narrativ-archiv.md#websocket-open
         const task = s.resizeChain.then(async () => {
           if (!sameSlotStreamOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
           s.quietUntil = Date.now() + 1500;
@@ -63636,6 +62852,7 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
           if (!sameSlotStreamOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
           s.cols = cols;
           s.rows = rows;
+          tellSize(s.clients, cols, rows, ws);
           const seeded = await ownerSeedCapture(s, occupant, streamFile, target, seedLines);
           if (!seeded) return;
           ws.data.seedUntil = seeded.seedUntil;
@@ -63665,6 +62882,9 @@ const serveOptions: Bun.Serve.Options<WSData, never> = {
         // is in the seed AND at/after seedUntil, so it went out twice (§11.2b, `42 marks, 1..41`). Hence
         // ownerSeedCapture(): stat → capture → stat, and only an unchanged size makes seedUntil exact.
         // Narrativ: server-narrativ-archiv.md#websocket-open
+        // A passive connect of another size left the window to the viewer before it: it is told the size BEFORE its
+        // seed, so it writes the seed at the width the seed was drawn at (server/fenster-groesse.ts).
+        if (ws.data.push && cols && rows && s.cols && s.rows && (cols !== s.cols || rows !== s.rows)) ws.send(sizeFrame(s.cols, s.rows));
         const seeded = await ownerSeedCapture(s, occupant, streamFile, target, seedLines);
         if (!seeded) return;
         ws.data.seedUntil = seeded.seedUntil;
@@ -63720,7 +62940,7 @@ meldeNachbarProbleme();
 // tmux `>> server.log` setup) it would land in a file created at the shell's default
 // umask, undoing the 600/700 discipline everything else applies to the token
 if (process.stdout.isTTY) {
-  console.log(`login: http://${HOST}:${PORT}/?token=${TOKEN}`);
+  console.log(`\nOpen this link in your browser; it logs this browser in:\nlogin: http://${HOST}:${PORT}/?token=${TOKEN}`);
 } else {
   console.log(`login: http://${HOST}:${PORT}/?token=<token> — not printed to a non-TTY; read it from ${STATE_FILE} (mode 600)`);
 }
@@ -63728,7 +62948,7 @@ if (process.stdout.isTTY) {
 
 // What tests import (server/load.test.ts). A list here, never `export` in front of a declaration:
 // e2e lifts find functions by `^(?:async )?function name`.
-export { settleLostChecks, armeEinrichtenJetzt, foundingPlanOf, foundingSessionPlan, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, AGY_MAC_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
+export { MERGE_TOOLS, REVIEW_TOOLS, TEXT_ONLY_TOOLS, settleLostChecks, armeEinrichtenJetzt, foundingPlanOf, foundingSessionPlan, ladePostfachVersuche, paneApiError, deliveryHeaderFor, typedDeliveryFor, tickMigrate, poll as pollStreams, CLAUDE_HARNESS, CODEX_HARNESS, PI_HARNESS, PI_UNFENCED_HARNESS, PI_ZAI_HARNESS, PI_DEEPSEEK_HARNESS, AGY_HARNESS, AGY_MAC_HARNESS, PI_ZAI_UNFENCED_HARNESS, serveOptions, adoptTokens, loadPersistedState, settleBranchBook, endLandedBranchesNow, saveStateNow, viewEntry, crossSessionEntry,
   fassungFuerSlot, fassungFleetStart, fassungDerOeffnung, fassungTestHaken, fleetCheckoutForSpawn, fassungImFleetCheckout, healAlleSlots, fassungGezeigtPruefung, freierSlotFuerVorschau, startVonAdresse, halteStart, foundingPlanAnswer, fassungFuerNeuenPlan, nativeLoaderBytes, slotCmd, buildOrchestratorSuccessionBrief, buildOrchestratorSpawnBrief, orchestratorStartDatei, fassungProjektregelnAus, fleetBaumVon, buildLaneSuccessionBrief,
   buildSuccessionBrief, buildProgramMainBrief, buildProgramMainSuccessionBrief, readOrchestratorStartParts, orchestratorRoleCard, MAIN_ROLE_CARD, LANE_ROLE_CARD, ORCHESTRATOR_ROLE_CARD,
   appendOrchestratorStartReceipt, tickWarteHinweis, tickPostfachZustellung, tickParkedSends, slotFrom, seatStartFor, seatStartMemosLeeren, loadStateAndReap, reapSeatSkills, meldeNachbarProbleme, settleQueuedFromSeals, abnahmeTick, tickGit, GIT_TICK_MS };

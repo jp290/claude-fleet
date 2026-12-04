@@ -160,7 +160,7 @@ export async function run(check: ContextPlanCheck): Promise<void> {
     let sourceTree = "foreign";
     const dependencies = {
       slots: [slot], tasks, programs, principalState: { slots: () => [slot], sessionRole: () => "lane" }, timingSafeEqual,
-      json: (body: unknown, status = 200) => Response.json(body, { status }), STEWARD_LABEL: "steward",
+      json: (body: unknown, status = 200) => Response.json(body, { status }),
       youngestArchivedTask: async () => null, planContext, planProgramContext, planRepoContext, readContextManifest,
       stampObservedSourceHashes, taskContextTriggers, CONTEXT_PACKS, CONTEXT_PACK_TRIGGERS, KONZEPT_ROOT_ENV,
       readPrivatePack, resolvePrivatePack, sectionAt, createHash, basename: (path: string) => path.split("/").pop(),

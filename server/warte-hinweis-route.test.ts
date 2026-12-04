@@ -139,6 +139,29 @@ describe("Warte-Hinweis: ein Sitz an der Rechte-Frage erreicht seinen Öffner", 
     expect(audit.filter((x) => x.event === "message_read" && x.slot === ORCH && x.detail?.startsWith(String(zeilen[0]?.payload.messageId)))).toHaveLength(1);
   }, LIFE_DEADLINE_MS * 3);
 
+  // Ablösung der Orchestratorin, Schritt (a): die Adresse hält der eine Sitz mit mail.relay. Der Hinweis eines Sitzes ohne Öffner kommt bei ihm an
+  // wie bisher bei ihr, ohne Zeile beim Owner; hält ein Sitz nur fleet.doors, hält niemand die Adresse, und der Owner erfährt es
+  test("ein Sitz ohne Öffner meldet dem Sitz mit mail.relay; hält ein Sitz nur fleet.doors, erfährt es der Owner", async () => {
+    for (const recht of ["mail.relay", "fleet.doors"]) {
+      const f = fixture();
+      const [, halter, , frei] = await life(f, [post("/api/branches", { repo: f.repo, name: "Halter" }),
+        post("/api/branches/open", { repo: f.repo, branch: "branch/halter" }),
+        post("/api/branches", { repo: f.repo, name: "Frei" }), post("/api/branches/open", { repo: f.repo, branch: "branch/frei" })]);
+      const H = opened(halter), F = opened(frei);
+      const r = await life(f, [post(`/api/slots/${H.slot}/rechte`, { grant: [recht] }), zeige(F.frame, BASH_FRAGE),
+        { warte: 0 }, { warte: W }, { warte: 2 * W }]);                                                   // 2–4
+      expect(r[0]?.status).toBe(200);
+      expect([2, 3, 4].map((i) => geschrieben(r[i]).length)).toEqual([0, 1, 0]);
+      const all = hinweise(f);
+      expect(all.map((m) => [m.from.slot, m.to])).toEqual([[F.slot, { kind: "role", role: "orchestrator" }]]);
+      const zeilen = ereignisse(f).filter((e) => e.kind === "message" && e.receiverSlot === null);
+      expect(zeilen.map((e) => e.subjectSlot)).toEqual(recht === "mail.relay" ? [] : [F.slot]);
+      const [post_] = await life(f, [{ method: "GET", path: "/api/self/messages?unread=1", token: null, self: tokenOf(f, H.slot) }]);
+      const texte = ((post_?.body.entries as Msg[] | undefined) ?? []).map((m) => m.payload.text);
+      expect(texte.some((t) => t.startsWith("[fleet · waiting notice]") && t.includes(`Slot ${F.slot} (Frei) `))).toBe(recht === "mail.relay");
+    }
+  }, LIFE_DEADLINE_MS * 6);
+
   // Leitung 30.10.: ein Sitz, dessen Öffnerin nicht mehr lebt, ist wie einer ohne Öffnerin — Orchestratorin, sonst Owner
   test("ist die Öffnerin des Sitzes fort, erfährt es die Orchestratorin; gibt es sie nicht, der Owner", async () => {
     for (const mitOrchestratorin of [true, false]) {

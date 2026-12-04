@@ -157,7 +157,7 @@ To find *whose* run it is, walk the holder's parents until the
 apart that looked identical from the outside.
 
 And the cheapest check of all: the lane's own last message said it plainly both times.
-`GET /api/steward/slots/:id/transcript` before deciding anything about a quiet lane.
+`GET /api/slots/:id/transcript` before deciding anything about a quiet lane.
 
 ## 7. A squash land moves the lane branch, before the fast-forward and never after it
 

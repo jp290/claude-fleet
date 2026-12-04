@@ -44,7 +44,8 @@ describe("die Einträge der Person am Sitz", () => {
     offen(ohne);
     expect(falsch?.status).toBe(400);
     expect(erlaubt(startzeile(f, mit))).toEqual(["$defaults", SATZ]);
-    expect(startzeile(f, f.repo)).not.toContain('"allow"');
+    // without a choice no classifier entry (the line's permissions now carry the read rules of the owner's key, Strang DD)
+    expect(erlaubt(startzeile(f, f.repo))).toBeNull();
     expect(darf(fassung, "einstellungen")).toContain(SATZ);
     expect(darf(fassung, "mitgegeben")).toBe("klassifizierer: 1 entry");
     expect(darf(fassung, "klassifizierer-eigene")).toContain(EIGEN);

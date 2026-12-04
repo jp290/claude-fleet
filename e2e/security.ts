@@ -1,8 +1,8 @@
 // The security perimeter, asserted as a perimeter rather than route by route.
 //
 // The individual guards are already covered where they were built (auth.ts: token/host/origin;
-// share.ts: the guest cookie; self-token.ts: the scoped credential; steward-core.ts: the steward
-// principal's 403s). What NOTHING covered is the perimeter's two structural properties:
+// share.ts: the guest cookie; self-token.ts: the scoped credential; helper-portal.ts: the helper
+// principal). What NOTHING covered is the perimeter's two structural properties:
 //
 //   1. WHICH routes are reachable before the owner gate. `server.ts`'s fetch() is an ordered
 //      chain, and the last line of it is `tokenGate` — so everything ABOVE that line is the
@@ -11,7 +11,7 @@
 //      see that: it looks like a working feature. So the pin here is SOURCE-level — the set of
 //      pathname matches above the gate must equal a reviewed allowlist, and every syntactic form
 //      that reaches a route must be one the extractor recognizes (else a new form escapes it).
-//   2. That the four non-owner principals are denied on the DANGEROUS surface as a matrix, not
+//   2. That the non-owner principals are denied on the DANGEROUS surface as a matrix, not
 //      at the four sample points the individual modules happened to test. A denial is a status
 //      in {401, 403}: a 400 would mean the request reached body validation, i.e. past auth.
 //
@@ -22,12 +22,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { spawn, spawnSync } from "node:child_process";
 import { envFileText } from "../server/login-umgebung";
 import { afterTick, AUTOS_TICK_MS, BASE, H, REPO, ROOT, TOKEN, check, get, post, readText, tmuxOut } from "./harness";
-import type { Ctx, StewardCtx } from "./ctx";
+import type { Ctx } from "./ctx";
 import { PRE_AUTH_ROUTES, pathAliases, routeSet, unrecognized } from "./pre-auth-routes";
 
 interface FleetState {
   token?: string;
-  stewardToken?: string;
+  helperToken?: string;
   slots?: Record<string, { cwd?: string; selfToken?: string; openedAt?: number; label?: string | null }>;
   shares?: { id: string; secret: string }[];
 }
@@ -65,20 +65,7 @@ async function selfTokenOf(slot: number, not = ""): Promise<string> {
 // `/seite.js` joined it 2026-11-19 (branch/seiten): the client of a page for the person (src/seite.ts) moved out of public/seite.html into a
 // bundle. Same class as `/hub.js`: no secret; every byte the page shows arrives over the owner-gated GET /api/seiten/<line>.
 const STATIC_ROUTES = ["/", "/bot", "/hub", "/app.js", "/hub.js", "/share.js", "/helper.js", "/k15.js", "/seite.js", "/k15.css", "/sitzung.css", "/xterm.css", "/manifest.webmanifest", "/icon.svg", "/icon-180.png"];
-// The steward token bypasses the owner gate entirely (server.ts ~4499), so its route set is a
-// second pre-auth surface — pinned for the same reason.
-const STEWARD_ROUTES = [
-  // VERB 2 is the one pair here that is NOT under /api/steward/: the deploy verb and its ledger are
-  // the same two functions the owner's routes call, reached by the principal that SEES the gap
-  // (deployGap/bundleStale on /api/steward/sessions) and until now could only file a note about it.
-  "= /api/deploy", "= /api/deploys",
-  "= /api/steward/autos", "= /api/steward/digest", "= /api/steward/journal",
-  "= /api/steward/send", "= /api/steward/sessions",
-  String.raw`~ /^\/api\/steward\/slots\/(\d+)\/brief$/`,
-  String.raw`~ /^\/api\/steward\/slots\/(\d+)\/transcript$/`,
-];
-
-// …and the SECOND scoped principal's, added 2026-08-26 with the remote helper portal. Same rule,
+// The scoped principal's route set, added 2026-08-26 with the remote helper portal. Same rule,
 // same reason: `handleHelperRoute` sits above the owner gate, so its route set is pre-auth surface
 // and a new entry here is a security decision. What the portal's token buys is bounded to exactly
 // these seven: read the queue, name this device, take one job, fetch its bundle, report its
@@ -206,7 +193,6 @@ const dangerous = (slot: number): Probe[] => [
   { path: "/api/sessions", method: "GET", owner: 200 },
   { path: "/api/audit", method: "GET", owner: 200 },
   { path: "/api/prompts", method: "GET", owner: 200 },
-  { path: "/api/steward/token", method: "GET", owner: 200 },
   { path: "/api/lanes", method: "POST", body: {}, owner: 400 },
 ];
 // The task-scoped + guest surface (2026-08-05): these routes sat outside the matrix and were
@@ -244,7 +230,7 @@ const fire = (p: Probe, headers: Record<string, string>): Promise<Response> =>
     ...(p.method === "POST" ? { body: JSON.stringify(p.body ?? {}) } : {}),
   });
 
-export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
+export async function run(ctx: Ctx): Promise<void> {
   // ===== §1 the pre-auth surface is a pinned allowlist, not an emergent property =====
   const src = await readText(`${ROOT}/server.ts`);
   const gate = src.indexOf("everything below carries authority");
@@ -319,18 +305,7 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   const statics = [...transportSrc.slice(staticAt, staticEnd).matchAll(/^\s*"([^"]+)": \{ path/gm)].map((m) => m[1]);
   check("§1 the unauthenticated static map equals the reviewed set (no new file served without a token)",
     [...statics].sort().join(" ") === [...STATIC_ROUTES].sort().join(" "), statics.join(" "));
-  const stewSrc = src.slice(src.indexOf("async function handleStewardRoute"), src.indexOf("const serveOptions"));
-  const stewStray = unrecognized(stewSrc);
-  const stewFound = routeSet(stewSrc);
-  const stewAlias = pathAliases(stewSrc);
-  check("§1 the steward principal's route set equals the reviewed allowlist, in a form the extractor reads",
-    stewStray.length === 0 && stewAlias.length === 0 && stewFound.join("\n") === [...STEWARD_ROUTES].sort().join("\n"),
-    `stray: [${stewStray.join(" | ")}] alias: [${stewAlias.join(" | ")}] unexpected: [${stewFound.filter((r) => !STEWARD_ROUTES.includes(r)).join(", ")}]`);
-  // the steward gate is default-deny: an unmatched path must fall to a 403, never to the owner
-  // chain below it. If this `?? json(…403)` ever becomes a fallthrough, every owner route opens.
-  check("§1 the steward gate ends in a default-deny (an unmatched path 403s, never falls through)",
-    /const r = await handleStewardRoute\(req, url\);\s*\n\s*return r \?\? json\(\{ error: "steward token: route not in scope" \}, 403\);/.test(src));
-  // the helper principal, held to the same three properties as the steward's. The FIRST of them is
+  // the helper principal, held to three properties. The FIRST of them is
   // the load-bearing one for this handler in particular: its guard is a regex rather than a
   // `startsWith` prefix precisely so the extractor below can see what it opens — a prefix would have
   // been a working pre-auth surface this whole section is blind to.
@@ -426,7 +401,6 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
     { name: "a guest share cookie", headers: { cookie: ctx.shICookie } },
     { name: "a plain session's selfToken offered as the owner token", headers: { authorization: `Bearer ${plainSelf}` } },
     { name: "a plain session's selfToken in its own header", headers: { "x-fleet-self-token": plainSelf } },
-    { name: "the steward token", headers: { authorization: `Bearer ${sc.token}` } },
   ];
   // D-5 · the class-2 read is owner-only and closed by construction. The control first proves the
   // route returned its documented row shape; every forbidden class-3 example then gets its own
@@ -532,7 +506,8 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   type AuditActor = { kind: string; via?: string; slot?: number; openedAt?: number; role?: string; label?: string; why?: string };
   type ActorRow = { ts?: number; event?: string; slot?: number; detail?: string; actor?: AuditActor };
   const actorRows = async (): Promise<ActorRow[]> => {
-    const raw = (await readText(ctx.auditPath)) + (await readText(`${ctx.auditPath}.1`));
+    // .1 is the older generation (server/persist.ts#readLedger), so this order is chronological and the last row is the newest
+    const raw = (await readText(`${ctx.auditPath}.1`)) + (await readText(ctx.auditPath));
     return raw.split("\n").filter(Boolean).flatMap((line) => {
       try { return [JSON.parse(line) as ActorRow]; } catch { return []; }
     });
@@ -617,7 +592,7 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   // Removed self doors follow the same principal perimeter as an unknown path.
   {
     const credentials: Record<string, string>[] = [
-      {}, { authorization: `Bearer ${TOKEN}` }, { authorization: `Bearer ${sc.token}` },
+      {}, { authorization: `Bearer ${TOKEN}` },
       { cookie: ctx.shICookie }, { "x-fleet-self-token": plainSelf },
       { "x-fleet-self-token": selfTok },
     ];
@@ -655,12 +630,13 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   // VALUE (the share just created appears twice — as the password sent and as the stored secret),
   // so the ×N in the check names below is the count of distinct strings actually searched for.
   const secrets = [...new Map<string, string>([
-    ["owner token", TOKEN], ["steward token", sc.token], ["this share's password", SHARE_PW],
+    ["owner token", TOKEN], ...(stAll.helperToken ? [["helper token", stAll.helperToken] as [string, string]] : []),
+    ["this share's password", SHARE_PW],
     ...Object.entries(stAll.slots ?? {}).filter(([, v]) => v.selfToken).map(([id, v]) => [`slot ${id} selfToken`, v.selfToken!] as [string, string]),
     ...(stAll.shares ?? []).map((s) => [`share ${s.id} secret`, s.secret] as [string, string]),
   ].map(([n, v]) => [v, n] as [string, string]))].map(([v, n]) => [n, v] as [string, string]);
   check("§4 fixture: the secret inventory covers all four credential classes and nothing too short to be distinctive",
-    ["owner token", "steward token", "selfToken", "secret"].every((c) => secrets.some(([n]) => n.includes(c)))
+    ["owner token", "helper token", "selfToken", "secret"].every((c) => secrets.some(([n]) => n.includes(c)))
     && secrets.every(([, v]) => v.length >= 8),
     secrets.map(([n, v]) => `${n}:${v.length}`).join(" "));
   const sweep = async (label: string, reqs: [string, Promise<Response>][]): Promise<void> => {
@@ -674,10 +650,6 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   const guest = (p: string) => fetch(BASE + `/s/${sh.id}${p}`, { headers: { cookie: shCookie } });
   await sweep("guest-readable", [["info", guest("/info")], ["brief", guest("/brief")], ["diff", guest("/diff")],
     ["transcript", guest("/transcript")], ["comments", guest("/comments")]]);
-  await sweep("steward-readable", [["sessions", sc.stewGet("/api/steward/sessions")],
-    ["brief", sc.stewGet(`/api/steward/slots/${ln.slot}/brief`)],
-    ["transcript", sc.stewGet(`/api/steward/slots/${ln.slot}/transcript`)],
-    ["journal", sc.stewGet("/api/steward/journal?tail=5")]]);
   await post(`/api/slots/${ln.slot}/unshare`, {});
 
   // ===== §3 continued: shelve kills the pane → the credential must die with it =====
@@ -703,7 +675,7 @@ export async function run(ctx: Ctx, sc: StewardCtx): Promise<void> {
   check("§5 control: the audit log recorded the shelve (so the absence checks below search a real record)",
     auditRaw.includes(`"slot_shelve"`) && auditRaw.includes(`"note:${NOTE.length}"`), `${auditRaw.length} bytes`);
   check("§5 the audit log records a shelve note's LENGTH, never its text", !auditRaw.includes(NOTE));
-  check("§5 the audit log never contains the steward token", !auditRaw.includes(sc.token));
+  check("§5 the audit log never contains the helper token", !!stAll.helperToken && !auditRaw.includes(stAll.helperToken));
   check("§5 the audit log never contains a lane selfToken (live or revoked)",
     !auditRaw.includes(selfTok) && !auditRaw.includes(reTok)
     && Object.values(readState().slots ?? {}).every((s) => !s.selfToken || !auditRaw.includes(s.selfToken)));
@@ -1361,10 +1333,8 @@ for (const [k, pid] of [["", ${foreign.pid ?? 0}], ["group", ${process.pid}]]) c
   // may an unattended path drive a foreign-harness slot? FLEET_HARNESS_AUTOMATION is off here (the
   // suite sets nothing), so the answer is no — and the refusal must NAME the harness instead of
   // reporting a generic not-idle/quiet-hours, because being skipped silently was the expensive half
-  // of the defect this closes. Asserted through the steward send, the one gated path with a
-  // synchronous error body; the auto/watch paths carry the same reason in their lastResult.
-  // Driven through a scheduled AUTO rather than a steward send: same choke-point (canDeliver), no
-  // steward token or kind vocabulary in the way, and it exercises the REPORTING too — the refusal
+  // of the defect this closes. Driven through a scheduled AUTO: the choke-point every unattended
+  // path shares (canDeliver), and it exercises the REPORTING too — the refusal
   // has to land in the auto's own lastResult, which is where an owner would actually read it.
   // The auto text is a shell no-op (`:`) on purpose: if a gate ever wrongly opened, what reaches
   // the pane is a bare shell, and this must not be the row that runs something there.
@@ -1611,16 +1581,16 @@ for (const [k, pid] of [["", ${foreign.pid ?? 0}], ["group", ${process.pid}]]) c
   const ox = await post(`/api/slots/${HARNESS_SLOT}/open`, { cwd: REPO, harness: "codex", effort: "ultra" });
   check("§6e a slot opens on the codex harness with a declared effort (200)", ox.ok, String(ox.status));
   const xcmd = (await tmuxOut("display-message", "-p", "-t", `s${HARNESS_SLOT}`, "#{pane_start_command}")).out;
-  // THE ROW THAT MATTERS MOST HERE. Full local access is still the owner's default for a codex slot
-  // that names no profile, but since 0bdc70bc it is spelled as the explicit profile (sandbox
-  // danger-full-access, approval never), never the bypass flag. Trust is a session-local
+  // THE ROW THAT MATTERS MOST HERE. A codex slot that names no profile starts in its own workspace-write sandbox
+  // (Mein Agent 1.12., server/types.ts#CODEX_PERMISSIONS_DEFAULT), spelled as the explicit profile (sandbox
+  // workspace-write, approval never), never the bypass flag; full access only where the opening names it. Trust is a session-local
   // whole-table override for the slot's realpath — without it codex blocks on its own per-path
   // trust prompt (measured 2026-08-12) — and nothing on the line writes any config.toml.
   const xcmdFlat = xcmd.replaceAll("\\", "");
   const xTrust = `-c 'projects={"${realpathSync(REPO)}"={trust_level="trusted"}}'`;
-  check("§6e the codex spawn line runs the explicit full-access default and carries the slot's session-local trust override",
-    xcmdFlat.includes("codex --no-daemon --sandbox danger-full-access --ask-for-approval never ")
-    && !xcmdFlat.includes("bypass") && !xcmdFlat.includes("--sandbox workspace-write")
+  check("§6e the codex spawn line runs the explicit workspace-write default and carries the slot's session-local trust override",
+    xcmdFlat.includes("codex --no-daemon --sandbox workspace-write --ask-for-approval never ")
+    && !xcmdFlat.includes("bypass") && !xcmdFlat.includes("danger-full-access")
     && xcmdFlat.includes(xTrust) && !xcmdFlat.includes("config.toml") && !xcmdFlat.includes(">>"), xcmdFlat.slice(-260));
   const codexConfigAfter = codexHome.includes(instanceKey) ? codexHomeConfig() : null;
   check("§6e opening the codex slot leaves the instance's CODEX_HOME config byte-identical (absent stays absent)",

@@ -22,6 +22,7 @@ import { FRAGT, MODI, ohneWahl, STUFEN, TOOLS, toolsAus, abweichungen, dreier, e
 import { anatomieVon } from "./k15-anatomie";
 import { CONTEXT_PACK_GROUPS, CONTEXT_PACK_GROUP_WORT, type ContextPackGroup } from "../context-packs";
 import { absageKeinAgent } from "./import-absage";
+import { mitStartHier } from "./start-marke";
 
 // an agent as GET /api/agenten lists it (server/agenten.ts#AgentAnsicht), with `zuletzt` for this repo
 export interface AgentZeile {
@@ -486,7 +487,7 @@ function bereit(s: St, l: AgentZeile[]): Bereit[] {
   const rest = l.filter((a) => a.id !== "repo" && !genommen.has(a.id) && !a.id.startsWith("sitz:") && !a.id.startsWith("profil:"));
   const hier = rest.filter((a) => a.zuletzt).sort((a, b) => (b.zuletzt ?? 0) - (a.zuletzt ?? 0));
   for (const a of [...hier, ...rest.filter((a) => !a.zuletzt)]) out.push({ key: `agent:${a.id}`, name: agentName(a), satz: agentSatz(a, true), her: agentHer(a), agent: a });
-  return out;
+  return mitStartHier(out);
 }
 function bereitZeile(s: St, b: Bereit): HTMLElement {
   const z = s.sitz, zeile = el("div", `sfag sfbereit${b.key === "repo" ? " repoag" : ""}`);
@@ -762,7 +763,7 @@ async function kopiere(s: St, a: AgentZeile): Promise<void> {
 
 // MIDDLE IN STEP 2: the session
 function spalteSitzung(s: St, p: ReturnType<typeof plaene>): HTMLElement {
-  const z = s.sitz, col = el("div", "sfcol sfsheet");
+  const col = el("div", "sfcol sfsheet");
   col.dataset.scroll = "sheet";
   const inn = el("div", "sfsin");
   const fj = fassungVon(p.a), fn = fassungVon(p.n);
@@ -781,7 +782,7 @@ function held(s: St, p: ReturnType<typeof plaene>): HTMLElement {
   const z = s.sitz, h = el("div", "sfhero");
   const links = el("div", "");
   links.append(knopf("sfback", [`‹ ${s.repo ? baseName(s.repo) : ""} · all agents`], () => zurueck(s)), el("h2", "", z.name));
-  const a = z.agent, repo = s.repo ? baseName(s.repo) : "";
+  const a = z.agent;
   // under the name only what the agent is for; whether it starts as your normal Claude Code is the banner's to say, its parts the tiles'
   const wozu = rolleVon(a ?? null) ? "Plans the work, opens the branches and brings back the results." : a?.agentMd?.titel ?? null;
   links.append(el("div", "sfpurpose", wozu ?? (istRepo(a) && eigenesSetup(fassungVon(z.letzte?.a)) ? "Nothing from Fleet unless you switch it on."

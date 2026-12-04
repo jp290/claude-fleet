@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { branchTestkit, LIFE_DEADLINE_MS, persisted, post, type Fixture } from "./branches-testkit";
+import { branchTestkit, LIFE_DEADLINE_MS, persisted, post, sh, type Fixture } from "./branches-testkit";
 
 const { TMP, BIN, fixture, life, cleanup } = branchTestkit();
 const ARGV = join(TMP, "argv");
@@ -122,10 +122,12 @@ describe.skipIf(process.platform !== "darwin")("ein agy-Sitz am Mac öffnet übe
     const [leit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Leitung", permissionMode: "bypassPermissions" }), "save"], env);
     expect(leit?.status).toBe(200);
     const leitung = tokenOf(f, 1);
-    // der agy-Sitz steht selbst auf einem Branch des Repos: nur so erreicht er die Branch-Tür
-    const [neu, agy] = await life(f, [als(leitung, post("/api/self/branches", { name: "Neon" })),
-      als(leitung, post("/api/self/branches/open", { branch: "branch/neon", harness: "agy", goal: "Plane." })), "save"], env);
-    expect([neu?.status, agy?.status]).toEqual([201, 200]);
+    // der agy-Sitz steht selbst im Repo, so erreicht er die Branch-Tür; auf einem Board-Branch nicht, denn agy am Mac darf keine
+    // Branches (AGY_MAC_HARNESS.allowsLanes, server/fremde-ohne-geheimnis.test.ts): in einem eigenen Worktree des Repos, den keine Tür schuf
+    const ort = join(dirname(f.repo), "neon-ort");
+    sh(f.repo, "worktree", "add", "-q", "-b", "neon-ort", ort);
+    const [agy] = await life(f, [als(leitung, post("/api/self/seats/open", { cwd: ort, harness: "agy", goal: "Plane." })), "save"], env);
+    expect(agy?.status).toBe(200);
     const neon = tokenOf(f, Number(agy?.body.slot));
     writeFileSync(NUTZER_EINSTELLUNGEN, JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }));
     const antworten = await life(f, [

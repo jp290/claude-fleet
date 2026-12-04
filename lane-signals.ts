@@ -1,17 +1,12 @@
 // --- `done-looking` as a DETERMINISTIC predicate (docs/attic/perception-layer.md §3).
 //
-// The term existed only as an LLM label: DIGEST_CONDITIONS lists it, and the digest worker is
-// handed the rule in prose. An auto-trigger must not hang off a model output when every input is
-// already a server-side fact (verification.md: deterministic > statistical), and making the
-// demand-triggered, advisory digest the trigger for an ACTION would silently invert its contract.
+// The term once existed only as an LLM label. An auto-trigger must not hang off a model output when
+// every input is already a server-side fact (verification.md: deterministic > statistical).
 //
-// So the rule lives here ONCE, as a list of clauses that carry both halves: the `prose` the digest
-// worker is handed, and the `holds` test the auto-③ path evaluates. The prompt line is COMPOSED
-// from the same list the predicate iterates — the specification and the implementation cannot drift
-// apart without the prompt changing in the same edit. The digest keeps its own label (it also
-// classifies non-lane slots this predicate does not care about); it is simply no longer the source.
+// So the rule lives here ONCE, as a list of clauses that carry both halves: the `prose` a refusal
+// names, and the `holds` test the auto-③ path evaluates.
 //
-// Inputs are exactly the fields stewardSlotsView already computes, so this stays a pure function
+// Inputs are exactly the fields laneSignalView (server.ts) computes, so this stays a pure function
 // over facts Fleet has: no git calls, no clock, no I/O.
 
 export interface LaneSignalView {
@@ -110,7 +105,7 @@ export function mergeBlocksLane(m: LaneSignalView["merge"]): boolean {
 export interface LaneRule {
   readonly prose: string;
   readonly holds: (v: LaneSignalView, idleThresholdMs: number) => boolean;
-  // the ONE clause that is a clock rather than a fact — see laneQuietSince
+  // the ONE clause that is a clock rather than a fact — see laneStalledSince
   readonly clock?: true;
   // what the view shows when the clause does NOT hold, said beside it by laneDoneLookingMisses
   readonly miss?: (v: LaneSignalView, idleThresholdMs: number) => string;
@@ -148,10 +143,6 @@ export function notDoneLookingRefusal(signal: string | null, misses: readonly st
   return `the lane is not done-looking (${signal ?? "no signal"}${misses.length ? `; fails: ${misses.join("; ")}` : ""})`
     + " — it must be alive, idle, clean and ahead of its base; let it finish, or commit its work, then call again";
 }
-
-// the digest worker's rule line, generated from the clauses above — see the note at the top
-export const DONE_LOOKING_PROSE =
-  `${DONE_LOOKING_RULES.map((r) => r.prose).join(" + ")} → done-looking`;
 
 export function laneDoneLooking(v: LaneSignalView, idleThresholdMs: number): boolean {
   return DONE_LOOKING_RULES.every((r) => r.holds(v, idleThresholdMs));
@@ -744,25 +735,9 @@ export function attentionAnswerMessage(
   return `[fleet] OWNER ANSWER [attention ${requestId}] to your ${kind}: ${quotedSubject(raised)}\n${answer}`;
 }
 
-// --- the second tier, ADDITIVE: when did this lane go quiet with every non-clock clause already
-// holding? `doneLooking` answers "quiet long enough to act on" and is what auto-③ fires on; this
-// answers "the facts are in, only the clock is still running — since when". A poller reading a
-// lane that has committed and printed its report sees a timestamp here minutes before the boolean
-// flips, and picks its own tolerance, without the trigger's threshold moving at all.
-//
-// Same conservative direction: it iterates the SAME clause list (one edit keeps prose, predicate
-// and this in step), and any unknown fact — null alive, null git, un-ticked idleMs — returns null,
-// never a timestamp. null means "no answer", exactly as false does for the predicate.
-export function laneQuietSince(v: LaneSignalView, now: number): number | null {
-  if (v.idleMs === null) return null;
-  if (!DONE_LOOKING_RULES.every((r) => r.clock || r.holds(v, 0))) return null;
-  return now - v.idleMs;
-}
-
 // --- `stalled`: the same machinery, opposite polarity (briefs/lane-stalled-fact.md).
 //
-// DIGEST_CONDITIONS names six lane states and exactly one of them was deterministic. The expensive
-// gap is that the state which FREEZES the fleet had no word at all: a lane that is alive, has
+// The expensive gap was that the state which FREEZES the fleet had no word at all: a lane that is alive, has
 // committed nothing, and has simply stopped. `done-looking` cannot reach it by construction (it
 // requires git.ahead>0), `stalled-dirty` only covers git.dirty>0, no lane timeout exists anywhere in
 // the code, and at FLEET_DISPATCH_MAX_LANES=2 two such lanes stall the dispatcher behind a row note
@@ -798,17 +773,11 @@ export const STALLED_RULES: readonly LaneRule[] = [
   { prose: "git.ahead===0", holds: (v) => v.git !== null && v.git.ahead === 0 },
 ];
 
-// the digest worker's rule line for BOTH stalled conditions, generated from the clauses above.
-// `stalled-dirty` was the last hand-written condition rule in that prompt; it is a rider on this
-// composed line now, so the worker's vocabulary and the server's predicate share one source.
-export const STALLED_PROSE =
-  `${STALLED_RULES.map((r) => r.prose).join(" + ")} → stalled (+ git.dirty>0 → stalled-dirty)`;
-
 export function laneStalled(v: LaneSignalView, idleThresholdMs: number): boolean {
   return STALLED_RULES.every((r) => r.holds(v, idleThresholdMs));
 }
 
-// the timestamp tier, exactly as laneQuietSince is for done-looking: the epoch ms at which the pane
+// the timestamp tier: the epoch ms at which the pane
 // went quiet with every non-clock stalled clause already holding — "the facts are in, only the clock
 // is still running". It is NOT the moment the threshold was crossed, so it goes non-null long before
 // the boolean flips, which is the point: a reader can see how long a lane has been on this track
@@ -836,8 +805,8 @@ export function laneStalledSince(v: LaneSignalView, now: number): number | null 
 // that predicate is off unless the owner armed it.
 //
 // Composed from STALLED_RULES rather than restated: `stalled` and `spent` must never be able to
-// disagree about what "this lane has nothing to show for itself" means, and one edit keeps prose,
-// both predicates and the digest line in step. The added clause is the same positive shape as every
+// disagree about what "this lane has nothing to show for itself" means, and one edit keeps prose
+// and both predicates in step. The added clause is the same positive shape as every
 // clause it joins — an unknown `git` is not a clean tree.
 export const SPENT_RULES: readonly LaneRule[] = [
   ...STALLED_RULES,

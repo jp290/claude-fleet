@@ -3,7 +3,7 @@
 // `$SHELL -c` keep that command as their process line for the pane's whole life (the tmux server keeps its first client's too): any
 // seat running `ps` read every other seat's token, measured 7.11. as 16 live lines. Now the tokens go into a 0600 file in a 0700
 // folder (server/login-umgebung.ts#writeEnvFile, the way a seat's login environment already travels), the line reads and deletes it,
-// and the shell exports FLEET_SELF_TOKEN (and FLEET_STEWARD_TOKEN) exactly as before. What stays in the line is not secret: the slot,
+// and the shell exports FLEET_SELF_TOKEN exactly as before. What stays in the line is not secret: the slot,
 // the address, the lane mark, and FLEET_SELF_MARK, a fingerprint of the token by which server/tmux-wacht.ts and watchdog.sh still
 // recognise Fleet's own seats in the process table and tell a current seat from a stale one.
 // A PANE NEVER STANDS WITHOUT ITS TOKEN (check of piece 1, D2): the line clears any inherited token, reads the file and, when no token
@@ -25,14 +25,14 @@ const PREFIX = "self-", MISSING = "missing-";
 const quote = (v: string): string => `'${v.replaceAll("'", "'\\''")}'`;
 const missingFile = (dir: string, slot: number, openedAt: number): string => join(dir, `${MISSING}${slot}-${openedAt}`);
 /** Writes the seat's token file and returns the line that reads it, deletes it and exports the rest; `file` for cleanup. */
-export function selfExport(o: { dir: string; slot: number; openedAt: number; token: string; url: string; lane: boolean; stewardToken: string | null }):
+export function selfExport(o: { dir: string; slot: number; openedAt: number; token: string; url: string; lane: boolean }):
   { file: string; line: string } {
   const { file } = writeEnvFile(o.dir, `${PREFIX}${o.slot}-${o.openedAt}-${randomBytes(4).toString("hex")}`,
-    { FLEET_SELF_TOKEN: o.token, ...(o.stewardToken ? { FLEET_STEWARD_TOKEN: o.stewardToken } : {}) });
+    { FLEET_SELF_TOKEN: o.token });
   const f = quote(file);
   // THE LINE NEEDS A POSIX SHELL (sh, bash, zsh, dash): `$SHELL -c` runs it, and `[ … ]`, `{ …; }` and `${VAR-}` are POSIX. Under a
   // non-POSIX $SHELL (fish, nu) it fails on every start, which is the likeliest cause that persists: tokenMissStep stops it then.
-  return { file, line: `unset FLEET_SELF_TOKEN FLEET_STEWARD_TOKEN; [ -r ${f} ] && . ${f}; rm -f ${f}; `
+  return { file, line: `unset FLEET_SELF_TOKEN; [ -r ${f} ] && . ${f}; rm -f ${f}; `
     + `[ -n "\${FLEET_SELF_TOKEN-}" ] || { : > ${quote(missingFile(o.dir, o.slot, o.openedAt))}; `
     + `echo 'Fleet: this pane started without its self token; Fleet starts it again.' >&2; exit 1; }; `
     + `export FLEET_SELF_MARK='${seatMark(o.token)}'; export FLEET_SELF_SLOT='${o.slot}'; `

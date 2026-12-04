@@ -46,6 +46,8 @@ mit temporaeren Fixture-Quellen.
 | --- | --- | --- |
 | `codex` | `$CODEX_HOME/models_cache.json`, Default `~/.codex/models_cache.json` | `models[].slug` ist der von Codex gespeicherte Modellkatalog; optional `fetched_at` datiert den Cache. |
 | `pi-zai` | `$FLEET_PI_ZAI_AGENT_DIR/models-store.json`, Default `~/.config/claude-fleet/pi-zai-agent/models-store.json` | Nur `zai.models[].id` aus dem dynamischen Provider-Katalog; `zai.checkedAt` datiert die letzte Cache-Pruefung. Ein fehlender Provider, leere Modelle oder fehlender Zeitstempel bleiben `unknown`. |
+| `pi-zai-unfenced` | `$FLEET_PI_ZAI_UNFENCED_AGENT_DIR/models-store.json`, Default `<pi-zai-Home>-unfenced/models-store.json` | Wie `pi-zai`, aber aus dem eigenen Home des ungezäunten Sitzes (`server.ts#PI_ZAI_UNFENCED_AGENT_DIR`). |
+| `pi`, `pi-unfenced`, `pi-deepseek`, `agy` | keine | `unknown`: kein Katalog auf der Platte (`pi-deepseek` läuft nur gezäunt, sein Home wird nicht geschrieben; `agy models` fragt das Netz). |
 | `claude` | `$CLAUDE_CONFIG_DIR/cache/model-catalog/*-cc.json`, Default `~/.claude/cache/model-catalog/` | Gemessenes Schema: `version: 2, fetchedAt: number, staleAt: number, catalog: {surface: "cc", config: {id: "cc", models: [{id, ...}]}, ...}`. Nur Modell-IDs und Cachezeiten werden ausgegeben. Fehlende, unlesbare, leere, abgelaufene oder widerspruechliche cc-Kataloge bleiben `unknown` mit Grund; publizierte Dokumente und andere Oberflaechen werden nicht als lokale Verfuegbarkeit gewertet. Die bisherigen Access-/Capability-Caches sind kein vollstaendiger Katalog. |
 
 Je Harness nennt `sources` die Quelle ohne aufgeloeste Host-/Override-Pfade.
@@ -680,7 +682,7 @@ bleiben auf der Platte; sie zu löschen ist ein Owner-Akt.
   - **Codex-Ausführungsrechte: `permissions:{sandbox,approval}`.** Genau zwei Schlüssel;
     `sandbox` ist `read-only|workspace-write|danger-full-access`, `approval` ist `on-request|never`.
     Alle sechs Kombinationen sind unterstützt. Absenz bei einer neuen Codex-Gründung nimmt explizit
-    `{sandbox:"danger-full-access",approval:"never"}`; andere Harnesses behalten ihre Defaults und
+    `{sandbox:"workspace-write",approval:"never"}` (Mein Agent 1.12.: mehr nur, wenn die Öffnung es nennt); andere Harnesses behalten ihre Defaults und
     verweigern jede explizite Auswahl als `unsupported` vor Spawn. Dies sind Fleet-Sessiondaten,
     kein CLI-`--profile`, keine Rollen-, Pack- oder Accountberechtigung.
     Open/Recycling, Lane-Gründung/Attach, Task.spawn/Dispatch und Program-Gründung benutzen dieselbe
@@ -1243,7 +1245,7 @@ Trust-Dialog hält den pi-Prozess am Leben, also kann nur die gerenderte Pane ih
 ist per Referenz geteilt, damit die zwei Nähte nicht auseinanderlaufen), `allowsLanes:true`,
 `singleton:false`, `laneForm:null` (Worktree wie pi-zai). Kontext- und Gesprächsdatei liest er aus
 SEINEM Agent-Verzeichnis (`server.ts#piDeepseekContextFile`), Lane-Kopien von `CLAUDE.md`/`OWNER.md`/
-`.env` bekommt er so wenig wie pi-zai (`server.ts#scaffoldFree`) — der Zaun verweigert ihren Inhalt
+`.env` bekommt er so wenig wie jeder Harness außer Claude Code (`server.ts#traegtPrivatesGeruest`) — der Zaun verweigert ihren Inhalt
 noch dazu. Im Kontextplan steht er in der geschlossenen Harness-Liste (`context-packs.ts`) und plant
 damit seine eigenen Packs, nicht Claudes.
 

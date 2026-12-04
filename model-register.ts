@@ -1,9 +1,9 @@
 // model-register.ts — the model policy, defaults, aliases and display windows for Fleet harnesses.
 export type ModelHarness = "claude" | "codex" | "pi" | "pi-unfenced" | "pi-zai" | "pi-deepseek" | "pi-zai-unfenced" | "agy";
 export type ModelStatus = "current" | "superseded";
-export type FleetWorkerRole = "summary" | "commitMsg" | "enhance" | "digest" | "review" | "merge" | "repair" | "cleanReview" | "card";
+export type FleetWorkerRole = "summary" | "commitMsg" | "enhance" | "review" | "merge" | "repair" | "cleanReview" | "card";
 export type ModelRole = "orchestrator" | "main" | "worker" | "denk" | FleetWorkerRole
-  | "summaryExec" | "commitMsgExec" | "enhanceExec" | "digestExec"
+  | "summaryExec" | "commitMsgExec" | "enhanceExec"
   | "reviewExec" | "mergeExec" | "repairExec" | "cleanReviewExec" | "cardExec";
 export interface ModelEntry {
   harness: ModelHarness;
@@ -85,7 +85,6 @@ const CODEX_ROLE_DEFAULTS = {
   summaryExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
   commitMsgExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
   enhanceExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
-  digestExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
   reviewExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
   mergeExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
   repairExec: { harness: "codex", id: "gpt-6.1-sol", effort: "medium" },
@@ -96,13 +95,12 @@ const CODEX_ROLE_DEFAULTS = {
 const ROLE_DEFAULTS = {
   orchestrator: { harness: "claude", id: "claude-opus-5-5[1m]", effort: "high" },
   main: { harness: "claude", id: "claude-opus-5-5[1m]", effort: "high" },
-  // worker, denk and the nine *Exec roles: Opus 5.5 at high (owner 2026-10-09: „[Zitat entfernt]“)
+  // worker, denk and the eight *Exec roles: Opus 5.5 at high (owner 2026-10-09: „[Zitat entfernt]“)
   worker: OPUS_WORKER,
   denk: OPUS_WORKER,
   summary: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
   commitMsg: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
   enhance: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
-  digest: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
   review: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
   merge: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
   repair: { harness: "claude", id: "claude-sonnet-5-5[1m]", effort: null },
@@ -111,7 +109,6 @@ const ROLE_DEFAULTS = {
   summaryExec: OPUS_WORKER,
   commitMsgExec: OPUS_WORKER,
   enhanceExec: OPUS_WORKER,
-  digestExec: OPUS_WORKER,
   reviewExec: OPUS_WORKER,
   mergeExec: OPUS_WORKER,
   repairExec: OPUS_WORKER,

@@ -5,7 +5,7 @@ Read this before you set up an agent or a constellation. It covers what to decid
 ## The five parts
 
 Every agent gets five things when it starts. Decide the ones that matter for this work and leave the rest at
-their defaults. The owner's start window (Info → Setup) shows what fills each part (a purpose, a role, a context pack, a right, the
+their defaults. The owner's start window (Info → All five parts) shows what fills each part (a purpose, a role, a context pack, a right, the
 agent's own rule file) and the settings (harness, model, effort).
 
 - **Who:** harness, model and effort. Choose for the work. Does it need judgment, breadth, speed or low cost? What
@@ -43,12 +43,13 @@ One well set-up agent is the default. A second seat earns its place only if it b
 - other rights
 - another machine
 - more breadth than one context can hold
+- work that outlives your session (a subagent ends with it)
 
-- **Name the reason before you open a second seat.** If you can't name which of the four it brings, set up one
+- **Name the reason before you open a second seat.** If you can't name which of the five it brings, set up one
   agent: every seat costs its own start and a round of reports. This list is the one other packs point to.
 - **An independent check is a subagent.** When a check comes (Leading the work says when), a fresh subagent in the seat gives it: a clean context, its own oracle,
   the order and the tip but never the author's conclusions, on the model the risk asks for. A checker gets a seat
-  of its own only for one of the four reasons above.
+  of its own only for one of the five reasons above.
 - **What an orchestrator is.** The system concept says it (Steering): you steer Fleet through your own agent, and
   "an orchestrator is such an agent with a direction to work toward; Fleet's own orchestrator is one with Fleet's
   direction."
@@ -86,12 +87,13 @@ the run, so one run's specifics never poison the next.
   doesn't know it finds it after its first plan.
 - **Say when the tree is cut.** When the material it reads is a cut tree (a copy with files left out), say so:
   otherwise a missing file reads as a finding.
-- **Allow the read its classifier would refuse.** When the work needs a read its classifier may take for a
-  credential, such as the token of a test instance whose real window it must open (`.testinstanz.token` in the
-  instance's folder, `docs/testinstanz.md`), say in the brief that it may and where. A refused seat stands on a
-  question in its pane and looks quiet; after a while Fleet writes a note (`FLEET_WARTE_HINWEIS_SEC`, Claude panes
-  only) to its living opener; without one to the Orchestratorin, else to the owner, but for a lane to nobody; the opener or the Orchestratorin reads and
-  answers the question with `GET`/`POST /api/self/rueckfrage`.
+- **Name the read its classifier would refuse.** When the work needs a read its classifier may take for a
+  credential, such as the token of a test instance (`.testinstanz.token` in the instance's folder,
+  `docs/testinstanz.md`), say in the brief that the work needs that read and that it is the person's step
+  (`classifier-in-fleet`). A seat that stands on a question in its pane looks quiet; after a while Fleet writes a note (`FLEET_WARTE_HINWEIS_SEC`, Claude panes
+  only) to its living opener; without one to the orchestrator, else to the owner, but for a lane to nobody. The opener
+  or the orchestrator reads and answers a permission question of the seat's mode with `GET`/`POST /api/self/rueckfrage`;
+  a classifier block stays the person's step.
 - **Say what a clock time is.** A clock time in a brief reads as the seat's limit. Say what the time is: when you
   look in, or a real limit.
 - **Write for the model that gets it.** A weaker or less familiar model needs more about the situation and more

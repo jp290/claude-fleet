@@ -339,10 +339,9 @@ export async function run(ctx: Ctx): Promise<void> {
   check("harness-block cleanup: the owner acknowledges both rows, freeing the inbox for later sections",
     (await hbRows()).every((e) => e.status === "acknowledged"), JSON.stringify((await hbRows()).map((e) => e.status)));
 
-  // --- THE OPPOSITE SCOPE: /retire belongs only to a plain main session, and the steward gets
-  // neither door. A lane retiring would end its session and leave committed work as an orphan
-  // worktree, so it keeps exactly one exit there; the steward is a standing role. Both refusals are
-  // 409 with their own reason — 401 would falsely tell either caller to hunt for another credential.
+  // --- THE OPPOSITE SCOPE: /retire belongs only to a plain main session. A lane retiring would end
+  // its session and leave committed work as an orphan worktree, so it keeps exactly one exit there.
+  // The refusal is 409 with its own reason — 401 would falsely tell the caller to hunt for another credential.
   //
   // /succeed IS NO LONGER IN THAT SENTENCE. Since 2026-09-12 a lane has its own succession rail
   // (server.ts#succeedLane, proved end to end in e2e/lanes-lifecycle.ts), so what is checked here is
@@ -366,19 +365,6 @@ export async function run(ctx: Ctx): Promise<void> {
       && (laneSuccessionText[1] ?? "").includes("a lane lands"),
     laneSuccession.map((r, i) => `${r.status}:${laneSuccessionText[i]}`).join(" | "));
 
-  const oldPlainLabel = pSelf.label ?? "";
-  check("succession scope setup: the plain slot can be labelled as the ⚙ steward",
-    (await post("/api/slots/2/rename", { label: "⚙ steward" })).ok);
-  const stewardSuccession = await Promise.all([
-    successionPost("succeed", plainTok ?? ""), successionPost("retire", plainTok ?? ""),
-  ]);
-  const stewardSuccessionText = await Promise.all(stewardSuccession.map((r) => r.text()));
-  check("the ⚙ steward is refused 409 by both /api/self/succeed and /retire — the standing role never migrates",
-    stewardSuccession.every((r) => r.status === 409)
-      && stewardSuccessionText.every((t) => t.includes("standing role")),
-    stewardSuccession.map((r, i) => `${r.status}:${stewardSuccessionText[i]}`).join(" | "));
-  check("succession scope cleanup: the plain slot's prior label is restored",
-    (await post("/api/slots/2/rename", { label: oldPlainLabel })).ok);
 
   // --- THE LANE BATON TELLS THE TRUTH (bc1d7866 + MAIN verdict 2026-09-18, comment 7df98db9). ---
   // One codex-harness lane, planted with its row, its Program and a succession counter at 4 of 5,

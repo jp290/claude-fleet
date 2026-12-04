@@ -156,8 +156,10 @@ describe("das Notizbuch unter Liest", () => {
 // Prozess (wie server/load.test.ts) und vergleicht Startbrief und Startzeile der drei Slots. Die freie Session steht in keinem Repo
 // von Fleet und startet seit eigenes-setup (server/eigenes-setup.ts) mit der Zeile eines claude von Hand: nur ihre Zeile ist neu.
 describe("die Startbytes der übrigen Rollen bleiben", () => {
-  test("MAIN, Lane, freie Session und Steward: Startbrief und Startzeile sind byte-gleich", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fassung-spawn-"));
+  test("MAIN, Lane und freie Session: Startbrief und Startzeile sind byte-gleich", async () => {
+    // by its real path: the read rules of the owner's key name the state folder by spelling and real path (server.ts#schluesselOrte),
+    // and a $TMPDIR behind a symlink (macOS) would put a second spelling into the pin that a Linux run does not have
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "fassung-spawn-")));
     const out = join(dir, "after.json");
     const script = `
       const out = process.env.FASSUNG_OUT;
@@ -183,10 +185,8 @@ describe("die Startbytes der übrigen Rollen bleiben", () => {
       const mainBrief = S.buildProgramMainBrief(program, "fleet-control", "\\n\\nANKER (fixture)\\n", "OWNER-KORREKTUREN (fixture)");
       const mainCmd = S.slotCmd("44444444-4444-4444-8444-444444444444", false, "claude-opus-5[1m]", "high",
         true, true, [], "main", true, null, rechte, agentMd, buch("main"));
-      const stewardCmd = S.slotCmd("55555555-5555-4555-8555-555555555555", false, "claude-opus-5[1m]", "high",
-        true, true, [], "main", true, null, null, null, buch("main"));
       const roleCards = { main: S.MAIN_ROLE_CARD, lane: S.LANE_ROLE_CARD };
-      await Bun.write(out, JSON.stringify({ laneBrief, laneCmd, freeBrief, freeCmd, mainBrief, mainCmd, stewardCmd, roleCards }, null, 2) + "\\n");
+      await Bun.write(out, JSON.stringify({ laneBrief, laneCmd, freeBrief, freeCmd, mainBrief, mainCmd, roleCards }, null, 2) + "\\n");
     `;
     const home = join(dir, "home");
     const state = join(dir, "state");
@@ -536,7 +536,7 @@ describe("Liest stimmt mit dem Transkript überein", () => {
           lane: { ...base, id: 2, cwd: ${JSON.stringify(realpathSync(laneDir))}, label: "Lane", harness: "claude",
             worktree: { repo: ${JSON.stringify(join(dir, "lane"))}, branch: "b1", base: "main" } },
           free: { ...base, id: 3, cwd: ${JSON.stringify(realpathSync(freeRepo))}, label: "frei", harness: "claude" },
-          haupt: { ...base, id: 4, cwd: ${JSON.stringify(CHECKOUT)}, label: "Steward", harness: "claude" },
+          haupt: { ...base, id: 4, cwd: ${JSON.stringify(CHECKOUT)}, label: "Haupt", harness: "claude" },
         };
         // DIE ERWARTUNG AUS DERSELBEN VORFAHRENREGEL: nativeLoaderBytes ist der Loader, den der
         // Spawn und die Fassung teilen. Der Test darf nicht davon abhängen, ob der Checkout unter

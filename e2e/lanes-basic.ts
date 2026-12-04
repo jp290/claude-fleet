@@ -150,8 +150,8 @@ export async function run(lc: LaneCtx): Promise<void> {
   if (lnJson.slot) {
     const lnCmd = (await tmuxOut("display-message", "-p", "-t", `s${lnJson.slot}`, "#{pane_start_command}")).out;
     const lnFlat = lnCmd.replaceAll("\\", "");
-    check("a lane spawned with harness=codex runs codex full-access, disables startup update checks, and passes --model",
-      /(^|\s|;)codex --no-daemon --sandbox danger-full-access --ask-for-approval never /.test(lnFlat) && !lnFlat.includes("bypass")
+    check("a lane spawned with harness=codex runs codex in its workspace-write default, disables startup update checks, and passes --model",
+      /(^|\s|;)codex --no-daemon --sandbox workspace-write --ask-for-approval never /.test(lnFlat) && !lnFlat.includes("bypass")
       && lnFlat.includes("-c check_for_update_on_startup=false")
       && lnFlat.includes("--model 'gpt-5-codex'"), lnFlat.slice(-220));
     // trust rides the same line: without it codex blocks on its own "Do you trust this directory?"
@@ -229,7 +229,7 @@ export async function run(lc: LaneCtx): Promise<void> {
   if (lnB.slot) {
     const lnBFlat = (await tmuxOut("display-message", "-p", "-t", `s${lnB.slot}`, "#{pane_start_command}")).out.replaceAll("\\", "");
     check("MCP profile precondition: the codex browser lane's pane carries the codex line",
-      /(^|\s|;)codex --no-daemon --sandbox danger-full-access --ask-for-approval never /.test(lnBFlat) && !lnBFlat.includes("bypass"),
+      /(^|\s|;)codex --no-daemon --sandbox workspace-write --ask-for-approval never /.test(lnBFlat) && !lnBFlat.includes("bypass"),
       lnBFlat.slice(-160) || "no pane command");
     check("a codex lane with browser:true spawns WITHOUT the playwright override (ambient MCPs kept)",
       !lnBFlat.includes("mcp_servers.playwright"), lnBFlat.slice(-260));

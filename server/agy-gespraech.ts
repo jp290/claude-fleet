@@ -159,23 +159,28 @@ const AGY_KANDIDATEN_MAX = 50;
 // höchstens eine Zeitgrenze lang, alle Kandidaten gleichzeitig.
 const AGY_LSOF_MS = 2000;
 const LSOF_PFAD = "/usr/sbin/lsof";
-export async function lsofHalter(file: string): Promise<number[]> {
+/** ein lsof-Lauf mit Zeitgrenze: seine Ausgabe und sein Ende, oder null, wenn er nicht startete oder hing */
+export async function lsofLauf(args: string[]): Promise<{ out: string; rc: number } | null> {
   try {
     // by its full path where the system keeps it: a server started with a PATH without /usr/sbin (launchd, a test kit) would
     // otherwise find no lsof and bind nothing
     // -O: no helper children (a hung mount cannot leave one holding the pipe); the read itself is bounded too, then SIGKILL
-    const proc = Bun.spawn([existsSync(LSOF_PFAD) ? LSOF_PFAD : "lsof", "-O", "-t", file], { stdout: "pipe", stderr: "ignore", timeout: AGY_LSOF_MS, killSignal: "SIGKILL" });
+    const proc = Bun.spawn([existsSync(LSOF_PFAD) ? LSOF_PFAD : "lsof", "-O", ...args], { stdout: "pipe", stderr: "ignore", timeout: AGY_LSOF_MS, killSignal: "SIGKILL" });
     let uhr: ReturnType<typeof setTimeout> | undefined;
     const frist = new Promise<null>((r) => { uhr = setTimeout(() => r(null), AGY_LSOF_MS + 500); });
     const ergebnis = await Promise.race([Promise.all([new Response(proc.stdout).text(), proc.exited]), frist]);
     clearTimeout(uhr);
-    if (ergebnis === null) { try { proc.kill("SIGKILL"); } catch { /* already gone */ } return []; }
-    const [out, rc] = ergebnis;
-    if (rc !== 0) return []; // nichts gefunden (lsof meldet das mit 1), getötet oder gescheitert: kein Halter
-    return [...new Set(out.split("\n").map((l) => Number(l.trim())).filter((n) => Number.isInteger(n) && n > 0))];
+    if (ergebnis === null) { try { proc.kill("SIGKILL"); } catch { /* already gone */ } return null; }
+    return { out: ergebnis[0], rc: ergebnis[1] };
   } catch {
-    return []; // lsof fehlt oder startet nicht: keine Bindung, nie ein Rat
+    return null; // lsof fehlt oder startet nicht
   }
+}
+export async function lsofHalter(file: string): Promise<number[]> {
+  const lauf = await lsofLauf(["-t", file]);
+  // nichts gefunden (lsof meldet das mit 1), getötet, gescheitert oder nicht gestartet: kein Halter, keine Bindung, nie ein Rat
+  if (!lauf || lauf.rc !== 0) return [];
+  return [...new Set(lauf.out.split("\n").map((l) => Number(l.trim())).filter((n) => Number.isInteger(n) && n > 0))];
 }
 
 async function sitzProzess(id: string, cliDir: string, eigene: ReadonlySet<number>,

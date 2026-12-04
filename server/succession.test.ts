@@ -393,7 +393,7 @@ describe("der Hinweis", () => {
     expect(betweenOrdersLine({ ...an, threshold: thresholdOf("lane", 35, null) })).toBeNull();
     expect(betweenOrdersLine({ ...an, off: "session" })).toBeNull();
     expect(betweenOrdersLine({ ...an, off: "rail" })).toBeNull();
-    expect(betweenOrdersLine({ ...an, off: "steward" })).toBeNull();
+    expect(betweenOrdersLine({ ...an, off: "waiting" })).toBeNull();
     expect(betweenOrdersLine({ ...an, nudge: false })).toBeNull();
     // eine eigene Schwelle des Owners (auch 0) und die Wahl Compact behalten ihren Hinweis und bekommen die Zeile nicht
     expect(betweenOrdersLine({ ...an, fillPct: 30, threshold: thresholdOf("bau", 35, 60) })).toBeNull();
@@ -557,7 +557,7 @@ describe("der Hinweis", () => {
     // dieselben Ausnahmen: Lane, eigene Schwelle, Compact, Hinweis aus, MAIN, Orchestratorin, Abschaltgrund
     for (const anders of [{ threshold: thresholdOf("lane", 35, null) }, { threshold: thresholdOf("program-main", 35, null) },
       { threshold: thresholdOf("orchestrator", 45, null) }, { choice: "compact" as const }, { nudge: false }, { off: "session" as const },
-      { off: "steward" as const }, { fillPct: null }, { usedTokens: null }])
+      { off: "waiting" as const }, { fillPct: null }, { usedTokens: null }])
       expect({ anders, zeile: betweenOrdersLine({ ...kalt, ...anders }) }).toEqual({ anders, zeile: null });
     // ab der Marke bleibt es die Prozent-Zeile, auch bei kaltem Cache
     expect(betweenOrdersLine({ ...kalt, fillPct: 30 })).toContain("at or above the between-orders mark of 25 %");
@@ -1038,8 +1038,8 @@ describe("der Record trägt Ziel und Ausgang je Pflicht, und der Loader liest ih
 // (server/succession.ts#onHandoverBand, server.ts#successionThresholdOff/#tickMigrate).
 describe("die pi-Sitze liegen auf Fleets Übergabe-Band", () => {
   const t = thresholdOf("session", 40, null);
-  const off = (o: { harness?: string; steward?: boolean; awaitingOwner?: boolean; pinned?: boolean; fleetPct?: number;
-    threshold?: typeof t } = {}) => thresholdOffOf({ steward: false, awaitingOwner: false, pinned: true, harness: "claude",
+  const off = (o: { harness?: string; awaitingOwner?: boolean; pinned?: boolean; fleetPct?: number;
+    threshold?: typeof t } = {}) => thresholdOffOf({ awaitingOwner: false, pinned: true, harness: "claude",
       fleetPct: 44, threshold: t, ...o });
   test("Claude und jeder pi-Adapter liegen darauf, Codex und der Container nicht", () => {
     for (const h of ["claude", "pi", "pi-zai", "pi-zai-unfenced", "pi-unfenced", "pi-deepseek", "agy"])
@@ -1051,8 +1051,7 @@ describe("die pi-Sitze liegen auf Fleets Übergabe-Band", () => {
     expect(off({ harness: "codex" })).toBe("harness");
     expect(off({ harness: "container" })).toBe("harness");
   });
-  test("die Reihenfolge der Gründe bleibt: Steward, Warten, kein Pin, Harness, Hauptschalter, Basis 0", () => {
-    expect(off({ steward: true, pinned: false, harness: "codex" })).toBe("steward");
+  test("die Reihenfolge der Gründe bleibt: Warten, kein Pin, Harness, Hauptschalter, Basis 0", () => {
     expect(off({ awaitingOwner: true, pinned: false, harness: "codex" })).toBe("waiting");
     expect(off({ pinned: false, harness: "codex" })).toBe("unpinned");
     expect(off({ fleetPct: 0, harness: "pi-zai" })).toBe("fleet");
@@ -1142,7 +1141,7 @@ describe("das Angebot an der Pause: die Marke je Art", () => {
     expect(pauseMarkPct(thresholdOf("lane", null, null), "hint", null)).toBeNull();
     expect(pauseMarkPct(thresholdOf("session", null, null), "compact", null)).toBeNull();
     expect(pauseMarkPct(thresholdOf("session", null, 0), "hint", "session")).toBeNull();
-    for (const off of ["steward", "waiting", "harness", "fleet", "rail"] as const)
+    for (const off of ["waiting", "harness", "fleet", "rail"] as const)
       expect(pauseMarkPct(thresholdOf("session", null, null), "hint", off)).toBeNull();
     const t = thresholdOf("session", null, null);
     expect(pauseOfferLine({ fillPct: 30, usedTokens: 99_999, threshold: t, choice: "hint", off: null })).toBeNull();
@@ -1322,6 +1321,126 @@ describe("ruheNachfolge: ab der Marke, nach dem einen Angebot, in der Ruhe, kurz
     expect(nachtruheNaht(um(14, 0), { start: 13, end: 14 }, 3_600_000)).toBe(false);
     expect(nachtruheNaht(um(23, 30), null, 3_600_000)).toBe(false);
   });
+  // Mängel 460: eine geerbte Audit-Wache, die Fleet bei jeder Nachfolge neu setzt, hielt den Fleet-Lead dauerhaft im „langen Warten“
+  describe("maschineAus: eine Wache ohne Maschine zählt nur, wenn die Besetzung sie nach dem neuesten echten Prompt gestellt hat", async () => {
+    const { maschineAus, wachePrompt } = await import("./succession");
+    const prompt = 1_000_000;
+    test("(a) Audit-Wache ohne Helfer, gestellt vor dem neuesten Prompt: kein maschine-aus", () => {
+      expect(maschineAus({ wachen: [prompt - 60_000], helferNimmtAn: false, promptAt: prompt })).toBe(false);
+    });
+    test("(b) dieselbe Wache, gestellt nach dem Prompt: maschine-aus; ein annehmender Helfer nimmt es wieder", () => {
+      expect(maschineAus({ wachen: [prompt + 30_000], helferNimmtAn: false, promptAt: prompt })).toBe(true);
+      expect(maschineAus({ wachen: [prompt - 60_000, prompt + 30_000], helferNimmtAn: false, promptAt: prompt })).toBe(true);
+      expect(maschineAus({ wachen: [prompt + 30_000], helferNimmtAn: true, promptAt: prompt })).toBe(false);
+    });
+    test("(c) promptAt unbekannt: kein maschine-aus, auch für eine frische Wache", () => {
+      expect(maschineAus({ wachen: [prompt + 30_000], helferNimmtAn: false, promptAt: null })).toBe(false);
+      expect(maschineAus({ wachen: [], helferNimmtAn: false, promptAt: prompt })).toBe(false);
+    });
+    test("Fleets Angebot an der Pause verdeckt den Prompt davor nicht; eine Nachricht mit der Zeile zwischen zwei Aufträgen zählt", () => {
+      // ein echter Prompt zählt und wird gemerkt
+      expect(wachePrompt({ at: prompt, angebot: false }, null, false)).toEqual({ promptAt: prompt, merken: true });
+      // das Angebot kam danach: gemessen wird am Prompt davor, die Wache aus dem Zug davor zählt weiter
+      const nachAngebot = wachePrompt({ at: prompt + 60_000, angebot: true }, prompt, false);
+      expect(nachAngebot).toEqual({ promptAt: prompt, merken: false });
+      expect(maschineAus({ wachen: [prompt + 30_000], helferNimmtAn: false, promptAt: nachAngebot.promptAt })).toBe(true);
+      // der Prompt davor ist nicht bekannt (Neustart): die Wache zählt nicht
+      expect(wachePrompt({ at: prompt + 60_000, angebot: true }, undefined, false).promptAt).toBeNull();
+      // die Zeile zwischen zwei Aufträgen kam mit einer Nachricht: die zählt als Prompt
+      expect(wachePrompt({ at: prompt + 60_000, angebot: true }, prompt, true)).toEqual({ promptAt: prompt + 60_000, merken: true });
+      expect(wachePrompt(null, prompt, false)).toEqual({ promptAt: null, merken: false });
+      expect(wachePrompt({ at: null }, prompt, false).promptAt).toBeNull();
+    });
+    // Prüfer, Runde 1: der erste Gang von tickMigrate liest das Gespräch, wie es zuletzt gelesen wurde; der zweite liest es frisch vor dem Tippen
+    test("ein überholter Stand (Brief B) plant das gesenkte Angebot, der frische (P2 der Person, beantwortet) nimmt es zurück", async () => {
+      const { mkdtempSync, writeFileSync, appendFileSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { createLiveReader } = await import("./live-state");
+      const { langesWartenVon, pauseOfferLine, frischesPauseAngebot } = await import("./succession");
+      const dir = mkdtempSync(join(tmpdir(), "maschine-aus-"));
+      try {
+        const file = join(dir, "t.jsonl");
+        writeFileSync(file, "");
+        let n = 0;
+        const zeile = (o: object) => appendFileSync(file, `${JSON.stringify(o)}\n`);
+        const user = (text: string, at: number) => zeile({ type: "user", uuid: `u${++n}`, parentUuid: `p${n}`, timestamp: new Date(at).toISOString(),
+          message: { role: "user", content: text } });
+        const antwort = (at: number) => zeile({ type: "assistant", uuid: `a${++n}`, timestamp: new Date(at).toISOString(),
+          message: { stop_reason: "end_turn", content: [{ type: "text", text: "erledigt" }] } });
+        const lr = createLiveReader({ capture: async () => null, transcript: () => file, paintMark: () => 0, identity: () => "besetzung" });
+        const T0 = Date.parse("2026-12-02T10:00:00Z");
+        // 95k im eigenen Setup: ohne langes Warten unter der Marke, mit ihm darüber (RUHE_LANG_TOKENS 80k); das Workhorse aus, kein Helfer
+        const angebot = (prompt: { at?: number | null; angebot?: boolean } | null | undefined, wache: number, vorAngebot: number | null = null) =>
+          pauseOfferLine({ fillPct: 10, usedTokens: 95_000, threshold: thresholdOf("session", null, null, true), choice: "hint", off: "setup", langTokens: 80_000,
+            lang: langesWartenVon({ wachen: [wache], helferNimmtAn: false, prompt, vorAngebot, zwischenZeile: false, nachtruhe: () => false }) });
+        user("[fleet-delivery · fleet · Slot 3] brief for the successor", T0 + 1_000); // B
+        const geerbt = T0 + 2_000; // die Audit-Wache, nach dem Brief neu gesetzt
+        antwort(T0 + 30_000);
+        await lr.read(3); // Takt N-1
+        user("[fleet-delivery · owner credential · Slot 3] what is the state of X?", T0 + 70_000); // P2 der Person
+        antwort(T0 + 95_000);
+        // Takt N, erster Gang: der alte Stand zeigt noch B, die geerbte Wache zählt, das gesenkte Angebot ist geplant
+        const geplant = angebot(lr.tailOf(3)?.prompt, geerbt);
+        expect(geplant).toContain("the machine your job or audit waits on is off");
+        // zweiter Gang: frisch gelesen ist P2 beantwortet, die Wache ist älter, unter der Marke kommt kein Angebot
+        await lr.read(3);
+        const frisch = lr.tailOf(3)!.prompt!;
+        expect([frisch.person, frisch.answered, frisch.at]).toEqual([true, true, T0 + 70_000]);
+        expect(angebot(frisch, geerbt)).toBeNull();
+        expect(frischesPauseAngebot(geplant!, angebot(frisch, geerbt))).toBeNull();
+        // dagegen eine Wache, die die Besetzung nach P2 stellte: das Angebot steht auch frisch, und nach dem getippten Angebot misst die Wache
+        // weiter an P2 (gemerkt aus dem frischen Stand), so dass Fleets Nachfolge in der Ruhe ihren Grund behält
+        const eigene = T0 + 80_000;
+        const auchFrisch = angebot(frisch, eigene);
+        expect(frischesPauseAngebot(angebot(frisch, eigene)!, auchFrisch)).toBe(auchFrisch);
+        user(auchFrisch!, T0 + 121_000);
+        await lr.read(3);
+        expect(lr.tailOf(3)!.prompt!.angebot).toBe(true);
+        expect(angebot(lr.tailOf(3)!.prompt, eigene, T0 + 70_000)).toContain("the machine your job or audit waits on is off");
+        expect(angebot(lr.tailOf(3)!.prompt, geerbt, T0 + 70_000)).toBeNull();
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+    // Prüfer, Runde 2: nach einem Neustart hat Fleet das Gespräch eines Sitzes, den kein Board offen hat, nie gelesen (tailOf null)
+    test("ein nie gelesenes Gespräch plant das gesenkte Angebot; der frische Stand behält es für eine Wache nach dem Prompt und verwirft es für eine davor", async () => {
+      const { mkdtempSync, writeFileSync, appendFileSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { createLiveReader } = await import("./live-state");
+      const { langesWartenVon, pauseOfferLine, frischesPauseAngebot } = await import("./succession");
+      const dir = mkdtempSync(join(tmpdir(), "maschine-aus-"));
+      try {
+        const file = join(dir, "t.jsonl");
+        writeFileSync(file, "");
+        let n = 0;
+        const zeile = (o: object) => appendFileSync(file, `${JSON.stringify(o)}\n`);
+        const T0 = Date.parse("2026-12-02T10:00:00Z");
+        zeile({ type: "user", uuid: `u${++n}`, parentUuid: "p", timestamp: new Date(T0 + 10_000).toISOString(),
+          message: { role: "user", content: "[fleet-delivery · owner credential · Slot 3] run the audit" } });
+        zeile({ type: "assistant", uuid: `a${++n}`, timestamp: new Date(T0 + 40_000).toISOString(),
+          message: { stop_reason: "end_turn", content: [{ type: "text", text: "Audit läuft, ich warte." }] } });
+        const lr = createLiveReader({ capture: async () => null, transcript: () => file, paintMark: () => 0, identity: () => "besetzung" });
+        const angebot = (tail: { prompt?: { at?: number | null; angebot?: boolean } | null } | null, wache: number, ungelesen: boolean) =>
+          pauseOfferLine({ fillPct: 10, usedTokens: 95_000, threshold: thresholdOf("session", null, null, true), choice: "hint", off: "setup", langTokens: 80_000,
+            lang: langesWartenVon({ wachen: [wache], helferNimmtAn: false, prompt: tail?.prompt, vorAngebot: null, zwischenZeile: false,
+              nachtruhe: () => false, ungelesen: ungelesen && tail === null }) });
+        const danach = T0 + 30_000; // die Wache, die der Sitz in seinem Zug nach „run the audit“ stellte
+        const davor = T0 + 2_000;   // eine geerbte, vor dem Prompt neu gesetzt
+        // erster Gang: noch nie gelesen
+        expect(lr.tailOf(3)).toBeNull();
+        const geplantDanach = angebot(lr.tailOf(3), danach, true);
+        const geplantDavor = angebot(lr.tailOf(3), davor, true);
+        expect(geplantDanach).toContain("the machine your job or audit waits on is off");
+        expect(geplantDavor).toBe(geplantDanach);
+        // ohne `ungelesen` (Fleets Nachfolge in der Ruhe, der frische Gang) zählt ein unbekannter Prompt keine Wache
+        expect(angebot(null, danach, false)).toBeNull();
+        // zweiter Gang: frisch gelesen
+        await lr.read(3);
+        const frisch = lr.tailOf(3);
+        expect(frisch?.prompt?.at).toBe(T0 + 10_000);
+        expect(frischesPauseAngebot(geplantDanach!, angebot(frisch, danach, false))).toBe(geplantDanach);
+        expect(frischesPauseAngebot(geplantDavor!, angebot(frisch, davor, false))).toBeNull();
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  });
   test("das Angebot an der Pause unter der Marke nur bei langem Warten, und es nennt den Grund", async () => {
     const { pauseOfferLine } = await import("./succession");
     const f = { fillPct: 9, usedTokens: 90_000, threshold: thresholdOf("session", null, null, true), choice: "hint" as const, off: "setup" as const };
@@ -1343,10 +1462,86 @@ describe("ruheNachfolge: ab der Marke, nach dem einen Angebot, in der Ruhe, kurz
     for (const ownChoice of ["hint", "compact", "succeed"] as const) expect(ruheNachfolge(basis({ ownChoice })).reason).toBe("own-choice");
     expect(ruheNachfolge(basis({ keepCache: true })).reason).toBe("keep-cache");
     expect(ruheNachfolge(basis({ threshold: thresholdOf("lane", null, null) })).reason).toBe("lane");
-    expect(ruheNachfolge(basis({ off: "steward" })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ off: "waiting" })).reason).toBe("below-mark");
     expect(ruheNachfolge(basis({ choice: "compact" })).reason).toBe("below-mark");
     expect(ruheNachfolge(basis({ restSec: 0 })).reason).toBe("off");
     // die Marke ist eine Einstellung: bei 35 statt 25 reicht ein Füllstand von 30 nicht mehr
     expect(ruheNachfolge(basis({ fleetMarkPct: 35 })).reason).toBe("below-mark");
+  });
+});
+
+// STRANG AG (ein Sitz übergibt nicht immer wieder, lange vor zehn Prozent): der Fleet-Lead übergab
+// bei abgeschalteter Maschine rund 16 Mal, je bei 8 bis 14 %, denn die gesenkte Marke (80k) lag unter seinem eigenen Start, und jede Nachfolgerin
+// erbte die Wache und bekam dasselbe Angebot wieder.
+describe("langes Warten: die gesenkte Marke liegt über dem Start des Sitzes, und eine Nachfolge bekommt das Angebot für denselben Grund nicht noch einmal", async () => {
+  const { pauseOffer, pauseOfferLine, ruheNachfolge, langBuchStand, langMarke, LANG_START_FAKTOR, RUHE_LANG_TOKENS_DEFAULT, cacheView } = await import("./succession");
+  const fenster = 1_000_000;
+  const sitz = (usedTokens: number, o: Record<string, unknown> = {}) => ({ fillPct: Math.round(usedTokens / fenster * 1000) / 10, usedTokens,
+    threshold: thresholdOf("session", null, null, true), choice: "hint" as const, off: "setup" as const,
+    lang: "maschine-aus" as const, langTokens: RUHE_LANG_TOKENS_DEFAULT, ...o });
+  test("ein Sitz mit 85k, dessen Start 75k kostet: bei abgeschalteter Maschine kein Angebot", () => {
+    expect(pauseOfferLine(sitz(85_000, { startTokens: 75_000 }))).toBeNull();
+    // ...knapp unter dem Anderthalbfachen seines Starts auch nicht
+    expect(pauseOfferLine(sitz(112_000, { startTokens: 75_000 }))).toBeNull();
+    // ohne den Start war es eins (der Fehler: 85k über 80k)
+    expect(pauseOfferLine(sitz(85_000))).not.toBeNull();
+  });
+  test("ein Sitz mit dem Doppelten seines Starts bekommt es, und es nennt die Marke, die galt", () => {
+    const a = pauseOffer(sitz(150_000, { startTokens: 75_000 }));
+    expect(a?.lang).toBe("maschine-aus");
+    expect(a?.text).toContain(`Your context holds 150k tokens (15 %), clearly more than a fresh start (mark ${Math.round(LANG_START_FAKTOR * 75)}k)`);
+    // die Nachtruhe senkt die Marke genauso
+    expect(pauseOffer(sitz(150_000, { startTokens: 75_000, lang: "nachtruhe" }))?.lang).toBe("nachtruhe");
+  });
+  test("langMarke: die Einstellung ist der Boden, der Start hebt sie, 0 schaltet aus", () => {
+    expect(langMarke(80_000, null)).toBe(80_000);
+    expect(langMarke(80_000, 30_000)).toBe(80_000);
+    expect(langMarke(80_000, 100_000)).toBe(150_000);
+    expect(langMarke(0, 100_000)).toBe(0);
+  });
+  const pred = { openedAt: 1_000, lineageId: null };
+  const succ = { openedAt: 2_000, lineageId: "a".repeat(24), vonOpenedAt: 1_000 };
+  test("die Nachfolgerin eines so übergebenen Sitzes bekommt es bei weiter abgeschalteter Maschine nicht noch einmal; die normale Marke gilt weiter", () => {
+    const e = { warum: "maschine-aus" as const, ...pred };
+    // die Besetzung, die das Angebot bekam, erbt nichts
+    expect(langBuchStand(e, { ...pred, vonOpenedAt: null }, "maschine-aus")).toEqual({ geerbt: null, eintrag: e });
+    const stand = langBuchStand(e, succ, "maschine-aus");
+    expect(stand.geerbt).toBe("maschine-aus");
+    expect(pauseOfferLine(sitz(150_000, { startTokens: 75_000, langGeerbt: stand.geerbt }))).toBeNull();
+    expect(pauseOfferLine(sitz(240_000, { startTokens: 75_000, langGeerbt: stand.geerbt }))).toBeNull();
+    // die normale Marke (25 %, 100k) bleibt
+    expect(pauseOfferLine(sitz(250_000, { startTokens: 75_000, langGeerbt: stand.geerbt, threshold: thresholdOf("session", null, null), off: null })))
+      .toContain("at or above the mark of 25 %");
+    // ...und die übernächste auf derselben Linie (ihr Record nennt die Nachfolgerin, nicht den Sitz des Angebots) auch nicht
+    const weiter = langBuchStand(stand.eintrag, { openedAt: 3_000, lineageId: succ.lineageId, vonOpenedAt: 2_000 }, "maschine-aus");
+    expect(weiter.geerbt).toBe("maschine-aus");
+  });
+  test("eine Linie ohne Linien-Id (ein Program-MAIN, die Vorgängerin aus seinem Program): auch die übernächste erbt, und die erbende bleibt es", () => {
+    const e = { warum: "maschine-aus" as const, ...pred };
+    const zwei = langBuchStand(e, { openedAt: 2_000, lineageId: null, vonOpenedAt: 1_000 }, "maschine-aus");
+    expect(zwei.geerbt).toBe("maschine-aus");
+    expect(langBuchStand(zwei.eintrag, { openedAt: 2_000, lineageId: null, vonOpenedAt: 1_000 }, "maschine-aus").geerbt).toBe("maschine-aus");
+    const drei = langBuchStand(zwei.eintrag, { openedAt: 3_000, lineageId: null, vonOpenedAt: 2_000 }, "maschine-aus");
+    expect(drei.geerbt).toBe("maschine-aus");
+    expect(langBuchStand(drei.eintrag, { openedAt: 4_000, lineageId: null, vonOpenedAt: 3_000 }, "maschine-aus").geerbt).toBe("maschine-aus");
+    // ein frischer Sitz im Slot, keine Nachfolgerin: nichts
+    expect(langBuchStand(drei.eintrag, { openedAt: 5_000, lineageId: null, vonOpenedAt: null }, "maschine-aus").geerbt).toBeNull();
+  });
+  test("endet der Grund oder kommt ein anderer, verfällt der Eintrag; ein Sitz, der keine Nachfolgerin ist, erbt nichts", () => {
+    const e = { warum: "maschine-aus" as const, ...pred };
+    expect(langBuchStand(e, succ, null)).toEqual({ geerbt: null, eintrag: null });
+    expect(langBuchStand(e, succ, "nachtruhe")).toEqual({ geerbt: null, eintrag: null });
+    expect(pauseOffer(sitz(150_000, { startTokens: 75_000, lang: "nachtruhe", langGeerbt: "maschine-aus" }))?.lang).toBe("nachtruhe");
+    expect(langBuchStand(e, { openedAt: 2_000, lineageId: "b".repeat(24), vonOpenedAt: null }, "maschine-aus")).toEqual({ geerbt: null, eintrag: null });
+  });
+  test("Fleets Nachfolge in der Ruhe liest dieselbe Marke: unter dem Start und nach geerbtem Grund nicht", () => {
+    const now = 10_000_000_000, min = 60_000;
+    const basis = (o: Record<string, unknown>) => ({ threshold: thresholdOf("session", null, null, true), choice: "hint" as const, ownChoice: null,
+      off: "setup" as const, fleetMarkPct: 25, fillPct: 8.5, usedTokens: 85_000, keepCache: false, offeredAt: now - 20 * min, betweenGiven: false,
+      promptAt: now - 57 * min, resting: true, cache: cacheView(now - 56 * min, 3600, null, now), restSec: 15 * 60, now,
+      lang: "maschine-aus" as const, langTokens: 80_000, ...o });
+    expect(ruheNachfolge(basis({ startTokens: 75_000 })).reason).toBe("below-mark");
+    expect(ruheNachfolge(basis({ startTokens: 75_000, usedTokens: 150_000, fillPct: 15 })).reason).toBe("due");
+    expect(ruheNachfolge(basis({ startTokens: 75_000, usedTokens: 150_000, fillPct: 15, langGeerbt: "maschine-aus" })).reason).toBe("below-mark");
   });
 });

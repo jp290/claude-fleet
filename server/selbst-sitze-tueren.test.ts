@@ -219,7 +219,10 @@ describe("das Recht seat.open an der Ordner-Tür", () => {
     const fleetIds = fleetPacks.map((p) => p.id);
     const foreignIds = foreignPacks.map((p) => p.id);
     expect(fleetIds).toContain("made-with-love");
-    expect(foreignIds).not.toContain("made-with-love");
+    // ein Pack mit nur `seat-start` (testinstanz-abnahme) fehlt im fremden Regal; made-with-love trägt dazu seat-choice: im fremden Ordner wählbar
+    expect(fleetIds).toContain("testinstanz-abnahme");
+    expect(foreignIds).not.toContain("testinstanz-abnahme");
+    expect(foreignIds).toContain("made-with-love");
     expect(foreignPacks.find((p) => p.id === "clean-and-effective-code")?.for).toBe("worker");
     expect(foreignPacks.find((p) => p.id === "setting-up-agents")?.for).toBe("lead");
     expect(foreignPacks.find((p) => p.id === "security-review-of-doors")?.for).toBe("fleet");

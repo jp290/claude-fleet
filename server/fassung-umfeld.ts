@@ -304,7 +304,7 @@ export interface SchwelleFakten {
   readonly art: string; readonly basePct: number; readonly capPct: number; readonly von: "session" | "env" | "fleet" | "setup";
   /** die Env-Zeile der Schiene (FLEET_MIGRATE_PCT oder FLEET_LANE_MIGRATE_PCT) */
   readonly envName: string;
-  /** warum keine Schwelle wirkt (Steward, Harness, Fleet-Schalter, 0 %), null = sie wirkt */
+  /** warum keine Schwelle wirkt (Harness, Fleet-Schalter, 0 %), null = sie wirkt */
   readonly aus: string | null; readonly wahl: "hint" | "compact" | "succeed"; readonly hinweis: boolean;
 }
 const WAHL_WORT = { hint: "note", compact: "compact", succeed: "new session" } as const;
@@ -314,12 +314,11 @@ export function schwelleAbschnitt(f: SchwelleFakten): FassungAbschnittEingang {
   return textAbschnitt("schwelle", quelle, f.aus ? `Handover threshold off: ${f.aus}`
     : `Handover at ${f.basePct} % · due at ${f.capPct} % · at the threshold: ${WAHL_WORT[f.wahl]} · note ${f.hinweis ? "on" : "off"}`, true);
 }
-// WARUM EIN START KEINE SCHWELLE ZEIGT (server.ts#fassungLaufwerte): der Steward, ein Agent außerhalb von
+// WARUM EIN START KEINE SCHWELLE ZEIGT (server.ts#fassungLaufwerte): ein Agent außerhalb von
 // Fleets Übergabe-Band (server/succession.ts#onHandoverBand), der Hauptschalter, oder eine Basis 0 für diese
 // Art. null = die Schwelle gilt. Dieselben Worte wie in der Fassung, geprüft im Zaun (fassung-umfeld.test.ts).
-export function schwelleAus(f: { steward: boolean; onBand: boolean; fleetPct: number; art: string;
+export function schwelleAus(f: { onBand: boolean; fleetPct: number; art: string;
   basePct: number; from: Threshold["from"] }): string | null {
-  if (f.steward) return "the steward does not hand over";
   if (!f.onBand) return "this agent is not on Fleet's handover track";
   if (f.fleetPct <= 0) return "FLEET_MIGRATE_PCT is 0, Fleet has no handover tick";
   if (f.basePct <= 0) return f.from === "session" ? "switched off for this session"

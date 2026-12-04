@@ -34,7 +34,7 @@ export type GitLesen = (dir: string, ...args: string[]) => Promise<GitAntwort>;
 export const LISTE = "namen.json";
 export const SCHALTER = "land-pruefung-aus.json";
 const SCHALTER_MAX_MS = 24 * 3_600_000;
-const MIN_LAENGE = 3; // wie server/bindung.ts#bindungsNamen
+export const MIN_LAENGE = 3; // wie server/bindung.ts#bindungsNamen
 const MASKE = "[…]";
 const MIN_LAUF = 12;
 const MAX_ORTE = 10; // die Abweisung geht auch in das Urteil einer Lane, dort auf 600 Zeichen gekürzt: darum steht der Ausweg vorn

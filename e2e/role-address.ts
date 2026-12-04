@@ -94,9 +94,9 @@ export async function messageDeliveryChecks(): Promise<void> {
     let autosOn = true;
     const cancelled: unknown[] = [];
     class Cancelled extends Error {}
-    const deps = { slots: [slot], messages: { entries: rows }, STEWARD_LABEL: "steward", lineageHandovers: lineage,
+    const deps = { slots: [slot], messages: { entries: rows }, lineageHandovers: lineage,
       boundProgramsForMain: () => bound ? [{ id: bound }] : [], programs: [], deliveryRecipient: () => orchestrator ? slot : null,
-      isOrchestratorLabel: () => orchestrator, slotFrom: () => slot,
+      isOrchestratorLabel: () => orchestrator, labelOhneAdresse: () => false, slotFrom: () => slot,
       pendingMessageNudges: new Set<number>(), messageNudgeTried: new Map<number, { key: string; lastAt: number }>(),
       backlogSessionKey: (s: Occupant) => `${s.id}:${s.openedAt}:${s.sessionId}`,
       BACKLOG_IDLE_MS: 300_000, REPORT_DECISION_IDLE_MS: 3000, INBOX_NUDGE_COOLDOWN_MS: 600_000,
@@ -827,7 +827,7 @@ export async function runPostfachDom(sourceRoot: string, artifacts?: string): Pr
       await settle(150);
       const p4 = await evaluate<Pick>(PICK);
       await evaluate(`(() => { const b = ${TAB}?.querySelector('.bgespr'); if (b) b.__before = true; })()`);
-      for (let i = 0; i < 2; i++) { await evaluate(`document.querySelector('#boardbody .btab[data-tab="setup"] .btabbtn')?.click()`); await settle(250); }
+      for (let i = 0; i < 2; i++) { await evaluate(`document.querySelector('#boardbody .btab[data-tab="rechte"] .btabbtn')?.click()`); await settle(250); }
       const p5 = await evaluate<Pick>(PICK);
       facts.pick = { p0, p1, p2, p3, p4, p5, dark: dark?.big, hover: hover?.big, light: light?.big };
       claims["with two counterparts a list in the head chooses the conversation — the newest first and chosen — and only that one stands below, also after the board redraws"] =

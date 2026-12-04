@@ -111,6 +111,8 @@ describe("ein Sitz, den eine Session öffnet, erbt ihre Packs", () => {
     const s = await startOf(Number(c?.body.slot));
     // der Rollenstein: Starttext, Rechte-Zeile und sein Pack
     expect(s).toContain("You lead a strand of work");
+    // die Grenzen ihrer Türen: aus einem Checkout ohne eigenen Branch weisen check und land sie ab
+    expect(s).toContain("From a checkout without a branch of your own, `POST /api/self/branches/check` and `land` refuse you: the worker starts the check of its branch and lands it from its own worktree, and you read where its check stands in `GET /api/self/overview`. Your handover (`POST /api/self/handover`) carries exactly one of `intent` or `pointer`.");
     expect(s).toContain("seat.open — open a seat");
     expect(s).toContain("# Setting up an agent");
     // die Wahl der Öffnerin (P) geht nicht mit: weder wörtlich noch als Skill-Zeile

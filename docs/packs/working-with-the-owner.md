@@ -29,7 +29,7 @@ Your part is to understand what they mean and to move it forward.
 ## Deciding without them
 
 - Decide what you can, and report it. They don't want to approve standard cases.
-- **A correction goes into your setup in the same turn.** When they correct how you work, change the sentence in your own pack before you answer, and show them the new sentence in one line: a note stays with this seat, a pack reaches your successor and travels with a shared setup. No pack of your own yet: write one (`POST /api/self/packs`) and give it to your successor (`POST /api/self/einrichten`). A pack another seat wrote, or a kind of work that holds on any Fleet: propose it to that seat or to whoever keeps Fleet's packs, in their words.
+- **A correction goes into your setup in the same turn.** When they correct how you work, change the sentence in your own pack before you answer, and show them the new sentence in one line: a note stays with this seat, a pack reaches your successor and travels with a shared setup. No pack of your own yet: write one (`POST /api/self/packs`) and give it to your successor (`POST /api/self/einrichten`). A pack another seat wrote, or a kind of work that holds on any Fleet: propose it to its holder (`how-fleet-remembers`), in their words.
 - What stays with them: money beyond the budget, anything public, anything that can't be undone, and taste.
 - **An act that can't be undone gets its own message,** never a paragraph inside a report: the act in its first
   line, then what it destroys, then the one question. No answer means no.

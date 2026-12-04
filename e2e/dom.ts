@@ -13,6 +13,7 @@
 //   · e2e/uebergabe.ts    runUebergabeDom (the session's „Handover“ block, K16 uebergabe-b)
 //   · e2e/leiste.ts       runLeisteDom (the left bar: views square, rows, band, fit, highlight)
 //   · e2e/seite-dom.ts    runSeiteDom (the person's page as a dashboard)
+//   · e2e/terminal-breite-dom.ts runTerminalBreiteDom (two viewers of one tmux window; chat <-> terminal)
 // This file only drives them, with the very check lines they had in their old modules — the names
 // are unchanged, only the module that emits them moved (suite-modules.ts#PROBE_HOSTS maps a change
 // in a host file to this module too, so a narrowed preview still runs the probe it touched).
@@ -46,8 +47,10 @@ import { runPostfachDom } from "./role-address";
 import { KONST_CLAIM, KONST_MUTANTS, runKonstellationDom } from "./konstellation";
 import { UEB_MUTANTS, runUebergabeDom } from "./uebergabe";
 import { runZuletztDom } from "./zuletzt-dom";
+import { runBlickDom } from "./setup-blick-dom";
 import { runSeiteDom } from "./seite-dom";
 import { runModellFrageDom } from "./modell-frage-dom";
+import { TERMINAL_BREITE_CLAIM, runTerminalBreiteDom, type TerminalBreiteClaim } from "./terminal-breite-dom";
 import { LEISTE_MUTANTS, runLeisteDom } from "./leiste";
 import { K15_START_LIVE_MUTANTS, runK15StartLiveDom, K15_ROLLE_SATZ_MUTANTS, runK15RolleSatzDom } from "./k15-start";
 import { K15_START_MUTANTS, planK15Mutants, runK15StartDom, type K15StartMutant } from "./k15-start-dom";
@@ -110,8 +113,10 @@ export async function run(): Promise<void> {
   await konstellationDom(sourceRoot);
   await uebergabeDom(sourceRoot);
   await zuletztDom(sourceRoot);
+  await blickDom(sourceRoot);
   await seiteDom(sourceRoot);
   await modellFrageDom(sourceRoot);
+  await terminalBreiteDom(sourceRoot);
   await leisteDom(sourceRoot);
   await k15StartDom(sourceRoot);
   mutantNeedlesStand(sourceRoot);
@@ -456,6 +461,17 @@ async function zuletztDom(sourceRoot: string): Promise<void> {
   }
 }
 
+// --- from e2e/setup-blick-dom.ts: the setup at a glance — four rows under the session's name and the five parts below them. Every claim
+// at both widths: Info is read on a phone as often as at a desk, and the phone's first screen is one of the claims.
+async function blickDom(sourceRoot: string): Promise<void> {
+  try {
+    for (const [result, claim, ok] of atOneViewport(await runBlickDom(sourceRoot, process.env.FLEET_E2E_BLICK_SHOTS || undefined), 1280, { alsoAt: () => true }))
+      check(`setup-blick DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
+  } catch (error) {
+    probeFailed("setup-blick DOM", error);
+  }
+}
+
 // --- from e2e/seite-dom.ts: the person's page as a dashboard — one screen, clicked through, and the two client defects of 25.11. Every claim
 // at both widths: the page is read on a phone as often as at a desk.
 async function seiteDom(sourceRoot: string): Promise<void> {
@@ -464,6 +480,18 @@ async function seiteDom(sourceRoot: string): Promise<void> {
       check(`seite DOM ${result.width}x${result.height}: ${claim}`, ok, JSON.stringify(result.facts));
   } catch (error) {
     probeFailed("seite DOM", error);
+  }
+}
+
+// --- e2e/terminal-breite-dom.ts: the terminal stays at the width it is drawn at — two viewers of one seat (1440 desk, 390 phone)
+// and the switch between chat and terminal with the width limit on. Both widths live in the one run: the claims are about the pair.
+async function terminalBreiteDom(sourceRoot: string): Promise<void> {
+  try {
+    const result = await runTerminalBreiteDom(sourceRoot, process.env.FLEET_E2E_TERMINAL_BREITE_SHOTS || undefined);
+    for (const [claim, text] of Object.entries(TERMINAL_BREITE_CLAIM))
+      check(`terminal width DOM: ${text}`, result.claims[claim as TerminalBreiteClaim], JSON.stringify(result.facts));
+  } catch (error) {
+    probeFailed("terminal width DOM", error);
   }
 }
 

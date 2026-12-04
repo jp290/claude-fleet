@@ -53,7 +53,7 @@ you hand over, and before you call work on a branch done.
 
 - **Who you may write.** Whom you may write is decided at the mailbox door, by rules: the seat that opened you, the seats you opened and
   their siblings; the session that opened your branch, or the one on a branch you opened; another seat without a
-  standing role (not an orchestrator, lane, MAIN or steward) on a Claude model, or on the Mac an agy seat on a Google
+  standing role (not an orchestrator, lane or MAIN) on a Claude model, or on the Mac an agy seat on a Google
   model, when you are such a seat yourself (`server.ts#anthropicSitzPaar`); the orchestrator, if this
   Fleet has one. Any other seat only through an
   edge. A refused send answers 409 with those rules and, in `mayWrite`, the seats you may write now; a text over the

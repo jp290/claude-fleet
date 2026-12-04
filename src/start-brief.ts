@@ -85,7 +85,7 @@ export const uebergabeHinweis = (t: string | null | undefined): number | null =>
 // a file as the window names it: the repo's by its path in the repo (its owner word says „[Zitat entfernt]“), yours under ~/.claude, a project's
 // memory folder without its long id
 export function anzeige(pfad: string, repo: string, eigentum?: string): string {
-  const r = echt(repo.replace(/\/$/, "")), name = r.split("/").pop() ?? r;
+  const r = echt(repo.replace(/\/$/, ""));
   if (imRepo(pfad, repo)) return echt(pfad).slice(r.length + 1);
   const cc = pfad.lastIndexOf("/.claude/");
   const p = eigentum === "owner" && cc >= 0 ? `~${pfad.slice(cc)}` : kurz(pfad);
@@ -269,7 +269,7 @@ export function startbrief(jetzt: Fassung, normal: Fassung, x: Dazu): Startbrief
 // how many parts differ from normal (the Fleet group counts its texts)
 export const geaendert = (b: Startbrief): number => [...b.anweisungen, ...b.ersteNachricht, ...b.wartend, ...b.einstellungen]
   .reduce((n, x) => n + (x.kinder ? x.kinder.filter((k) => k.zeichen).length : x.zeichen ? 1 : 0), 0);
-// WHAT A SUCCESSOR HAS THAT ITS PREDECESSOR DIDN'T (Info → Setup on the board, POST /api/self/einrichten): the same comparison as the start
+// WHAT A SUCCESSOR HAS THAT ITS PREDECESSOR DIDN'T (Info → All five parts on the board, POST /api/self/einrichten): the same comparison as the start
 // window's, with the predecessor's start in the place of normal, every part that differs, a group's parts one by one. The first message
 // and the git status are the window's own inputs and stay out: a succession's first message is its handover, never a stone.
 export function gegenVorgaengerin(jetzt: Fassung, vorher: Fassung, repo: string): Block[] {

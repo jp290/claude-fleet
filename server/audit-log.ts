@@ -140,8 +140,6 @@ type AuditEvent =
   // undeliverable verdict says the occupant that asked is GONE — and that one is never re-aimed at
   // the lane, so the trail is the only place the disappearance is written down.
   | "merge_verdict_sent" | "merge_verdict_skip" | "merge_verdict_undeliverable"
-  | "steward_send" | "steward_send_capped"
-  | "steward_journal" | "steward_journal_capped"
   // ACP-23 · a bound Program-MAIN filed a row of its own Program through POST /api/self/tasks.
   // Named after its PRODUCER, and separate from task_release for the same reason
   // that pair is separate: filing and releasing are two acts, and a trail that could not tell them
@@ -504,7 +502,7 @@ type AuditEvent =
   // §1.3). Machine-readable fields, no free prose, nothing about the tree's content.
   | "merge_verdict"
   // B3 · THE SEND LEDGER. One row per sendText call, whatever the channel — the owner /send, a
-  // founding brief, a tick's nudge, a watch event, the steward. Written by sendText ITSELF, so a
+  // founding brief, a tick's nudge, a watch event. Written by sendText ITSELF, so a
   // new caller cannot forget it; what a caller supplies is the `path` field naming its channel.
   // Fields: `path` (the channel), `bytes` (UTF-8 bytes actually PASTED into the pane — 0 when the
   // send was refused before the paste), `acceptance` (the observed verdict, or the throw's own

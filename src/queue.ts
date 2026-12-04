@@ -1236,16 +1236,10 @@ export function qGroupOf(t: TaskInfo): QGroup | null {
   if (t.criterion && t.criterion.confirmedAt === null) return "needs";
   return "backlog";
 }
-// The compact brief fact under a row's title. A queue-analyst verdict line stood here until
-// 2026-09-10; what is left is the one thing that still decides WHICH BYTES a lane receives.
-export function qVerdictLine(t: TaskInfo): string {
-  if (qAdvisory(t)) return "";
-  return t.briefAt ? "brief compiled" : "raw request";
-}
 export const qTaskText = (id: string) => taskText.get(id) ?? "";
 // THE ROW NAME. Two rules, both from watching the owner read his own queue and not recognise it.
 //
-// (1) Cut at the end of a SENTENCE, not at character 120. Every steward filing opens with one
+// (1) Cut at the end of a SENTENCE, not at character 120. A filing opens with one
 // summarising sentence — and a hard 120-char cut landed mid-word, so the row showed a fragment
 // that stopped before the point ("…aus drei regelkonformen Klicks drei L"). The lookbehind keeps
 // an abbreviation's dot ("z.B.") from ending the sentence early; the 40-char minimum keeps a
@@ -1253,7 +1247,7 @@ export const qTaskText = (id: string) => taskText.get(id) ?? "";
 //
 // (2) Strip the filing tag ("[rundgang 08-05 17:56]"). It is WHO filed and WHEN, which the row's
 // second line already carries — at the front of the name it ate 25 of the visible characters
-// before the text even started, on every steward row.
+// before the text even started, on every tagged row.
 export const QT_TAG = /^\[([^\]\n]{1,40})\]\s*/;
 export const qFirstLine = (text: string) => {
   const raw = (text.split("\n")[0] || "…").replace(QT_TAG, "");
@@ -1352,7 +1346,7 @@ export function taskSourceLabel(t: Pick<TaskInfo, "source">): string {
   switch (t.source) {
     case "owner": return "owner";
     case "intake": return "✉ intake";
-    case "steward": return "⚙ steward";
+    case "steward": return "⚙ steward"; // history: rows the steward filed before it left Fleet still load
     case "main": return "▣ main";
     default: { const unknown: never = t.source; return String(unknown); }
   }

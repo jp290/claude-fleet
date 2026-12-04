@@ -31,6 +31,7 @@ export const UEB_CLAIM = {
   erklaert: "each line's explanation stays on its hover until ⓘ shows them all",
   fit: "the block stays inside Info, the values on one line, nothing runs over sideways, the Context switch is not cut",
   becher: "on a phone 375 or 360 wide the coffee mug stands whole inside Info, 40 high, and a tap at its centre keeps the session warm",
+  zeile: "on a phone 390, 375 or 360 wide the Context line stands in one row, as the Delivery line does: the word at the left, the value, the switch and the mug beside it on one height, with a measured fill and with „not measurable“; the fill may be cut by an ellipsis, the word never stands above or below the value and the mug never stands alone",
 } as const;
 
 export const UEB_MUTANTS: readonly UebMutant[] = [
@@ -82,13 +83,15 @@ export const UEB_MUTANTS: readonly UebMutant[] = [
     needle: "\"Fleet nudges the session once to succeed.\"", with: "\"Fleet nudges the session once to hand over.\"" },
   { name: "„Succeed now“ reads „Hand over now“ again", claim: UEB_CLAIM.jetzt, file: "src/handover.ts",
     needle: "button(\"Succeed now\"", with: "button(\"Hand over now\"" },
-  { name: "the mug is pushed out of the Context line on a narrow phone", claim: UEB_CLAIM.becher, file: "public/index.html", width: 360,
-    needle: "    #board .bkv.ctx > .v { gap: 3px; flex-wrap: wrap; }\n    #board .kwmug { flex: none; min-height: 40px; padding: 0 7px; }\n", with: "    #board .kwmug { min-height: 40px; }\n" },
+  { name: "the fill cannot give way on a narrow phone and pushes the mug out of the Context line", claim: UEB_CLAIM.becher, file: "public/index.html", width: 360,
+    needle: "    #board .bkv.ctx .fill { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n", with: "" },
+  { name: "the Context line wraps again, the mug on a line of its own", claim: UEB_CLAIM.zeile, file: "public/index.html", width: 390,
+    needle: "    #board .bkv.ctx > .v { gap: 3px; }\n", with: "    #board .bkv.ctx > .v { gap: 3px; flex-wrap: wrap; }\n" },
   { name: "the Context switch's words run long again", claim: UEB_CLAIM.fit, file: "src/board.ts", width: 390,
     needle: "`Succession at ${at.pct}", with: "`Succession from ${at.pct} % (the session may wait up to ${at.cap} while its cache is warm) at ${at.pct}" },
 ];
 
-type State = "unter" | "gebeten" | "kalt" | "lane" | "aus" | "still";
+type State = "unter" | "gebeten" | "kalt" | "lane" | "aus" | "still" | "unklar";
 const STATES: readonly State[] = ["unter", "gebeten", "kalt", "lane", "aus", "still"];
 const SLOT = 4, OPENED = 4000;
 
@@ -129,7 +132,7 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
     const fleetPct = lane ? 37 : 40;
     const own = fx.set.thresholdPct;
     const eff = own === undefined || own === null ? fleetPct : own;
-    const off = st === "aus" ? "fleet" : eff === 0 ? "session" : null;
+    const off = st === "aus" || st === "unklar" ? "fleet" : eff === 0 ? "session" : null;
     const base = off ? null : eff;
     const keepOn = fx.set.keepCache ?? (st === "gebeten");
     const kept = keepOn && !lane;
@@ -137,7 +140,7 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
       thresholdOff: off, thresholdFrom: own != null ? "session" : "fleet", defaultPct: fleetPct,
       pctFrom: own != null ? "session" : "fleet", sessionPct: own ?? null, nudgeOn: fx.set.nudge ?? st !== "still", maxNudges: 1, gaveUp: st === "gebeten",
       nudges: st === "gebeten" ? 1 : 0, nudgedAt: st === "gebeten" ? now - 3 * MIN : null, nudgedPct: st === "gebeten" ? 41 : null,
-      fill: fill(st === "unter" ? 30 : st === "gebeten" ? 42 : st === "lane" ? 38 : st === "aus" ? 52 : st === "still" ? 38 : 41),
+      fill: st === "unklar" ? null : fill(st === "unter" ? 30 : st === "gebeten" ? 42 : st === "lane" ? 38 : st === "aus" ? 52 : st === "still" ? 38 : 41),
       cache: st === "kalt" || st === "lane" ? cold() : warm(),
       keepCache: { on: kept, from: fx.set.keepCache != null ? "session" : "fleet", fleetOn: st === "gebeten", exempt: lane ? "lane" : null,
         idleMin: 50, fleetIdleMin: 50, lifetimeMin: 60, hourCap: 2, warmTurns: kept ? 1 : 0, warmMax: 3,
@@ -498,6 +501,31 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
       }
       await shot(`uebergabe-becher-${width}`);
       results.push({ width, height, claims: { [UEB_CLAIM.becher]: !!becher && becher.whole && becher.hit && becher.h >= 40 && getippt }, facts: { becher, getippt, writes: fx.writes.map((w) => [w.method, w.path, w.body]) } });
+    }
+    // THE CONTEXT LINE IN ONE ROW (owner, at the Info of a seat on his phone: the value stood above its word and the mug alone below). Measured on the line itself,
+    // beside the Delivery line under it: the word, the fill, the switch and the mug each centre on one height, in the order the line has, inside the value's box.
+    for (const [width, height] of ([[390, 844], [375, 812], [360, 780]] as const).filter(([w]) => !only.widths || only.widths.includes(w))) {
+      const rows: unknown[] = [];
+      for (const st of ["unter", "unklar"] as const) {
+        await seite(width, height, true, st);
+        for (let i = 0, vor = ""; i < 40; i++) { const x = await evaluate<string>(`String(document.querySelector('#boardbody .bkv.ctx .optsw')?.getBoundingClientRect().x)`); if (x === vor) break; vor = x; await settle(100); }
+        rows.push({ st, ...await evaluate<Record<string, unknown>>(`(() => {
+          const row = document.querySelector('#boardbody .bhead .bkv.ctx'), box = (e) => e ? e.getBoundingClientRect() : null;
+          if (!row) return { found: false };
+          const k = box(row.querySelector('.k')), f = row.querySelector('.fill'), sw = box(row.querySelector('.optsw')), mug = box(row.querySelector('.kwmug')), v = box(row.querySelector('.v')), fb = box(f);
+          const mid = (r) => r.top + r.height / 2, all = [k, fb, sw, mug];
+          const deliv = document.querySelector('#boardbody .bhead .bkv:not(.ctx) .optsw[data-uk="zustellung"]');
+          return { found: true, text: row.innerText.replace(/\\s+/g, ' '), h: row.getBoundingClientRect().height, spread: Math.max(...all.map(mid)) - Math.min(...all.map(mid)),
+            order: !!k && !!fb && !!sw && !!mug && k.right <= fb.left + 0.5 && fb.right <= sw.left + 6 && sw.right <= mug.left + 6,
+            inside: !!v && !!sw && !!mug && sw.right <= v.right + 0.5 && mug.right <= v.right + 0.5 && mug.left >= v.left - 0.5,
+            cut: f.scrollWidth > f.clientWidth + 1, deliveryH: deliv ? deliv.closest('.bkv').getBoundingClientRect().height : null }; })()`) });
+        await shot(`uebergabe-zeile-${st}-${width}`);
+      }
+      const ok = rows.every((r) => { const x = r as { found: boolean; spread: number; order: boolean; inside: boolean; h: number };
+        return x.found && x.spread <= 3 && x.order && x.inside && x.h <= 44; });
+      // the claim joins the result this width already has (dom.ts reads a mutant's verdict from the first result), else it stands alone
+      const had = results.find((r) => r.width === width);
+      if (had) { had.claims[UEB_CLAIM.zeile] = ok; had.facts.zeile = rows; } else results.push({ width, height, claims: { [UEB_CLAIM.zeile]: ok }, facts: { zeile: rows } });
     }
     return results;
   } finally {

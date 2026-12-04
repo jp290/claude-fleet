@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NUR_GEFALTET_RE, getipptLesen, getipptSchreiben } from "../server/getippt";
-import { SAFEGUARD_RE, STEH_SATZ, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, type Praesenz } from "./stehen";
+import { SAFEGUARD_RE, STEH_SATZ, agyFehlerAus, agyUngestartetAus, anbieterFehlerAus, praesenzAus, stehArtAus, stehHinweisText, stehSatz, stehSchritt, stehWort, stehZusatz, type Praesenz } from "./stehen";
 
 // the shape 2.1.325 writes (one live file, read 16.11.), cwd and name shortened
 const DATEI = JSON.stringify({ pid: 4242, sessionId: "00000000-aaaa", cwd: "/x", startedAt: 1, kind: "interactive", tmux: "s4:@474.%474",
@@ -179,7 +179,8 @@ describe("the sentences", () => {
     for (const art of Object.keys(STEH_SATZ) as (keyof typeof STEH_SATZ)[]) {
       expect(STEH_SATZ[art].text.length).toBeGreaterThan(10);
       const t = stehHinweisText({ slot: 3, label: "Prüfer", art, seit: 0, now: 4 * 60_000 });
-      expect(t).toStartWith("[fleet · standing notice] Slot 3 (Prüfer) has been standing since ");
+      // a seat out of auto is not standing still: its notice says what it is
+      expect(t).toStartWith(`[fleet · standing notice] Slot 3 (Prüfer) has been ${art === "modus" ? "out of auto" : "standing"} since `);
       expect(t).toContain("(4 min)");
       expect(t).toContain("This notice comes once per stand.");
     }
@@ -205,6 +206,35 @@ describe("the sentences", () => {
     expect(hinweis).toContain("its pane says the limit resets at 10:19");
     expect(stehHinweisText({ slot: 3, label: null, art: "anbieter", seit: 0, now: 0 }))
       .toContain("on its provider's API error, which it does not retry by itself. Fleet types nothing more there.");
+  });
+});
+
+describe("an agy seat agy set back from auto (server/agy-modus.ts)", () => {
+  test("one stand per fall, named by agy's own stamp; the board and the notice say what it is and what helps, and that Fleet goes on typing there", () => {
+    const erst = stehSchritt(undefined, 7, "modus", 1000, 180_000, true, { fehler: "1202 15:55:58", resetAt: null });
+    expect([erst.melden, erst.episode?.fehler]).toEqual([false, "1202 15:55:58"]);
+    const spaeter = stehSchritt(erst.episode, 7, "modus", 181_000, 180_000, true, { fehler: "1202 15:55:58", resetAt: null });
+    expect([spaeter.melden, spaeter.episode?.seit]).toEqual([true, 1000]);
+    expect(stehSchritt(spaeter.episode, 7, "modus", 182_000, 180_000, true, { fehler: "1202 15:55:58", resetAt: null }).melden).toBe(false);
+    // it fell again after someone brought auto back within one look: another stand
+    const neu = stehSchritt(spaeter.episode, 7, "modus", 400_000, 180_000, true, { fehler: "1202 17:10:09", resetAt: null });
+    expect([neu.episode?.seit, neu.episode?.gemeldet]).toEqual([400_000, false]);
+    const satz = stehSatz({ art: "modus", seit: 0 });
+    expect(satz.owner).toBe(true);
+    expect(satz.text).toContain("Fell out of auto");
+    expect(satz.text).toContain("shift+tab until the footer reads auto");
+    expect(stehWort("modus")).toBe("Not auto");
+    expect(stehWort("anbieter")).toBe("Stands");
+    expect(stehZusatz({ art: "modus", seit: 0 })).not.toContain("Fleet types nothing more there");
+    expect(stehZusatz({ art: "anbieter", seit: 0 })).toContain("Fleet types nothing more there");
+    const hinweis = stehHinweisText({ slot: 7, label: "Betriebssystem", art: "modus", seit: 0, now: 12 * 60_000, fehler: "1202 15:55:58" });
+    expect(hinweis).toContain("Slot 7 (Betriebssystem) has been out of auto since ");
+    expect(hinweis).toContain("(12 min)");
+    expect(hinweis).toContain("Fleet does not change the mode.");
+    expect(hinweis).not.toContain("Fleet types nothing more there");
+    expect(hinweis).toContain("If it is not yours to decide, tell the person.");
+    expect(stehHinweisText({ slot: 7, label: null, art: "modus", seit: 0, now: 0, anOwner: "No Orchestratorin is live, so this reaches you" }))
+      .toContain("No Orchestratorin is live, so this reaches you: In that pane, shift+tab walks agy's modes; press it until the footer reads auto. This notice");
   });
 });
 

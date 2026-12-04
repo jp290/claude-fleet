@@ -5,9 +5,9 @@ means are in `fleet-doors`.
 
 ## Doors of Fleet's own roles
 
-These doors are about Fleet's own lanes, Programs, steward and Orchestratorin. Most ask for one of those roles; a row
+These doors are about Fleet's own lanes, Programs and Orchestratorin. Most ask for one of those roles; a row
 that says `non-lane` is open to any non-lane seat, and a row that says bound MAIN answers 409 that you are not its
-bound MAIN to a seat without a Program binding, the steward included. The role keeps every one of them; switching
+bound MAIN to a seat without a Program binding. The role keeps every one of them; switching
 this pack on adds no role and takes none away.
 
 | Door | What it is for | What opens it today |
@@ -19,7 +19,7 @@ this pack on adds no role and takes none away.
 | `GET /api/self/memory` | Read the project memory in your scope (`view=work`, `sources`, `evidence`, `observations`). | self token; the scope comes from your lane or MAIN binding |
 | `POST /api/self/main-direct/preflight` · `POST /api/self/main-direct/finalize` · `POST /api/self/main-direct/abandon` · `GET /api/self/main-direct` | Report provenance for work a NON-lane session does straight on main. | self token, non-lane (finalize and abandon need your own open preflight) |
 | `POST /api/self/kanten` · `DELETE /api/self/kanten/<id>` | Grant or close an edge between two seats. | right `edge.grant` (Orchestratorin bundle; the owner grants it to any seat); self token; two plain sessions, never the granter as an end |
-| `GET /api/self/fleet-report` · `POST /api/self/fleet-report` | Read reports addressed to you; file a worker result. | GET: self token; POST: a worker lane (never MAIN or the steward) |
+| `GET /api/self/fleet-report` · `POST /api/self/fleet-report` | Read reports addressed to you; file a worker result. | GET: self token; POST: a worker lane (never MAIN) |
 | `POST /api/self/fleet-report/batch` · `POST /api/self/fleet-report/<id>/accept` · `POST /api/self/fleet-report/<id>/reject` | Judge the reports your Program is owed. | self token; batch: a bound MAIN; accept and reject: the report's receiver (the bound MAIN of its Program, else the seat that watches the lane) |
 | `GET /api/self/clarifications` · `POST /api/self/clarifications` · `POST /api/self/clarifications/<id>/reply` | Ask your MAIN a question; answer a lane's question. | GET: self token; POST: a worker lane; reply: the question's receiver (the bound MAIN, or the Orchestratorin when the Program has no MAIN of its own) |
 | `GET /api/self/inbox` · `POST /api/self/inbox/<id>/read` | Read and acknowledge your Program's inbox pointers. | self token, non-lane, bound MAIN |
@@ -31,8 +31,8 @@ this pack on adds no role and takes none away.
 | `POST /api/self/tasks/<id>/withdraw` | Withdraw a queue row. | self token, non-lane, bound MAIN (a status decision, not a text right) |
 | `POST /api/self/tasks/<id>/spawn` · `POST /api/self/tasks/<id>/variant-winner` · `POST /api/self/tasks/confirm-cards` | Choose a row's worker, decide a variant group, confirm a card surface. | self token, non-lane, bound MAIN |
 | `POST /api/self/tasks/<id>/release` · `POST /api/self/tasks/<id>/hold` | Release a row into the queue, or hold it. | release: right `seat.open` (generic, bound MAIN, Orchestratorin), then a bound MAIN; hold: self token, non-lane, bound MAIN |
-| `POST /api/self/tasks/<id>/land` | Land a finished row on the integration branch. | right `land.program` (bound MAIN bundle); self token, non-lane MAIN (not the steward) |
-| `POST /api/self/tasks/<id>/park` | Park a reviewed Program lane for review. | self token, non-lane MAIN (not the steward) |
+| `POST /api/self/tasks/<id>/land` | Land a finished row on the integration branch. | right `land.program` (bound MAIN bundle); self token, non-lane MAIN |
+| `POST /api/self/tasks/<id>/park` | Park a reviewed Program lane for review. | self token, non-lane MAIN |
 | `POST /api/self/wave/split` | Hand rows of your own wave back, with the reason. | self token, the lane holding that wave |
 | `GET /api/self/merges` · `POST /api/self/repos/audit-tip` | Read the land sensor; queue the tip's audit. | self token, Orchestratorin or bound MAIN (merges shows a MAIN the lanes of its repo; audit-tip takes a MAIN only from Fleet's own checkout) |
 | `POST /api/self/post-land-audits/adjudicate` | Judge a red post-land audit. | self token, the Orchestratorin alone |

@@ -151,10 +151,11 @@ export function nachfolgeGespraechDaheim(predHarness: string | null | undefined,
 
 const sitzName = (harness: string | null | undefined, model: string | null | undefined): string => `${harness || "claude"}/${model || "default"}`;
 
-/** Der Satz der Abweisung (409): welcher Stein (Pack, Konzept, Nachricht), die Marke, und Harness und Modell des Sitzes. Der Satz bleibt
- *  „non-Anthropic“, wie ihn Sitze und Tests kennen; am Mac ist ein Gemini-agy-Sitz davon ausgenommen (traegtPersoenliches). */
+/** Der Satz der Abweisung (409): welcher Stein (Pack, Konzept, Nachricht), die Marke, und Harness und Modell des Sitzes. Er nennt die
+ *  Grenze, die traegtPersoenliches zieht: ein Sitz, der persönlichen Text nicht tragen darf (nicht nur „nicht Anthropic“: am Mac trägt
+ *  ihn auch ein agy-Sitz auf einem Gemini-Modell). */
 export const persoenlichAbgelehnt = (stein: string, harness: string | null | undefined, model: string | null | undefined): string =>
-  `personal ${stein} is not delivered to a non-Anthropic seat: ${sitzName(harness, model)}`;
+  `personal ${stein} is not delivered to a seat that may not carry personal text (only Anthropic models, and Google's on the Mac): ${sitzName(harness, model)}`;
 
 /** Die Zeile der Fassung für einen Stein, der im Start fehlt: nicht still weg, sondern mit Grund. */
 export const weggelassenZeile = (stein: string, harness: string | null | undefined, model: string | null | undefined): string =>

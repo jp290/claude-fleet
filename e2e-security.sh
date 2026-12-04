@@ -16,7 +16,7 @@ export FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FLEET_HOST_LOAD
 _st_actor_slot="${FLEET_SELF_SLOT:-}"
 _st_actor_token="${FLEET_SELF_TOKEN:-}"
 _st_actor_url="${FLEET_SELF_URL:-}"
-unset FLEET_SELF_TOKEN FLEET_SELF_SLOT FLEET_SELF_URL FLEET_SELF_LANE FLEET_STEWARD_TOKEN
+unset FLEET_SELF_TOKEN FLEET_SELF_SLOT FLEET_SELF_URL FLEET_SELF_LANE
 SRC="$(cd "$(dirname "$0")" && pwd)"
 # SOCK/PORT/DIR from $$ so concurrent runs never share a socket/port. The port base comes from
 # the PORT BAND TABLE in e2e-isolated.sh — never pick one here. It moved off 15200 because

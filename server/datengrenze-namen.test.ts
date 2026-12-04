@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, sh, type Answer, type Fixture } from "./branches-testkit";
 import { schreibEigenenPack } from "./eigene-packs";
 import { liesListe } from "./land-pruefung";
-import { MASKE, namenAbgewiesen, namenAnDerTuer, namenFunde, namenImWert, NAMEN_UNLESBAR, NAMEN_WEGGEHALTEN, ohneNamen, ohneNamenTief, pfadOhneNamen } from "./namen-grenze";
+import { listenPfad, MASKE, namenAbgewiesen, namenAnDerTuer, namenFunde, namenImWert, namenUnlesbar, NAMEN_UNLESBAR, NAMEN_WEGGEHALTEN, ohneNamen, ohneNamenTief, pfadOhneNamen } from "./namen-grenze";
 
 const { TMP, BIN, SOCKETS, fixture, life, serve, cleanup } = branchTestkit();
 afterAll(cleanup);
@@ -206,7 +206,7 @@ describe("Postfach, Ausleihe, Kanten-Ansicht und die übrigen Self-Türen", () =
     listeIn(env.FLEET_BINDUNG_DIR, { ersetzen: "keine Liste" });
     const [an, bTuer, aTuer, neuerPi] = await life(f, [schreib(f, A, B, "k1", "Ganz harmlos."), as(f, B, get("/api/self/messages")), as(f, A, get("/api/self/messages")),
       post("/api/slots/5/open", { cwd: join(f.repo, "c"), label: "pi C", harness: "pi" })], env);
-    expect([an?.status, an?.body.refusal, an?.body.error]).toEqual([409, "names-list-unreadable", NAMEN_UNLESBAR]);
+    expect([an?.status, an?.body.refusal, an?.body.error]).toEqual([409, "names-list-unreadable", namenUnlesbar(listenPfad(env.FLEET_BINDUNG_DIR))]);
     expect([neuerPi?.status, neuerPi?.body.refusal]).toEqual([409, "names-list-unreadable"]);
     expect([bTuer?.status, bTuer?.body.refusal]).toEqual([503, "names-list-unreadable"]);
     expect(aTuer?.status).toBe(200);

@@ -3363,13 +3363,12 @@ export async function run(lc: LaneCtx): Promise<void> {
     const decidedFirst = await decide(await idOf(report1));
     const decidedAfter = await decide(await idOf(reportAfter));
     await restartSrv({ FLEET_LANE_AUTOCLOSE: "1" });
-    const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
-    type KeptSv = { id: number; stalled: boolean; git: { dirty: number; ahead: number } | null };
+    // the owner poll carries `stalled` only when true, and `git` per slot
+    type KeptSv = { id: number; stalled?: boolean; git?: { dirty: number; ahead: number } | null };
     let spent = false;
     try {
       spent = await until(async () => {
-        const v = ((await (await fetch(`${BASE}/api/steward/sessions`, { headers: { authorization: `Bearer ${svTok}` } }))
-          .json()) as { slots: KeptSv[] }).slots.find((x) => x.id === laneSlot);
+        const v = ((await (await get("/api/sessions")).json()) as { slots: KeptSv[] }).slots.find((x) => x.id === laneSlot);
         return v?.stalled === true && v.git?.dirty === 0 && v.git.ahead === 0;
       }, { timeoutMs: 60_000, stepMs: 250, what: "kept lane spent-looking on the armed fleet" });
     } catch { /* a lane the mutant closed first is no longer listed as stalled; the check reads that */ }

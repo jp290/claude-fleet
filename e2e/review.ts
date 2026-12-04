@@ -3,8 +3,7 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { BASE, REPO, ROOT, stopSrv, check, get, post, paneEnv, reviewRunsFor, lastReviewPromptFor, restartSrv, until, UntilTimeout } from "./harness";
-import { MERGE_IDLE_MS, settleForMerge, waitMerge } from "./lane-helpers";
-import { DONE_LOOKING_RULES, laneWatchSignal, type LaneSignalView } from "../lane-signals";
+import { settleForMerge, waitMerge } from "./lane-helpers";
 import { MODEL_DEFAULTS } from "../model-register";
 import type { Ctx } from "./ctx";
 
@@ -123,7 +122,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // --- auto-③ (docs/perception-layer.md §4): the server runs the reviewer ITSELF on a lane that
   // has gone done-looking, so findings exist before the owner looks. Advisory: nothing reads the
   // result to decide anything. The guard rails are the design, so each is asserted as a FACT via
-  // the stand-in's per-cwd spawn log — lanes only, never ⚙ steward, at most one spawn per git
+  // the stand-in's per-cwd spawn log — lanes only, at most one spawn per git
   // state. The harness shrinks the idle gate (FLEET_AUTO_REVIEW_IDLE_MS) and the tick
   // (FLEET_AUTO_REVIEW_MS) so this is observable inside the suite's budget. ---
   {
@@ -132,13 +131,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await Bun.write(`${ar.cwd}/auto-review.txt`, "work the server should review by itself\n");
     spawnSync("git", ["-C", ar.cwd, "add", "auto-review.txt"]);
     spawnSync("git", ["-C", ar.cwd, "commit", "-qm", "auto-review lane work"]);
-    // (B) an identical lane wearing the ⚙ steward label — a planning pane's diff is not lane work
-    const as = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number; cwd: string };
-    await Bun.write(`${as.cwd}/steward-side.txt`, "planning pane, not lane work\n");
-    spawnSync("git", ["-C", as.cwd, "add", "steward-side.txt"]);
-    spawnSync("git", ["-C", as.cwd, "commit", "-qm", "steward-labelled lane work"]);
-    await post(`/api/slots/${as.slot}/rename`, { label: "⚙ steward" });
-    // (C) a NON-lane slot that otherwise satisfies every clause: a clone with an upstream, one
+    // (B) a NON-lane slot that otherwise satisfies every clause: a clone with an upstream, one
     // commit ahead, clean tree. No worktree → no lane diff to review, so ③ must never fire.
     const plainRepo = `${REPO}.autoplain`;
     spawnSync("git", ["clone", "-q", REPO, plainRepo]);
@@ -164,31 +157,13 @@ export async function run(ctx: Ctx): Promise<void> {
       `runs=${reviewRunsFor(ar.cwd)}`);
     check("auto-③ spawned the reviewer exactly once for that git state", reviewRunsFor(ar.cwd) === 1,
       String(reviewRunsFor(ar.cwd)));
-    // the served predicate agrees with what the trigger did — same function, one source.
-    // doneLooking rides on the steward view, which is steward-token-scoped (owner token → 403).
-    const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
-    const sv = (await (await fetch(BASE + "/api/steward/sessions",
-      { headers: { authorization: `Bearer ${svTok}` } })).json()) as
-      { slots: { id: number; doneLooking: boolean; doneLookingSince: number | null }[] };
-    const dl = (id: number): boolean | undefined => sv.slots.find((x) => x.id === id)?.doneLooking;
-    const dls = (id: number): number | null | undefined => sv.slots.find((x) => x.id === id)?.doneLookingSince;
-    check("done-looking is served as a fact: true for the lane, false for ⚙ steward and the non-lane slot",
-      dl(ar.slot) === true && dl(as.slot) === false && dl(freeSlot?.id ?? -1) === false,
-      JSON.stringify({ lane: dl(ar.slot), steward: dl(as.slot), plain: dl(freeSlot?.id ?? -1) }));
-    // tier 2 rides alongside: a timestamp in the past for the lane the trigger fired on, null for
-    // the slots the predicate does not classify at all
-    check("done-looking-since is served next to it: a past timestamp for the lane, null for ⚙ steward / non-lane",
-      typeof dls(ar.slot) === "number" && (dls(ar.slot) as number) <= Date.now()
-      && dls(as.slot) === null && dls(freeSlot?.id ?? -1) === null,
-      JSON.stringify({ lane: dls(ar.slot), steward: dls(as.slot), plain: dls(freeSlot?.id ?? -1) }));
     // several more ticks on an UNCHANGED tree: the cache key, not a timer, decides
     await Bun.sleep(5000);
     check("auto-③ does not spawn again while the git state is unchanged", reviewRunsFor(ar.cwd) === 1,
       String(reviewRunsFor(ar.cwd)));
-    check("auto-③ never runs on the ⚙ steward slot", reviewRunsFor(as.cwd) === 0, String(reviewRunsFor(as.cwd)));
     check("auto-③ never runs on a non-lane slot", reviewRunsFor(plainRepo) === 0, String(reviewRunsFor(plainRepo)));
 
-    // (D) the terminal outcome row carries the review AND whether it described what ended up here:
+    // (C) the terminal outcome row carries the review AND whether it described what ended up here:
     // killed straight away → the auto-review's key still matches the tree it ran on
     await post(`/api/slots/${ar.slot}/kill`, {});
     const arRec = ((await (await get("/api/lane-outcomes?limit=1000")).json()) as
@@ -197,10 +172,9 @@ export async function run(ctx: Ctx): Promise<void> {
     check("outcome row of an auto-reviewed lane carries the review with state:covered",
       arRec?.review?.state === "covered" && (arRec.review.findings?.length ?? 0) === 2
       && /^[0-9a-f]{40}$/.test(arRec.review.head ?? ""), JSON.stringify(arRec?.review ?? null).slice(0, 200));
-    await post(`/api/slots/${as.slot}/kill`, {});
     if (freeSlot) await post(`/api/slots/${freeSlot.id}/kill`, {});
 
-    // (E) IDENTITY: a review that finishes AFTER its slot was recycled must not be filed under the
+    // (D) IDENTITY: a review that finishes AFTER its slot was recycled must not be filed under the
     // lane that now holds the slot. killSlot clears the cache, but the write happens later — so the
     // job freezes {cwd, branch, key} at start and re-checks them before writing. Same bug class as
     // the mergeInflight identity check. Also asserts the honest terminal state for a lane that ends
@@ -246,7 +220,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await post(`/api/slots/${idl.slot}/kill`, {});
     await Bun.write(`${ctl}/reviewdelay`, "0");
 
-    // (F) A FAILED review is a NON-EVENT: the predicate is level-triggered (a finished lane stays
+    // (E) A FAILED review is a NON-EVENT: the predicate is level-triggered (a finished lane stays
     // idle+clean+ahead forever), so without a per-git-state attempt cap a broken reviewer would
     // spawn a fresh agent every tick, on every done-looking lane at once. Exactly one attempt.
     await Bun.write(`${ctl}/reviewfail`, "1");
@@ -264,7 +238,7 @@ export async function run(ctx: Ctx): Promise<void> {
     spawnSync("rm", ["-f", `${ctl}/reviewfail`]);
   }
 
-  // --- (G) AN UNKNOWN FACT IS NOT PERMISSION TO FIRE. The trigger reads CACHED facts
+  // --- (F) AN UNKNOWN FACT IS NOT PERMISSION TO FIRE. The trigger reads CACHED facts
   // (laneSignalView: gitInfo/aliveInfo/gitOpInfo + lastOutput). killSlot leaves gitInfo behind for
   // tickGit's `if (!s.cwd)` branch to reap up to 10s later and resets lastOutput to 0, so a slot
   // recycled inside that window used to serve the PREVIOUS lane's {dirty:0, ahead:N} — and since
@@ -277,11 +251,9 @@ export async function run(ctx: Ctx): Promise<void> {
   // zero-ahead reading), so a tick landing between the open and the read cannot make it flap —
   // while the pre-fix answer (the donor's branch, one commit ahead) fails either way. ---
   {
-    const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
     type SvGit = { branch: string; dirty: number; ahead: number } | null;
     const svGit = async (slot: number): Promise<SvGit | undefined> =>
-      ((await (await fetch(BASE + "/api/steward/sessions",
-        { headers: { authorization: `Bearer ${svTok}` } })).json()) as { slots: { id: number; git: SvGit }[] })
+      ((await (await get("/api/sessions")).json()) as { slots: { id: number; git?: SvGit }[] })
         .slots.find((x) => x.id === slot)?.git;
 
     const donor = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number; cwd: string; branch: string };
@@ -324,27 +296,25 @@ export async function run(ctx: Ctx): Promise<void> {
   // exactly that it is COMPUTED and SERVED, on the right slots and on no others. The harness shrinks
   // FLEET_STALLED_IDLE_MS (30 min in production) so the clock is observable inside the budget. ---
   {
-    const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
-    type SvSlot = { id: number; stalled: boolean; stalledSince: number | null; doneLooking: boolean;
+    // read off the OWNER poll, which carries the fact since 2026-09-17. Both keys are OPTIONAL on
+    // purpose: they are omitted when there is nothing to say (server.ts#stalledFacts and the row
+    // literal), so `undefined` is the served answer "not known to be stalled", not a gap. svAll
+    // spells that absence as false/null, and derives `observed` from lastOutput (0 = never observed).
+    type PollSlot = { id: number; stalled?: boolean; stalledSince?: number; lastOutput: number; git?: { ahead: number } | null };
+    type SvSlot = { id: number; stalled: boolean; stalledSince: number | null;
       observed: boolean; lastOutput: number; git?: { ahead: number } | null };
     const svAll = async (): Promise<SvSlot[]> =>
-      ((await (await fetch(BASE + "/api/steward/sessions",
-        { headers: { authorization: `Bearer ${svTok}` } })).json()) as { slots: SvSlot[] }).slots;
+      ((await (await get("/api/sessions")).json()) as { slots: PollSlot[] }).slots.map((x) => ({ id: x.id,
+        stalled: x.stalled === true, stalledSince: x.stalledSince ?? null, observed: x.lastOutput > 0,
+        lastOutput: x.lastOutput, git: x.git ?? null }));
     const svSlot = async (slot: number): Promise<SvSlot | undefined> =>
       (await svAll()).find((x) => x.id === slot);
-    // …and the OWNER poll, the route this fact was lifted onto on 2026-09-17. Both keys are OPTIONAL
-    // on purpose: they are omitted when there is nothing to say (server.ts#stalledFacts and the row
-    // literal), so `undefined` here is the served answer "not known to be stalled", not a gap.
-    type PollSlot = { id: number; stalled?: boolean; stalledSince?: number };
     const pollSlot = async (slot: number): Promise<PollSlot | undefined> =>
       ((await (await get("/api/sessions")).json()) as { slots: PollSlot[] }).slots.find((x) => x.id === slot);
 
     // (a) the subject: a lane that never commits anything and simply goes quiet
     const sl = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number; cwd: string };
-    // (b) the same state wearing the ⚙ steward label — a planning pane is not a stalled lane
-    const ss = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number; cwd: string };
-    await post(`/api/slots/${ss.slot}/rename`, { label: "⚙ steward" });
-    // (c) a NON-lane slot in the same shape: a plain clone, clean, nothing ahead, no worktree
+    // (b) a NON-lane slot in the same shape: a plain clone, clean, nothing ahead, no worktree
     const stalledPlain = `${REPO}.stalledplain`;
     spawnSync("git", ["clone", "-q", REPO, stalledPlain]);
     const freeStalled = ((await (await get("/api/sessions")).json()) as { slots: { id: number; cwd: string | null }[] })
@@ -373,7 +343,7 @@ export async function run(ctx: Ctx): Promise<void> {
     // (observed/lastOutput), never from paneEnv's return value. The bound is an upper limit, not the
     // load-bearing wait — reaching it fails the named setup check instead of running the rest of the
     // block against a pane that never spoke.
-    const panes = [sl.slot, ss.slot, ...(freeStalled ? [freeStalled.id] : [])];
+    const panes = [sl.slot, ...(freeStalled ? [freeStalled.id] : [])];
     const spoke: number[] = [];
     const rendered: number[] = [];
     const spokeBy = Date.now() + 60_000;
@@ -404,39 +374,18 @@ export async function run(ctx: Ctx): Promise<void> {
       slView?.stalled === true, JSON.stringify(slView));
     // the mutual exclusion the clause lists guarantee, observed on the live server rather than in a
     // fixture: this lane has nothing to review, so the other predicate must be silent about it
-    check("a stalled lane is NOT done-looking — the two predicates never both hold",
-      slView?.stalled === true && slView?.doneLooking === false, JSON.stringify(slView));
+    check("a stalled lane is NOT done-looking — the two predicates never both hold (nothing ahead, which done-looking needs)",
+      slView?.stalled === true && slView?.git?.ahead === 0, JSON.stringify(slView));
     check("stalled-since is served next to it as a past timestamp, not a boolean's shadow",
       typeof slView?.stalledSince === "number" && (slView.stalledSince as number) <= Date.now(),
       JSON.stringify(slView?.stalledSince));
-    // THE CARRIER (2026-09-17). A fact whose only stated purpose is being SEEN had exactly one
-    // route, and that route needs FLEET_STEWARD_TOKEN, which a pane gets only while it is labelled
-    // `⚙ steward` — there was none, so nobody could look. It now also rides the owner poll, which
-    // every MAIN and the board already read. Read here, immediately after the steward view above and
-    // on a pane that is not moving: ONE derivation (server.ts#stalledFacts) served on two routes
-    // must never be able to answer differently about the same lane in the same state.
-    const pollStalled = await pollSlot(sl.slot);
-    check("the stalled lane is visible as `stalled` on the OWNER poll, not only on the steward route",
-      pollStalled?.stalled === true, JSON.stringify(pollStalled));
-    check("the owner poll carries the timestamp tier beside it, as a past timestamp",
-      typeof pollStalled?.stalledSince === "number" && (pollStalled.stalledSince as number) <= Date.now(),
-      JSON.stringify(pollStalled));
-    // the two exclusions, read at the same instant as the positive case above
-    const ssView = await svSlot(ss.slot);
-    const plainView = freeStalled ? await svSlot(freeStalled.id) : undefined;
-    check("stalled is never claimed about ⚙ steward or a non-lane slot, and neither is stalled-since",
-      ssView?.stalled === false && ssView?.stalledSince === null
-      && plainView?.stalled === false && plainView?.stalledSince === null,
-      JSON.stringify({ steward: ssView, plain: plainView }));
-    // the same two exclusions on the poll, where "false" is spelled as ABSENCE — the data-saver rule
-    // `harness`/`effort` follow. Both rows must still BE in the payload: a missing key is the answer,
-    // a missing row would mean this check measured nothing.
-    const pollSteward = await pollSlot(ss.slot);
+    // the exclusion, read at the same instant as the positive case above, where "false" is spelled as
+    // ABSENCE on the poll — the data-saver rule `harness`/`effort` follow. The row must still BE in the
+    // payload: a missing key is the answer, a missing row would mean this check measured nothing.
     const pollPlain = freeStalled ? await pollSlot(freeStalled.id) : undefined;
-    check("the owner poll claims stalled about neither ⚙ steward nor a non-lane slot — the key is absent, which reads as false",
-      !!pollSteward && pollSteward.stalled === undefined && pollSteward.stalledSince === undefined
-      && !!pollPlain && pollPlain.stalled === undefined && pollPlain.stalledSince === undefined,
-      JSON.stringify({ steward: pollSteward, plain: pollPlain }));
+    check("the owner poll claims stalled about no non-lane slot — the key is absent, which reads as false",
+      !!pollPlain && pollPlain.stalled === undefined && pollPlain.stalledSince === undefined,
+      JSON.stringify({ plain: pollPlain }));
 
     // (d) THE FACT IS LEVEL-TRIGGERED, NOT LATCHED: the moment the lane has something to show, it is
     // done-looking's business again and this fact must go quiet by itself. A `stalled` that stuck
@@ -468,7 +417,6 @@ export async function run(ctx: Ctx): Promise<void> {
       JSON.stringify(pollAfter));
 
     await post(`/api/slots/${sl.slot}/kill`, {});
-    await post(`/api/slots/${ss.slot}/kill`, {});
     if (freeStalled) await post(`/api/slots/${freeStalled.id}/kill`, {});
     spawnSync("rm", ["-rf", stalledPlain]);
   }
@@ -532,7 +480,7 @@ export async function run(ctx: Ctx): Promise<void> {
   // --- (O) THE REVIEW A ROW ASKS FOR (Task.review = "advisory"). Owner 2026-09-12: ③ per task, not
   // per fleet. Measured on a server whose fleet-wide tick is OFF (FLEET_AUTO_REVIEW_MS=0) — the live
   // setting — so every spawn below is the per-row door and nothing else. The stand-in's per-cwd
-  // spawn log is the fact, as in (A)–(F). Mutations each check names: registering the opt-in tick
+  // spawn log is the fact, as in (A)–(E). Mutations each check names: registering the opt-in tick
   // without its row filter (the control lane gets a run), filing nothing (no event), deduping on the
   // commit sha instead of the diff (the amend spawns again), gating the land on a verdict. ---
   {
@@ -777,15 +725,18 @@ export async function run(ctx: Ctx): Promise<void> {
       let doorFacts = "no row";
       let doorReady = false;
       if (lane) {
-        const svTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
+        // the MAIN's own projection reads the row's phase off the same "fact" lane view the door reads
+        // (server.ts#programPhaseInput), at the auto-review idle gate, which is not shorter than the
+        // door's merge idle gate: R11 with done-looking there is the door's predicate holding
         try {
           doorReady = await until(async () => {
-            const res = await fetch(BASE + "/api/steward/sessions", { headers: { authorization: `Bearer ${svTok}` } });
-            const row = res.ok ? ((await res.json()) as { slots: (LaneSignalView & { id: number })[] }).slots.find((x) => x.id === lane.slot) : undefined;
-            if (!row) { doorFacts = res.ok ? `slot ${lane.slot} has no row` : `steward view ${res.status}`; return false; }
-            doorFacts = JSON.stringify({ failing: DONE_LOOKING_RULES.filter((r) => !r.holds(row, MERGE_IDLE_MS)).map((r) => r.prose),
-              alive: row.alive, gitOp: row.gitOp, git: row.git, idleMs: row.idleMs, merge: row.merge });
-            return laneWatchSignal(row, MERGE_IDLE_MS) === "done-looking";
+            const res = await self("/api/self/program-execution");
+            const row = res.ok ? ((await res.json()) as { programs?: { tasks?: { rows?: { id: string; phase: string; phaseBasis: string[] }[] } }[] })
+              .programs?.flatMap((p) => p.tasks?.rows ?? []).find((x) => x.id === author?.id) : undefined;
+            if (!row) { doorFacts = res.ok ? `task ${author?.id} has no row` : `program-execution ${res.status}`; return false; }
+            doorFacts = JSON.stringify({ phase: row.phase, basis: row.phaseBasis });
+            return row.phase === "REVIEWABLE" && (row.phaseBasis[0] ?? "").startsWith("R11:")
+              && (row.phaseBasis[0] ?? "").includes("done-looking");
           }, { timeoutMs: 30_000, stepMs: 250, what: `slot ${lane.slot} done-looking at the land door`, last: () => doorFacts });
         } catch (e) { if (!(e instanceof UntilTimeout)) throw e; }
       }

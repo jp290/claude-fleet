@@ -87,6 +87,29 @@ describe("W7-1 · wer die Schuld einer gescheiterten Nachfolge übernimmt", () =
     expect(adoptiert(f)[0]).toContain("Orchestratorin");
   }, LIFE_DEADLINE_MS * 10);
 
+  // Ablösung der Orchestratorin, Schritt (a): eine Schuld ohne Opener übernimmt auch, wer fleet.doors hält; mail.relay gibt diese Tür nicht
+  test("(b') ein Sitz, den ein Sitz mit fleet.doors öffnet, übernimmt die Schuld; einer mit mail.relay nicht, die Schuld wartet", async () => {
+    for (const recht of ["mail.relay", "fleet.doors"]) {
+      const f = fixture();
+      const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo) };
+      await life(f, [post("/api/slots/9/open", { cwd: f.repo, label: "Fleet-Lead" }), post("/api/slots/1/open", { cwd: f.repo, label: LABEL })], env);
+      await life(f, [post("/api/slots/9/rechte", { grant: ["seat.open", recht] }), post("/api/slots/1/rechte", { grant: ["text.handover"] })], env);
+      const linie = await nachfolgeScheitert(f, 1, env);
+      const [neu] = await life(f, [als(tokenOf(f, 9), post(OPEN, { cwd: f.repo, label: LABEL }))], env);
+      expect(neu?.status).toBe(200);
+      expect(Number(neu?.body.slot)).toBe(1);
+      if (recht === "fleet.doors") {
+        expect(sitz(f, 1)?.linie).toBe(linie);
+        expect(adoptiert(f).length).toBe(1);
+        expect(adoptiert(f)[0]).toContain("the open of slot 9, which holds fleet.doors");
+      } else {
+        expect(sitz(f, 1)?.linie).not.toBe(linie);
+        expect(adoptiert(f)).toEqual([]);
+        expect(abgelehnt(f).join("\n")).toContain("only the owner, the Orchestratorin or a seat holding fleet.doors takes up a debt without an opener");
+      }
+    }
+  }, LIFE_DEADLINE_MS * 20);
+
   // H1-b (W3 Auftrag 10): hing die Vorgängerin unter niemandem (der Owner öffnete die Leitung), hängt auch die Nachfolgerin unter niemandem — nicht unter
   // der Orchestratorin, die die Schuld übernahm
   test("H1-b · übernimmt die Orchestratorin die Schuld einer Leitung, die der Owner öffnete, hängt die Nachfolgerin unter niemandem", async () => {

@@ -42,7 +42,7 @@ export const eigenAutoZeile = (mode: string | null): string | null => mode === "
 
 export interface StartFacts {
   role: ClaudeStartRole;
-  // Fleet acts at the cap for this spawn (server.ts#ensureSlot: claude, not the steward, and
+  // Fleet acts at the cap for this spawn (server.ts#ensureSlot: claude, and
   // server/succession.ts#autoCompactOff — basePct > 0 and a choice other than "hint"): Fleet hands over
   // before the window ends, so Claude Code's own compaction is switched off. Otherwise it stays on as the
   // last hold at the window's end (owner 10:4x „[Zitat entfernt]“).
@@ -54,6 +54,8 @@ export interface StartFacts {
   // FLEET_NO_BYPASS (a test instance with real seats, testinstanz.sh up --real-seats): no role starts in bypass,
   // the Orchestratorin included — she gets auto and its brief line like every other role
   noBypass?: boolean;
+  // where the owner's key lies for this start (keyReadDeny); absent = no read rule, as in a line that only asks for the mode
+  keyPlaces?: KeyPlaces;
 }
 
 export interface StartAspects {
@@ -83,13 +85,30 @@ export const MCP_CONFIG_KEINE = "--mcp-config keine";
 
 export const REAL_SEAT_DENY: readonly string[] = ["Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"];
 
+// THE OWNER'S KEY BEHIND A READ RULE (Strang DD; system concept „[Zitat entfernt]“): `token` in fleet.json opens
+// every door Fleet has, and no seat holds it (the Orchestratorin has her self door, ./ctl.sh
+// reads the file in its own process). Claude Code's Read deny rules hold in every mode and also cover the file commands Bash names
+// (cat, head, tail, sed …); a script that opens the file itself gets past them (code.claude.com/docs/en/permissions, „Read and Edit“).
+// `//` is the absolute form: one leading slash would anchor at the settings source. A deny written for a path also holds for a
+// symlink to it, and each place is named by its spelling and its real path, so /tmp and /private/tmp both match.
+// `stateDirs`: the state folder (server/state-dir.ts): fleet.json with the save's .bak, .corrupt and .tmp files, .env with its backups;
+// `envDirs`: Fleet's checkout, where .env lay before the state folder; `worktreeRoots`: the folder of the checkout's worktrees, each of
+// which gets a .env copy (server.ts#laneScaffoldFor), so a seat reads neither its own copy nor a sibling's. A foreign repo's own .env
+// is not Fleet's key and stays readable.
+export interface KeyPlaces { stateDirs: readonly string[]; envDirs: readonly string[]; worktreeRoots: readonly string[] }
+export const keyReadDeny = (k: KeyPlaces): string[] => [...new Set([
+  ...k.stateDirs.flatMap((d) => [`Read(/${d}/fleet.json*)`, `Read(/${d}/.env*)`]),
+  ...k.envDirs.map((d) => `Read(/${d}/.env*)`),
+  ...k.worktreeRoots.map((w) => `Read(/${w}/*/.env*)`)])];
+
 export function startAspects(f: StartFacts, template: readonly string[] = AUTOMODE_ENVIRONMENT): StartAspects {
   const mode: ClaudePermissionMode = f.noBypass ? "auto" : PERMISSION_MODE[f.role];
+  const deny = [...(f.keyPlaces ? keyReadDeny(f.keyPlaces) : []), ...(f.noBypass ? REAL_SEAT_DENY : [])];
   return {
     mode,
     settings: { autoMode: { environment: fillEnvironment(template, f) },
       ...(f.handoverOn ? { autoCompactEnabled: false as const } : {}),
-      ...(f.noBypass ? { permissions: { deny: [...REAL_SEAT_DENY] } } : {}) },
+      ...(deny.length ? { permissions: { deny } } : {}) },
     briefLine: autoModeZeile(mode),
   };
 }

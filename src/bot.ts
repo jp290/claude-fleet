@@ -7,7 +7,7 @@ import { icon } from "./icons";
 // conversation view and the one composer, with the rest folded away by CSS (index.html, "THE OWNER'S OWN BOT PAGE").
 //
 // WHICH SEAT: the one the owner marked — the right `owner.bot`, which only he gives (POST /api/slots/<n>/rechte, the
-// switch in Info → Setup) and which a succession carries (SlotInfo.ownBot on the poll). `/bot?slot=N` names one;
+// switch in Info → All five parts) and which a succession carries (SlotInfo.ownBot on the poll). `/bot?slot=N` names one;
 // plain /bot takes the lowest marked seat. Nothing marked or the seat gone: the page says so, with the way back.
 //
 // THE BOARD IS NOT TOUCHED: saveView is silent on this page (client.ts), so fleet.view keeps the board's panes.
@@ -39,7 +39,7 @@ export function initBot(): void {
   shownAt = Date.now();
   setTimeout(() => { if (!ended) { veilMsg.textContent = "This takes longer than usual."; veil.classList.add("stuck"); } }, STUCK_MS);
   const s = markedSeat();
-  if (!s) { stop("No bot is marked yet.", "Mark yours in Info → Setup."); return; }
+  if (!s) { stop("No bot is marked yet.", "Mark yours in Info → All five parts."); return; }
   slot = s.id;
   veilName.textContent = laneLabel(s);
   open();

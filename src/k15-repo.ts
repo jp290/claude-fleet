@@ -3,7 +3,7 @@
 // ). Der Kopf des Fensters liest sich so; darunter stehen klein Branch,
 // offene Änderungen und der letzte Commit (GET /api/dirinfo). Die Auswahl nennt die Repos mit laufender Session und die gepinnten, am
 // Ende „Repo hinzufügen …“: eine Ordnerwahl über GET /api/dirs, die per POST /api/pins pinnt. Keine neue Route.
-import { api, el, baseName, agoDe } from "./k15-haupt";
+import { api, el, baseName } from "./k15-haupt";
 import { icon } from "./icons";
 import { projectHue } from "./marks";
 import { info, oeffneOrdner, ordnerSatz, pinne, plural, render, repoZeilen, S, tilde, type Ordner, type St } from "./k15-zustand";
@@ -19,40 +19,6 @@ const punkt = (repo: string): HTMLElement => {
   dot.style.setProperty("--proj-h", String(projectHue(repo)));
   return dot;
 };
-
-// DER KOPF: „Neue Session in [Repo ▾]“ und darunter der Stand des Repos
-export function repoKopf(s: St): void {
-  const h2 = s.shell.root.querySelector(".shelltitles h2");
-  const sub = s.shell.root.querySelector(".shellsub");
-  if (!h2 || !sub) return;
-  const b = el("button", `k15wo${s.repoMenu ? " on" : ""}`);
-  b.setAttribute("aria-haspopup", "menu");
-  b.setAttribute("aria-expanded", String(s.repoMenu));
-  if (s.repo) b.dataset.repo = s.repo;
-  b.title =s.repo ? `${baseName(s.repo)} · ${tilde(s.repo)}: choose another repo` : "Choose a repo";
-  b.append(...(s.repo ? [punkt(s.repo)] : []), el("span", "k15wor", s.repo ? baseName(s.repo) : "Choose a repo"), icon("chevron"));
-  b.onclick = () => { s.repoMenu = !s.repoMenu; merkeEingabe(s); s.ordner = null; render(); };
-  h2.replaceChildren(el("span", "k15woi", "New session in"), b);
-  sub.replaceChildren(...repoStand(s));
-}
-// Branch, offene Änderungen, voraus/zurück, Worktrees und der letzte Commit, klein in einer Zeile; der Pfad im Title
-function repoStand(s: St): HTMLElement[] {
-  if (!s.repo) return [el("span", "", s.pins === null ? "Reading your repos …" : "No repo yet: choose one above or add one.")];
-  const i = info(s, s.repo);
-  if (i === "laedt") return [el("span", "", "reading …")];
-  if ("fehler" in i) return [el("span", "", `not readable: ${i.fehler}`)];
-  if (!i.exists) return [el("span", "", "The folder no longer exists.")];
-  if (!i.git) return [el("span", "", "Not a git repo: your agent works in the folder itself.")];
-  const stand = el("span", "k15wos", [i.branch ? `Branch ${i.branch}` : i.last ? "no branch" : "no commit yet",
-    i.dirty ? plural(i.dirty, "open change", "open changes") : "nothing open",
-    ...(i.ahead ? [`${i.ahead} ahead`] : []), ...(i.behind ? [`${i.behind} behind`] : []),
-    ...(i.lanes ? [plural(i.lanes, "Worktree", "Worktrees")] : [])].join(" · "));
-  stand.title = tilde(s.repo);
-  if (!i.last) return [stand];
-  const c = el("span", "k15woc", `${agoDe(Date.now() - i.last.ts)}: ${i.last.subject}`);
-  c.title = `last commit ${i.last.hash} ${i.last.subject}`;
-  return [stand, el("span", "k15wopf", "·"), c];
-}
 
 // DIE AUSWAHL: liegt im Fenster unter dem Kopf; zu geht sie per Klick daneben, Escape oder Wahl
 export function repoMenue(s: St): HTMLElement | null {
@@ -95,16 +61,6 @@ export function repoMenue(s: St): HTMLElement | null {
   neu.onclick = () => { void oeffneOrdner(s, "~"); };
   m.append(neu);
   return m;
-}
-// unter den Kopf legen, sobald beide im Fenster stehen
-export function legeMenue(s: St, m: HTMLElement): void {
-  const win = s.shell.root.querySelector<HTMLElement>(".shellwin");
-  const b = s.shell.root.querySelector<HTMLElement>(".k15wo");
-  if (!win || !b) return;
-  win.append(m);
-  const a = b.getBoundingClientRect(), w = win.getBoundingClientRect();
-  m.style.top = `${a.bottom - w.top + 6}px`;
-  m.style.left = `${Math.max(8, Math.min(a.left - w.left, w.width - m.offsetWidth - 8))}px`;
 }
 // ein Klick neben die Auswahl schließt sie; Escape schließt erst sie, dann das Fenster
 export function menueZu(s: St, signal: AbortSignal): void {

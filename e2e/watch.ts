@@ -3155,8 +3155,8 @@ export async function run(): Promise<void> {
         && ((await (await selfGet(progTok)).json()) as { awaiting?: string }).awaiting === "main");
 
     // EDGE B. The owner typing into a worker's pane is NOT Program-MAIN's answer to that worker's
-    // open clarification, so the "main" wait must survive it. Clearing it here would re-open the
-    // steward nudge path past an unanswered question — the 409 checked a few lines below.
+    // open clarification, so the "main" wait must survive it. Clearing it here would let the lane
+    // predicates call a lane ready or stalled past an unanswered question (checked a few lines below).
     // BREAKS IF: /send goes back to the unconditional `s.awaiting = null`.
     await post("/send", { slot: prog.slot, text: "owner speaks while MAIN has not answered", submit: false });
     const waitAfterOwnerSend = ((await (await selfGet(progTok)).json()) as { awaiting?: string | null }).awaiting;
@@ -3170,16 +3170,6 @@ export async function run(): Promise<void> {
       gitOp: false, merge: null, observed: true, awaiting: "main", hostCommits: true };
     check("awaiting:'main' lane is neither host-commit-looking nor stalled",
       !laneHostCommitLooking(waitingFacts, 1) && !laneStalled(waitingFacts, 1));
-    const stewardToken = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-    const stewardBlocked = await fetch(`${BASE}/api/steward/send`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${stewardToken}` },
-      body: JSON.stringify({ slot: prog.slot, kind: "continue_nudge", ref: "continue" }),
-    });
-    const stewardBlockedText = await stewardBlocked.text();
-    check("handleStewardSend gives awaiting:'main' its new 409 while the pinned owner wording remains in source",
-      stewardBlocked.status === 409 && stewardBlockedText.includes("waiting on Program-MAIN")
-        && serverSource.includes("slot is waiting on the owner (clarify lane) — escalate, never nudge past it"),
-      `${stewardBlocked.status} ${stewardBlockedText}`);
 
     const foreignReply = watchRequest ? await replyClarification(main2Tok, watchRequest.id, "foreign answer")
       : new Response(null, { status: 599 });
@@ -3341,7 +3331,7 @@ export async function run(): Promise<void> {
 
 
     // EDGE C. Scope follows ROLE, not worktree-ness: a receiver that happens to run in a worktree
-    // (the ⚙ steward is exactly that shape) used to fall into the worker branch of clarificationsFor
+    // used to fall into the worker branch of clarificationsFor
     // and therefore saw nothing it was the receiver OF. Both bindings are exact and server-derived.
     // BREAKS IF: clarificationsFor reintroduces an `s.worktree` branch — this receiver HAS a
     // worktree, so the old predicate returned its own (empty) worker rows instead of the row below.
@@ -3411,14 +3401,13 @@ export async function run(): Promise<void> {
     const needsLane = await makeLane();
     const failedLane = await makeLane();
     const noReceiverLane = await makeLane();
-    const stewardLane = await makeLane();
-    const reportSetup = precondition("fleet-report fixtures: two MAIN occupants and five distinct lanes with exact, distinct credentials, a composer mode file and a readable audit ledger");
+    const reportSetup = precondition("fleet-report fixtures: two MAIN occupants and four distinct lanes with exact, distinct credentials, a composer mode file and a readable audit ledger");
     reportSetup.need(!!mainOpen?.ok && !!foreignOpen?.ok
         && new Set([main, foreignMain, completeLane.slot, needsLane.slot, failedLane.slot,
-          noReceiverLane.slot, stewardLane.slot]).size === 7,
-      "two MAIN occupants and five distinct lanes exist",
+          noReceiverLane.slot]).size === 6,
+      "two MAIN occupants and four distinct lanes exist",
       JSON.stringify({ main, foreignMain, lanes: [completeLane.slot, needsLane.slot, failedLane.slot,
-        noReceiverLane.slot, stewardLane.slot] }));
+        noReceiverLane.slot] }));
 
     const mainTok = await paneEnv(`s${main}`, "FLEET_SELF_TOKEN") ?? "";
     const foreignTok = await paneEnv(`s${foreignMain}`, "FLEET_SELF_TOKEN") ?? "";
@@ -3426,12 +3415,11 @@ export async function run(): Promise<void> {
     const needsTok = await paneEnv(`s${needsLane.slot}`, "FLEET_SELF_TOKEN") ?? "";
     const failedTok = await paneEnv(`s${failedLane.slot}`, "FLEET_SELF_TOKEN") ?? "";
     const noReceiverTok = await paneEnv(`s${noReceiverLane.slot}`, "FLEET_SELF_TOKEN") ?? "";
-    const stewardTok = await paneEnv(`s${stewardLane.slot}`, "FLEET_SELF_TOKEN") ?? "";
     const reportComposerMode = process.env.FLEET_E2E_COMPOSER_MODE ?? "";
     const setReportComposerMode = (mode: string) => writeFileSync(reportComposerMode, `${mode}\n`);
-    reportSetup.need([mainTok, foreignTok, completeTok, needsTok, failedTok, noReceiverTok, stewardTok]
+    reportSetup.need([mainTok, foreignTok, completeTok, needsTok, failedTok, noReceiverTok]
         .every((t) => /^[0-9a-f]{32}$/.test(t))
-        && new Set([mainTok, foreignTok, completeTok, needsTok, failedTok, noReceiverTok, stewardTok]).size === 7
+        && new Set([mainTok, foreignTok, completeTok, needsTok, failedTok, noReceiverTok]).size === 6
         && reportComposerMode.length > 0 && existsSync(reportComposerMode),
       "every participant has an exact, distinct scoped credential, and the composer mode file exists");
 
@@ -3461,7 +3449,6 @@ export async function run(): Promise<void> {
     }))];
     planted.slots[String(completeLane.slot)].taskId = "task-server-report";
     planted.slots[String(completeLane.slot)].originId = "origin-server-report";
-    planted.slots[String(stewardLane.slot)].label = "⚙ steward";
     writeFileSync(reportStatePath, JSON.stringify(planted, null, 2), { mode: 0o600 });
     await restartSrv();
     const legacyLoaded = JSON.parse(readFileSync(reportStatePath, "utf8")) as { fleetReports?: unknown[] };
@@ -3476,12 +3463,9 @@ export async function run(): Promise<void> {
 
     const nonLane = await selfFleetReport(mainTok, { status: "complete", text: "MAIN cannot report" });
     const nonLaneText = await nonLane.text();
-    const steward = await selfFleetReport(stewardTok, { status: "complete", text: "steward cannot report" });
-    const stewardText = await steward.text();
-    check("Q1 fleet-report lane-only: MAIN and steward receive named 409 refusals",
-      nonLane.status === 409 && nonLaneText.includes("not a worker lane")
-        && steward.status === 409 && stewardText.includes("steward cannot file"),
-      `${nonLane.status} ${nonLaneText} / ${steward.status} ${stewardText}`);
+    check("Q1 fleet-report lane-only: a MAIN receives a named 409 refusal",
+      nonLane.status === 409 && nonLaneText.includes("not a worker lane"),
+      `${nonLane.status} ${nonLaneText}`);
 
     const noReceiver = await selfFleetReport(noReceiverTok, { status: "needs-main", text: "Who receives this?" });
     const noReceiverText = await noReceiver.text();
@@ -4071,7 +4055,7 @@ export async function run(): Promise<void> {
         dropped: droppedClones.map((r) => r.id), audits: pruneAudits.map((r) => r.detail) }));
 
     for (const slot of [completeLane.slot, needsLane.slot, failedLane.slot, noReceiverLane.slot,
-      stewardLane.slot, main, foreignMain]) await post(`/api/slots/${slot}/kill`, {});
+      main, foreignMain]) await post(`/api/slots/${slot}/kill`, {});
     await stopSrv();
     const cleaned = JSON.parse(readFileSync(reportStatePath, "utf8")) as {
       events?: { kind?: string }[]; fleetReports?: unknown[]; programs?: { id?: string }[];
@@ -4426,7 +4410,7 @@ export async function run(): Promise<void> {
     const terminalLane = await d1Lane();
     const inboxLane = await d1Lane();
     const programlessLane = await d1Lane();
-    const d1Setup = precondition("D1 fixtures: two MAIN occupants and five distinct lanes with their own credentials, three armed lane watches, an observed line reader and the steward projection's own credential");
+    const d1Setup = precondition("D1 fixtures: two MAIN occupants and five distinct lanes with their own credentials, three armed lane watches, and an observed line reader");
     d1Setup.need(!!d1MainOpen?.ok && !!d1OtherOpen?.ok
         && new Set([d1Main, d1Other, acceptLane.slot, rejectLane.slot, terminalLane.slot,
           inboxLane.slot, programlessLane.slot]).size === 7,
@@ -4669,16 +4653,24 @@ export async function run(): Promise<void> {
     const programlessAdd = spawnSync("git", ["-C", programlessLane.cwd, "add", "s3d-programless-done.txt"]);
     const programlessCommit = spawnSync("git", ["-C", programlessLane.cwd, "commit", "-qm", "test: s3d programless lane done"]);
     await restartSrv();
-    const d3dStewardToken = (JSON.parse(readFileSync(d1Path, "utf8")) as { stewardToken?: string }).stewardToken ?? "";
-    d1Setup.need(/^[0-9a-f]{32}$/.test(d3dStewardToken), "the isolated steward projection has its own scoped credential",
-      `length=${d3dStewardToken.length}`);
     d1Setup.met();
-    let doneRows: { id: number; doneLooking?: boolean }[] = [];
+    // the done-looking shape read off the OWNER poll: a clean tree with a commit ahead and a pane
+    // quiet past the idle gate (FLEET_AUTO_REVIEW_IDLE_MS). The suite's stand-in panes are alive and
+    // open no git operation, so these are the clauses that can still be false here (lane-signals.ts).
+    const d1IdleMs = Number(process.env.FLEET_AUTO_REVIEW_IDLE_MS ?? 60_000) | 0;
+    type DoneRow = { id: number; doneLooking: boolean; git?: { dirty: number; ahead: number } | null; quietMs: number | null };
+    const doneShape = async (): Promise<DoneRow[]> => {
+      const poll = (await (await get("/api/sessions")).json()) as
+        { now: number; slots: { id: number; lastOutput: number; git?: { dirty: number; ahead: number } | null }[] };
+      return poll.slots.map((s) => {
+        const quietMs = s.lastOutput > 0 ? poll.now - s.lastOutput : null;
+        return { id: s.id, git: s.git ?? null, quietMs,
+          doneLooking: !!s.git && s.git.dirty === 0 && s.git.ahead > 0 && quietMs !== null && quietMs >= d1IdleMs };
+      });
+    };
+    let doneRows: DoneRow[] = [];
     for (let i = 0; i < 60; i++) {
-      doneRows = ((await (await fetch(`${BASE}/api/steward/sessions`, {
-        headers: { authorization: `Bearer ${d3dStewardToken}` },
-      })).json()) as
-        { slots: { id: number; doneLooking?: boolean }[] }).slots;
+      doneRows = await doneShape();
       if ([acceptLane.slot, programlessLane.slot]
         .every((slot) => doneRows.find((row) => row.id === slot)?.doneLooking === true)) break;
       await Bun.sleep(250);
@@ -5308,12 +5300,10 @@ export async function run(): Promise<void> {
     // `dirty:1 ahead:0`, i.e. one tick that passed the first lane before its file and the other two
     // between their file and their commit. Waiting costs at most one further tick, and it weakens
     // nothing: the clause list below IS the assertion, evaluated on the snapshot that satisfied it.
-    const d2SvTok = ((await (await get("/api/steward/token")).json()) as { token: string }).token;
-    type D2Sv = { id: number; stalled: boolean; observed: boolean;
-      git: { dirty: number; ahead: number } | null };
+    // read off the OWNER poll, which carries `stalled` (only when true) and `git` per slot
+    type D2Sv = { id: number; stalled?: boolean; git?: { dirty: number; ahead: number } | null };
     const d2Sv = async (): Promise<D2Sv[]> =>
-      ((await (await fetch(BASE + "/api/steward/sessions",
-        { headers: { authorization: `Bearer ${d2SvTok}` } })).json()) as { slots: D2Sv[] }).slots;
+      ((await (await get("/api/sessions")).json()) as { slots: D2Sv[] }).slots;
     // the whole shape as a NAMED clause per lane, and one snapshot per round rather than a fetch
     // per lane: a per-lane sentence is what lets a timeout say WHICH fact never arrived instead of
     // handing the reader the contract it was meant to enable, and a single snapshot cannot be torn
@@ -6170,16 +6160,6 @@ export async function run(): Promise<void> {
   check("watch on an INACTIVE slot is refused", rIdle.status === 400, String(rIdle.status));
   const rBogus = await post(`/api/slots/${aId}/watch`, { target: 999 });
   check("watch on a nonexistent slot is refused", rBogus.status === 400, String(rBogus.status));
-  {
-    // the ⚙ steward is a lane by every mechanical test and is still excluded by name — a planning
-    // pane's diff is not lane work, so the predicate never fires for it and neither may a watch
-    const st = (await (await post("/api/lanes", { repo: REPO })).json()) as { slot: number };
-    await post(`/api/slots/${st.slot}/rename`, { label: "⚙ steward" });
-    const rStew = await post(`/api/slots/${aId}/watch`, { target: st.slot });
-    check("watch on the ⚙ steward is refused even though it is a worktree lane",
-      rStew.status === 409, `${rStew.status} ${await rStew.text()}`);
-    await post(`/api/slots/${st.slot}/kill`, {});
-  }
 
   // --- a lane on a harness the automation policy declines can NEVER be classified done-looking:
   // aliveInfo folds harnessAutomatable into `alive`, and both looking predicates require
@@ -6520,16 +6500,12 @@ export async function run(): Promise<void> {
     // createWatchForSlot is what makes them identical today; pinning the strings is what stops a
     // future self-path-only branch from quietly answering something else. ---
     const idle = await freeSlot();
-    // the ⚙ steward case borrows peers[4] rather than minting a seventh lane: the label is what the
-    // check is about, and it is renamed back before the cap block uses that lane as a real target.
-    await post(`/api/slots/${peers[4].slot}/rename`, { label: "⚙ steward" });
     const targetRejects: [string, unknown, number, string][] = [
       ["a nonexistent slot", { target: 999 }, 400, "bad target"],
       ["itself", { target: cId }, 400, "a session cannot watch itself"],
       ["an inactive slot", { target: idle }, 400, "target slot not active"],
       ["a non-lane slot", { target: aId }, 409, "target is not a lane — done-looking only classifies lanes"],
       ["a lane on a non-automatable harness", { target: naTgt.slot }, 409, "is not automatable"],
-      ["the ⚙ steward", { target: peers[4].slot }, 409, "the ⚙ steward is never classified done-looking"],
     ];
     for (const [what, body, status, reason] of targetRejects) {
       const r = await selfWatch(cTok, body);
@@ -6537,7 +6513,6 @@ export async function run(): Promise<void> {
       check(`self-watch on ${what}: refused ${status} with the owner path's wording, verbatim`,
         r.status === status && text.includes(reason), `${r.status} ${text}`);
     }
-    await post(`/api/slots/${peers[4].slot}/rename`, { label: "watch-peer" }); // the cap block targets a real lane
     await post(`/api/slots/${naTgt.slot}/kill`, {});
 
     // --- the binding, and the reason a pane-typing route can be handed to a session at all: the
@@ -7716,7 +7691,6 @@ export async function run(): Promise<void> {
     };
     const mainId = await openPlain("migrate-main", fleetSeatDir("migrate-main"));
     const lane = (await (await post("/api/lanes", { repo: REPO, harness: "claude" })).json()) as { slot: number; cwd: string; branch: string };
-    const stewardId = await openPlain("⚙ steward");
     const unknownId = await openPlain("migrate-unknown", fleetSeatDir("migrate-unknown"));
     // TWO MORE CONTROLS, 2026-09-13. `boundId` is a claude MAIN the planted Program below binds, so
     // the main rail has an unbound AND a bound reader of the same 50%. `piId` is a pi adapter at the
@@ -7733,7 +7707,7 @@ export async function run(): Promise<void> {
     // no Fleet context succession for it). Same shape as the pi control: 50 % on its own window,
     // and a pane that answers as a live codex agent — the founding fixtures' planted ready screen
     // over the `codex`-named stand-in — so canDeliver would admit it and only the tick's harness
-    // gate can keep it silent. It also carries the steward handoff probes further down.
+    // gate can keep it silent.
     const codexId = await freeSlot();
     const codexOpen = codexId
       ? await post(`/api/slots/${codexId}/open`, { cwd: REPO, label: "migrate-codex", harness: "codex" })
@@ -7758,7 +7732,6 @@ export async function run(): Promise<void> {
     const ids = new Map<number, string>([
       [mainId, "e2e0feed-0000-4000-8000-000000000101"],
       [lane.slot, "e2e0feed-0000-4000-8000-000000000102"],
-      [stewardId, "e2e0feed-0000-4000-8000-000000000103"],
       [boundId, "e2e0feed-0000-4000-8000-000000000104"],
       [orchId, "e2e0feed-0000-4000-8000-000000000107"],
     ]);
@@ -7856,9 +7829,9 @@ export async function run(): Promise<void> {
     // by OCCUPANT, not slot number (server.ts#logPrompt writes openedAt for exactly this; self-token.ts
     // reads its own fixture the same way): the journal outlives a slot's occupant and freeSlot hands
     // out numbers an earlier module closed. slots.ts's keepCache fixture nudges its slot C for real and
-    // then kills it, so a steward or ctx:null control opened here on C's number read C's nudge as its
+    // then kills it, so a ctx:null control opened here on C's number read C's nudge as its
     // own — red twice in `slots,watch` reruns while the tick had sent this control nothing.
-    const migrateOccupant = new Map([mainId, lane.slot, stewardId, unknownId, boundId, orchId, piId, codexId]
+    const migrateOccupant = new Map([mainId, lane.slot, unknownId, boundId, orchId, piId, codexId]
       .map((id) => [id, state?.slots?.[String(id)]?.openedAt] as const));
     const migratePrompts = async (slot: number) => (await plogRead())
       .filter((e) => e.slot === slot && e.openedAt !== undefined && e.openedAt === migrateOccupant.get(slot)
@@ -7885,8 +7858,8 @@ export async function run(): Promise<void> {
     // THE LANE RAIL, 2026-09-12. Until this cut the check here asserted that a lane received
     // NOTHING — its only exit was to land, which is precisely what a lane too full to work well is
     // least able to do well. It now gets its OWN text on its OWN threshold
-    // (FLEET_LANE_MIGRATE_PCT, armed by the wrapper beside FLEET_MIGRATE_PCT). The steward and the
-    // ctx:null control still get nothing, which is the half of the old contract that never moved.
+    // (FLEET_LANE_MIGRATE_PCT, armed by the wrapper beside FLEET_MIGRATE_PCT). The ctx:null
+    // control still gets nothing, which is the half of the old contract that never moved.
     let laneNudges = await migratePrompts(lane.slot);
     for (let i = 0; i < 80 && laneNudges.length === 0; i++) {
       await Bun.sleep(100);
@@ -7955,11 +7928,9 @@ export async function run(): Promise<void> {
         && sentences.bound !== sentences.main,
       JSON.stringify(sentences));
     for (const id of [mainId, lane.slot, boundId, orchId].filter(Boolean)) await tmuxOut("send-keys", "-t", `s${id}`, "C-c");
-    check("tickMigrate never nudges the ⚙ steward or a ctx:null slot",
-      (await migratePrompts(stewardId)).length === 0
-        && (await migratePrompts(unknownId)).length === 0,
-      JSON.stringify({ steward: (await migratePrompts(stewardId)).length,
-        unknown: (await migratePrompts(unknownId)).length }));
+    check("tickMigrate never nudges a ctx:null slot",
+      (await migratePrompts(unknownId)).length === 0,
+      JSON.stringify({ unknown: (await migratePrompts(unknownId)).length }));
 
     // === THE SAME RAIL, READ FOR THE BOARD (server.ts#successionFacts) ==========================
     // Owner 2026-09-20: the succession numbers belong in the board's identity block. Until then
@@ -8028,46 +7999,12 @@ export async function run(): Promise<void> {
       check("succession facts: a codex slot at 50% is served its measured fill and NO threshold, off as the harness gate",
         codexSucc?.fill?.pct === 50 && codexSucc.thresholdPct === null && codexSucc.thresholdOff === "harness"
           && codexSucc.nudges === 0, JSON.stringify(codexSucc));
-      const stewardSucc = await succOf(stewardId);
-      check("succession facts: the ⚙ steward is off the band BY NAME, not by a missing number",
-        stewardSucc?.thresholdPct === null && stewardSucc.thresholdOff === "steward"
-          && stewardSucc.fill?.pct === 50, JSON.stringify(stewardSucc));
       // the ctx:null control: an unmeasurable window is null, never a 0 % that would read as a
       // fresh session — and with no pinned conversation the threshold is off for that reason first
       const unknownSucc = await succOf(unknownId);
       check("succession facts: an unmeasurable context is null and never 0%, and the threshold is off as unpinned",
         unknownSucc?.fill === null && unknownSucc.thresholdPct === null
           && unknownSucc.thresholdOff === "unpinned", JSON.stringify(unknownSucc));
-    }
-
-    // === THE STEWARD'S CONTEXT-ONLY HANDOFF (server.ts#renderStewardMessage) ===================
-    // lifecycle_op/handoff says "Kontext nähert sich der Grenze — schreib ein /handoff": a context
-    // nudge and nothing else. For codex it is refused BY NAME at render (400, nothing sent); every
-    // other harness still renders it, and a legitimate steward act on the codex slot still renders.
-    // The master stop is held for the probes so a rendered send ends at the policy gate (409
-    // "paused") instead of reaching a pane or the steward's hourly send count, which
-    // e2e/steward-core.ts measures exactly. 400 = refused by the template; 409 = rendered, then held.
-    {
-      const stewardTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-      const stewardSend = async (slot: number, kind: string, ref: string): Promise<{ status: number; error: string }> => {
-        const r = await fetch(`${BASE}/api/steward/send`, { method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${stewardTok}` },
-          body: JSON.stringify({ slot, kind, ref }) });
-        return { status: r.status, error: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? "" };
-      };
-      await post("/api/autos/switch", { on: false });
-      const codexHandoff = await stewardSend(codexId, "lifecycle_op", "handoff");
-      const claudeHandoff = await stewardSend(unknownId, "lifecycle_op", "handoff");
-      const piHandoff = await stewardSend(piId, "lifecycle_op", "handoff");
-      const codexNudge = await stewardSend(codexId, "continue_nudge", "continue");
-      await post("/api/autos/switch", { on: true });
-      check("steward handoff: a context-only lifecycle_op handoff to a codex slot is refused at render, naming the harness and its native compaction",
-        stewardTok !== "" && codexHandoff.status === 400 && codexHandoff.error.includes("harness codex")
-          && codexHandoff.error.includes("compacts its own window natively"),
-        JSON.stringify(codexHandoff));
-      check("steward handoff: the same ref still renders for a claude and a pi slot, and a continue_nudge to the codex slot still renders — held only by the master stop",
-        [claudeHandoff, piHandoff, codexNudge].every((r) => r.status === 409 && r.error.includes("paused")),
-        JSON.stringify({ claude: claudeHandoff, pi: piHandoff, codexNudge }));
     }
 
     const tickMs = Number(process.env.FLEET_MIGRATE_TICK_MS ?? 60_000) | 0;
@@ -8225,7 +8162,7 @@ export async function run(): Promise<void> {
           && e.text.includes("The context nudge arrived; open work is inherited on this same worktree.")),
       JSON.stringify({ status: migrateSucceeded.status, success: migrateSuccess, heir: migrateHeir }));
 
-    for (const id of [mainId, lane.slot, stewardId, unknownId, boundId, orchId, piId, codexId]) if (id) await post(`/api/slots/${id}/kill`, {});
+    for (const id of [mainId, lane.slot, unknownId, boundId, orchId, piId, codexId]) if (id) await post(`/api/slots/${id}/kill`, {});
     for (const file of usageFiles) rmSync(file, { force: true });
   }
 

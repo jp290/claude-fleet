@@ -497,7 +497,3 @@ export function tmuxWachtTakt(everyMs = 10_000): void {
   void pruefeTmux().catch(() => { /* the next beat asks again */ });
 }
 
-/** for tests: forget what this process recorded */
-export function tmuxWachtZuruecksetzen(): void {
-  host = null; fileRead = false; lost = null; sitzeVerglichen = false; besideAsked = 0; ownSeen = null; refusedSince = null; lastSignal = new Map(); inflight = null; lastTakt = 0; lastLine = "";
-}

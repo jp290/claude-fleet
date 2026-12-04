@@ -69,7 +69,7 @@ WD_LOG_Q=$(printf '%s' "$WD_LOG" | sed "s/'/'\\\\''/g")
 # is type-total but behavior-partial — a rebase that drops a const together with its only use stays
 # type-consistent, so tsc passes and the regression reaches main (observed). e2e-claude-gate.sh is the
 # fast behavior tier: it boots the whole server.ts and drives real routes (open slot, autos, dispatch,
-# model-pin, steward sends), so anything that breaks module-load or server boot is caught here that tsc
+# model-pin), so anything that breaks module-load or server boot is caught here that tsc
 # misses. Honest scope boundary — it does NOT assert the share/guest or audit paths, so it is
 # total-ENOUGH, not total; the slow full audit (e2e-isolated) stays a post-land check.
 # Deterministic (own $$ socket/dir, no known flake) and exit-codes correctly, so it hard-gates.
@@ -339,7 +339,7 @@ while true; do
     # machine, and the one it replaces was a false sentence about a lane's work.
     #
     # FLEET_HARNESS_AUTOMATION=1 — owner decision 2026-08-07. It admits UNATTENDED paths to a slot
-    # running a non-default harness (scheduled autos, dispatch, steward sends, done-looking →
+    # running a non-default harness (scheduled autos, dispatch, done-looking →
     # /api/self/watch and auto-③), and only for an adapter that also declares `automatable: true`
     # (server.ts) — the flag is the operator's consent, the field is the per-harness claim, and
     # neither alone suffices. What it does NOT admit is the reason it was answerable: no tick lands.

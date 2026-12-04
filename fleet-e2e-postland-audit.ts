@@ -447,8 +447,7 @@ check("the trail answers 'which lands came after a red one'",
 //   · RUNNING — one run, its tree, its lands, and the clock's origin.
 //   · WAITING — a land that arrived DURING a run is folded into the NEXT one (the coalescing
 //     contract asserted in (D)). Those lands had no audit and no row, which on every surface looked
-//     exactly like "no audit was ever planned" — one of the three signatures the steward's Rundgang
-//     is asked to spot.
+//     exactly like "no audit was ever planned".
 // Placed after (C) on purpose: the sections above assert exact row counts, the ones below take
 // relative snapshots, so new rows belong here rather than earlier.
 
@@ -932,9 +931,9 @@ check("(J) FLEET_AUDIT_PING_MS=0 leaves the red event entirely uncalled",
   JSON.stringify((await pingPrompts()).map((p) => p.slot)));
 
 // No inherited receiver may accidentally satisfy the first pending-state check.
-// `awaiting` is deliberately NOT on this type: the owner poll does not carry it (it lives on the
-// steward's laneSignalView). A cast that claimed it would make `s.awaiting === "owner"` compile and
-// then be false forever — a probe that cannot measure, failing as if the filter were broken.
+// `awaiting` is deliberately NOT on this type: this probe reads it off the state file the server
+// loaded (see below), never off a field it would have to assume — a probe that cannot measure fails
+// as if the filter were broken.
 type PingSlot = { id: number; cwd: string | null; label: string | null;
   worktree: unknown | null; lastOutput: number };
 const pingSlots = async (): Promise<PingSlot[]> =>
@@ -972,14 +971,10 @@ const hour = new Date().getHours();
 await post("/api/autos/quiet", { start: hour, end: (hour + 1) % 24 });
 const negativeLane = await makeLane("papa-ping-negative-lane");
 let free = (await pingSlots()).filter((s) => !s.cwd).map((s) => s.id);
-check("(J) filter fixture has room for steward, awaiting-owner and receiver", free.length >= 3, `free=[${free}]`);
-const stewardId = free[0] ?? 0;
-const awaitingId = free[1] ?? 0;
-const negativeOpens = stewardId && awaitingId ? await Promise.all([
-  post(`/api/slots/${stewardId}/open`, { cwd: REPO, label: "⚙ steward" }),
-  post(`/api/slots/${awaitingId}/open`, { cwd: REPO }),
-]) : [];
-check("(J) steward and plain-awaiting fixtures open", negativeOpens.length === 2 && negativeOpens.every((r) => r.ok),
+check("(J) filter fixture has room for awaiting-owner and receiver", free.length >= 2, `free=[${free}]`);
+const awaitingId = free[0] ?? 0;
+const negativeOpens = awaitingId ? [await post(`/api/slots/${awaitingId}/open`, { cwd: REPO })] : [];
+check("(J) the plain-awaiting fixture opens", negativeOpens.length === 1 && negativeOpens.every((r) => r.ok),
   negativeOpens.map((r) => r.status).join(","));
 await Bun.sleep(300);
 await killSrv();
@@ -998,13 +993,12 @@ const reloadedAwaiting = (JSON.parse(readFileSync(`${import.meta.dir}/fleet.json
   { slots?: Record<string, { awaiting?: string }> }).slots?.[String(awaitingId)]?.awaiting ?? null;
 check("(J) the awaiting-owner flag survived the restart (the fixture the filter is about)",
   reloadedAwaiting === "owner", `awaiting=${reloadedAwaiting}`);
-check("(J) pending survives restart; lane, ⚙ steward and awaiting-owner remain ineligible",
+check("(J) pending survives restart; lane and awaiting-owner remain ineligible",
   afterPendingRestart?.ping?.status === "pending"
     && loadedNegatives.find((s) => s.id === negativeLane.slot)?.worktree !== null
-    && loadedNegatives.find((s) => s.id === stewardId)?.label === "⚙ steward"
     && reloadedAwaiting === "owner",
   JSON.stringify({ ping: afterPendingRestart?.ping, awaiting: reloadedAwaiting,
-    slots: loadedNegatives.filter((s) => [negativeLane.slot, stewardId, awaitingId].includes(s.id)) }));
+    slots: loadedNegatives.filter((s) => [negativeLane.slot, awaitingId].includes(s.id)) }));
 
 free = loadedNegatives.filter((s) => !s.cwd).map((s) => s.id);
 // A FRESHLY OPENED PANE IS NO LONGER AN UNOBSERVED ONE, so this fixture stopped building itself.
@@ -1077,7 +1071,7 @@ const deliveredPrompts = await pingPrompts();
 check("(J) clearing quiet hours delivers the red event to exactly ONE eligible main session",
   delivered?.ping?.status === "delivered" && delivered.ping.slot === receiver
     && deliveredPrompts.length === 1 && deliveredPrompts[0]?.slot === receiver
-    && ![negativeLane.slot, stewardId, awaitingId].includes(deliveredPrompts[0]?.slot ?? 0),
+    && ![negativeLane.slot, awaitingId].includes(deliveredPrompts[0]?.slot ?? 0),
   JSON.stringify({ ping: delivered?.ping, prompts: deliveredPrompts.map((p) => p.slot) }));
 const pingText = deliveredPrompts[0]?.text ?? "";
 check("(J) the ping carries the facts needed to judge the zero-check red",

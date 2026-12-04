@@ -21,16 +21,15 @@ export interface Ctx {
   restartSelfTok: string | null;
   restartSelfSlot: number;
 
-  // --- restart.ts → steward-core.ts ---
+  // --- restart.ts → session-facts.ts, security.ts ---
   // the env line both srv respawns are built from, and the deploy-gap repo they are pointed at
   cmdEnv: string;
   gapEnv: string;
   gapRepo: string;
   auditPath: string;
   // the uuid planted through the state file + the transcript written for it, read back as the
-  // context-size proxy in the steward section
+  // context fill in session-facts.ts
   plantedTranscript: string | null;
-  plantedTranscriptBytes: number;
   // ...and the model planted on that same slot: deliberately NOT the fleet default (no [1m]
   // suffix), so the context-FILL check has a 200k denominator to divide by and a hardcoded 1M
   // one cannot pass by accident.
@@ -42,7 +41,7 @@ export const newCtx = (): Ctx => ({
   aPersistId: "", aPerpPersistId: "",
   restartSelfTok: null, restartSelfSlot: 0,
   cmdEnv: "", gapEnv: "", gapRepo: "", auditPath: "",
-  plantedTranscript: null, plantedTranscriptBytes: 0, plantedModel: "",
+  plantedTranscript: null, plantedModel: "",
 });
 
 // Fixtures that only cross module boundaries INSIDE the worktree-lane run (lanes/*.ts).
@@ -52,22 +51,12 @@ export interface LaneCtx {
   lnPath: string;
 }
 
-// Fixtures that cross the two halves of the steward section.
-export interface StewardCtx {
-  token: string;
-  stewGet: (path: string) => Promise<Response>;
-  stewPost: (path: string, body: unknown) => Promise<Response>;
-  slot: number;
-  cwd: string;
-  settleForSteward: (slot: number) => Promise<void>;
-}
-
 // --- Sharding: the smallest sets of modules that must share ONE process and ONE server ---------
 // (`bun fleet-e2e.ts --shard k/n`, or FLEET_E2E_SHARD=k/n through e2e-isolated.sh, whose runner
 // line passes no argv; probe and numbers: docs/messungen/2026-09-14-suite-sharding-probe.md.)
 //
 // A UNIT is a set of modules with a fixture crossing their boundary, of one of three kinds:
-//   · a Ctx/LaneCtx/StewardCtx field above (share.ts → review.ts, self-token.ts → programs.ts …);
+//   · a Ctx/LaneCtx field above (share.ts → review.ts, self-token.ts → programs.ts …);
 //   · SERVER STATE one module plants and a later one reads without re-creating it — slots 1+2 are
 //     opened once in slots.ts (`/api/slots/1/open`, `/api/slots/2/open`) and read by history,
 //     summary, transport, autos, share and intake until restart.ts kills them (its "kill
@@ -75,7 +64,6 @@ export interface StewardCtx {
 //     the Program of its restart probe CONFIRMED, which tasks.ts reuses (its comment says so) — the
 //     first `--shard` run found that edge: 3 FAILs + a TypeError at tasks.ts, run 2026-09-13 21:57 —
 //     which is why outcomes and tasks form a unit of their own, `core-tasks`, below;
-//   · a return value handed on in the runner (stewardCore.run → stewardOutcomes/security);
 //   · server state a module must find ABSENT, restored by a module between it and the one that
 //     planted it: land-provenance.ts's "tier 2 default OFF" checks read the post-land-audit ledger
 //     as empty, watch.ts and delivery-class.ts append rows to it, and merge.ts deletes it. So
@@ -113,7 +101,7 @@ export interface StewardCtx {
 // 2026-10-09/10. outcomes and tasks are the part of it whose fixtures can travel: outcomes plants
 // the CONFIRMED Program tasks reuses, self-token runs again for the lane token, and tasks plants its
 // own Share when share.ts did not run. The rest of `core` stays one unit: restart.ts reads share,
-// autos, intake and self-token and plants the world steward-core reads, and review.ts reads share's
+// autos, intake and self-token and plants the world session-facts reads, and review.ts reads share's
 // cookies. The two weights are their first sharded measurement (preview 5f0f615ff53c, shards 1/3
 // and 2/3, 2026-10-10 03:0x): core 1 586 s, core-tasks 674 s; `lanes` is its median plus
 // land-provenance's.
@@ -165,7 +153,7 @@ export const SHARD_UNITS: readonly ShardUnit[] = [
   { unit: "bytes", seconds: 2, modules: ["bytes"] },
   { unit: "auth", seconds: 2, modules: ["auth", "dirs-pins"] },
   { unit: "core", seconds: 734, modules: ["slots", "history", "summary", "transport", "autos", "share",
-    "review", "self-token", "intake", "restart", "steward-core", "steward-outcomes", "security"] },
+    "review", "self-token", "intake", "restart", "session-facts", "security"] },
   { unit: "core-tasks", seconds: 618, modules: ["self-token", "outcomes", "tasks"] },
   { unit: "programs", seconds: 682, modules: ["self-token", "programs"] },
   { unit: "lanes", seconds: 701, modules: ["lanes-basic", "lanes-lifecycle", "merge", "land-provenance"] },

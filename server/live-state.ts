@@ -60,13 +60,21 @@ const CLAUDE_COMPOSER = { kind: "glyph" as const, re: /^❯/ };
 // „· 1 shell“ / „· 2 shells“ in the mode line, the shells of its subagents included, and one row per running
 // subagent under „⏺ main“ („◯ general-purpose  Probe   11s · ↓ 21.5k tokens“). With nothing running neither stands
 // there; a subagent that waits on its own background work keeps its row.
+// Measured again 2026-12-01 on 2.1.333: the same rows, and two more things in the mode line that are not this session's —
+// „← 8 agents“ counts the agents view of the whole machine (it stands there with nothing running), and the yellow „⚠ Not
+// loaded: …“ rows a skill clash puts above the status line. With a shell and a subagent at once the mode line may say
+// „· 3 background tasks“ instead: subagents and shells together. The head is any one glyph before „main“: a terminal
+// draws Claude Code's „⏺“ as „●“, and the next version may pick another.
 const SHELLS_RE = /\b(\d+) shells?\b/;
-const AGENTS_HEAD_RE = /^\s*⏺ main\s*$/;
+const TASKS_RE = /\b(\d+) background tasks?\b/;
+const AGENTS_HEAD_RE = /^\s*\S\s+main\s*$/;
 function footerBackground(footer: string[]): FrameRead["background"] {
   if (footer.length === 0) return null;
-  const shells = footer.reduce((n, l) => n || Number(SHELLS_RE.exec(l)?.[1] ?? 0), 0);
   const head = footer.findIndex((l) => AGENTS_HEAD_RE.test(l));
-  return { shells, agents: head === -1 ? 0 : footer.length - head - 1 };
+  const agents = head === -1 ? 0 : footer.length - head - 1;
+  const count = (re: RegExp) => footer.reduce((n, l) => n || Number(re.exec(l)?.[1] ?? 0), 0);
+  const shells = count(SHELLS_RE) || Math.max(0, count(TASKS_RE) - agents);
+  return { shells, agents };
 }
 
 export interface FrameRead {
@@ -144,7 +152,7 @@ export const knownRestEmpty = (live: Pick<LiveState, "turn" | "composer" | "queu
   !!live && live.turn === "ready" && live.composer === "" && live.queued.length === 0;
 /** The seat has just given the person a complete answer: its newest real prompt is the person's, and a turn ended after it with answer text
  *  after its last tool call and not cut off (max_tokens). `kopfVonSitz`: the newest send through the owner's door came from a seat (the
- *  orchestrator or a MAIN send with the same credential, their self token beside it, server.ts#ownerSendVonSitz), so a prompt under that
+ *  orchestrator or a MAIN send with the same credential, their self token beside it, server.ts#ownerKopfNachTippen), so a prompt under that
  *  head is not the person's word; typed into the pane it still is. Pure. */
 export const answeredThePerson = (t: TailState | null, kopfVonSitz = false): boolean =>
   promptFromPerson(t, kopfVonSitz) && answeredPrompt(t);
@@ -187,6 +195,11 @@ function userParts(d: Line): { texts: string[]; results: boolean; plain: boolean
 // killed). 2.1.310 writes it as a queue-operation enqueue and a queued_command attachment, older versions as a
 // plain user line; the first one seen ends the task. A notification QUOTED inside a tool result is not one.
 const NOTIFIED_RE = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/;
+// NOT AN END (measured 2026-12-01 on 2.1.333): a subagent whose own turn stopped while ITS background work runs is
+// reported with the same id and „completed“, but it is still at work: „<summary>Agent "…" is waiting on its own
+// background work</summary> <note>This agent stopped with background work of its own still running. … the same task-id
+// notifies again if it does …</note>“. The Fleet-Lead's researcher stood that way an hour on 1.12. while the bar said resting.
+const INTERIM_RE = /<summary>[^<]*is waiting on its own background work<\/summary>|<note>[^<]*background work of its own still running/;
 function foldBackground(t: TailState, d: Line): TailState {
   const r = d.type === "user" ? d.toolUseResult : undefined;
   const at = typeof d.timestamp === "string" && Number.isFinite(Date.parse(d.timestamp)) ? Date.parse(d.timestamp) : null;
@@ -197,7 +210,7 @@ function foldBackground(t: TailState, d: Line): TailState {
   const text = d.type === "queue-operation" && d.operation === "enqueue" ? d.content
     : d.type === "attachment" && d.attachment?.type === "queued_command" && d.attachment.commandMode === "task-notification" ? d.attachment.prompt
     : d.type === "user" && typeof c === "string" ? c : null;
-  const id = typeof text === "string" ? NOTIFIED_RE.exec(text)?.[1] : undefined;
+  const id = typeof text === "string" && !INTERIM_RE.test(text) ? NOTIFIED_RE.exec(text)?.[1] : undefined;
   return id && t.background.some((b) => b.id === id) ? { ...t, background: t.background.filter((b) => b.id !== id) } : t;
 }
 

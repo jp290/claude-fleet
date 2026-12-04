@@ -17,15 +17,15 @@
 
 ## Status
 
-Fleet is young, and it is in the middle of a rebuild (November 2026).
+Fleet is young, and it is in the middle of a rebuild (December 2026).
 
 - **In use:** sessions and the dashboard, the start window and its start brief, context packs, branches with their own worktree, the merge check, land and post-land audit, deploy, sharing an agent as a file, the orchestrator, and the mailbox between sessions.
-- **On ice:** the task queue and its cards, the dispatcher, and Programs with their MAIN sessions. They worked. They rest while the new system takes shape, and their code is still here. [How it works inside](docs/how-it-works.md#where-the-parts-on-ice-live) shows where each part lives.
-- **Not yet:** the pack on Fleet's doors, which many agents read, is long and still describes the parts on ice. Tasks and runs don't travel in the shared file yet. Fleet has been started from this copy under a new user on a second machine, but no one but its builders has walked this path yet, so expect the first steps to catch. Claude Code is the harness Fleet is built around; adapters for Codex and Pi exist. An orchestrator for your own projects is coming; the built-in one is set up to work on Fleet itself.
+- **Kept, started by hand:** the task queue and its cards, the dispatcher, and Programs with their MAIN sessions. They stay and are being refined; what serves the new system moves into it. The cards are off unless `FLEET_CARD_MS` is set, the dispatcher is off unless its runtime flag (`server.ts#dispatchOn`) is on and `FLEET_DISPATCH_REPO` names a repo, and a queue row or a Program runs only after you release it. [How it works inside](docs/how-it-works.md#where-the-parts-kept-and-started-by-hand-live) shows where each part lives.
+- **Not yet:** Tasks and runs don't travel in the shared file yet. A fresh clone of this repo, started in an empty home folder, reached Claude Code's login without a fix, but no one but its builders has walked this path yet, so expect the first steps to catch. Claude Code is the agent Fleet is built around; adapters for Codex, pi and agy exist (`server.ts#HARNESSES`). An orchestrator for your own projects is coming; the built-in one is set up to work on Fleet itself.
 
 ## Quick start
 
-**Requirements:** [Bun](https://bun.sh) (its installer prints a line to add `~/.bun/bin` to your PATH and doesn't do it for you; until you do, `bun` is not found), tmux, git, at least one agent CLI, macOS or Linux. Without tmux the server stops at boot with a raw error; without an agent CLI a session shows a bare shell error in its pane. Your first session shows Claude Code's own first run in its pane, its login included.
+**Requirements:** [Bun](https://bun.sh) (its installer prints a line to add `~/.bun/bin` to your PATH and doesn't do it for you; until you do, `bun` is not found), tmux, git, at least one agent CLI, macOS or Linux. For Claude Code that means a Pro, Max, Ultra, Team, Enterprise or Console account; the free claude.ai plan doesn't include Claude Code ([setup](https://code.claude.com/docs/en/setup)). Without tmux the server stops at boot with a raw error; without an agent CLI a session shows a bare shell error in its pane. Your first session shows Claude Code's own first run in its pane, its login included.
 
 ```sh
 git clone https://github.com/jp290/claude-fleet
@@ -35,9 +35,11 @@ bun run build
 bun server.ts            # binds 127.0.0.1:8790 unless FLEET_HOST/FLEET_PORT say otherwise
 ```
 
-On boot the server prints a one-click login URL carrying the access token, but only when stdout is a terminal; redirected to a log, it withholds the token, which then has to be read out of `fleet.json` in the state folder: the key `token` (the file holds other tokens for Fleet's own helpers), opened as `http://127.0.0.1:8790/?token=<token>`. The token goes into a `SameSite=Strict` cookie, so you log in once per browser.
+On boot the server prints a one-click login URL carrying the access token, but only when stdout is a terminal; redirected to a log, it withholds the token, which then has to be read out of `fleet.json` in the state folder: the key `token` (the file holds other tokens for Fleet's own helpers), opened as `http://127.0.0.1:8790/?token=<token>`. The token goes into a `SameSite=Strict` cookie, so you log in once per browser. Ctrl-C in that terminal stops the server; the sessions keep running in tmux and come back when you start it again.
 
-An empty board shows **Start your agent**; with a session already open, a free place in the sidebar does the same. In the window that opens, pick the folder your agent works in: **Choose a folder…** on an empty board, **Another folder…** once a row exists, both take a path you paste (a relative one reads from the folder shown above the field). Then press **Start** on the agent you want. To read the start brief first, press the agent's row for its setup screen and open **Start brief** there.
+An empty board shows **Start your agent**; with a session already open, a free place in the sidebar does the same. In the window that opens, pick the folder your agent works in: **Choose a folder…** on an empty board, **Another folder…** once a row exists, both take a path you paste (a relative one reads from the folder shown above the field). Then press **Start** on the agent you want; the first time, take **Claude Code** (*Slim start*), the top row: your Claude Code as you know it, without Fleet's additions. To read the start brief first, press the agent's row for its setup screen and open **Start brief** there.
+
+**What you see then:** the session's terminal on the right, running Claude Code. If Claude Code never ran on this machine, it starts with its own first run and login. Fleet answers Claude Code's question whether you trust the folder by writing its trust entry into `~/.claude.json`, but only once that file exists (`server/claude-vertrauen.ts#vertraueOrdner`). Before Claude Code's first login it doesn't, so Claude Code may ask you itself after the login; answering yes is once per folder.
 
 **To update:** `git pull`, `bun install`, `bun run build`, then start it again. The sessions that were open come back with it, so after a restart the board is not empty; a free place in the sidebar starts the next one.
 
@@ -46,7 +48,7 @@ Fleet keeps its state, `fleet.json` with your token, the session streams, the le
 ## What Fleet does on your machine
 
 - **Your files stay as they are, with one exception.** Fleet changes none of your `CLAUDE.md`, settings, skills or hooks. The exception: so a session in a new folder doesn't stop at Claude Code's trust question, Fleet writes that folder's trust entry into your `~/.claude.json`, and it stays there; the start brief names it. It keeps its context packs as skills in a folder of its own state and adds them to a session's start when you switch them on.
-- **Agents in Fleet run as you:** they can read what you can read and reach what you can reach, unless a fence says otherwise. That includes your owner token in `fleet.json`, so rights steer an agent, they don't contain it. Fleet's fence exists only for models from other providers.
+- **Agents in Fleet run as you:** they can read what you can read and reach what you can reach, unless a fence says otherwise. That includes your owner token in `fleet.json`. A permission rule can stop a plain read of that file, but a script that opens the file itself gets past it, so rights steer an agent; they don't contain it. Fleet's own fence holds only some sessions of other providers' models (`docs/packs/gezaeunter-sitz.md`); a Claude Code session runs unfenced, in its permission mode.
 - **A reachable Fleet is remote code execution as your user**, because every session is a shell. Read [Security and trust model](#security-and-trust-model) before you bind it to anything but loopback.
 
 ## Security and trust model

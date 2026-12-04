@@ -16,8 +16,10 @@
 // OHNE LISTE (ein frischer Klon, der Workhorse) prüft hier nichts; EINE KAPUTTE LISTE hält alles zurück, was an einen solchen Sitz ginge:
 // niemand weiß dann, was sie schützen sollte. NICHTS HIER GIBT EIN WORT AUS.
 import { statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { LISTE, liesListe, type Liste } from "./land-pruefung";
+import { LISTE, MIN_LAENGE, liesListe, type Liste } from "./land-pruefung";
+import { bindungsOrdner } from "./nachbarn";
 
 export const MASKE = "[…]";
 const MAX_ORTE = 10;
@@ -51,7 +53,10 @@ type Da = Extract<Liste, { stand: "da" }>;
 interface Skelett { readonly text: string; readonly von: readonly number[]; readonly bis: readonly number[] }
 const TRENNER = /[\s_\-.]/u, FORMAT = /\p{Cf}/u, MARKEN = /\p{M}/gu, MARKE = /\p{M}/u;
 const KLEIN = /\p{Ll}/u, GROSS = /\p{Lu}/u, BUCHSTABE = /\p{L}/u, ZIFFER = /\p{N}/u;
-export function skelett(text: string): Skelett {
+// ENTESCAPT (`entescapt`): ein Text, der selbst JSON oder einen Quelltext trägt, schreibt einen Umbruch als „\n“ und ein Zeichen als
+// „\u0051“ — auch doppelt („\\n“). In dieser zweiten Lesart ist ein Lauf von Backslashes vor n, r oder t ein Trenner und vor u mit vier
+// Hexziffern das Zeichen selbst; `treffer` sucht in beiden Lesarten, denn „C:\nordwerk“ kann auch ein Pfad sein.
+export function skelett(text: string, entescapt = false): Skelett {
   let out = "";
   const von: number[] = [], bis: number[] = [];
   const raum = (a: number, b: number): void => {
@@ -61,7 +66,11 @@ export function skelett(text: string): Skelett {
   let vorher = "";
   for (let i = 0; i < text.length;) {
     if (text.startsWith("%20", i)) { raum(i, i + 3); i += 3; vorher = " "; continue; }
-    const cp = text.codePointAt(i)!, ch = String.fromCodePoint(cp), ende = i + ch.length;
+    let ch: string, ende: number;
+    const esc = entescapt && text[i] === "\\" ? /^\\+(?:([nrt])|u([0-9a-fA-F]{4}))/.exec(text.slice(i, i + 16)) : null;
+    if (esc?.[1]) { raum(i, i + esc[0].length); i += esc[0].length; vorher = " "; continue; }
+    if (esc?.[2]) { ch = String.fromCharCode(parseInt(esc[2], 16)); ende = i + esc[0].length; }
+    else { ch = String.fromCodePoint(text.codePointAt(i)!); ende = i + ch.length; }
     if (FORMAT.test(ch)) { i = ende; continue; }
     if (TRENNER.test(ch)) { raum(i, ende); i = ende; vorher = " "; continue; }
     if (KLEIN.test(vorher) && GROSS.test(ch) || BUCHSTABE.test(vorher) && ZIFFER.test(ch) || ZIFFER.test(vorher) && BUCHSTABE.test(ch)) raum(i, i);
@@ -95,20 +104,27 @@ function musterDer(liste: Da): Muster {
 /** Die Treffer in `text`, die nicht ganz in einer Leitung des Sitzes liegen: ihre Stelle im Original [index, ende) und ihre Art. */
 function treffer(text: string, liste: Da, frei: readonly string[]): { index: number; ende: number; art: string }[] {
   if (!text) return [];
-  const sk = skelett(text), m = musterDer(liste);
-  const stellen: [number, number][] = [];
-  for (const f of frei) {
-    const k = skelett(f).text.trim();
-    if (k.length < MIN_FREI) continue;
-    for (let i = sk.text.indexOf(k); i >= 0; i = sk.text.indexOf(k, i + 1)) stellen.push([i, i + k.length]);
-  }
+  const m = musterDer(liste);
   const out: { index: number; ende: number; art: string }[] = [];
-  for (const t of sk.text.matchAll(m.alle)) {
-    const a = t.index, b = t.index + t[0].length;
-    if (stellen.some(([fa, fb]) => fa <= a && b <= fb)) continue;
-    out.push({ index: sk.von[a]!, ende: sk.bis[b - 1]!, art: m.je.find((e) => e.re.test(t[0]))?.art ?? "name" });
+  // beide Lesarten (skelett, ENTESCAPT); die zweite nur, wo der Text einen Backslash trägt
+  for (const sk of /\\/.test(text) ? [skelett(text), skelett(text, true)] : [skelett(text)]) {
+    const stellen: [number, number][] = [];
+    for (const f of frei) {
+      const k = skelett(f).text.trim();
+      if (k.length < MIN_FREI) continue;
+      for (let i = sk.text.indexOf(k); i >= 0; i = sk.text.indexOf(k, i + 1)) stellen.push([i, i + k.length]);
+    }
+    for (const t of sk.text.matchAll(m.alle)) {
+      const a = t.index, b = t.index + t[0].length;
+      if (stellen.some(([fa, fb]) => fa <= a && b <= fb)) continue;
+      const index = sk.von[a]!, ende = sk.bis[b - 1]!;
+      // dieselbe Stelle in beiden Lesarten einmal; eine, die eine schon gefundene überlappt, geht in ihr auf
+      const da = out.find((o) => o.index < ende && index < o.ende);
+      if (da) { da.index = Math.min(da.index, index); da.ende = Math.max(da.ende, ende); continue; }
+      out.push({ index, ende, art: m.je.find((e) => e.re.test(t[0]))?.art ?? "name" });
+    }
   }
-  return out;
+  return out.sort((x, y) => x.index - y.index);
 }
 
 /** Wo in `text` ein Wort der Liste steht (Zeile und Spalte ab 1, die Art), nie welches. */
@@ -124,7 +140,18 @@ export function namenFunde(text: string, liste: Da, frei: readonly string[] = []
   });
 }
 
-export const NAMEN_UNLESBAR = `data boundary: this machine's names list (${LISTE}) can't be read or protects no word, so nothing reaches a seat that does not carry personal text until it is repaired`;
+/** Wo die Liste dieser Maschine liegt, wie ein Satz sie nennt: mit „~“ statt des Home-Ordners. */
+export const listenPfad = (dir: string = bindungsOrdner()): string => {
+  const p = join(dir, LISTE), h = homedir();
+  return p.startsWith(`${h}/`) ? `~${p.slice(h.length)}` : p;
+};
+/** Was eine Liste wieder lesbar macht — jeder Fall, den land-pruefung.ts#liesListe kaputt nennt. */
+export const LISTE_REPARIEREN = `repair it: readable valid JSON with an object at the top, each section (ersetzen, entscheiden, `
+  + `veroeffentlichungEntscheide.umsetzen.entfernen) a list, each entry with a "name" text, and at least one name of ${MIN_LAENGE} or more characters`;
+/** Der Satz bei einer kaputten Liste an den Türen zu einem Sitz ohne persönlichen Text; NAMEN_UNLESBAR nennt die Liste dieses Prozesses. */
+export const namenUnlesbar = (pfad: string): string => `data boundary: this machine's names list (${pfad}) can't be read or protects no word, so nothing `
+  + `reaches a seat that does not carry personal text; ${LISTE_REPARIEREN}`;
+export const NAMEN_UNLESBAR = namenUnlesbar(listenPfad());
 export const NAMEN_WEGGEHALTEN = `[Fleet withheld this text: ${NAMEN_UNLESBAR}]`;
 
 /** Der Text, wie ihn ein Sitz ohne persönlichen Text bekommt: jedes Wort der Liste als „[…]“. Ohne Liste unverändert, mit einer kaputten

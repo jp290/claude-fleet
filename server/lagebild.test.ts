@@ -151,11 +151,11 @@ describe("Runde 2", () => {
     expect(orch.me.scopeRule).toMatch(own);
   });
 
-  test("C1-4: eine Program-MAIN, der Steward, eine Lane und eine Orchestratorin ohne Öffnerin sind nie „ein Sitz des Owners“ — die Orchestratorin sieht sie ganz, mit dem Öffner-Teil", () => {
+  test("C1-4: eine Program-MAIN, eine Lane und eine Orchestratorin ohne Öffnerin sind nie „ein Sitz des Owners“ — die Orchestratorin sieht sie ganz, mit dem Öffner-Teil", () => {
     const orch = fakt(5);
-    const main = fakt(2, { fleetRolle: "program-main", name: "MAIN" }), steward = fakt(3, { fleetRolle: "steward", name: "⚙ steward" });
+    const main = fakt(2, { fleetRolle: "program-main", name: "MAIN" }), zweiteMain = fakt(3, { fleetRolle: "program-main", name: "MAIN 2" });
     const lane = fakt(7, { lane: true, fleetRolle: "lane" }), owner = fakt(16);
-    const bild = lagebild({ ich: 5, sicht: leer, alle: [orch, main, steward, lane, owner], orchestratorin: true, zweige: new Map(), now: NOW, bootAt: NOW, takt: TAKT });
+    const bild = lagebild({ ich: 5, sicht: leer, alle: [orch, main, zweiteMain, lane, owner], orchestratorin: true, zweige: new Map(), now: NOW, bootAt: NOW, takt: TAKT });
     expect(bild.seats.map((z) => [z.slot, z.relation, "idleMs" in z])).toEqual([[2, "fleet", true], [3, "fleet", true], [7, "fleet", true], [16, "owner-seat", false]]);
     expect(bild.seats[0]).toMatchObject({ name: "MAIN", ctxPct: 41.5 });
   });

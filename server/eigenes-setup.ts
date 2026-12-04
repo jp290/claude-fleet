@@ -8,8 +8,9 @@
 // DER LISTENSCHNITT IST DIE LISTE DES OWNERS (Karte 3eddb803): Namen von seiner Maschine, darum nicht mehr in server.ts, sondern in der
 // lokalen Bindung, gelesen wie Fleets andere lokale Dateien (`~/.config/claude-fleet/…`, Pfad über FLEET_LIST_CUT_FILE). Wer die Datei
 // nicht hat, bekommt keinen Schnitt.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { ClaudeStartRole } from "./session-start";
 
 export type SessionListRole = "lane" | "main" | "orchestrator";
@@ -59,6 +60,9 @@ export const EIGENES_SETUP_MINIMUM: readonly { readonly was: string; readonly wa
     warum: "so Fleet can show the session, keep it alive and find `claude`, and you have in it what your terminal has" },
   { was: "--session-id or --resume", warum: "this id is how Fleet finds the conversation again, measures how full it is and continues it after a restart" },
   { was: "FLEET_SELF_TOKEN, FLEET_SELF_SLOT, FLEET_SELF_URL in the environment", warum: "the session's pass to Fleet: mailbox, handover and replies" },
+  // the read rules of the owner's key (server/session-start.ts#keyReadDeny); their sentence (server/rechte.ts#SCHLUESSEL_SATZ) only beside other text
+  { was: "deny rules in --settings against reading Fleet's fleet.json and .env, and, where Fleet adds other text to the system prompt, one sentence that says so",
+    warum: "the owner's key in them opens every door of Fleet; the rules stop a plain read, a script that opens the file itself gets past them" },
 ];
 export const EIGENES_SETUP_SATZ = "Own setup: this session starts like a `claude` you start yourself in this folder — with your "
   + "settings, skills, agents, rules and MCP servers. Fleet takes nothing away and adds only the following.";
@@ -79,6 +83,40 @@ export async function worktreeIncludeFiles(root: string): Promise<string[] | nul
   // check-ignore: exit 0 = at least one is ignored, 1 = none
   const ignored = await run(["check-ignore", "--stdin", "-z"], `${candidates.join("\0")}\0`);
   return ignored.code === 0 ? ignored.out.split("\0").filter(Boolean) : [];
+}
+
+/** IST DIESE DATEI DIE BINDUNG EINER FLEET (Fleet-Lead 2.12., Fixrunde 1 D2)? Die `.env` im Zustandsordner einer Fleet nennt ihre Adressen
+ *  und kann ein Credential tragen. Eine Datei, die eine davon IST oder Byte für Byte einer gleicht, ist die Bindung oder eine Kopie von
+ *  ihr: Fleet kopiert sie in keinen Baum, in welchem Repo sie auch liegt. So fällt ein Fehler in die geschlossene Richtung — scheitert
+ *  git und Fleet erkennt sein eigenes Repo nicht, kommt die Bindung trotzdem nirgends hin. `zustandsOrdner`: die Ordner, deren `.env` zählt.
+ *  WAS FLEET NICHT LESEN KANN, GILT ALS BINDUNG (Fixrunde 2): die Datei selbst, oder eine `.env` in einem der Ordner, die da ist und sich
+ *  nicht lesen lässt. Nur ein Ordner ohne `.env` sagt „hier keine“. */
+export function istBindung(datei: string, zustandsOrdner: readonly string[]): boolean {
+  let bytes: Buffer;
+  try { bytes = readFileSync(datei); } catch { return true; }
+  return zustandsOrdner.some((ordner) => {
+    try { return readFileSync(`${ordner}/.env`).equals(bytes); }
+    catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+  });
+}
+
+/** DER HAUPTCHECKOUT EINES BAUMS, GELESEN STATT GEFRAGT (Fixrunde 2): `.git` ist im Hauptcheckout ein Ordner und in einem verknüpften
+ *  Worktree eine Datei, die auf `<Hauptcheckout>/.git/worktrees/<name>` zeigt. Kein git-Aufruf, die Antwort hält also auch, wenn git
+ *  scheitert oder nicht antwortet. Geglaubt wird sie nur in die geschlossene Richtung (server.ts#privatesGeruestFuer: wer hier etwas
+ *  Falsches hinschreibt, bekommt höchstens keine `.env`). null = weder das eine noch das andere. */
+export function hauptcheckoutVon(baum: string): string | null {
+  try {
+    if (lstatSync(`${baum}/.git`).isDirectory()) return baum;
+    const ziel = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(`${baum}/.git`, "utf8"))?.[1];
+    const voll = ziel ? resolve(baum, ziel) : "";
+    const i = voll.lastIndexOf("/.git/worktrees/");
+    return i > 0 ? voll.slice(0, i) : null;
+  } catch { return null; }
+}
+
+/** STEHT DIESER ORDNER? Nur „es gibt ihn nicht“ ist ein Nein; was sich nicht prüfen lässt, steht. */
+export function ordnerSteht(ordner: string): boolean {
+  try { lstatSync(ordner); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
 }
 
 /** KOPIERT DIE DATEIEN VON `.worktreeinclude` in einen Worktree wie `cp -a`: Modus, Zeiten und Symlinks bleiben (ein Link wird nicht

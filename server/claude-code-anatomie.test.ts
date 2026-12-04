@@ -290,7 +290,7 @@ describe("anatomieFuerRolle", () => {
 });
 
 // EIN SCHLANKER START (server/schlank-am-board.ts): sein Schnitt nimmt Claude Codes eigenem Teil nur die Werkzeuge, die kein Sitz benutzt, und
-// Fleets Bibliothek der Quelle zählt bei Fleets Teil; Plugins, MCP-Server und Fleets Subagenten bleiben. Die Zahl zählt nur, was bleibt.
+// Fleets Bibliothek der Quelle zählt (wie bei jedem Start) bei Fleets Teil; Plugins, MCP-Server und Fleets Subagenten bleiben. Die Zahl zählt nur, was bleibt.
 describe("anatomieFuerRolle · ein schlanker Start", () => {
   const orte: Orte = { konfig: { befehle: [], skills: [], agenten: [] }, repo: { befehle: [], skills: [], agenten: ["fleet-checker"] }, quelleRepo: null, repoMcp: [], quelleMcp: [] };
   const QUELLE_FLEET: Anatomie = { ...VOLL, systemprompt: [...VOLL.systemprompt, { text: "FLEET LIBRARY (server/sitz-wissen.ts): Wissen", bytes: 47 }], agenten: [...VOLL.agenten, { name: "fleet-checker", text: "- fleet-checker: Prüft unabhängig", eingebaut: false }] };
@@ -301,7 +301,18 @@ describe("anatomieFuerRolle · ein schlanker Start", () => {
     expect([an(voll, "werkzeuge"), an(schlank, "werkzeuge")]).toEqual([["Bash", "Read", "Workflow", "advisor", "Monitor"], ["Bash", "Read", "advisor"]]);
     expect([an(schlank, "skills"), an(schlank, "agenten"), an(schlank, "mcp")]).toEqual([an(voll, "skills"), an(voll, "agenten"), an(voll, "mcp")]);
     expect([an(schlank, "skills").includes("figma:figma-use"), an(schlank, "agenten").includes("fleet-checker"), an(schlank, "mcp").length]).toEqual([true, true, 2]);
-    expect([an(voll, "systemprompt").length - an(schlank, "systemprompt").length, gruppe(schlank, "systemprompt").find((t) => t.stand === "aus")?.weg]).toEqual([1, "Fleets Bibliothek"]);
+    expect(gruppe(schlank, "systemprompt").find((t) => t.stand === "aus")?.weg).toBe("Fleets Bibliothek");
+  });
+  // Mangel 404: ohne Wahl zeigte der Kopf 53 873, die Pane maß 51 143. Fleets Bibliothek eines Starts zählt bei Fleets Teil (seine Startdatei),
+  // die der Quelle ist nie Claude Codes eigener Teil, mit Wahl und ohne.
+  test("ohne Wahl zählt die Summe des Kopfs die Bibliothek der Quelle nicht zusätzlich zu Fleets Teil", () => {
+    const summe = (a: ReturnType<typeof anatomieFuerRolle>, fleetBytes: number) => startZahlVon({ bausteine: [], geliefert: [], fleetBytes, bytesJeToken: 2.1,
+      claudeCode: { zeilen: [], messung: { tokens: 52_000, gilt: true }, anatomie: a } as unknown as StartZahlEingang["claudeCode"] }).tokens;
+    const ohneBibliothek = anatomieFuerRolle(QUELLE({ ...QUELLE_FLEET, systemprompt: VOLL.systemprompt }), null, FLEET(), orte);
+    // die Startdatei dieses Starts (Fleets Teil) trägt die Bibliothek; Claude Codes Teil ist derselbe wie bei einer Quelle ohne sie
+    expect(summe(voll, 4_700)).toBe(summe(ohneBibliothek, 4_700));
+    const bibliothek = gruppe(voll, "systemprompt").find((t) => t.name.startsWith("FLEET LIBRARY"));
+    expect([bibliothek?.stand, bibliothek?.weg]).toEqual(["aus", "Fleets Bibliothek"]);
   });
   test("die Zahl des Starts fällt um genau die Bytes, die er wegschneidet", () => {
     const zahl = (a: ReturnType<typeof anatomieFuerRolle>) => startZahlVon({ bausteine: [], geliefert: [], fleetBytes: 0, bytesJeToken: 2.1,

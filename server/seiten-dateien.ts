@@ -208,11 +208,6 @@ export function loescheDatei(stateDir: string, linie: string, segs: readonly str
 export const istOrdner = (stateDir: string, linie: string, segs: readonly string[]): boolean =>
   LINIE_RE.test(linie) && segs.length > 0 && wegOhneLink(stateDir, linie, segs, segs.length);
 
-/** Remove all of a line's files. */
-export function loescheAlleDateien(stateDir: string, linie: string): void {
-  if (LINIE_RE.test(linie) && wegOhneLink(stateDir, linie, [], 0)) rmSync(ordnerDer(stateDir, linie), { recursive: true, force: true });
-}
-
 /** READ ONE FILE to serve it: a folder means its index.html. Null for anything outside the rules — missing, a symlink on the way, not a plain file,
  *  a second hard link. */
 export function liesDatei(stateDir: string, linie: string, segs: readonly string[]): { bytes: Uint8Array; type: string; path: string } | null {

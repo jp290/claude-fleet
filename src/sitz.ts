@@ -246,8 +246,8 @@ export function notizbuchUrteil(index: string, dateien: readonly SitzNotiz[], pr
   return { index: zeilen.join("\n"), teilbar, daheim };
 }
 // EIN NOTIZBUCH ZUM TEILEN: die teilbaren Notizen und ihr Index (notizbuchUrteil)
-export function notizbuchZumTeilen(index: string, dateien: readonly SitzNotiz[], privat: readonly string[] = []): SitzNotizbuch {
-  const u = notizbuchUrteil(index, dateien, privat);
+export function notizbuchZumTeilen(index: string, dateien: readonly SitzNotiz[], privat: readonly string[] = [], ganzAb = 24): SitzNotizbuch {
+  const u = notizbuchUrteil(index, dateien, privat, ganzAb);
   return { index: u.index, notizen: u.teilbar.slice(0, MAX_NOTIZEN).map((d) => ({ datei: d.datei, text: d.text.slice(0, MAX_NOTIZ_TEXT) })), daheim: u.daheim.length };
 }
 
@@ -259,16 +259,21 @@ export function notizbuchZumTeilen(index: string, dateien: readonly SitzNotiz[],
 export const probeForm = (t: string): string => t.replace(/\r\n?/g, "\n").replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "")
   .replace(/^[ \t]*(?:>[ \t]?)+/gm, "").replace(/^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]+/gm, "").replace(/(\w)-\n[ \t>]*(\w)/g, "$1$2")
   .replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim();
-const texteIn = (v: unknown, out: string[] = []): string[] => {
-  if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) texteIn(x, out);
-  else if (v && typeof v === "object") for (const x of Object.values(v)) texteIn(x, out);
+// jeder Text der Datei mit seinem Pfad (Schlüssel mit ihrer Stelle im Objekt, Indizes): die Abweisung nennt das Feld, nie den Text
+// (server/export-tor.ts#feldAus schreibt ihn, ohne einen Schlüssel zu nennen, der selbst nicht hinausgehen darf)
+export type ProbePfad = (number | { k: string; i: number })[];
+const texteIn = (v: unknown, pfad: ProbePfad = [], out: [ProbePfad, string][] = []): [ProbePfad, string][] => {
+  if (typeof v === "string") out.push([pfad, v]);
+  else if (Array.isArray(v)) v.forEach((x, i) => texteIn(x, [...pfad, i], out));
+  else if (v && typeof v === "object") Object.entries(v).forEach(([k, x], i) => texteIn(x, [...pfad, { k, i }], out));
   return out;
 };
 // `ganzAb`: ab wie vielen Zeichen der ganze Text gesucht wird; eine Setup-Datei sucht jeden (server/setup-datei.ts#persoenlicherTextInDatei)
-export function persoenlichIn(datei: unknown, texte: readonly string[], ganzAb = 24): string | null {
+/** Der erste Fund eines persönlichen Texts in `datei`: das Feld, in dem er steht, und die gefundene Stelle (gekürzt). Wer abweist, nennt nur das Feld. */
+export function persoenlichFund(datei: unknown, texte: readonly string[], ganzAb = 24): { pfad: ProbePfad; nadel: string } | null {
   // ...und ein Text, der selbst als JSON in einem Text steht, noch einmal ohne seine Escapes
-  const heu = texteIn(datei).flatMap((x) => /\\[nrt"]/.test(x) ? [x, x.replace(/\\r\\n|\\[nr]/g, "\n").replace(/\\t/g, " ").replace(/\\"/g, '"')] : [x]).map(probeForm).join("\u0000");
+  const heu = texteIn(datei).map(([pfad, x]) => [pfad,
+    (/\\[nrt"]/.test(x) ? [x, x.replace(/\\r\\n|\\[nr]/g, "\n").replace(/\\t/g, " ").replace(/\\"/g, '"')] : [x]).map(probeForm).join("\u0000")] as const);
   for (const roh of texte) {
     // der Kopf einer Notiz (Frontmatter: name, description, type) ist Verwaltung, die jede Notiz gleich trägt — gesucht wird ihr Inhalt
     // (nur ein Kopf aus `schlüssel: wert`-Zeilen; ein Text, der mit einer Trennlinie beginnt, bleibt ganz)
@@ -280,7 +285,14 @@ export function persoenlichIn(datei: unknown, texte: readonly string[], ganzAb =
     const absaetze = t.replace(/\r\n?/g, "\n").split(/\n[ \t>]*\n/).map(probeForm).filter((x) => x.length >= 40);
     // der ganze Text auch unter 40 Zeichen; unter 24 Zeichen („Be brief.“) wäre fast jede Datei ein Fund
     const ganz = probeForm(t);
-    for (const nadel of ganz.length >= Math.max(1, ganzAb) && !absaetze.includes(ganz) ? [...absaetze, ganz] : absaetze) if (heu.includes(nadel)) return nadel.slice(0, 80);
+    for (const nadel of ganz.length >= Math.max(1, ganzAb) && !absaetze.includes(ganz) ? [...absaetze, ganz] : absaetze) {
+      const da = heu.find(([, h]) => h.includes(nadel));
+      if (da) return { pfad: da[0], nadel: nadel.slice(0, 80) };
+    }
   }
   return null;
+}
+/** Dasselbe, als die gefundene Stelle (gekürzt) oder null — für ein Urteil, das nichts ausgibt (notizbuchUrteil). */
+export function persoenlichIn(datei: unknown, texte: readonly string[], ganzAb = 24): string | null {
+  return persoenlichFund(datei, texte, ganzAb)?.nadel ?? null;
 }

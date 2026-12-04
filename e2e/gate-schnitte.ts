@@ -497,6 +497,8 @@ export async function checkCodexSpawnFixtures(source: string,
       waitForSlotSpawn: () => barrier("spawn"), assertProgramFoundingTargetOpen: () => {},
       repoCanon: (p: string) => p, assertGameMakerTreeOpen: () => {}, openSlotIntents: new Set(),
       harnessOf: () => ({ id: "codex", allowsLanes: true, singleton: false }), agyOrdnerBelegt: () => null, harnessFamilie, startAlsDatei, rechteFuerHarness, weglassenFuerHarness,
+      // the private scaffold at every start (server.ts#geruestBeimStart): a fixture cwd is no registered worktree, so nothing is removed
+      geruestBeimStart: async () => null,
       permissionsOf: () => ({ ok: true, permissions: { sandbox: "danger-full-access", approval: "never" } }),
       slotOpeningGuard: (target: Record<string, unknown>) => {
         const expected = JSON.stringify([target.cwd, target.openedAt, target.selfToken, target.permissions]);
@@ -904,12 +906,13 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const parseTmuxTarget = () => ({paneId:"%1",windowId:"@1"}),codexRolloutForId=async()=>"/rollout";
       const CODEX_UUID_RE=/^[0-9a-f-]{36}$/, RULEBOOK_AB_RENDERS=null;
       const saveState=()=>publications.push(JSON.stringify(s.permissions)),audit=()=>{},noteSessionIdLearned=()=>{},backfillProgramMainSessionId=()=>{};
-      const HOST="fixture",PORT=1,stewardToken=null,STEWARD_LABEL="steward",BASE_CMD="claude";
+      const HOST="fixture",PORT=1,BASE_CMD="claude";
       const boxFor=()=>({container:"",containerContext:""});
       const existsSync=()=>true,statSync=()=>({mode:384,isDirectory:()=>true});
       const occupantStreamPath=()=>"/stream",occupantStreamStagePath=()=>"/stage",legacyStreamPath=()=>"/legacy";
       const console={log:()=>{}};
       const agyOrdnerBelegt=()=>null;
+      const geruestBeimStart=async()=>null;
       ${ensure}
       const resolve=(v)=>v,expandCwd=(v)=>v,NO_BOX={};
       // t | event | exclusive owner

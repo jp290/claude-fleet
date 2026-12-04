@@ -59,11 +59,11 @@ export async function run(): Promise<void> {
   const fresh = await presetsRead();
   check("role presets: an untouched fleet stores none — every role on its built-in preset", fresh.presets === null, JSON.stringify(fresh));
   const lanePreset = { base: "all", plus: [], minus: ["fixture-alpha"] };
-  const stewardPreset = { base: "none", plus: ["portable-core", "portable-core", "task-queue"], minus: [] };
-  const saved = (await (await post("/api/role-presets", { presets: { lane: lanePreset, steward: stewardPreset } })).json()) as PresetsResp;
+  const orchPreset = { base: "none", plus: ["portable-core", "portable-core", "task-queue"], minus: [] };
+  const saved = (await (await post("/api/role-presets", { presets: { lane: lanePreset, orch: orchPreset } })).json()) as PresetsResp;
   const reread = await presetsRead();
   check("role presets: a stored set reads back exactly, a repeated id once",
-    saved.ok === true && JSON.stringify(reread.presets) === JSON.stringify({ lane: lanePreset, steward: { ...stewardPreset, plus: ["portable-core", "task-queue"] } }),
+    saved.ok === true && JSON.stringify(reread.presets) === JSON.stringify({ lane: lanePreset, orch: { ...orchPreset, plus: ["portable-core", "task-queue"] } }),
     JSON.stringify(reread.presets));
   const onDisk = (await Bun.file(`${ROOT}/fleet.json`).json()) as { rolePresets?: unknown };
   check("role presets: the set is in fleet.json, so it outlives a restart",

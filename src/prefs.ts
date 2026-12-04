@@ -94,7 +94,6 @@ export const PREFS: PrefDef[] = [
 ];
 
 const byKey = new Map(PREFS.map((p) => [p.key, p]));
-export const prefDef = (key: string): PrefDef | undefined => byKey.get(key);
 
 // --- storage. Every access guarded: private mode, full quota or a corrupted entry degrades to
 // the default instead of taking the page down (G5.1 — before the registry only 5 of 46 call

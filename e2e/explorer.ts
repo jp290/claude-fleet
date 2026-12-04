@@ -691,7 +691,7 @@ export async function run(): Promise<void> {
   };
   const actionSrc = cliSrc.slice(cliSrc.indexOf("function fxActions("), cliSrc.indexOf("// The card's search box"));
   const viewSrc = cliSrc.slice(cliSrc.indexOf("export function fxView("), cliSrc.indexOf("// The search box, built"));
-  const explorerSrc = cliSrc.slice(cliSrc.indexOf("export function openExplorer("), cliSrc.indexOf("// THE CONTEXT PACKS"));
+  const explorerSrc = cliSrc.slice(cliSrc.indexOf("export function openExplorer("), cliSrc.indexOf("// DIE STEINE DES STARTS"));
   let openExplorer: ((slot: number, cwd: string) => void) | null = null;
   try {
     const ts = new Bun.Transpiler({ loader: "ts" });

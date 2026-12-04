@@ -104,7 +104,7 @@ function welt(weg: "direkt" | "gebuendelt", opts: { geparkt?: boolean; sessionId
     parkFleetSend: () => "no room",
     parkedSends: [] as { fleet?: { key: string } }[],
     logError: () => {},
-    logPrompt: () => {},
+    logPrompt: () => {}, ownerKopfNachTippen: () => {},
     stampMessageRead: (m: Message, o: { id: number; openedAt: number; sessionId: string | null }) => {
       if (m.readBy !== null) return false;
       m.readBy = { slot: o.id, openedAt: o.openedAt, sessionId: o.sessionId };

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { postfachFleetNoteKey } from "./postfach-zustellen";
+import { lsofHalter } from "./agy-gespraech";
 import { piSessionSlug } from "./pi-zai-fence";
 import { branchTestkit, get, LIFE_DEADLINE_MS, persisted, post, type Answer, type Fixture } from "./branches-testkit";
 import { LEERLAUF } from "./warte-hinweis.fixtures";
@@ -29,9 +30,13 @@ while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '
 `, { mode: 0o755 });
 const PI_ENTFALTET = "pi-zai-unfenced";
 // agy on the Mac runs the agy this PATH finds first (server/agy-mac.ts): this painter, frames from a file named by its folder,
-// typed input swallowed so a delivery never paints under its footer
+// typed input swallowed so a delivery never paints under its footer. Where the test names a log for the folder, it holds that log
+// open for writing for its whole life, as agy holds its own, and where it names another agy's log, that one for reading, as every
+// agy but the youngest on the machine holds the youngest one's (server/agy-modus.ts, measured 2.12.)
 writeFileSync(join(BIN, "agy"), `#!/bin/sh
 f="${FRAMES}/agy-$(basename "$PWD")"; last=x
+[ -s "$f.log" ] && exec 8>>"$(cat "$f.log")"
+[ -s "$f.fremd" ] && exec 7<"$(cat "$f.fremd")"
 stty -echo 2>/dev/null; ( cat > /dev/null ) < /dev/tty &
 while :; do cur=$(cat "$f" 2>/dev/null); if [ "$cur" != "$last" ]; then printf '\\033[H\\033[2J%s\\n' "$cur"; last=$cur; fi; sleep 0.2; done
 `, { mode: 0o755 });
@@ -94,7 +99,7 @@ async function paar(f: Fixture): Promise<{ L: { slot: number }; S: { slot: numbe
 }
 const SAFEGUARD = ` Session paused\n Claude's safeguards flagged this request.\n\n ❯ 1. Switch to Opus 4.8\n   2. Edit prompt and retry with Opus 5.5\n\n Esc to cancel\n`;
 // CLAUDE CODE AT A PROVIDER ERROR IT CANNOT GET PAST. The text is the measured dead round of slot 3
-// (e2e/steward-core.ts, isApiErrorMessage, model "<synthetic>", zero usage); the screen renders that
+// (isApiErrorMessage, model "<synthetic>", zero usage); the screen renders that
 // text as the turn's last line above the prompt, the ⏺ shape a quoted assistant line renders (measured
 // 5.11. on 2.1.318). The transcript line is planted where Claude Code writes it (projDir(cwd)).
 const FEHLER_TEXT = "API Error: 529 Overloaded. This is a server-side issue, usually temporary";
@@ -354,6 +359,75 @@ describe("a seat that stands says so", () => {
     } finally {
       halter.kill();
     }
+  }, LIFE_DEADLINE_MS * 4);
+
+  // 2.12.: agy's login changed twice; each time agy set its running seats back from auto to its default mode, and the
+  // lead on slot 7 stood at command questions for hours while nothing said why. agy's own log is the sensor (server/agy-modus.ts)
+  test.skipIf(process.platform !== "darwin")("an agy seat agy set back from auto: the board says it is out of auto, also while it works, its opener is told once per fall, and back in auto it is gone", async () => {
+    const f = fixture();
+    // agy stamps its log in local time, and in the field agy and the server share one clock: so does this server with the test, whose own is UTC (bun test)
+    const env = { FLEET_SELF_SEAT_ROOT: dirname(f.repo), FLEET_SELF_SEAT_CAP: "6", TZ: "UTC" };
+    const [leit] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Leitung", permissionMode: "bypassPermissions",
+      rechte: { stufe: "bauen", an: [], aus: [] } }), "save"], env);
+    expect(leit?.status).toBe(200);
+    const ordner = join(dirname(f.repo), "argon");
+    mkdirSync(ordner, { recursive: true });
+    // the log this seat's agy writes and holds open, where agy keeps its logs under the home the server runs in; lines in agy's measured form
+    const log = join(KIT_HOME, ".gemini", "antigravity-cli", "log", "cli-20261202_142719.log");
+    mkdirSync(dirname(log), { recursive: true });
+    const z = (n: number): string => String(n).padStart(2, "0");
+    const zeile = (vorMs: number, faden: string, wert: string): string => {
+      const d = new Date(Date.now() - vorMs);
+      return `I${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())} ${z(d.getUTCHours())}:${z(d.getUTCMinutes())}:${z(d.getUTCSeconds())}.073764 ${faden.padStart(7)} manager.go:1801] SetCycleMode called: ${wert}\n`;
+    };
+    const gestartet = zeile(3600_000, "232", "auto");
+    const gefallen = `${gestartet}${zeile(600_000, "8355", "")}`;
+    writeFileSync(log, gestartet);
+    writeFileSync(join(FRAMES, "agy-argon.log"), log);
+    // a younger agy runs on the machine, in auto: this seat's agy holds that log too, for reading
+    const juengstes = join(dirname(log), "cli-20261202_180701.log");
+    writeFileSync(juengstes, zeile(60_000, "232", "auto"));
+    writeFileSync(join(FRAMES, "agy-argon.fremd"), juengstes);
+    const [auf] = await life(f, [{ ...post("/api/self/seats/open", { cwd: ordner, harness: "agy", label: "Argon", goal: "Plane." }), token: null, self: tokenOf(f, 1) }, "save"], env);
+    expect([auf?.status, auf?.body.error]).toEqual([200, undefined]);
+    const A = { slot: Number(auf?.body.slot), frame: join(FRAMES, "agy-argon") };
+    // the watch asks which log the seat holds at its first look and then every 15 s, longer than this life: so the looks begin once the
+    // stand-in holds its log (its pane's line has run by then), not a fixed time after the door answered
+    const frist = Date.now() + 30_000;
+    while (!(await lsofHalter(log)).length) {
+      if (Date.now() > frist) throw new Error("the stand-in agy never opened its log");
+      await Bun.sleep(200);
+    }
+    const regel = "─".repeat(52);
+    const ruhe = `  Der Plan steht.\n\n${regel}\n>\n${regel}\n? for shortcuts         Gemini 4 Argon · low\n`;
+    const kontingent = `  Der Plan steht.\n\n⚠ Individual quota reached. Please upgrade your\nsubscription to increase your limits. Resets in\n1h40m10s.\nError ID: 00000000-91\n\n${regel}\n>\n${regel}\n? for shortcuts         Gemini 4 Argon · low\n`;
+    const r = await life(f, [
+      zeige(A.frame, ruhe),
+      { ausgabe: A.slot, vorMs: 120_000 },
+      { warte: 0 }, get("/api/sessions"),                       // 2, 3: in auto since its start
+      { datei: log, text: gefallen, ms: 0 },                    // 4: agy's reset, ten minutes back by its own log
+      { warte: 1000 }, get("/api/sessions"),                    // 5, 6: seen at the first look, since the log's time
+      { warte: 2000 },                                          // 7: told
+      { ausgabe: A.slot, vorMs: 0 },                            // 8: the seat works
+      { warte: 3000 }, get("/api/sessions"),                    // 9, 10: still out of auto, not told again
+      // it runs into its quota: that stand takes the place of the mode's, and when it is over the same fall stands again, untold
+      zeige(A.frame, kontingent),
+      { ausgabe: A.slot, vorMs: 120_000 },
+      { warte: -W }, get("/api/sessions"),                      // 13, 14
+      zeige(A.frame, ruhe),
+      { ausgabe: A.slot, vorMs: 120_000 },
+      { warte: 6000 }, { warte: 7000 }, get("/api/sessions"),   // 17, 18, 19
+      { datei: log, text: `${gefallen}${zeile(2000, "1", "accept-edits")}${zeile(1000, "1", "auto")}`, ms: 0 },
+      { warte: 8000 }, get("/api/sessions"),                    // 21, 22: someone walked it back to auto
+    ], env);
+    expect([3, 6, 10, 14, 19, 22].map((i) => steht(r[i], A.slot))).toEqual([null, "modus", "modus", "anbieter", "modus", null]);
+    expect([2, 5, 7, 9, 13, 17, 18, 21].map((i) => geschrieben(r[i]))).toEqual([0, 0, 1, 0, 0, 0, 0, 0]);
+    const seit = (r[6]?.body.slots as Row[] | undefined)?.find((x) => x.id === A.slot)?.steht?.seit ?? 0;
+    expect(Math.abs(Date.now() - 600_000 - seit)).toBeLessThan(120_000);
+    const m = hinweise(f);
+    expect(m.map((x) => x.to)).toEqual([{ kind: "session", slot: 1, openedAt: expect.any(Number) }]);
+    expect(m[0]!.payload.text).toContain(`Slot ${A.slot} (Argon) has been out of auto since`);
+    expect(m[0]!.payload.text).toContain("press it until the footer reads auto");
   }, LIFE_DEADLINE_MS * 4);
 
   // other providers' models run only on the Workhorse: the Mac refuses pi-zai-unfenced at the door (harnessOffReason), so this runs on Linux

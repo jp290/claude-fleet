@@ -90,7 +90,7 @@ fact about this repository in the repository's rules.
    Claude Code reads the blocks in its system prompt addition; a harness without one reads them in its succession
    brief, each as one + line that names its author.
 5. **The successor is the new agent.** It reads the blocks you gave it, and its brief names them. On the board it
-   carries a sign with the count of what it gave itself, and Info → Setup shows each new line as + against you, the same way the
+   carries a sign with the count of what it gave itself, and Info → All five parts shows each new line as + against you, the same way the
    start window compares a start with plain `claude`. The person works with it. What is still missing becomes the
    next block.
 

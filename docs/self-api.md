@@ -34,7 +34,7 @@ Credential, keine verifizierte Geräte-ID.
 
 `server/auth.ts#resolveSelfPrincipal` löst für Self-Routen ausschließlich den Header `x-fleet-self-token` als Session auf. Sie behalten
 ihre eigenen 401-Antworten mit 400 ms Verzögerung und ihre fachlichen 409-Verweigerungen; der
-Resolver erteilt selbst keinen Grant. Owner-, Helper-, Steward- und Share-Türen behalten
+Resolver erteilt selbst keinen Grant. Owner-, Helper- und Share-Türen behalten
 ihre eigenen Reihenfolgen und Fehlerpfade. Eine Kombination mehrerer Credentials auf einem Request
 ändert damit keine Türentscheidung.
 
@@ -354,7 +354,6 @@ curl -X POST http://<fleet-host>:<port>/api/self/watch \
 - Ablehnungen, jede sagt „dieser Watch könnte nie feuern": `bad target` (400) ·
   `a session cannot watch itself` (400) · `target slot not active` (400) ·
   `target is not a lane — done-looking only classifies lanes` (409) ·
-  `the ⚙ steward is never classified done-looking` (409) ·
   `harness <id> is not automatable — its slot never reads as alive to the done-looking predicate, so
   this watch could never fire` (409, nur `{kind:"lane"}`: `aliveInfo` faltet `harnessAutomatable` in
   `alive`, beide Looking-Prädikate verlangen `alive === true` — ein abgelehnter Harness kann nie
@@ -439,7 +438,7 @@ curl -X POST http://<fleet-host>:<port>/api/self/watch \
   bis 2026-08-29 erfuhr eine MAIN, deren eigene Land-Tür zu war, von einem Owner-Land gar nichts und
   blieb auf veralteter Ausführungswahrheit stehen (Program f99e9354, Task 8e91fdc9).
 - **`by` einer Deploy-Zeile hat drei Werte** (`deploys.jsonl`, `GET /api/deploys`, das Subjekt von
-  `{kind:"deploy", deployId}`): `owner` und `steward` schreibt der Verb, `unattributed` nur der Boot
+  `{kind:"deploy", deployId}`): `owner` schreibt der Verb (Zeilen mit `steward` stammen vom Steward, den es seit 2026-12-03 nicht mehr gibt, und lesen weiter zurück), `unattributed` nur der Boot
   selbst, wenn srv ohne Deploy-Marker auf einem anderen `bootHead` hochkommt als dem der jüngsten
   Zeile — ein Neustart außerhalb von `POST /api/deploy`, mit `ok:null`, `target:null` und genau
   einer Zeile je neuem Head (`server.ts#recordUnattributedBoot`).
@@ -502,8 +501,6 @@ wird dabei nicht vergeben (seit 2026-10-19, bau/ohne-owner-token Schnitt 0):
 - Ein **Orchestrator-Label** (🎛 oder „orchestrator“, `server.ts#isOrchestratorLabel`) gibt nur eine
   Session weiter, die selbst eines trägt. Jede andere Nicht-Lane-Session bekommt 409. Das Label macht die
   Orchestratorin (`#orchestratorLabelHolders`).
-- Das **Steward-Label** `⚙ steward` gibt keine Session weiter, auch keine Lane: 409. Es allein exportiert den
-  Steward-Token (`#ensureSlot`).
 
 In beide Rollen setzt der Owner per `POST /api/slots/:id/rename`.
 
@@ -700,7 +697,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   als vier Label/Wert-Zeilen im Kopf: Füllstand (`contextFill`; `null` = nicht messbar, NIE 0 %),
   die WIRKSAME Schwelle samt zugestelltem Stups, die Schiene und die wievielte Session der Linie
   gegen den Deckel (`taken`/`cap` sind `null`, wo kein Deckel existiert — eine handgeöffnete Lane
-  hat keine Zeile). `thresholdPct: null` kommt IMMER mit `thresholdOff`: `steward` · `waiting` ·
+  hat keine Zeile). `thresholdPct: null` kommt IMMER mit `thresholdOff`: `waiting` ·
   `unpinned` · `harness` · `fleet` (Hauptschalter) · `rail` (die Env ihrer Art steht auf 0) ·
   `session` (der Owner hat die Übergabe für diese Session ausgestellt, eigener Wert 0, K9 S3c) — in genau
   der Reihenfolge, in der `tickMigrate` seine Tore anlegt, damit die ROHE Env-Zahl nirgends als Schwelle
@@ -781,7 +778,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   (`expired` — ein kalter Cache wird nicht gewärmt), über `KEEP_CACHE_WARM_MAX` ohne eigenen Turn
   (`warm-cap`) und über dem Stundendeckel (`hour-cap`, `FLEET_KEEP_WARM_PER_HOUR`, Default 2). Bis zum
   Paste wird gefragt, ob der Schalter in derselben Fassung gilt; ein Warm-Turn wird nur in einen als leer
-  gelesenen Composer getippt. Einschalten verweigert 409 `steward`, `lane` und `harness` (nur claude hat
+  gelesenen Composer getippt. Einschalten verweigert 409 `lane` und `harness` (nur claude hat
   die gemessene Lebensdauer). Die succession facts tragen `keepCache {act, reason, lastUsageAt, dueAt, on,
   from: "session" | "fleet", fleetOn, exempt, idleMin, lifetimeMin, warmTurns, warmMax, last, hourCap,
   warmLastHour}`, dazu `cache {state: "warm" | "kalt" | "kompaktiert" | "unbekannt", lastCallAt, ttlSec,
@@ -793,7 +790,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   `PATCH` setzt nichts mehr. Die Übergabe an der Schwelle ist Schnitt S3. Gemessen in
   `e2e/slots.ts#runKeepCache`.
 - **Eine Session in einem Ordner OHNE git ist ein normaler Zustand, kein Lesefehler** (seit 2026-10-02):
-  scheitert der git-Teil von `GET /api/slots/:id/brief`, `…/diff`, `/api/steward/slots/:id/brief` oder
+  scheitert der git-Teil von `GET /api/slots/:id/brief`, `…/diff` oder
   der Gast-Routen `/s/:id/brief` und `/s/:id/diff`, fragt `server.ts#cwdGitState` nach dem GRUND, und
   die Antwort trägt ihn als `git` (`server.ts#cwdGitBody`, weiter Status 400, damit jeder `res.ok`-Leser
   die git-Hälfte abwesend lässt): `none` = der Ordner existiert, hat aber kein Repo — nicht anwendbar;
@@ -802,8 +799,8 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   „kein git". Zu `none` liefert die Owner-Brief-Route die nicht-git Hälfte weiter (`sessionStart`,
   `setup`, `succession`), der Gast nur `sessionStart`; keine Antwort trägt ein git-Faktum (kein
   `branch`, kein `uncommitted: 0`). Der Gast-Wortlaut nennt nie einen Pfad (gits stderr bleibt beim
-  Owner). Der Puls bleibt ohne git-Fakten aus (`renderStewardMessage`, kein Modellturn). Gemessen in
-  `e2e/slots.ts` (Owner + Steward, sechs eigene Ordner-Fixtures + inaktiver Slot) und `e2e/share.ts`.
+  Owner). Gemessen in
+  `e2e/slots.ts` (Owner, sechs eigene Ordner-Fixtures + inaktiver Slot) und `e2e/share.ts`.
 - **Die Linie Session für Session** (Owner-Route, seit 2026-09-21, für das Zieh-Band der Leiste):
   `GET /api/slots/:id/succession` antwortet `{session, taken, cap, past}` — `past` hat genau
   `session - 1` Einträge `{session, startedAt, handedAt, report, ctx}` (`server.ts#successionChain`;
@@ -862,7 +859,7 @@ Body-Override ist erlaubt. Es landet nichts, es wird nichts abgerissen.
   Resultat beweist KEIN Warten des Terminals, es ist keine Antworttür. Kein zweiter Scan: Aufrufe
   und Resultat-IDs sammelt derselbe Vorlauf, der schon die `queued_command`-Zeilen sammelt; ein
   inkrementeller Read (`after`) typt Antworten auch, wenn ihr Aufruf vor `after` liegt. Share,
-  Steward, Export und Puls übergeben kein `native` und bleiben byte-gleich. Gemessen in
+  Export und Puls übergeben kein `native` und bleiben byte-gleich. Gemessen in
   `e2e/history.ts#runNativeQuestions` (anonyme Sentinel-Fixture in der gemessenen Feldstruktur,
   ungepinnt → gepinnt mit gepflanzter Linie, Share-Gegenprobe) und `e2e/history.ts#runForeignConversations`.
 - **Ein gesendeter Drop als Bild** (Owner-Route, seit 2026-10-03, Zeile 7d9c5394): `GET
@@ -902,7 +899,7 @@ neu bezahlt; ↻ restart setzt dieselbe Unterhaltung fort. Zwei Türen schließe
   datiert, getrackt und sauber, sonst 400/409; leerer Body = 400). Überschreibt die vorige; die
   Session hält sie in ohnehin laufenden Turns aktuell. Gespeichert als `Slot.standingHandover
   {at, openedAt, intent, pointer}` (`server/types.ts#StandingHandover`), persistiert, an die Belegung
-  gebunden: eine neue Belegung erbt keine. Game-Maker und Steward: 409 mit `reason`
+  gebunden: eine neue Belegung erbt keine. Game-Maker: 409 mit `reason`
   (dieselben Gründe wie unten) — niemand pflegt eine Übergabe, die keine Tür liest. Eine Standard-
   Program-MAIN darf sie seit 2026-10-07 schreiben (zweiter Schnitt, unten). **Eine Lane schreibt
   hier seit 2026-10-08 ihren STAND** (Zeile 14dd9154, §„Der Stand einer Lane" unten): nur
@@ -926,7 +923,7 @@ neu bezahlt; ↻ restart setzt dieselbe Unterhaltung fort. Zwei Türen schließe
   `busy` (409, Pane-Ausgabe binnen `MERGE_IDLE_MS` — dasselbe Prädikat wie `sleep`; zuletzt
   NACH dem Brief-Bau unmittelbar vor `respawnInPlace` erneut gefragt, `server.ts#succeedGeneric`
   `beforeKill`), `asleep`, `slot-changing` (auch: die Program-Bindung hat sich während der Vorbereitung
-  bewegt), `steward`, `lane`, `game-maker`, `in-flight`, `pointer-uncommitted` (alle 409). Ein Body
+  bewegt), `lane`, `game-maker`, `in-flight`, `pointer-uncommitted` (alle 409). Ein Body
   `{expectedOpenedAt}` (optional, so sendet ihn der Knopf „Neue Session jetzt“ im Übergabe-Popover) nennt
   die Belegung, für die gedrückt wurde: steht dort inzwischen eine andere, 409 `occupant-changed`, bevor
   irgendetwas geprüft wird. `GET` dieselbe Route ist die Vorschau des Knopfs (`server.ts#ownerSucceedPreview`):
@@ -999,7 +996,7 @@ Dasselbe Verb wie die Owner-Tür `POST /api/repos/audit-tip` (`server.ts#auditTi
 Audit der Integrationsspitze des Server-Repos höchstens einmal ein und bewegt nichts. Die Tür beantwortet die
 Orchestratorin und eine gebundene Program-MAIN (`server.ts#selfDoorRoleOf`; die Bindung geht vor dem Label).
 Eine MAIN fragt nur aus einem Checkout des Server-Repos (gleiches `--git-common-dir`); aus einem anderen
-Projekt bekommt sie 409. Lane, Steward und jede ungebundene Session bekommen 409, ohne Token gibt es 401. Body und Antworten wie an der
+Projekt bekommt sie 409. Lane und jede ungebundene Session bekommen 409, ohne Token gibt es 401. Body und Antworten wie an der
 Owner-Tür: `{"sha"}` als Sperre, 409 bei einer anderen Spitze. Das Audit-Log schreibt `audit_tip` mit der
 Session als `actor` und `<rolle> slot=… openedAt=…` im Detail. `ctl.sh commit main` fragt in einer Fleet-Pane nur diese Tür und
 nimmt auch ihre Ablehnung als Antwort. Die Owner-Tür fragt es nur mit ausdrücklichem Owner-Token oder ohne
@@ -1018,7 +1015,7 @@ Der Land-Sensor ohne Owner-Token, nur lesend. Er antwortet `{scope, rows, busy}`
 - **Orchestratorin:** `scope: "fleet"`, jede Lane, dazu die Sitze, deren Urteil die Lane überlebt hat (`lane: null`).
 - **Gebundene MAIN:** `scope: "repo"`, nur die Lanes ihres eigenen Repos (gleiches `--git-common-dir`). Die
   Branches eines anderen Projekts sieht sie nicht.
-- Lane, Steward und ungebundene Session bekommen 409, ohne Token 401.
+- Lane und ungebundene Session bekommen 409, ohne Token 401.
 
 `ctl.sh merges`, `wait merge` und damit `commit main` lesen in einer Fleet-Pane nur diese Tür, ohne `fleet.json`
 und ohne Owner-Token (`ctl.sh#pane_self`). Lehnt sie ab, bleibt die Live-Hälfte UNKNOWN. Den Owner-Weg nehmen sie
@@ -1045,12 +1042,12 @@ curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H @<(printf x-fleet-self-
   -H 'content-type: application/json' -d '{"branch":"branch/partner","goal":"…"}'
 ```
 
-- Erlaubt für jede Nicht-Lane-Session außer dem Steward, nur im eigenen Repo (gleiches `--git-common-dir`). Sonst 409.
+- Erlaubt für jede Nicht-Lane-Session, nur im eigenen Repo (gleiches `--git-common-dir`). Sonst 409.
 - Die aufrufende Session wird Öffnerin. Sie und die neue Session schreiben sich im Postfach
   (`{to:{kind:"session",slot}}`, §messages, K13).
 - Das Ziel kommt als erste Nachricht. Es beginnt mit „[opened by the session in slot N through POST /api/self/branches/open — it is your counterpart in
   the mailbox]“ (an der Ordner-Tür `POST /api/self/seats/open`), der Kopf lautet „goal of a branch (from its opener; the first line names the door)“.
-- Ein Board-Name, der ein Rollen-Label ist (Orchestrator, `⚙ steward`), gibt 409. Er würde das Label der neuen Session.
+- Ein Board-Name, der ein Rollen-Label ist (Orchestrator), gibt 409. Er würde das Label der neuen Session.
 - Die Session auf dem Branch baut und startet schlank: nur die Werkzeuge in `.fleet/sitz-werkzeuge.json` (`bau`),
   ohne `~/AGENTS.md`; ihre MCP-Server bleiben. Was sie wirklich bekommt, zeigt `GET /api/slots/<n>/fassung`.
 - **Ein Kind ist nie weiter als seine Öffnerin** (seit 2026-10-22, Befund F4 der Sicherheitsprüfung,
@@ -1070,7 +1067,7 @@ curl -X POST "$FLEET_SELF_URL/api/self/branches/open" -H @<(printf x-fleet-self-
     `pi-unfenced` oder Codex, und keine Codex-Öffnerin; die `rechte` des Kindes werden weiter wie unten verglichen.
   - **Codex unter Codex:** Sandbox (`read-only` < `workspace-write` < `danger-full-access`) und Freigabe
     (`on-request` < `never`) sind je höchstens die der Öffnerin. Ohne `permissions` erbt das Kind ihre statt
-    Codex' Standard `danger-full-access`/`never`. Sind ihre nicht lesbar, gilt die engste.
+    Codex' Standard `workspace-write`/`never`. Sind ihre nicht lesbar, gilt die engste.
   - **Claude Code unter Claude Code:** Das Kind startet ohne Rolle, also in `auto`. Seine `rechte` geben keinen
     Befehl freier als ihre. Je Befehl gilt: gesperrt < der Klassifizierer entscheidet (keine Regel; so steht
     jeder Befehl ohne `rechte`) < ohne Rückfrage (Allow-Regel). Ohne `rechte` erbt das Kind ihre.
@@ -1235,7 +1232,7 @@ lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
   `role`. Die Tür geht durch DENSELBEN Weg wie die des Owners (`server.ts#openSeatInFolder`) und durch dieselbe Deckelung wie die
   Branch-Tür (`server/kind-weite.ts#kindNieWeiter`): nie ein weiterer Harness oder Zaun (eine gezäunte Öffnerin öffnet nie ein
   ungezäuntes Kind), nie ein weiterer Modus (der Klassifizierer an: nie bypass), nie ein Recht, das die Öffnerin nicht hat; ein Label,
-  das als Rolle gelesen würde (`Orchestrator`, `steward`), und ein `plan` sind abgewiesen. Antwort 200 mit `slot`, `openedAt`, `cwd`.
+  das als Rolle gelesen würde (`Orchestrator`), und ein `plan` sind abgewiesen. Antwort 200 mit `slot`, `openedAt`, `cwd`.
   - **Ordner:** unter `FLEET_SELF_SEAT_ROOT` (aufgelöst, Symlinks eingeschlossen); ohne die Variable das Home des Nutzers, keine
     Verweigerung — eine ungezäunte Session kann ohnehin jeden Befehl als dieser Nutzer laufen lassen, der Zaun hält über `kindNieWeiter`.
     Ein Ordner außerhalb: 409 mit der Wurzel im Satz.
@@ -1270,7 +1267,7 @@ lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
   ein Name (daraus die Kennung der Adresse), ein Bundel nie weiter als die wirksamen Rechte der Bildnerin (sonst 409 mit
   `missingRight` des ersten Rechts, das weiter wäre), ein Starttext und die Packs vom Regal oder aus der Bibliothek. Sie liegt als
   `SetupRole` auf dem Regal (`server/setup-datei.ts`), kein zweites Format. Fleets Rollen (`orchestrator`, `program-main`, `lane`,
-  `steward`, `main`, …) und jeder Name, den `isOrchestratorLabel` oder die Steward-Prüfung als Rolle läse, sind abgewiesen.
+  `main`, …) und jeder Name, den `isOrchestratorLabel` als Rolle läse, sind abgewiesen.
   Eine schon gebildete Kennung bildet nur ihre Bildnerin neu (Platz und Ordner; eine Nachfolge bleibt dieselbe Linie), jeder andere Sitz bekommt 409.
   `GET /api/self/roles` listet die hier gebildeten und verlangt `seat.open`, nicht `role.form`: wer nur öffnet, findet so die Rolle, in der er ein Kind öffnet.
 - **Ein Sitz in der Rolle:** `role: "<id>"` an der Öffnen-Tür. Eine hier gebildete Rolle, oder eine importierte, deren Rechte der Owner
@@ -1289,7 +1286,7 @@ lässt sich einrichten). Zwei Türen, die bisher nur der Owner hatte:
 - **Ein Kind beenden:** `POST /api/self/seats/<slot>/end` (Recht `seat.open`, kein neues; Body leer oder `{"openedAt"}` aus der Antwort der Öffnung,
   damit ein inzwischen neu belegter Platz abgewiesen wird). Beendet ein lebendes Kind, das diese Session durch die Ordner-Tür oder die Branch-Tür öffnete;
   Antwort `{ok:true}`, das Ende ist das von `/api/self/retire` (`handleSelfRetire`), der Platz zählt nicht mehr gegen `FLEET_SELF_SEAT_CAP`. 409 mit dem Grund
-  bei der eigenen Öffnerin, einem Geschwister, einem Fremden, einem Sitz in einer Rolle von Fleet (Lane, Steward, Orchestratorin) und einem Platz ohne Sitz
+  bei der eigenen Öffnerin, einem Geschwister, einem Fremden, einem Sitz in einer Rolle von Fleet (Lane, Orchestratorin) und einem Platz ohne Sitz
   (`server/selbst-sitze.ts#kindBeenden`). Wahl des Pfads: der Platz ist die Ressource, so wie `/api/self/roles/<id>/datei` die Rolle ist.
 - **Schlüssel:** `POST /api/self/roles` liest `name`, `text`, `rights`, `packs`; `POST /api/self/seats/open` die Felder der Owner-Tür. Jeder andere Schlüssel ist
   400 mit den gelesenen im Satz (`unknown key "bundle" — this door reads …`). Die Owner-Türen bleiben, wie sie sind.
@@ -1788,7 +1785,7 @@ curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'conten
 Eine Session holt eine Katalogkarte per Pack-ID nach: Fleet-Seed, Pack aus dem getrackten
 Repo-Manifest oder Pack ihres eigenen Programs. Header: `x-fleet-self-token`. Scope und optionale
 Verengung durch `task=`/`program=` kommen aus `memoryScopeFor`, wie bei `memory`. Owner-Token:
-401; Steward: 409 `no-scope`; fremdes Program-Pack: 409 `foreign-program`;
+401; fremdes Program-Pack: 409 `foreign-program`;
 unbekannte ID: 404 `unknown-id`. Mehrdeutige IDs: 409 `ambiguous-id`.
 
 Ein Sitz ohne stehende Rolle (Branch-Session, freie Session; keine Lane, keine gebundene MAIN) und die
@@ -1945,8 +1942,7 @@ Abschnitte stehen in der Reihenfolge, in der der Sitz sie schreibt.
 - **Grenzen** (`server/seiten.ts#SEITE_GRENZEN`): 64 000 Bytes, 30 Abschnitte, je Liste 20, Titel 120 Zeichen, Frage
   und `then` 500, Texte 4000. Dazu nimmt der eigene Text der Fragen (Seitentitel, je Frage Abschnitt, Frage und längste
   Wahl mit ihrem `then`) in einer Nachricht, die alles beantwortet, höchstens 4000 Zeichen: so passt eine ganz
-  beantwortete Seite immer in eine Nachricht (Deckel des Postfachs 10 000). Ein Sitz ohne Postfach-Adresse (der
-  Steward) bekommt eine 409: seine Antwort erreichte ihn nie.
+  beantwortete Seite immer in eine Nachricht (Deckel des Postfachs 10 000). Ein Sitz ohne Postfach-Adresse bekommt eine 409: seine Antwort erreichte ihn nie.
 - **Kaputter Inhalt macht die Seite nie leer.** Ein unbekanntes Feld, eine verfehlte Form oder kein JSON ist eine 400
   mit **einem Satz**, der das Feld nennt (`{"error": "sections[1].projects[0].state must be a non-empty string",
   "kept": {"rev": 3, …}}`). Die letzte gute Fassung bleibt stehen, und die Seite sagt über dem Inhalt, dass deine
@@ -2033,7 +2029,7 @@ HEAD), und jeder Wert nennt seinen Träger als `basis`. Anlass und Zielbild:
 |---|---|---|
 | Lane | ihren eigenen Task (eine Welle: ihre n Zeilen) und ihr Program-Kopfdatum | `foreign-task`, `foreign-program` (409) |
 | gebundene MAIN eines AKTIVEN Programs (`boundProgramForMain`, slot UND openedAt) | alle Zeilen dieses Programs | `foreign-task` (auch für archivierte Zeilen, über `tasks-archive.jsonl`), `foreign-program` (409), unbekannte Zeile 404 `unknown-task` |
-| jede andere Session (Steward, ungebundene, recycelter Occupant) | nichts | 409 `no-scope` |
+| jede andere Session (ungebundene, recycelter Occupant) | nichts | 409 `no-scope` |
 
 Das gilt für `work`, `sources`, `evidence` und `observations`. `task=<id>` und `program=<id>` VERENGEN nur. Nach dem letzten Await wird der Occupant erneut geprüft:
 ein währenddessen recycelter Slot bekommt 409 `occupant-changed`, nie das Slice des Nachfolgers.
@@ -2430,7 +2426,7 @@ Inhalt wird nie kopiert; der Receipt traegt `private: {verdict, version}`, nie d
 Zwei Türen desselben Brackets: die eine LEGT eine Zeile an, die andere SIEHT, wo die Zeilen des
 eigenen Programs stehen. Beide sind **nicht-Lane-only** aus demselben Grund wie `release` unten —
 eine Lane FÜHRT die Zeile aus, auf die sie gegründet wurde; sie füllt nicht die Queue, aus der ihre
-eigene MAIN freigibt. Der `⚙ steward` darf.
+eigene MAIN freigibt.
 
 `POST /api/self/tasks` (`createTaskForMain`) filed eine Zeile mit `source:"main"`. Ablehnung als
 Lane (409, an der Route): `a lane may not file a queue row — a lane executes the row it was founded
@@ -2863,7 +2859,7 @@ ein `task_release`-Audit-Event, weil ein späterer beaufsichtigter ▸ start das
   - **als LANE 409** (an der Route, vor dem Handler):
     `a lane may not release a queue row — releasing is the bracket above lanes`. Eine Lane FÜHRT
     die Zeile aus, auf die sie gegründet wurde; sie füllt nicht die Queue, aus der ihre eigene MAIN
-    freigibt. Der `⚙ steward` darf.
+    freigibt.
   - **keine Program-Bindung** (409): `not the current bound MAIN of an active program …`.
   - **unbekannte Zeile** (404): `unknown task`.
   - **fremdes Program** (409): `task belongs to no program of this MAIN — a Program-MAIN releases
@@ -2953,7 +2949,7 @@ Owner-Token, **keine** Self-Route; Entwurf B aus `docs/messungen/2026-09-15-frei
 Owner `POST /api/slots/:id/open` (auch Recycle), `…/open-worktree`, `/api/lanes` (auch Attach),
 Program-MAIN-Gründung und Task-`spawn` bei Create/Dispatch. Genau zwei Schlüssel sind erlaubt:
 `sandbox: "read-only"|"workspace-write"|"danger-full-access"` und `approval: "on-request"|"never"`.
-Absenz wählt für Codex explizit `{sandbox:"danger-full-access",approval:"never"}`; jeder andere
+Absenz wählt für Codex explizit `{sandbox:"workspace-write",approval:"never"}` (Mein Agent 1.12.: mehr nur, wenn die Öffnung es nennt); jeder andere
 Harness verweigert eine explizite Auswahl mit 400 `permissions unsupported` vor Spawn.
 Ungültige Form oder Enum wird mit 400 verweigert; kein Null-Reset, kein Schema-Enum-Passthrough.
 
@@ -3102,7 +3098,7 @@ curl -X POST http://<fleet-host>:<port>/api/self/tasks/<taskId>/park \
 ```
 
 Erfolg: `{ok:true,candidate,sessionIdMatch}`. Die Lane endet, der Worktree bleibt, und alle vom
-Candidate benannten Zeilen bleiben `sent` mit `slot:null`. Ablehnungen: Lane-Token und Steward
+Candidate benannten Zeilen bleiben `sent` mit `slot:null`. Ablehnungen: Lane-Token
 (409) · keine MAIN-Bindung (409, Wortlaut von `boundProgramForMain`) · unbekannte
 Zeile (404) · fremdes Program (409) · Zeile ohne lebende Program-Lane (409) · ungueltige Frist
 (400) · danach saemtliche benannten Ablehnungen von `server.ts#mintReviewCandidate`. Der Body kann
@@ -3111,7 +3107,7 @@ weder Slot noch Program nominieren; beides wird aus Zeile und MAIN-Bindung geles
 
 ## confirm-cards — `POST /api/self/tasks/confirm-cards`
 
-Die gebundene Program-MAIN (oder der gebundene `⚙ steward`) bestätigt in EINEM Aufruf die
+Die gebundene Program-MAIN bestätigt in EINEM Aufruf die
 Datei-Fläche, die die **Karten mit gültiger Fläche** ihrer eigenen Zeilen schon nennen
 (`card.surfaceValid`: keine `surface.*`-Lücke — eine Lücke in `rolle`, `size` oder `verify` blockiert
 das Bündeln nicht, seit 2026-09-13):
@@ -3276,10 +3272,7 @@ Brief IST die Arbeitsanweisung, auf die eine Lane gegründet wurde, also schrieb
 eigenen Zeile **ihren eigenen Auftrag um** — genau das, wogegen `criterion` propose von
 promote trennen („the producer must not be the one who rewrites the work order it was measured
 against"); und an einer FREMDEN Zeile ist es Lane-schreibt-für-Lane, die Kopplung, die
-`/api/self/watch` ablehnt, weil nur der Owner sie sichtbar machen kann. Der `⚙ steward` ist **nicht**
-ausgeschlossen (wie bei `release`/`notes`/`tasks`): ausgeschlossen ist er dort, wo eine stehende
-Rolle einen TERMINALEN Akt als MAIN eines Programs täte (`land`, `succeed`, `retire`) — Schärfen ist
-weder terminal noch programmübergreifend, und eine ungebundene Session lehnt die Bindung ohnehin ab.
+`/api/self/watch` ablehnt, weil nur der Owner sie sichtbar machen kann. Eine ungebundene Session lehnt die Bindung ohnehin ab.
 
 **Der Rahmen ist der seiner Nachbarn, wörtlich:** das Program kommt aus der BINDUNG (nie aus dem
 Body), das Repo aus dem eigenen Checkout, die Zeile muss ein `auftrag` dieses Programs sein und
@@ -3878,8 +3871,8 @@ curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) -H 'conten
 ```
 
 - **Scope.** `GET` ist doppelt gebunden: es zeigt die Zeilen des exakten Worker-Occupants UND die
-  des exakten Empfänger-Occupants (`clarificationsFor`). `POST .../reply` ist **Nicht-Lane**
-  (Ausnahme `⚙ steward`): `a lane may not reply — lane-waits-on-lane is a coupling only MAIN may
+  des exakten Empfänger-Occupants (`clarificationsFor`). `POST .../reply` ist **Nicht-Lane**:
+  `a lane may not reply — lane-waits-on-lane is a coupling only MAIN may
   close`. Der Empfänger wird serverseitig aus dem Event abgeleitet; kein Body-Feld benennt ihn.
 - **Body:** ausschließlich `text` (nicht leer, höchstens `MAX_CLARIFICATION_ANSWER` Zeichen).
 - **Was die Antwort NICHT ist: ein Statuswechsel.** `replyClarification` persistiert zuerst
@@ -3949,11 +3942,10 @@ curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   durch eine Nicht-MAIN 409). Gelesen wird an alle eigenen Program-Adressen.
   Die einzige lebende Session mit Orchestratorin-Label sendet als
   `{kind:"role",role:"orchestrator"}`; das Label gewährt keine weiteren Rechte.
-  Eine ungebundene Nicht-Lane-Nicht-Steward-Session sendet als
+  Eine ungebundene Nicht-Lane-Session sendet als
   `{kind:"session",slot,openedAt}` ausschließlich an `role:"orchestrator"` oder an ihr
   Branch-Gegenüber (unten, sonst 409).
-  Die Lane sendet weiterhin nie (409 mit dem bisherigen Satz); der Steward wird mit eigenem
-  Satz abgelehnt. Eine MAIN ohne Wahl unter mehreren Programs oder eine mehrdeutige
+  Die Lane sendet weiterhin nie (409 mit dem bisherigen Satz). Eine MAIN ohne Wahl unter mehreren Programs oder eine mehrdeutige
   Orchestratorin-Bindung wird nicht zur ungebundenen Session.
 - **Adress-Union, geschlossen (`server/types.ts#MessageAddress`, `#loadMessageAddress`):**
   `{kind:"program",id}` | `{kind:"role",role}` | `{kind:"session",slot,openedAt}` |
@@ -3978,8 +3970,7 @@ curl -s -X POST -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   Orchestratorin sitzt, bleibt eine Session-Adresse, wo eine Regel sie durchlässt (sie hat den Sitz geöffnet, eine Kante, ein Paar).
   Wo das Postfach sie ablehnen würde, wird sie ihre Rollenadresse `{kind:"role",role:"orchestrator"}`. So erreicht
   `ctl.sh send --seat <slot>` sie von jedem Sitz, und die Zeile „slot N: the Orchestrator“ unter „Arbeitet mit“ stimmt.
-- **Anthropic-Sitze (`server.ts#anthropicSitzPaar`, Owner 30.10.: ohne Zaun):** Zwei Sitze ohne stehende Rolle (keine Lane, keine MAIN, nicht die Orchestratorin, nicht
-  der Steward), die beide Anthropic sind (`server/datengrenze.ts#istAnthropic`), schreiben sich über
+- **Anthropic-Sitze (`server.ts#anthropicSitzPaar`, Owner 30.10.: ohne Zaun):** Zwei Sitze ohne stehende Rolle (keine Lane, keine MAIN, nicht die Orchestratorin), die beide Anthropic sind (`server/datengrenze.ts#istAnthropic`), schreiben sich über
   `{kind:"session",slot}` ohne Kante und ohne Ablauf; die Orchestratorin schreibt jedem solchen Sitz
   ohne `replyTo`. Steht ein pi- oder Codex-Sitz an einem Ende, gelten die alten Regeln (Gegenüber,
   Kante, Paar eines Ordner-Sitzes). Kanten bleiben, was sie waren. Die Datengrenze gilt weiter: eine
@@ -4185,7 +4176,7 @@ noch von einer eigenen Adresse ist, bekommt dieselbe **404 `unknown message`** (
 
 | Situation | Code | Satz |
 |---|---|---|
-| Lane (kein Steward) | 409 | `a lane does not address principals — a lane files its result, and its MAIN speaks for the program` |
+| Lane | 409 | `a lane does not address principals — a lane files its result, and its MAIN speaks for the program` |
 | Session an etwas anderes als die Orchestratorin, einen anderen Claude-Sitz oder ihr Branch-Gegenüber; Ziel Session, wo ein Ende kein Claude-Sitz ist, ohne Orchestratorin-Antwort, ohne Paar und ohne lebende Kante | 409 | `an unbound session may address only the Orchestrator, another Claude (Anthropic) seat without a standing role when it is one itself, or its branch counterpart (…); a session destination is otherwise only an Orchestrator reply` |
 | … und das Paar hatte eine Kante, die vorbei ist | 409 | `your edge to slot <n> ended at <hh:mm> — ask the Orchestrator for a new one; ` + der Satz darüber |
 | `{kind:"session",slot}` auf einen Slot ohne lebende Session | 400 | `to session slot <n> holds no live session — without openedAt the address names the session in that slot now` |
@@ -4193,7 +4184,7 @@ noch von einer eigenen Adresse ist, bekommt dieselbe **404 `unknown message`** (
 | GET/read ohne jede Adresse | 409 | `not a principal with an address — this rail answers a bound Program-MAIN or the unique live Orchestrator` |
 | Fremder Body-Schlüssel | 400 | `body reads only to, payload, idempotencyKey, replyTo, programId, personal — […] is not read: the SENDER is derived from this session's binding (programId only picks among its own programs) and can never be named in a body` |
 | `personal` kein Boolean | 400 | `personal must be true or false` |
-| `personal:true` an einen Sitz, der nicht Anthropic ist (Harness ≠ Claude oder Modell nicht im Register unter claude; Unbekanntes zählt als nicht Anthropic) | 409 | `personal message <key> is not delivered to a non-Anthropic seat: <harness>/<model>` — die Nachricht wird nicht geschrieben (server/datengrenze.ts) |
+| `personal:true` an einen Sitz, der persönlichen Text nicht tragen darf (server/datengrenze.ts#traegtPersoenliches: nur Anthropic-Modelle, am Mac auch ein agy-Sitz auf einem Gemini-Modell; Unbekanntes trägt ihn nicht) | 409 | `personal message <key> is not delivered to a seat that may not carry personal text (only Anthropic models, and Google's on the Mac): <harness>/<model>` — die Nachricht wird nicht geschrieben (server/datengrenze.ts) |
 | `payload.kind` unbekannt | 400 | `payload kind must be one of text` |
 | `payload.text` leer/über 10000 | 400 | `payload text must be a non-empty string of at most 10000 chars` |
 | `idempotencyKey` leer/über 200 | 400 | `idempotencyKey must be a non-empty string of at most 200 chars` |
@@ -4283,7 +4274,7 @@ Eine reine Leseroute ohne Slot-Auswahl: `repos` kommt aus `server.ts#knownRepos`
 (Dispatch-Repo plus Repos belegter Slots), kanonische Duplikate werden zusammengeführt.
 Repos ohne diese Registrierung werden nicht durchsucht. Query-Selektoren, insbesondere freie
 `repo`/`path`-Werte, werden mit 400 verweigert; der vorhandene Owner-Auth-Kanal bleibt gültig.
-Self-, Share- und Steward-Credentials geben keine Leseberechtigung.
+Self- und Share-Credentials geben keine Leseberechtigung.
 
 Wire-Typ: `src/protocol.ts#Workplaces`. Die Antwort trägt `measuredAt` und `cacheMs:3000`.
 Je Repo stehen `branches` (immer main, overhaul nur bei vorhandenem lokalen Ref) und alle
@@ -4849,13 +4840,13 @@ MAIN-Sessions nutzen weiterhin eine `job`-Watch. Die Quittung bleibt über die L
 `GET /api/self/jobs/:id` antwortet der anbietenden Session und daneben genau einem Leser: der
 aktuell gebundenen MAIN des Programs der anbietenden Lane, damit sie die Gate-Schritte ihrer Lane
 selbst nachliest (Mangel 143). Dafür muss `slot` + `openedAt` des Jobs noch eine lebende
-Lane-Belegung (kein Steward) nennen, deren `programId` eines der Programs ist, an das die MAIN mit
+Lane-Belegung nennen, deren `programId` eines der Programs ist, an das die MAIN mit
 Slot UND `openedAt` gebunden ist (`server.ts#boundProgramForMain`); die MAIN selbst hat keinen
 Worktree. Endet die Lane-Belegung, endet auch dieser Lesepfad. Die MAIN liest dieselbe
 `server.ts#commandJobView` wie die Lane (`id`, `state`, `cmd`, `argv`, `timeoutMs`,
 `artifactGlobs`, `branch`, `offeredAt`, `commitSha`, `treeSha`, `untracked`, `claim{name,claimedAt,expiresAt}`,
 `result`, ggf. `land`; ohne `deviceId` und Bundle-Pfad); zurückziehen darf sie nicht (409). Jeder
-andere Prinzipal — fremde MAIN, andere Lane, Steward — erhält 404, nie fremde Arbeit.
+andere Prinzipal — fremde MAIN, andere Lane — erhält 404, nie fremde Arbeit.
 `POST /api/self/jobs/:id/withdraw` gilt für die anbietende Session (Slot und `openedAt`), Lane
 oder MAIN. Ein offener Job wird `withdrawn`: 200 mit `{ok:true,job:{...},mayRunLocally:true}`;
 er verschwindet aus der Helper-Liste und kann nicht mehr geclaimt werden. Ein geclaimter Job
@@ -5239,8 +5230,7 @@ curl -s -H @<(printf x-fleet-self-token:%s $FLEET_SELF_TOKEN) \
   über ihre `withdraw`-Tür.
 - **Ein offenes Angebot pro Slot, nicht pro Tür.** Ein zweites POST — auf welcher der drei Türen
   auch immer — gibt das bestehende mit `existing: true` zurück.
-- **Ablehnungen, alle 409 mit Satz:** ein Slot ohne lebende Lane (kein `worktree`, kein `cwd`, der
-  Steward) auf beiden Türen; auf der MAIN-Tür zuerst eine LANE als Aufruferin (auch für ihren eigenen
+- **Ablehnungen, alle 409 mit Satz:** ein Slot ohne lebende Lane (kein `worktree`, kein `cwd`) auf beiden Türen; auf der MAIN-Tür zuerst eine LANE als Aufruferin (auch für ihren eigenen
   Slot — die eigene Tür ist `/api/self/suite-offer`), dann eine Session ohne Program-Bindung
   (`server.ts#boundProgramForMain`, dessen Wortlaut), dann eine Lane, deren `programId` nicht eines
   der Programs der MAIN ist. Ein unbekannter Slot ist **404**. Belegt in `e2e/lane-suite.ts` (LS.12).
@@ -5428,8 +5418,7 @@ reitet darum NICHT auf dem 2-s-Poll (`src/opsevents.ts#opsPollVisible` schneidet
 Pane-Transport ohne Session-Ack zeigt die Operations-Fläche zusätzlich `recovery.state`,
 `nextAction`, `reason` und `effect`, wenn der Server eine Recovery-Entscheidung gemessen hat.
 
-**Weitere Ablehnungen:** MAIN und `⚙ steward` sind 409 (`not a worker lane — MAIN and the steward
-cannot file a fleet report`) — es berichtet, wer ARBEITET. Hat der Empfänger kein
+**Weitere Ablehnungen:** eine MAIN ist 409 (`not a worker lane — a MAIN cannot file a fleet report`) — es berichtet, wer ARBEITET. Hat der Empfänger kein
 Zustellbudget mehr (offene Events + armed Watches ≥ `FLEET_EVENT_MAX_OPEN_PER_SLOT`, heute 5), ist
 es 409 `fleet-report receiver has no FleetEvent delivery budget`. Der Program-Pfad kennt diese
 Ablehnung nicht: Program-Inbox-Einträge zählen nicht gegen das FleetEvent-Budget.
@@ -5727,7 +5716,7 @@ Signatur. Drei Klassen entscheidet seither eine Regel, jede mit benannter Ablehn
 | Report `needs-main` + gelandet | MAIN (Program) / Owner (owner-inbox) | die Frage im Report ist offen, das Land beantwortet sie nicht |
 | Report auf laufender Lane (`sent`) | MAIN | wie heute |
 | Attention `review-ready` | niemand | ein Land mit `mainAfter` nach `raisedAt` beantwortet sie (**nicht gebaut**) |
-| Attention `blocked` (Deckel/Kappe) | MAIN/Steward | wie heute |
+| Attention `blocked` (Deckel/Kappe) | MAIN | wie heute |
 | Attention `decision` mit Deploy/Wire-Autorität/Regelwiderspruch | **Owner** | wie heute |
 | Attention `decision` sonst (Kriterium, Folge, Landen) | MAIN | wie heute |
 | Attention bei Succession des Fragestellers | niemand | **umhängen auf die Nachfolgerin statt `refused`** (§inbox oben) |
@@ -5804,7 +5793,7 @@ ihren eigenen Satz):
 | Fakt | Quelle | Warum er zählt |
 | --- | --- | --- |
 | `autosOn` | Owner-Master-Stop | ein irreversibler Akt läuft nie an der Pause vorbei |
-| Lane, kein `⚙ steward`, kein Teardown/Restart in Flug | Slot | eine stehende Rolle ist keine verbrauchte Lane |
+| Lane, kein Teardown/Restart in Flug | Slot | eine stehende Rolle ist keine verbrauchte Lane |
 | kein Merge-/Commit-/Review-Job | die vier Inflight-Maps | frischer als der ~10-s-`gitOp`-Cache |
 | **kein Merge-Verdikt auf Akte** | `mergeLast` | ein Kandidat, auf den jemand schauen muss — auch bei `ahead 0` |
 | **nicht `awaiting:"owner"`** | Slot | benannt vor `spent-looking`, das denselben Fall über `awaiting:null` ablehnt |
@@ -6214,8 +6203,7 @@ curl -s -X POST "$FLEET_SELF_URL/api/self/harness-block" \
 ## land — `POST /api/self/tasks/:id/land`
 
 **Die eine Self-Route, die einen Integrations-Branch bewegt.** Eine gebundene Program-MAIN landet
-eine done-looking Lane ihres EIGENEN Programs — ohne Owner-Token. Nicht-Lane-only (Lane 409,
-`⚙ steward` 409, beides nie 401). **Ihr Body ist GESCHLOSSEN** (`server.ts#landSwitchesFrom`): leer
+eine done-looking Lane ihres EIGENEN Programs — ohne Owner-Token. Nicht-Lane-only (Lane 409, nie 401). **Ihr Body ist GESCHLOSSEN** (`server.ts#landSwitchesFrom`): leer
 oder ein Objekt aus den Schaltern unten, je ein Boolean; jedes andere Feld ist 400. Program kommt aus
 der Bindung, die Lane aus der Zeile, das Repo aus dem eigenen Checkout, der Kandidat aus dem HEAD der
 Lane — ein Schalter sagt nur, WIE dieser Kandidat landet. Es gibt keine zweite Merge-Implementierung
@@ -6949,7 +6937,7 @@ im Program-Row mit (`publicProgram` spreizt das Program); der 4-Feld-`ProgramDig
 ## subscription usage — Owner `GET /api/subscription-usage`, `POST /api/subscription-usage/refresh`
 
 Beide Türen verlangen die bestehende Owner-Credential. Self-Credentials erhalten keine neuen
-Rechte (401); Steward-Credentials sind außerhalb ihres Scope (403). GET akzeptiert keine
+Rechte (401). GET akzeptiert keine
 Queryparameter. POST akzeptiert ausschließlich `{"target":"local"}` oder
 `{"target":"provider"}`; kaputtes JSON, weitere Felder, freie URL/Pfad/Shell und andere Ziele
 sind 400. Während eines Reads ist POST 409. Ein unsupported Ziel antwortet 200 mit seinem
@@ -7041,11 +7029,10 @@ curl -X POST http://<fleet-host>:<port>/api/slots/<id>/model \
   fragt: `open`, `open-worktree`, `/api/lanes`, `model`, `dispatch`, Task-Spawn, `POST /api/self/succeed`
   und `lane-harness` (§lane-harness).
 - Antwort `{ok, model, effort, modelPushedAt?}`; persistiert (`saveState`), Trail-Zeile `slot_model` mit dem
-  resultierenden Paar. `GET /api/sessions` (Effort weggelassen, wenn null) und `GET /api/steward/sessions`
-  (seit 2026-09-02 mit `effort`) zeigen den neuen Stand sofort. Ein erfolgreicher Push stempelt
+  resultierenden Paar. `GET /api/sessions` (Effort weggelassen, wenn null) zeigt den neuen Stand sofort. Ein erfolgreicher Push stempelt
   `modelPushedAt` nur prozesslokal auf der Slot-Zeile und schreibt `slot_model_push`; ein gehaltener
   oder ungewisser Push stempelt nichts.
-- Owner-only: Steward-Token 403 (out of scope), Self-Token 401. Kein Board-Knopf, API-only wie `open`+`label`.
+- Owner-only: Self-Token 401. Kein Board-Knopf, API-only wie `open`+`label`.
 - `GET /api/sessions` trägt zusätzlich `paneModel`, wenn der Harness ein gemessenes Footer-Muster
   deklariert und die letzte höchstens alle 30 s laufende Pane-Lesung ein Modell erkannt hat. Heute
   deklariert nur der Claude-Adapter dieses Muster. Kein Treffer wird als weggelassenes Feld gelesen,
@@ -7073,7 +7060,7 @@ curl -X POST http://<fleet-host>:<port>/api/slots/<id>/lane-harness \
   `effortLevels` → 400.
 - 409 `not a lane` für einen Slot ohne Worktree; 409, solange auf der Lane ein Merge/Land läuft
   (`mergeInflight`) oder schon ein Neustart (Staffelstab, Dispatch) den Slot hält; 409, wenn die Session
-  während der Vorbereitung wechselt. Inaktiver Slot → 400. Owner-only: Self-Token 401, Steward-Token 403.
+  während der Vorbereitung wechselt. Inaktiver Slot → 400. Owner-only: Self-Token 401.
 - **Was bleibt:** Slot-Id, `worktree`, Branch, Task-Bindung (`taskId`/`originId`/`programId`/
   `releasedBy`), die gehaltenen Queue-Zeilen (`sent` auf diesem Slot), `laneSuccessions` und die Sitze
   (`laneSeats`), ein offenes oder geclaimtes Suite-Angebot. **Uncommittete Dateien bleiben
@@ -7589,9 +7576,8 @@ Datei wäre genau der Fehler, den die Komposition dort verhindert; wer die Klaus
 `.env`) — ablesen, nie erinnern.
 
 **Der Befund, der den Träger verschob** (gemessen 2026-09-16/17, nicht übernommen): `stalled` und
-`stalledSince` wurden AUSSCHLIESSLICH in `server.ts#stewardSlotsView` gesetzt, also nur auf
-`GET /api/steward/sessions`. Diese Route verlangt `FLEET_STEWARD_TOKEN`, und `ensureSlot` backt das
-Token nur in eine Pane, deren Label `⚙ steward` ist (`docs/steward.md`, Korrektur 2026-07-25). Am
+`stalledSince` wurden AUSSCHLIESSLICH auf der Route des Stewards gesetzt, den es seit 2026-12-03
+nicht mehr gibt; sie verlangte ein eigenes Token, das nur eine Pane mit seinem Label bekam. Am
 2026-09-17 trug **0 von 11 aktiven Slots** dieses Label, während 3 Lanes und 5 MAIN-/Orchestrator-
 Sessions `/api/sessions` pollten. Ein Fakt, dessen einziger Zweck das Gesehenwerden ist — der
 Kommentar im Code sagt es selbst: *„it exists so a stopped lane can be SEEN, and counted, at all"* —
@@ -7602,8 +7588,8 @@ bewusst offene Frage, was auf `stalled` hin geschehen soll. Belegte Kosten: Lane
 **Die Korrektur ist die, die `deployGap`/`bundleStale` schon bekommen haben** (ihr Kommentar in
 `server.ts` nennt den Anlass: 23 min auf altem Code, für den Owner unsichtbar): den Fakt dort
 servieren, wo die Prinzipale, die handeln können, ohnehin hinsehen — durch **dieselbe Funktion**,
-nie durch eine zweite Kopie. Diese Funktion ist `server.ts#stalledFacts`; `stewardSlotsView` und die
-Slot-Zeile von `GET /api/sessions` spreizen beide ihr Ergebnis. `e2e/pins.ts` hält die Regel
+nie durch eine zweite Kopie. Diese Funktion ist `server.ts#stalledFacts`; die
+Slot-Zeile von `GET /api/sessions` spreizt ihr Ergebnis. `e2e/pins.ts` hält die Regel
 mechanisch: `laneStalled`/`laneStalledSince` werden im Server-Universum an GENAU zwei Stellen
 gerufen, beide innerhalb von `stalledFacts`.
 
@@ -7625,13 +7611,10 @@ gerufen, beide innerhalb von `stalledFacts`.
 - **Nicht auf dem Board gerendert.** Der Fakt reitet auf dem Poll, den der Client ohnehin liest; die
   UI-Entscheidung (wo, welches Glyph, ob sie alarmiert) ist bewusst nicht mitgetroffen worden.
 
-**Was auf der Steward-Route BLEIBT** — und damit die andere Hälfte der Antwort: `doneLooking`,
-`doneLookingSince`, `hostCommitLooking`, `observed`, `alive`, `gitOp`, `merge`, `mission`, `task`
-und `transcriptFact` werden weiterhin nur von `stewardSlotsView` serviert. **Der besetzte
-Steward-Sitz ist die Voraussetzung, sie zu lesen** — ein Slot mit dem Label `⚙ steward`, gesetzt
-BEIM `open` (`docs/steward.md`, „How to actually create one"), sonst bekommt die Pane das Token
-nie. Ohne diesen Sitz sind diese Felder berechnet und unadressiert, genau wie `stalled` es war; wer
-einen davon braucht, hebt ihn nach demselben Muster oder besetzt den Sitz.
+**Die andere Hälfte der Antwort:** `doneLooking`, `doneLookingSince`, `hostCommitLooking`,
+`observed`, `alive`, `gitOp`, `merge`, `mission`, `task` und `transcriptFact` serviert keine Route
+mehr, seit es den Steward nicht mehr gibt (2026-12-03). Wer einen davon braucht, hebt ihn nach
+demselben Muster auf `GET /api/sessions`.
 
 ## apiStall — `GET /api/sessions` (OWNER-Route, nicht `/api/self/*`)
 
@@ -7659,8 +7642,7 @@ und `<synthetic>`-Zeilen zählen für den Zähler nicht mehr; `ctx` bleibt auf d
   (`server.ts#API_STALL_QUIET_MS`; eine nie beobachtete Pane gilt als „unbekannt", nicht als idle).
   Eine spätere echte assistant-Zeile beendet den Fakt.
 - **Auf `/api/sessions` fehlt der Key, wenn der Wert `null` wäre** — die `stalled`-Regel oben
-  (`docs/data-saver.md` §1): abwesend heißt „nicht als API-blockiert bekannt". Auf
-  `GET /api/steward/sessions` steht `apiStall` auf JEDEM Slot, `null` inklusive.
+  (`docs/data-saver.md` §1): abwesend heißt „nicht als API-blockiert bekannt".
 - **Nur claude.** Ein Harness ohne diese Markierung (Codex, pi, pi-zai) hat keinen `tail`-Leser; dort
   ist der Fakt ungemessen und fehlt — nie eine Aussage „kein Fehler".
 

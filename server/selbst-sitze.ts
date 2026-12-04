@@ -105,13 +105,13 @@ export function kindBeenden(oeffnerin: SitzTatsache, ziel: SitzTatsache | undefi
     return { ok: false, status: 409, error: "that seat opened you — a seat never ends its opener" };
   if (!istOeffnerin(oeffnerin, ziel.openedBy))
     return { ok: false, status: 409, error: `you did not open slot ${ziel.slot} — a seat ends only a child it opened itself, not a sibling or a stranger` };
-  if (fleetRolle) return { ok: false, status: 409, error: `slot ${ziel.slot} holds one of Fleet's own roles (lane, steward, Orchestratorin) — those end through their owner` };
+  if (fleetRolle) return { ok: false, status: 409, error: `slot ${ziel.slot} holds one of Fleet's own roles (lane, Orchestratorin) — those end through their owner` };
   return { ok: true };
 }
 
 /** DIE NAMEN, DIE FLEETS EIGENE ROLLEN TRAGEN — eine gebildete Rolle nimmt keinen von ihnen (und kein lesbares Rollen-Label, das prüft
  *  die Tür mit ihrem Prädikat): Fleets Rollen bleiben, wie sie sind, und behalten jedes Recht. */
-export const FLEET_ROLLEN_IDS: readonly string[] = ["orchestrator", "orchestratorin", "program-main", "lane", "steward", "generic", "main",
+export const FLEET_ROLLEN_IDS: readonly string[] = ["orchestrator", "orchestratorin", "program-main", "lane", "generic", "main",
   "owner", "controller", "supervisor",
   // ...und Fleets eigener Absender im Postfach (server.ts#FLEET_ABSENDER, {kind:"role", role:"fleet"}): eine gebildete Rolle „fleet“ sähe
   // aus wie Fleet selbst, und die Postfach-Tür nimmt die Anschrift nie als Ziel
@@ -255,7 +255,7 @@ export function rolleFormen(body: Record<string, unknown> | null, wirksame: Read
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name || name.length > 120) return { ok: false, status: 400, error: "name is one line of at most 120 characters" };
   if (istRollenLabel(name))
-    return { ok: false, status: 409, error: `the name „${name}“ reads as one of Fleet's own role labels (Orchestrator, steward) — those stay the owner's to give` };
+    return { ok: false, status: 409, error: `the name „${name}“ reads as one of Fleet's own role labels (Orchestrator) — those stay the owner's to give` };
   if (typeof body.text !== "string" || !body.text.trim())
     return { ok: false, status: 400, error: "text is the role's start text (purpose and rules in your words) — a non-empty text" };
   if (new TextEncoder().encode(body.text).length > 64_000) return { ok: false, status: 400, error: "text is larger than 64 KB" };
@@ -356,7 +356,6 @@ export function rolleSteinDerTuer(v: unknown, dir: string): { ok: true; stein: R
   return { ok: true, stein, von: stein.role.rights.length ? "an imported setup, confirmed by the owner" : "an imported setup (no rights to confirm)" };
 }
 
-const IMPORTIERT_VON = "an imported setup, confirmed by the owner";
 /** Was ein Slot von der Rolle trägt, in der er startet (Slot.rolleStein), aus dem Stein, den die Tür annahm. */
 export const rolleBezug = (stein: RoleStein, von: string): RolleBezug => ({ id: stein.role.id, name: stein.role.name, hash: stein.role.hash, von });
 

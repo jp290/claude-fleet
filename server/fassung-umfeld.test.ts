@@ -279,7 +279,7 @@ describe("ein Sitz im eigenen Setup", () => {
 // Schwelle wird jetzt für jeden Agenten auf Fleets Band gezeigt, nicht mehr nur für Claude. Dieselben zwei
 // Schritte, die server.ts#fassungLaufwerte geht — der Grund und dann der Satz.
 describe("ein pi-Sitz startet mit derselben Übergabe-Schwelle wie ein Claude-Sitz", () => {
-  const basis = { steward: false, onBand: onHandoverBand("pi-zai"), fleetPct: 44, art: "session", basePct: 40, from: "fleet" as const };
+  const basis = { onBand: onHandoverBand("pi-zai"), fleetPct: 44, art: "session", basePct: 40, from: "fleet" as const };
   test("pi-zai und pi-deepseek zeigen 40/45 statt „off“; Codex bleibt mit Grund aus", () => {
     for (const harness of ["pi-zai", "pi-deepseek", "agy"]) {
       const f = { ...basis, onBand: onHandoverBand(harness) };
@@ -291,7 +291,6 @@ describe("ein pi-Sitz startet mit derselben Übergabe-Schwelle wie ein Claude-Si
     expect(schwelleAus({ ...basis, onBand: onHandoverBand("claude") })).toBeNull();
   });
   test("die anderen Gründe bleiben, wo sie waren", () => {
-    expect(schwelleAus({ ...basis, steward: true })).toBe("the steward does not hand over");
     expect(schwelleAus({ ...basis, fleetPct: 0 })).toContain("FLEET_MIGRATE_PCT is 0");
     expect(schwelleAus({ ...basis, basePct: 0, from: "session" })).toBe("switched off for this session");
     expect(schwelleAus({ ...basis, art: "lane", basePct: 0, from: "env" })).toContain("FLEET_LANE_MIGRATE_PCT is 0");

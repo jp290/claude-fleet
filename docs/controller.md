@@ -172,7 +172,7 @@ none of them itself. For later lane cards the neighbour holds: `AGENTS.md` §Row
 
 7. **Make the deletion duty findable at onboarding.** In the authorised project inventory, name the readers, the
    places data is kept, the permitted retention and the later proof of deletion. The server refuses `complete` while
-   duties are open unless `{force:true}`, but runs **no Vertraulichkeit deletion** (`server.ts#handleOwnerProgramRoute`). After
+   duties are open unless `{force:true}`, but runs **no confidential-data deletion** (`server.ts#handleOwnerProgramRoute`). After
    completion `context-plan.ts#planProgramContext` only stops further pack delivery; `konzept-ledger.ts#konzeptOpOf`
    has no DELETE route, and `verwerfen` appends a status. Repo and git copies, former worktrees, scratch, harness
    transcripts and memory, concept versions, Fleet state and the ledger with its rotations, and backups, other
@@ -190,7 +190,7 @@ automatic delivery of this Fleet section across repo borders would be a server c
 `HEAD:AGENTS.md` and "commit it non-empty, then found again". The trust 500 should name the target path and the
 authorised harness confirmation. For a foreign verify fallback, a hint would help that the repo entry is missing and
 which global command was actually chosen; while dispatch waits, the effective cap, its source and
-`/api/repo-lane-cap` should be visible. Knowledge and Vertraulichkeit deletion are no existing bootstrap 400s: each lacks a
+`/api/repo-lane-cap` should be visible. Knowledge and confidential-data deletion are no existing bootstrap 400s: each lacks a
 function or a proof that a better error text alone doesn't replace.
 
 ## Werkzeuge

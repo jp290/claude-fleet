@@ -14,6 +14,9 @@ export interface PersistedSendReceiver {
   sessionId: string | null;
 }
 
+// the seat that sent through the owner's door with its self token beside the owner credential (server.ts POST /send): its slot and occupant
+export type OwnerAbsender = { slot: number; openedAt: number };
+
 export interface PersistedParkedSend {
   sendId: string;
   occupant: SlotStreamOccupant;
@@ -25,6 +28,9 @@ export interface PersistedParkedSend {
   holds: number;
   nextProbeAt: number;
   draftChars: number;
+  // absent = the person sent it (the board, the owner's own shell); a seat's own send carries it, so the journal line and the pause mark name it
+  // once the tick types, also after a restart
+  von?: OwnerAbsender;
 }
 
 export function parkedSendsForDisk(
@@ -44,6 +50,7 @@ export function parkedSendsForDisk(
       holds: p.holds,
       nextProbeAt: p.nextProbeAt,
       draftChars: p.draftChars,
+      ...(p.von ? { von: { slot: p.von.slot, openedAt: p.von.openedAt } } : {}),
     });
   }
   return out;
@@ -85,6 +92,9 @@ export function restoreParkedSends(raw: unknown, maxPerSlot: number): PersistedP
       holds: row.holds,
       nextProbeAt: row.nextProbeAt,
       draftChars: row.draftChars,
+      // an unreadable sender drops only itself: the text still goes, as the person's, as it did before senders were kept
+      ...(isObj(row.von) && isPositiveInt(row.von.slot) && isFiniteNum(row.von.openedAt)
+        ? { von: { slot: row.von.slot, openedAt: row.von.openedAt } } : {}),
     });
   }
   return out;

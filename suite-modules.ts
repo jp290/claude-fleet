@@ -14,7 +14,7 @@
 // silently dropped: an unknown module name is refused, and the runner prints the whole plan.
 //
 // THREE LIMITS, and they are why a filtered run is a PREVIEW and never a gate:
-//   1. The edges below are DERIVED (the Ctx/LaneCtx/StewardCtx halves mechanically, from the
+//   1. The edges below are DERIVED (the Ctx/LaneCtx halves mechanically, from the
 //      modules' own sources — e2e/pins.ts re-derives them and fails on drift; the server-state half
 //      from the measured couplings in the sharding probe). Derived is not measured: the probe
 //      proved unit-level independence, never module-level independence INSIDE a unit.
@@ -33,7 +33,7 @@
 // a lane would be recommended a selection the runner resolves differently. It imports nothing, so
 // it costs the server nothing but its own lines.
 
-export type FixtureOrigin = "ctx" | "lane-ctx" | "steward-ctx" | "server-state";
+export type FixtureOrigin = "ctx" | "lane-ctx" | "server-state";
 
 export interface Fixture {
   name: string;
@@ -65,21 +65,12 @@ export const FIXTURES: readonly Fixture[] = [
   { name: "ctx.gapEnv", origin: "ctx", what: "the env line pointing the server at the deploy-gap repo (written; nothing outside restart.ts reads it)" },
   { name: "ctx.gapRepo", origin: "ctx", what: "the throwaway repo the deploy-gap facts are measured against" },
   { name: "ctx.auditPath", origin: "ctx", what: "the audit log of the restarted server" },
-  { name: "ctx.plantedTranscript", origin: "ctx", what: "the transcript planted through the state file, read back as the context-size proxy" },
-  { name: "ctx.plantedTranscriptBytes", origin: "ctx", what: "its size, as the planter measured it" },
+  { name: "ctx.plantedTranscript", origin: "ctx", what: "the transcript planted through the state file, read back as the context fill" },
   { name: "ctx.plantedModel", origin: "ctx", what: "the deliberately non-default model on that slot, so the context-FILL check has a 200k denominator" },
 
   // --- LaneCtx: fixtures that only cross boundaries inside the worktree-lane block ---------------
   { name: "lc.lnSlot", origin: "lane-ctx", what: "the one-click lane's slot, driven through the merge paths" },
   { name: "lc.lnPath", origin: "lane-ctx", what: "that lane's worktree path on disk" },
-
-  // --- StewardCtx: a RETURN VALUE handed on in the runner, not a field anyone assigns ------------
-  { name: "sc.token", origin: "steward-ctx", what: "the steward principal's scoped token" },
-  { name: "sc.stewGet", origin: "steward-ctx", what: "a GET bound to that token" },
-  { name: "sc.stewPost", origin: "steward-ctx", what: "a POST bound to that token" },
-  { name: "sc.slot", origin: "steward-ctx", what: "the steward session's slot" },
-  { name: "sc.cwd", origin: "steward-ctx", what: "its cwd" },
-  { name: "sc.settleForSteward", origin: "steward-ctx", what: "the idle-settle helper its typed sends need" },
 
   // --- SERVER STATE: no field carries these, so they are hand-declared, each with its measurement.
   // The couplings and their signatures: docs/messungen/2026-09-14-suite-sharding-probe.md §6 (K1-K5)
@@ -120,9 +111,10 @@ export const FIXTURES: readonly Fixture[] = [
   {
     name: "server:srv-env-after-restart", origin: "server-state",
     what: "srv respawned from restart.ts's own env line — the one that carries "
-      + "FLEET_STEWARD_MIN_IDLE_MS, without which the server gates 60 s while the steward probe waits 800 ms",
-    // K5: 5 FAILs in steward-core, root `typed send … {"error":"target slot not idle"}`, in two of
-    // two shard runs while 736 full runs were green — an order accident, never a contract.
+      + "the suite's shortened ticks and idle gates, without which the server falls back to production windows "
+      + "the harness does not size its waits for",
+    // K5 (measured while it was the steward module's edge): 5 FAILs, root `{"error":"target slot not idle"}`,
+    // in two of two shard runs while 736 full runs were green — an order accident, never a contract.
   },
 ];
 
@@ -190,7 +182,7 @@ export const MODULE_FIXTURES: readonly ModuleFixtures[] = [
     reads: ["ctx.shIntId", "ctx.shICookie", "ctx.shPersistId", "ctx.aPersistId", "ctx.aPerpPersistId",
       "ctx.restartSelfTok", "ctx.restartSelfSlot", "server:slots-1-2-driven"],
     writes: ["ctx.cmdEnv", "ctx.gapEnv", "ctx.gapRepo", "ctx.auditPath", "ctx.plantedTranscript",
-      "ctx.plantedTranscriptBytes", "ctx.plantedModel", "server:srv-env-after-restart"] },
+      "ctx.plantedModel", "server:srv-env-after-restart"] },
   { module: "verify-queue" },
   { module: "deploy-facts" },
   { module: "errors" },
@@ -200,12 +192,9 @@ export const MODULE_FIXTURES: readonly ModuleFixtures[] = [
   { module: "konzepte" },
   { module: "role-address" },
   { module: "stuck-delivery" },
-  { module: "steward-core",
-    reads: ["ctx.gapRepo", "ctx.auditPath", "ctx.plantedTranscript", "ctx.plantedTranscriptBytes",
-      "ctx.plantedModel", "server:srv-env-after-restart"],
-    writes: ["sc.token", "sc.stewGet", "sc.stewPost", "sc.slot", "sc.cwd", "sc.settleForSteward"] },
-  { module: "steward-outcomes", reads: ["sc.stewGet", "sc.stewPost", "sc.slot", "sc.settleForSteward"] },
-  { module: "security", reads: ["ctx.shICookie", "ctx.auditPath", "sc.token", "sc.stewGet"] },
+  { module: "session-facts", reads: ["ctx.gapRepo", "ctx.auditPath", "ctx.plantedTranscript", "ctx.plantedModel",
+    "server:srv-env-after-restart"] },
+  { module: "security", reads: ["ctx.shICookie", "ctx.auditPath"] },
   // the unit tests of a merge check's `local` job, in a full audit only (e2e/unit-suite.ts); no fixture, it runs in the source tree
   { module: "unit-suite" },
 ];
@@ -231,6 +220,7 @@ export const PROBE_HOSTS: Readonly<Record<string, readonly string[]>> = {
   "e2e/leiste.ts": ["dom"],
   "e2e/seite-dom.ts": ["dom"],
   "e2e/modell-frage-dom.ts": ["dom"],
+  "e2e/terminal-breite-dom.ts": ["dom"],
 };
 
 /** The modules a changed file belongs to — its own and those running its probes; empty when none. */

@@ -80,10 +80,10 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
     const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, rechte: { recht: ["role.form"], buendel: "none" } })]);
     expect(opened?.status).toBe(200);
     const self = tokenOf(f, 1);
-    const [weiter, viel, steward, orch, lane, inLabel, gut] = await life(f, [
+    const [weiter, viel, main, orch, lane, inLabel, gut] = await life(f, [
       as(self, post(ROLES, { ...PRUEFER, rights: ["text.pack"] })),
       as(self, post(ROLES, { ...PRUEFER, name: "Zu viel", rights: ["fleet.deploy", "edge.grant"] })),
-      as(self, post(ROLES, { name: "Steward", text: "x" })), as(self, post(ROLES, { name: "Orchestratorin", text: "x" })),
+      as(self, post(ROLES, { name: "Main", text: "x" })), as(self, post(ROLES, { name: "Orchestratorin", text: "x" })),
       as(self, post(ROLES, { name: "lane", text: "x" })), as(self, post(ROLES, { name: "🎛 Prüfer", text: "x" })),
       as(self, post(ROLES, { name: "Beobachter", text: "Du siehst zu.", rights: [] }))]);
     // die Bildnerin trägt kein text.pack (Bundel none): auch das schmale Bundel ist weiter als sie
@@ -92,8 +92,8 @@ describe("jede Tür der Rollen nennt ihr Recht", () => {
     expect(viel?.status).toBe(409);
     expect(viel?.body.missingRight).toBe("edge.grant");
     expect(String(viel?.body.error)).toContain("edge.grant, fleet.deploy");
-    for (const a of [steward, orch, lane, inLabel]) expect(a?.status).toBe(409);
-    expect(String(steward?.body.error)).toContain("Fleet's own role");
+    for (const a of [main, orch, lane, inLabel]) expect(a?.status).toBe(409);
+    expect(String(main?.body.error)).toContain("Fleet's own role");
     expect(String(inLabel?.body.error)).toContain("role labels");
     expect(gut?.status).toBe(201);
     expect((gut?.body.role as { rights: string[] }).rights).toEqual([]);

@@ -114,6 +114,7 @@ function welt(weg: "direkt" | "gebuendelt", geparkt = false) {
     },
     logPrompt: (_s: Occupant, text: string, _source: string, _ts: number, _sendId: string | undefined,
       delivery?: string) => { prompts.push(`${delivery ?? ""}:${text}`); },
+    ownerKopfNachTippen: () => {},
     stampMessageRead: (m: Message) => {
       if (m.readBy !== null) return false;
       m.readBy = { slot: 29, openedAt: 100, sessionId: "session-a" };

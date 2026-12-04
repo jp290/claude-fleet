@@ -33,7 +33,6 @@ import { createHash } from "node:crypto";
 
 export interface AskOption { label: string; description: string }
 export interface AskQuestion { header: string; question: string; multiSelect: boolean; options: AskOption[] }
-export interface AskForm { sig: string; questions: AskQuestion[] }
 
 export interface AskView {
   // the tab strip: question headers in order; `submitTab` when the strip ends in "✔ Submit"

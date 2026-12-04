@@ -102,7 +102,10 @@ type SlotContext = { window: number; compactAt: number };
 type CodexPermissions = { sandbox: "read-only" | "workspace-write" | "danger-full-access";
   approval: "on-request" | "never" };
 type SlotPermissions = CodexPermissions | { state: "invalid" };
-const CODEX_PERMISSIONS_DEFAULT: Readonly<CodexPermissions> = { sandbox: "danger-full-access", approval: "never" };
+// Codex starts in its own workspace-write sandbox (Mein Agent 1.12., on the owner's word of 1.11.: his data never goes to another
+// provider's model): it writes only in its working folder. More reach — danger-full-access — only when the opening names it in
+// `permissions` (server.ts#permissionsOf); a seat never gets it by default.
+const CODEX_PERMISSIONS_DEFAULT: Readonly<CodexPermissions> = { sandbox: "workspace-write", approval: "never" };
 function codexPermissionsFrom(value: unknown): CodexPermissions | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const keys = Object.keys(value);
@@ -134,6 +137,9 @@ type WSData = {
   // last told (server/transcript-push.ts)
   push?: boolean;
   pushed?: number;
+  // no human act behind this connect: it sets the tmux window only when no other owner socket is attached
+  // (server/fenster-groesse.ts)
+  passive?: boolean;
 };
 
 // a share exposes exactly ONE slot to a guest behind its own password — the owner
@@ -1451,6 +1457,7 @@ interface Task {
   // its door (always pending, notiz unless the caller names a kind), and every reader that already
   // asked "is this steward" keeps its answer. The load allowlist in loadState carries the same
   // four values: a source it does not list is dropped on the next boot, silently and greenly.
+  // "steward" is history: the steward left Fleet and files nothing, but the rows it filed still load.
   source: "owner" | "intake" | "steward" | "main";
   kind: TaskKind; // auftrag is the one executable category. richtung, notiz and betrieb are
   // advisory categories without their own motor (owner decision 2026-08-10); promoting one is
@@ -1464,8 +1471,8 @@ interface Task {
   // derivable). `kindChanges` gains one entry per change, in order; absent until the first one.
   kindAtCreate?: TaskKind;
   kindChanges?: TaskKindChange[];
-  repo: string | null; // the task's TARGET repo — where its lane spawns. OWNER-only: the
-  // steward can never choose where external text materializes as a working session. null =
+  repo: string | null; // the task's TARGET repo — where its lane spawns. OWNER-only: no
+  // producer can choose where external text materializes as a working session. null =
   // the dispatcher default (FLEET_DISPATCH_REPO), which is also every pre-field row's meaning.
   base?: string; // optional per-task integration branch. Absent preserves the repo-wide/default
   // integrationBranch reading; present is validated as an existing local branch at filing and
@@ -2104,13 +2111,11 @@ interface Slot {
   // process-only timer: cwd + token bind it to this occupant across a boot and reject a recycled one.
   successionRetirement: SuccessionRetirement | null;
   mission: string | null; // the OWNER's standing intention for this session, externalized. A lane
-  // has one already — its founding task rides stewardTaskView, and every drift/nudge read anchors
-  // on it; a plain checkout slot has nothing equivalent, because its running intent lives in pane
-  // scrollback and dies at /clear. Owner-written only (the steward gate never reaches the route:
-  // a producer must not author the anchor it is later judged against), and per SESSION, not per
+  // has one already — its founding task, and every drift/nudge read anchors on it; a plain checkout slot has nothing equivalent, because its running intent lives in pane
+  // scrollback and dies at /clear. Owner-written only (a producer must not author the anchor it is later judged against), and per SESSION, not per
   // slot — openSlot/killSlot clear it with the label.
   awaiting: "owner" | "main" | null; // "owner" still means literally that a Clarify Lane waits
-  // for OWNER confirmation and handleStewardSend reads it that way. A worker awaiting the routed
+  // for OWNER confirmation. A worker awaiting the routed
   // Program-MAIN answer would be dishonest under that label, so "main" is the smallest precise
   // additive state. Both make the existing lane predicates decline to call the lane ready/stalled.
   // Cleared only by the matching lifecycle: owner send/criterion for „[Zitat entfernt]“; successful reply,
@@ -2836,7 +2841,7 @@ interface Message {
   replyTo: string | null;           // the answer edge — a field, never a convention
   readBy: { slot: number; openedAt: number; sessionId: string | null } | null;
   readAt: number | null;            // null exactly when readBy is null
-  personal?: true;                  // the sender marked the text personal: it is delivered to no non-Anthropic seat (server/datengrenze.ts)
+  personal?: true;                  // the sender marked the text personal: it is delivered to no seat that may not carry personal text (server/datengrenze.ts#traegtPersoenliches)
   delivery?: PostfachHindernis;     // absent = no obstacle known; present = not delivered, and why
 }
 interface Messages { v: 1; entries: Message[]; dropped: number }
@@ -3245,7 +3250,8 @@ const LINEAGE_POINTER_MAX = 300;
 // wider than any one occupant can owe (5 armed watches + 5 autos + the delivery budget + its
 // undecided reports), and a list past it REFUSES the succession rather than being shortened
 const LINEAGE_OBLIGATIONS_MAX = 200;
-// records kept per line, newest first; the oldest SUPERSEDED record is the one pruned
+// records kept per line, newest first; the oldest SUPERSEDED record is the one pruned. Over LINEAGE_RECORDS_MAX whole lines
+// no slot holds go first, the longest-resting first (server/linien-kuerzen.ts); a held line keeps its own five.
 const LINEAGE_RECORDS_PER_LINE = 5;
 const LINEAGE_RECORDS_MAX = 100;
 interface LineageOccupant { slot: number; openedAt: number }

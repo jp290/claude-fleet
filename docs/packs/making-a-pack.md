@@ -13,8 +13,9 @@ you land" is not.
 
 ## When a pack is born
 
-- **From use.** A lesson that came back, a correction the owner gave twice, or an idea the owner brought. One episode
-  is a note, not a rule. A single correction that a pack already covers changes that pack (When a change is due).
+- **From use.** A lesson that came back, a correction from the owner, or an idea the owner brought. One episode
+  nobody corrected is a note, not a rule. A single correction that a pack already covers changes that pack (When a
+  change is due).
 - **One moment.** A pack serves one moment to read it, and its first line names that moment in one sentence. When a
   second moment needs the same rules, split the pack along the moments (Shape and size) instead of widening the
   first line: a pack whose moment needs a paragraph to name it is two packs, and a seat pays for the half it doesn't
@@ -71,11 +72,11 @@ numbers are small, and each point below says how many cases carry it, so treat t
 not as a law.
 
 - **Name the moment, not a state.** A rule opens with the moment it applies in, the way a pack's first line does:
-  "Before you send new work to a resting seat, read its `cacheWarm` and its tokens; cold and holding a large
-  context, ask it to hand over first." A sentence that said instead "Under 25 % the seat has the context and often
-  a warm cache" described how things usually are: the seat that read it sent work to a seat whose cache had gone
-  cold, and that seat paid for its whole context again. This is the weakest of the four: one case, the effect of
-  the reworded sentence is not yet seen, and a reader test given the numbers chose the same with either order.
+  "Before you send new work to a resting seat, …", then what to do (`operating-a-constellation`, step 4). A sentence
+  that said instead "Under 25 % the seat has the context and often a warm cache" described how things usually are:
+  the seat that read it sent work to a seat whose cache had gone cold, and that seat paid for its whole context
+  again. This is the weakest of the four: one case, the effect of the sentence that named the moment is not yet seen,
+  and a reader test given the numbers chose the same with either order.
 - **Name an act someone can see, and give its reason.** Write what the seat writes, sends or leaves untouched, not
   a judgment it should make. Three corrections written as a visible act with their reason were not seen to come
   back. One written as a judgment (a rule to report only what matters) came back the same evening, and that
@@ -92,9 +93,7 @@ not as a law.
 - **Your own pack changes in the same turn; another's waits for its holder.** A correction a seat wrote into its own
   pack stood in its next start 7 of 7 times. One meant for a Fleet pack the seat didn't hold went out as a proposal
   and stood unchanged in every start while it waited for a build step. So propose the change in the same turn, to
-  the seat that wrote the pack, or for Fleet's library to whoever keeps Fleet's packs (in Fleet's own repository the
-  orchestrator, who lands them): the sentence it replaces, the new sentence and the person's words. Meanwhile say
-  the rule in your own pack; with no pack of your own yet, write one (`POST /api/self/packs`). Whether your own
+  its holder (`how-fleet-remembers`). Meanwhile say the rule in your own pack; with no pack of your own yet, write one (`POST /api/self/packs`). Whether your own
   sentence is enough while the opposite one still stands beside it is not yet counted.
 
 ## Shape and size
@@ -173,8 +172,8 @@ a pack of its own file, `testinstanz-abnahme` for a section with a variant) and 
 - `server/pruefpraxis-pack.test.ts` reads the manifest and the pack at `HEAD`, so before the commit it stays green over
   an edit that breaks it. Run it again after you commit.
 - Run before you commit: `bun e2e/pins.ts`, `bun e2e/context-plan.ts`, `bun e2e/context-packs.ts`, and
-  `bun test server/fassung.test.ts server/pruefpraxis-pack.test.ts`. Then `bun ci/merge-check.ts <branch>`; the
-  orchestrator lands. A red in a job your change can't have touched: run that test on your branch and on main
+  `bun test server/fassung.test.ts server/pruefpraxis-pack.test.ts`. Then `bun ci/merge-check.ts <branch>`; when
+  you land is in `your-seat-in-fleet` (Landing). A red in a job your change can't have touched: run that test on your branch and on main
   before you blame the change.
 - Two sizes are held by a test. The core door pack `fleet-doors` stays at most 6000 bytes
   (`server/self-tueren-pack.test.ts`), because it comes as a skill to every seat outside Fleet's repo; a `moment`

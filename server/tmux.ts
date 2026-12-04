@@ -47,7 +47,30 @@ export function paneZeile(kopf: string, rest: string, andere: readonly string[],
   return { zeile: `${kopf}. ${sq(datei)}`, datei };
 }
 
-export interface TmuxNewSessionResult { out: string; err: string; code: number | null; timedOut: boolean; refused?: true }
+export interface TmuxNewSessionResult { out: string; err: string; code: number | null; timedOut: boolean; refused?: true; said?: string }
+
+// WHY A NEW-SESSION FAILED, IN TMUX'S OWN WORDS, from a fixed list and never as raw text (Mängel 449). A failed open answered only
+// "tmux new-session unavailable (exited 1)", and the one red test of two nights in a row carried nothing more. Its stderr stays out
+// of the message on purpose (e2e/slots.ts, "a failing tmux new-session answers 503 'exited 1' and never its child output"): whatever
+// prints there may echo the pane's line. So a whole stderr line counts only when it has the shape of one of tmux's own sentences
+// (tmux 3.x, client.c, cmd-new-session.c, spawn.c), and what goes on is the sentence without its paths or names, with at most the system's
+// error words (letters, spaces and hyphens, as in „Read-only file system“). Anything else, tmux's or not, says nothing, and so does an exit 1 tmux gives without a sentence.
+const TMUX_SAETZE: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^server exited unexpectedly$/, () => "server exited unexpectedly"],
+  [/^lost server$/, () => "lost server"],
+  [/^no server running on \S+$/, () => "no server running"],
+  [/^error connecting to \S+ \(([A-Za-z -]{1,60})\)$/, (m) => `error connecting (${m[1]})`],
+  [/^duplicate session: \S+$/, () => "duplicate session"],
+  [/^create window failed: fork failed: ([A-Za-z -]{1,60})$/, (m) => `create window failed: fork failed: ${m[1]}`],
+  [/^create window failed: /, () => "create window failed"],
+  [/^couldn't create directory \S+ \(([A-Za-z -]{1,60})\)$/, (m) => `couldn't create directory (${m[1]})`],
+  [/^(protocol version mismatch|server version is too old for client)/, (m) => m[1]!],
+];
+export function tmuxSagt(err: string): string | null {
+  for (const line of err.split("\n").map((l) => l.trim()))
+    for (const [re, say] of TMUX_SAETZE) { const m = re.exec(line); if (m) return say(m); }
+  return null;
+}
 export const tmuxNewSessionTimeout = (raw: string | undefined): number => {
   const parsed = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : NaN;
   return Number.isSafeInteger(parsed) && parsed >= 100 ? parsed : 15_000;
@@ -102,7 +125,8 @@ async function tmuxNewSessionRaw(flags: string[], args: string[]): Promise<TmuxN
     ? Promise.race([value, Bun.sleep(TMUX_NEW_SESSION_KILL_GRACE_MS).then(() => "")])
     : value;
   const [out, err] = await Promise.all([bounded(outP), bounded(errP)]);
-  return { out: out.trim(), err: err.trim(), code, timedOut };
+  const said = code !== 0 && !timedOut ? tmuxSagt(err) : null;
+  return { out: out.trim(), err: err.trim(), code, timedOut, ...(said ? { said } : {}) };
 }
 
 export class TmuxNewSessionUnavailable extends Error {

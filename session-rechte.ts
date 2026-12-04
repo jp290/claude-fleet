@@ -36,7 +36,9 @@ export type RechtId =
   | "branch.passt"
   | "overview.fleet"
   | "host.relieve"
-  | "owner.bot";
+  | "owner.bot"
+  | "mail.relay"
+  | "fleet.doors";
 export const RECHT_IDS: readonly RechtId[] = ["seat.open", "land.branch", "land.program", "fleet.deploy", "edge.grant",
   "text.handover", "text.pack", "text.concept.version", "text.concept.annotation", "text.program",
   // DIE SETUP-RECHTE (Richtung Schritt 4): kein Rollenbundel trägt sie — der Owner vergibt sie je Sitz,
@@ -57,7 +59,12 @@ export const RECHT_IDS: readonly RechtId[] = ["seat.open", "land.branch", "land.
   "host.relieve",
   // DER EIGENE BOT DES OWNERS (Owner 1.11., „[Zitat entfernt]“): die Markierung „[Zitat entfernt]“. Kein Rollenbundel trägt sie,
   // nur der Owner gibt sie einem Sitz (POST /api/slots/<n>/rechte), sie bleibt bei der Nachfolge. Wer sie trägt, dem zeigt Info den Knopf zur Seite /bot.
-  "owner.bot"];
+  "owner.bot",
+  // DIE ABLÖSUNG DER ORCHESTRATORIN, SCHRITT (a) (operativ funktioniert alles wie vorher): ihre zwei Aufgaben als je ein
+  // Recht, das nur der Owner gibt, getrennt, damit er jede einem anderen Sitz geben kann. mail.relay: die Adresse {kind:"orchestrator"} löst auf den
+  // einen lebenden Sitz mit dieser Zusage auf (server.ts#weiterleitungsHalter). fleet.doors: ihre Türen über Linien und über Fleet hinweg.
+  "mail.relay",
+  "fleet.doors"];
 // Der eine benannte leere Bundel dieses Schnitts: der Owner öffnet damit eine Probe, deren Rolle nichts
 // hinzufügt. Er ist kein Produktions-Rollenbundel und nimmt einer Rolle nichts weg.
 export type RechteBuendel = "none";

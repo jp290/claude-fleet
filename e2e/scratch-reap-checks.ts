@@ -580,6 +580,8 @@ writeFileSync(${JSON.stringify(healthReady)}, "ready");
   mkdirSync(snapDir);
   const marker = (name: string) => `SYNTHETIC_SECRET_${name}_${process.pid}`;
   const markers = ["owner", "steward", "helper", "device", "share", "slot", "env"].map(marker);
+  // `stewardToken`: a fleet.json written before the steward left Fleet still carries one until its next
+  // save, and a snapshot of such a file must not copy it either
   writeFileSync(`${snapSource}/fleet.json`, JSON.stringify({
     token: markers[0], stewardToken: markers[1], helperToken: markers[2],
     helperDevices: [{ token: markers[3] }], shares: [{ token: markers[4] }],
@@ -607,7 +609,7 @@ writeFileSync(${JSON.stringify(healthReady)}, "ready");
     const markerFile = `${FIXROOT}/snapshot-markers`;
     writeFileSync(markerFile, markers.join("\n") + "\n");
     const grep = spawnSync("grep", ["-r", "-F", "-f", markerFile, snapDir], { encoding: "utf8" });
-    check("host-hygiene §e9 grep -r finds no token, stewardToken, helperToken, helperDevices, shares, slot selfToken or .env marker",
+    check("host-hygiene §e9 grep -r finds no token, a legacy stewardToken, helperToken, helperDevices, shares, slot selfToken or .env marker",
       grep.status === 1, `grep exit=${grep.status}`);
     const plantedState = JSON.parse(readFileSync(`${snapDir}/fleet.json`, "utf8"));
     check("host-hygiene §e9 snapshot master stop and paths refuse a real worktree",

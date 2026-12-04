@@ -110,7 +110,7 @@ describe("ein Sitz gibt seinen eigenen Pack einem anderen Sitz der Person", () =
     expect(anKindA?.status).toBe(201);
     // wem die Gabe nicht gehört, liest sie nicht und erfährt nicht, wer sie gab
     expect([unbeteiligt?.status, unbeteiligt?.body.refusal]).toEqual([409, "not-your-gift"]);
-    expect(String(unbeteiligt?.body.error)).toContain("ask the Orchestratorin");
+    expect(String(unbeteiligt?.body.error)).toContain("a seat with fleet.doors");
     expect(String(unbeteiligt?.body.error)).not.toContain("slot 1");
 
     // B's nächster Start (die Nachfolge): der Pack steht im Start, mit A als Autor; Info → Setup zeigt ihn als + Zeile

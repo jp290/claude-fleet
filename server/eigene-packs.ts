@@ -125,13 +125,13 @@ export function eigenerPackDerTuer(body: unknown, register: ReadonlySet<string>,
   if (unbekannt.length) return { ok: false, error: `a pack is only text — the door reads id, useWhen, text, personal, way, not ${unbekannt.join(", ")}` };
   if (b.personal !== undefined && typeof b.personal !== "boolean") return { ok: false, error: "personal must be true or false" };
   if (b.way !== undefined && b.way !== "start" && b.way !== "skill") return { ok: false, error: 'way must be "start" (word for word in the start) or "skill" (only its useWhen line, the text on call)' };
-  if (b.personal === true && b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin writes it` };
+  if (b.personal === true && b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin or a seat the owner gave mail.relay writes it` };
   if (typeof b.id !== "string" || !PACK_ID.test(b.id)) return { ok: false, error: "id must be lowercase letters, digits and hyphens (at most 80)" };
   // DER PLATZ GEHÖRT DEN SITZEN DER PERSON (Prüfung Stück 6, D1): wer ihn zuerst schreibt, ersetzt den neutralen Text im Start aller ihrer Sitze und sperrt ihre eigenen Sitze aus
   // (pack-herkunft.ts: die Marke „fremd“ des ersten Schreibers). Ein Kind (`fremd: "kind"`, es hat einen Öffner) und ein Sitz aus einer fremden Datei (`"datei"`, ihn öffnete die Person selbst) bekommen ihn darum nie; das Kind schlägt ihn seinem Öffner vor, der andere der Person (R2: die Absage zeigt nie auf niemanden).
   if (b.id === PLATZ_DER_PERSON_ID && fremd) return { ok: false, status: 409, error: `„${b.id}“ is the person's own place in every start — only a seat of the person writes it. ${fremd === "kind" ? "Propose your text to the seat that opened you, or" : "Tell the person: they write it from a seat of their own, or"} write yours under another id.` };
   if (register.has(b.id) && b.id !== PLATZ_DER_PERSON_ID) return { ok: false, error: `„${b.id}“ is a pack of Fleet's register — give yours its own id` };
-  if (b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin writes it` };
+  if (b.id === PRIVATER_OWNER_PACK_ID && !orchestratorin) return { ok: false, error: `„${b.id}“ is the owner's private pack — only the Orchestratorin or a seat the owner gave mail.relay writes it` };
   if (typeof b.useWhen !== "string" || !b.useWhen.trim() || b.useWhen.length > USE_WHEN_MAX || /[\r\n]/.test(b.useWhen))
     return { ok: false, error: `useWhen must be one line of at most ${USE_WHEN_MAX} characters: the moment to read it` };
   if (typeof b.text !== "string" || !titelVon(b.text)) return { ok: false, error: "text must begin with its title line `# …`" };

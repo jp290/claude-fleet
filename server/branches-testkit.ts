@@ -85,14 +85,7 @@ export function branchTestkit() {
   writeFileSync(join(KIT_HOME, ".claude.json"), JSON.stringify({ projects: {} }, null, 2), { mode: 0o600 });
   const BIN = join(TMP, "bin");
   mkdirSync(BIN);
-  // A PANE THAT CARRIES THE STEWARD TOKEN leaves its seat's mark (FLEET_SELF_MARK, the token's fingerprint) here, never the value: since
-  // step 13 the token reaches the shell through a file (server/selbst-zeile.ts), so only the shell knows it, and Fleet hands a pane no
-  // other FLEET_ variable from its own environment (server/tmux.ts#paneEnv). Counted by ohne-owner-token.test.ts#stewardPanes.
-  const STEWARD_MARKS = join(TMP, "steward-marks");
-  mkdirSync(STEWARD_MARKS);
-  writeFileSync(join(BIN, "claude"), "#!/bin/sh\n"
-    + `[ -n "\${FLEET_STEWARD_TOKEN-}" ] && [ -n "\${FLEET_SELF_MARK-}" ] && : > '${STEWARD_MARKS}/'"$FLEET_SELF_MARK"\n`
-    + "exec sleep 600\n", { mode: 0o755 });
+  writeFileSync(join(BIN, "claude"), "#!/bin/sh\nexec sleep 600\n", { mode: 0o755 });
   const TOOLS = ["git", "tmux"].map((tool) => Bun.which(tool)).map((found) => (found ? dirname(found) : null));
   const PANE_PATH = [BIN, ...new Set(TOOLS.filter((d): d is string => d !== null)), "/usr/bin", "/bin"].join(":");
   if (Bun.which("claude", { PATH: PANE_PATH }) !== join(BIN, "claude")) throw new Error(`PATH der Panes fände ein echtes claude: ${PANE_PATH}`);
@@ -118,14 +111,16 @@ export function branchTestkit() {
   }
   // `extra`: Umgebung nur für dieses Leben, etwa ein Tier-2-Audit-Befehl (FLEET_POSTLAND_AUDIT_CMD)
   let lives = 0;
-  async function life(f: Fixture, steps: unknown[], extra: Record<string, string> = {}): Promise<Answer[]> {
+  // `checkout`: der Server dieses Lebens läuft aus diesem Ordner statt aus dem Checkout des Tests (eine Kopie davon im Temp-Ordner): was
+  // Fleet für sein eigenes Repo hält, hängt am Ordner seiner server.ts, und ein Test darüber fasst so das echte Repo nicht an
+  async function life(f: Fixture, steps: unknown[], extra: Record<string, string> = {}, checkout: string | null = null): Promise<Answer[]> {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env))
       if (value !== undefined && !key.startsWith("FLEET_") && key !== "CLAUDE_CONFIG_DIR") env[key] = value;
     // the steps go as a file: Linux caps one argv string at 128 KiB (MAX_ARG_STRLEN), and a shared agent with its packs is larger (E2BIG on the workhorse)
     const stepsFile = join(f.state, `steps-${++lives}.json`);
     writeFileSync(stepsFile, JSON.stringify(steps));
-    const proc = Bun.spawn([process.execPath, DRIVE, `@${stepsFile}`], { cwd: f.state, stdout: "pipe", stderr: "pipe",
+    const proc = Bun.spawn([process.execPath, checkout ? join(checkout, "server", "branches.drive.ts") : DRIVE, `@${stepsFile}`], { cwd: f.state, stdout: "pipe", stderr: "pipe",
       env: { ...env, FLEET_HOST: "127.0.0.1", FLEET_PORT: String(freePort()), FLEET_SOCK: f.sock, TMUX_TMPDIR: SOCKETS, FLEET_CMD: "claude", HOME: KIT_HOME,
         PATH: PANE_PATH, FLEET_CLAUDE_PROJECTS_DIR: PROJECTS, FLEET_STATE_DIR: f.state, FLEET_TOKEN: f.token, FLEET_DISPATCH_REPO: f.repo,
         FLEET_SUITE_LOCK: f.suiteLock,
@@ -186,5 +181,5 @@ export function branchTestkit() {
     rmSync(TMP, { recursive: true, force: true });
     rmSync(SOCKETS, { recursive: true, force: true });
   }
-  return { TMP, PROJECTS, BIN, SOCKETS, KIT_HOME, STEWARD_MARKS, fixture, life, serve, cleanup };
+  return { TMP, PROJECTS, BIN, SOCKETS, KIT_HOME, fixture, life, serve, cleanup };
 }

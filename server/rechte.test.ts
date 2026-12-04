@@ -22,6 +22,13 @@ function settings(zeile: string): Record<string, unknown> {
   if (!m?.[1]) throw new Error(`kein --settings in der Startzeile: ${zeile.slice(0, 400)}`);
   return JSON.parse(m[1].replaceAll("'\\''", "'")) as Record<string, unknown>;
 }
+// the read rules of the owner's key (Strang DD, server/session-start.ts#keyReadDeny) stand on every seat line beside the session's own rights:
+// `eigene` are the rights without them, `schluessel` the rules themselves
+const SCHLUESSEL_REGEL = /^Read\(\/\/.+\/(fleet\.json\*|\.env\*)\)$/;
+function teile(p: unknown): { eigene: { allow: string[]; deny: string[] }; schluessel: string[] } {
+  const r = p as { allow: string[]; deny: string[] };
+  return { eigene: { allow: r.allow, deny: r.deny.filter((d) => !SCHLUESSEL_REGEL.test(d)) }, schluessel: r.deny.filter((d) => SCHLUESSEL_REGEL.test(d)) };
+}
 const offen = (a: Answer | undefined): void => {
   if (a?.status !== 200) throw new Error(`Öffnen schlug fehl: ${JSON.stringify(a)}`);
 };
@@ -52,8 +59,10 @@ describe("Rechte kommen bei der gestarteten Session an", () => {
     offen(opened);
     expect(opened?.body.rechte).toEqual(rechte);
     const zeile = startzeile(f, f.repo);
-    expect(settings(zeile).permissions).toEqual({ allow: ["Bash(./ctl.sh land *)", "Bash(curl *api/deploy*)"],
+    const p = teile(settings(zeile).permissions);
+    expect(p.eigene).toEqual({ allow: ["Bash(./ctl.sh land *)", "Bash(curl *api/deploy*)"],
       deny: ["Bash(curl *api/worktrees/discard*)"] });
+    expect(p.schluessel.length).toBeGreaterThanOrEqual(2);
     // die Zeile ist für die Shell gequotet: ein Apostroph steht dort als '\''
     expect(zeile.replaceAll("'\\''", "'")).toContain("FLEET RIGHTS (level “land”, held by Claude Code's permission rules, not by Fleet's doors): allowed Edit, Write, ./ctl.sh land, POST /api/deploy; blocked POST /api/worktrees/discard.");
     expect(gespeichert(f, 1)).toEqual(rechte);
@@ -66,18 +75,22 @@ describe("Rechte kommen bei der gestarteten Session an", () => {
     const [made, opened] = await life(f, [post("/api/branches", { repo: f.repo, name: "Nur Lesen" }),
       post("/api/branches/open", { repo: f.repo, branch: "branch/nur-lesen", rechte: { stufe: "lesen" } })]);
     offen(opened);
-    expect(settings(startzeile(f, String(made?.body.path))).permissions).toEqual({ allow: [],
+    const p = teile(settings(startzeile(f, String(made?.body.path))).permissions);
+    expect(p.eigene).toEqual({ allow: [],
       deny: ["Edit", "MultiEdit", "Write", "NotebookEdit", "Bash(./ctl.sh land *)", "Bash(curl *api/deploy*)", "Bash(curl *api/worktrees/discard*)"] });
+    expect(p.schluessel.length).toBeGreaterThanOrEqual(2);
     expect(gespeichert(f, Number(opened?.body.slot))).toEqual({ stufe: "lesen", an: [], aus: [] });
   }, LIFE_DEADLINE_MS);
 
-  test("ohne Rechte startet die Session wie bisher: keine Regeln, kein Satz, nichts in fleet.json", async () => {
+  test("ohne Rechte startet die Session wie bisher: keine Regeln außer denen des Owner-Schlüssels, kein Rechte-Satz, nichts in fleet.json", async () => {
     const f = fixture();
     const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo })]);
     offen(opened);
     const zeile = startzeile(f, f.repo);
-    // ein fremdes Repo, also eigenes Setup (server/eigenes-setup.ts): ohne Rechte trägt die Zeile gar kein --settings
-    expect(zeile).not.toContain("--settings");
+    // ein fremdes Repo, also eigenes Setup (server/eigenes-setup.ts): ohne Rechte trägt das --settings nur Fleets Minimum, die Leseregeln des Schlüssels
+    const s = settings(zeile);
+    expect(Object.keys(s)).toEqual(["permissions"]);
+    expect(teile(s.permissions).eigene).toEqual({ allow: [], deny: [] });
     expect(zeile).not.toContain("FLEET RIGHTS");
     expect(opened?.body.rechte).toBeUndefined();
     expect(gespeichert(f, 1)).toBeUndefined();

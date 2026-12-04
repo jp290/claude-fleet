@@ -28,8 +28,20 @@ writeFileSync(join(BIN, "unterbrochen.sh"), [
   "R='────────────────────'",
   "printf '  ⎿  Interrupted · What should Claude do instead?\\n%s\\n❯ \\n%s\\n' \"$R\" \"$R\"",
   `while :; do "${join(BIN, "claude-wartet")}" 1; done`, ""].join("\n"));
+// „…-rahmen“: das Feld folgt einer Datei `.entwurf` im Ordner des Sitzes (da: ein Entwurf der Person, fort: leer); gezeichnet wird nur beim Wechsel,
+// damit die Pane sonst still ruht, und ohne Echo, damit Getipptes das Feld nicht füllt
+writeFileSync(join(BIN, "rahmen.sh"), [
+  "stty -echo 2>/dev/null",
+  "R='────────────────────'; zuletzt=x",
+  "while :; do",
+  "  if [ -f .entwurf ]; then jetzt=belegt; else jetzt=leer; fi",
+  "  if [ \"$jetzt\" != \"$zuletzt\" ]; then printf '\\033[H\\033[2J'; zuletzt=$jetzt",
+  "    if [ $jetzt = belegt ]; then printf 'bereit\\n%s\\n❯ Noch eine Frage der Person\\n%s\\n' \"$R\" \"$R\"",
+  "    else printf '✻ Crunched for 12s · done 6:00 PM\\n%s\\n❯ \\n%s\\n' \"$R\" \"$R\"; fi; fi",
+  `  "${join(BIN, "claude-wartet")}" 1`, "done", ""].join("\n"));
 writeFileSync(join(BIN, "claude"), `#!/bin/sh\ncase "$PWD" in\n`
   + `  *-belegt) exec "${join(BIN, "claude-tui")}" "${join(BIN, "belegt.sh")}" ;;\n`
+  + `  *-rahmen) exec "${join(BIN, "claude-tui")}" "${join(BIN, "rahmen.sh")}" ;;\n`
   + `  *-bereit) exec "${join(BIN, "claude-tui")}" "${join(BIN, "bereit.sh")}" ;;\n`
   + `  *-unterbrochen) exec "${join(BIN, "claude-tui")}" "${join(BIN, "unterbrochen.sh")}" ;;\n`
   + `esac\necho bereit\nexec "${join(BIN, "claude-wartet")}" 600\n`, { mode: 0o755 });
@@ -138,6 +150,27 @@ describe("das Angebot an der Pause: einmal, gleich nach der Antwort an die Perso
         await Bun.sleep(8_000);
         expect(angebote(f, 1)).toEqual([]);
       } else expect(await warte(() => angebote(f, 1)[0] ?? null, 15_000)).not.toBeNull();
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // Analyse R3 H-R3-5 (Fleet-Lead Strang O): die Marke folgt dem Getippten, nicht dem Versuch. Das Board tippt, dann weist das volle Feld den Send
+  // eines Sitzes ab (409, nichts getippt): der Kopf im Gespräch ist der des Boards, also das Wort der Person, und das Angebot kommt
+  test("ein abgewiesener Send eines Sitzes nach einem getippten Board-Send lässt die Marke beim Board, und das Angebot kommt", async () => {
+    const f = fixture();
+    const srv = await serve(f, TAKT);
+    try {
+      const a = await sitz(srv, f, 1, "kopf-rahmen"), o = await sitz(srv, f, 2, "o");
+      const board = await srv.call("/send", { owner: false, headers: { cookie: `fleet_${srv.port}=${f.token}` }, body: { slot: 1, text: "mach weiter" } });
+      expect(board.status).toBe(200);
+      writeFileSync(join(a.cwd, ".entwurf"), "");
+      await Bun.sleep(1_500);
+      const abgewiesen = await srv.call("/send", { body: { slot: 1, text: "Sitz-Text" }, headers: { "x-fleet-self-token": o.token } });
+      expect({ status: abgewiesen.status, delivery: (abgewiesen.body.receipt as { delivery?: string } | undefined)?.delivery })
+        .toEqual({ status: 409, delivery: "refused" });
+      rmSync(join(a.cwd, ".entwurf"));
+      await Bun.sleep(1_500);
+      schreibe(a.cwd, a.sessionId, [prompt("[fleet-delivery · owner credential · Slot 1] mach weiter"), antwort("Gemacht.", 0.30)]);
+      expect(await warte(() => angebote(f, 1)[0] ?? null, 15_000)).not.toBeNull();
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 
@@ -370,8 +403,10 @@ describe("Fleets eigene Nachfolge in der Ruhe: das Angebot einmal, ohne Antwort 
       expect(job.status).toBe(200);
       const wache = await srv.call("/api/self/watch", { self: a.token, body: { kind: "job", target: job.body.jobId, idleSec: 0 } });
       expect(wache.status < 300).toBe(true);
-      schreibe(a.cwd, a.sessionId, [vor(prompt("Starte die Suite auf dem Workhorse."), 4.5),
-        vor(kurzerCache(antwort("Die Suite wartet auf das Workhorse.", 0.10)), 4)]);
+      // ein erster Zug, der nur der Start ist (3 %), dann die Arbeit bis 10 %: so liegt sein Kontext deutlich über einem frischen Start
+      // (Strang AG: die gesenkte Marke ist mindestens das Anderthalbfache des gemessenen Starts, server/start-zug.ts)
+      schreibe(a.cwd, a.sessionId, [vor(prompt("Lies deinen Auftrag."), 5), vor(antwort("Gelesen.", 0.03), 4.8),
+        vor(prompt("Starte die Suite auf dem Workhorse."), 4.5), vor(kurzerCache(antwort("Die Suite wartet auf das Workhorse.", 0.10)), 4)]);
       return { f, srv, a };
     } catch (e) { await srv.stop(); throw e; }
   }
@@ -430,7 +465,8 @@ describe("Fleets eigene Nachfolge in der Ruhe: das Angebot einmal, ohne Antwort 
       const ruhe = await srv.call("/api/autos/quiet", { body: { start: (h + beginntInStunden) % 24, end: (h + beginntInStunden + 1) % 24 } });
       expect(ruhe.status).toBe(200);
       const a = await sitz(srv, f, 1, `nacht-${beginntInStunden}`, true);
-      schreibe(a.cwd, a.sessionId, [vor(prompt("Wie steht der Lauf?"), 56.5), vor(antwort("Der Lauf ist grün.", 0.10), 56)]);
+      schreibe(a.cwd, a.sessionId, [vor(prompt("Lies deinen Auftrag."), 57), vor(antwort("Gelesen.", 0.03), 56.8),
+        vor(prompt("Wie steht der Lauf?"), 56.5), vor(antwort("Der Lauf ist grün.", 0.10), 56)]);
       return { f, srv, a, h };
     } catch (e) { await srv.stop(); throw e; }
   }
@@ -587,6 +623,53 @@ describe("own-setup seat led by mailbox or working on a long order", () => {
       schreibe(seat.cwd, seat.sessionId, [antwort("Migration done.", 0.32)]);
       expect(await warte(() => angebote(f, 1)[0] ?? null, 15_000)).toContain("at or above the mark of 25 %");
       expect(getippt(f, 1)).toHaveLength(1);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+});
+
+// WER UNTER DEM KOPF DES OWNERS SPRACH (Analyse R3 H-R3-5/L1, Fleet-Lead Strang O): in der Analyse R1 standen 18 von ≤ 28 Mensch-Eingriffen in
+// prompts.jsonl ohne Absender. Jede Zeile der Owner-Tür nennt den Sitz, dessen Self-Token neben der Owner-Berechtigung kam; ohne einen keinen
+describe("die Owner-Tür schreibt ihren Absender ins Prompt-Journal", () => {
+  test("mit Self-Token daneben trägt die Zeile Slot und openedAt des sendenden Sitzes, ohne keinen; die alten Felder stehen vorn wie bisher", async () => {
+    const f = fixture();
+    const srv = await serve(f, TAKT);
+    try {
+      const a = await sitz(srv, f, 1, "journal"), o = await sitz(srv, f, 2, "o");
+      expect((await srv.call("/send", { body: { slot: 1, text: "vom Sitz" }, headers: { "x-fleet-self-token": o.token } })).status).toBe(200);
+      expect((await srv.call("/send", { body: { slot: 1, text: "vom Besitzer" } })).status).toBe(200);
+      const journal = join(f.state, "streams", "prompts.jsonl");
+      const zeilen = (await warte(() => {
+        const z = existsSync(journal) ? readFileSync(journal, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>)
+          .filter((l) => l.source === "owner" && l.slot === 1) : [];
+        return z.length >= 2 ? z : null;
+      }, 5_000)) ?? [];
+      expect(zeilen.map((z) => ({ text: z.text, openedAt: z.openedAt, delivery: typeof z.delivery, bySlot: z.bySlot, byOpenedAt: z.byOpenedAt }))).toEqual([
+        { text: "vom Sitz", openedAt: a.openedAt, delivery: "string", bySlot: 2, byOpenedAt: o.openedAt },
+        { text: "vom Besitzer", openedAt: a.openedAt, delivery: "string", bySlot: undefined, byOpenedAt: undefined },
+      ]);
+      expect(Object.keys(zeilen[0]!).slice(0, 6)).toEqual(["ts", "slot", "cwd", "label", "source", "text"]);
+    } finally { await srv.stop(); }
+  }, LIFE_DEADLINE_MS * 3);
+
+  // ein Sitz, dessen Send hinter einem Entwurf parkt, bleibt sein Absender, bis der Tick tippt: seine Zeile nennt ihn, und die Marke steht bei ihm,
+  // also kein Angebot nach der Antwort auf seinen Text
+  test("ein geparkter Send eines Sitzes trägt seinen Absender bis in die Zeile des Ticks und setzt die Marke erst beim Tippen", async () => {
+    const f = fixture();
+    const srv = await serve(f, { ...TAKT, FLEET_TEST_PARKED_TICK_MS: "300" });
+    try {
+      const a = await sitz(srv, f, 1, "park-rahmen"), o = await sitz(srv, f, 2, "o");
+      writeFileSync(join(a.cwd, ".entwurf"), "");
+      await Bun.sleep(1_500);
+      const geparkt = await srv.call("/send", { body: { slot: 1, text: "geparkt vom Sitz", whenFree: true }, headers: { "x-fleet-self-token": o.token } });
+      expect(geparkt.status).toBe(202);
+      rmSync(join(a.cwd, ".entwurf"));
+      const journal = join(f.state, "streams", "prompts.jsonl");
+      const zeile = await warte(() => (existsSync(journal) ? readFileSync(journal, "utf8").trim().split("\n")
+        .map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.text === "geparkt vom Sitz") : undefined) ?? null, 15_000);
+      expect({ source: zeile?.source, bySlot: zeile?.bySlot, byOpenedAt: zeile?.byOpenedAt }).toEqual({ source: "owner", bySlot: 2, byOpenedAt: o.openedAt });
+      schreibe(a.cwd, a.sessionId, [prompt("[fleet-delivery · owner credential · Slot 1] geparkt vom Sitz"), antwort("Gemacht.", 0.30)]);
+      await Bun.sleep(8_000);
+      expect(angebote(f, 1)).toEqual([]);
     } finally { await srv.stop(); }
   }, LIFE_DEADLINE_MS * 3);
 });

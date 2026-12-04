@@ -147,7 +147,10 @@ export function agyFehlerAus(schirm: string, gemaltUm: number): AnbieterFehler |
 //              and an agy that started without a login and waits at its login picker (maengel 448)
 //   anbieter   the agent gave up on its provider's API error — usage limit, overload, expired login — and sits still (maengel 9:
 //              "API errors never reported"; the night of 22.11., three pi-zai seats stood hours on Z.ai's 429, unseen)
-export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "ungestartet" | "anbieter";
+//   modus      an agy seat on the Mac that agy itself set back from auto to its default mode, where it asks before each command
+//              (2.12.: agy's login changed twice, a lead stood at such questions for hours, unseen). Read off agy's
+//              own log (server/agy-modus.ts); it holds whether the seat works or waits, and Fleet goes on typing there
+export type StehArt = "frage" | "eingabe" | "safeguard" | "dialog" | "composer" | "feld" | "unlesbar" | "zaun" | "ungestartet" | "anbieter" | "modus";
 // the one line the spawn of a fenced pi seat prints instead of starting pi (server.ts#PI_ZAI_FENCE_FAILED and its siblings)
 export const ZAUN_GESCHEITERT_RE = /^pi-[a-z-]+: pi was NOT started - its read fence\b/m;
 // the one line an agy seat's spawn prints instead of starting agy (server/agy-mac.ts, server.ts#agyPrepare, #AGY_CWD_REFUSED), at
@@ -185,6 +188,15 @@ export function stehArtAus(p: Praesenz | null, schirm: string | null, frageGeles
   return "dialog";
 }
 
+// WHAT FLEET'S REST CHECK DOES WITH A SEAT'S FIELD NOW (server.ts#fleetRestPruefen). A pane that spoke within the quiet time is
+// not pressed; but a stand already standing is read all the same, so it ends as soon as its field is empty, however busy the pane
+// (strand Y, 1.12.: an Enter that went through was read as unsent, and the bar said „Stands“ over an empty field until a whole
+// minute without output came). `stilleMs`: since the pane last spoke, null when it never did.
+export function feldBlick(steht: boolean, stilleMs: number | null, ruhigMs: number): "nichts" | "lesen" | "pruefen" {
+  if (stilleMs !== null && stilleMs < ruhigMs) return steht ? "lesen" : "nichts";
+  return "pruefen";
+}
+
 // ONE EPISODE per stand on one occupant: from the first look until it is gone. Another kind is another episode, and a
 // provider stand whose words changed (a new error round on the same seat) is one too. `fehler`/`resetAt` carry the
 // screen's own words for anbieter, so the board's sentence can name the error and the reset the pane named. The board
@@ -197,7 +209,8 @@ export function stehSchritt(prev: StehEpisode | undefined, openedAt: number, art
   if (art === null) return { episode: undefined, melden: false };
   // the words alone tell the round: a reset follows from them (Z.ai's clock, agy's duration from the pane's last paint), and
   // the stand keeps the reset its first look computed
-  const mitWorten = art === "anbieter" || art === "ungestartet";
+  // (for modus the words are agy's stamp of the reset: a second fall is a second stand)
+  const mitWorten = art === "anbieter" || art === "ungestartet" || art === "modus";
   const dieselbe = !!prev && prev.openedAt === openedAt && prev.art === art && (!mitWorten || prev.fehler === detail?.fehler);
   const ep = dieselbe ? prev : { openedAt, art, seit: now, gemeldet: false,
     ...(mitWorten && detail ? { fehler: detail.fehler, resetAt: detail.resetAt } : {}) };
@@ -217,7 +230,13 @@ export const STEH_SATZ: Record<StehArt, { text: string; owner: boolean }> = {
   zaun: { text: "Not started — its read fence could not be built, so its agent never ran", owner: false },
   ungestartet: { text: "Not started — its agent never ran, the pane is a plain shell; end it and open it again", owner: false },
   anbieter: { text: "Stuck on its provider’s API error — it does not go on by itself; retry or switch the model in the terminal", owner: true },
+  modus: { text: "Fell out of auto — agy set its mode back to default, as it does when its login changes, and now asks before each command; in the terminal, press shift+tab until the footer reads auto", owner: true },
 };
+// the one word a narrow row shows for it; a seat out of auto may well be working, so it does not say "Stands"
+export const stehWort = (art: StehArt): string => art === "modus" ? "Not auto" : "Stands";
+// what stands under the board's sentence: since when, and whether Fleet still types there (it does at a seat out of auto)
+export const stehZusatz = (v: { art: StehArt; seit: number }): string =>
+  `Since ${new Date(v.seit).toLocaleTimeString()}.${v.art === "modus" ? "" : " Fleet types nothing more there."}`;
 
 // the sentence the BOARD shows, composed: the one per kind, and for the provider stand the error's own words (bounded,
 // the full text goes into the notice) and the reset its pane named — the sentence that says which error it stands on
@@ -248,6 +267,7 @@ const STEH_WORAUF: Record<StehArt, string> = {
   zaun: "without its agent: its read fence could not be built or failed its self-test, so pi was never started; the door that opened it answered 200",
   ungestartet: "without its agent: agy was never started and the pane is a plain shell; the door that opened it answered 200",
   anbieter: "on its provider's API error, which it does not retry by itself",
+  modus: "out of auto: agy set its own mode back to default and asks before each command",
 };
 
 const uhr = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -258,6 +278,12 @@ const zeitpunkt = (ms: number, bezug?: number): string => bezug === undefined ||
 export function stehHinweisText(o: { slot: number; label: string | null; art: StehArt; seit: number; now: number; anOwner?: string;
   fehler?: string | null; resetAt?: number | null }): string {
   const min = Math.floor((o.now - o.seit) / 60_000);
+  // a seat out of auto is not standing still, and Fleet goes on typing there: its notice has its own words
+  if (o.art === "modus") return `[fleet · standing notice] Slot ${o.slot}${o.label ? ` (${o.label})` : ""} has been out of auto since ${zeitpunkt(o.seit, o.now)} (${min} min): `
+    + "agy set its own mode back from auto to default, as it does when its login changes, so it asks before each command and waits at every one. "
+    + "Fleet does not change the mode. "
+    + `${o.anOwner ? `${o.anOwner}: ` : ""}In that pane, shift+tab walks agy's modes; press it until the footer reads auto. `
+    + `${o.anOwner ? "" : "If it is not yours to decide, tell the person. "}This notice comes once per stand.`;
   const worauf = o.art === "anbieter" && o.fehler
     ? `${STEH_WORAUF[o.art]}: "${o.fehler}"${o.resetAt ? `, its pane says the limit resets at ${zeitpunkt(o.resetAt, o.now)}` : ""}`
     : o.art === "ungestartet" && o.fehler && AGY_NICHT_ANGEMELDET_RE.test(o.fehler)

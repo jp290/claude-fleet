@@ -49,7 +49,7 @@ describe("an wen", () => {
   });
   test("wem die Gabe nicht gehört, der erfährt nicht, wer sie gab: die Absage verweist an die Orchestratorin", () => {
     const w = nichtDeineGabe("p", 6);
-    expect([w.status, w.refusal, w.an, w.error.includes("ask the Orchestratorin in slot 6")]).toEqual([409, "not-your-gift", { kind: "session", slot: 6 }, true]);
+    expect([w.status, w.refusal, w.an, w.error.includes("ask it in slot 6")]).toEqual([409, "not-your-gift", { kind: "session", slot: 6 }, true]);
     expect(nichtDeineGabe("p", null).an).toBeUndefined();
   });
   test("das Kind eines Sitzes aus einer fremden Datei gibt nichts und bekommt nichts, und die Absage nennt die Öffnerin als Grund", () => {

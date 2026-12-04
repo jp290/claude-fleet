@@ -2,14 +2,15 @@
 // nicht mehr zu ihrem Hash passt, gilt nicht; was Fleet selbst in den Start legt, zählt im Hash; die Tür lehnt einen gezeigten Hash ab,
 // der nicht mehr stimmt.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { tmuxTestSocket } from "./tmux-testsocket";
 import { baueFassung, textAbschnitt, type FassungEingang } from "./fassung";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
 import { FASSUNG_ORDNER, halteFassung, holeFassung } from "./start-fassung";
 import { KLASSIFIZIERER_ZEIGER, REAL_SEAT_DENY } from "./session-start";
+import { SCHLUESSEL_SATZ } from "./rechte";
 import { roleHash, schreibShelf, type SetupRole } from "./setup-datei";
 
 const ROOT = join(import.meta.dir, "..");
@@ -139,7 +140,7 @@ const TMUX_DIR = dirname(Bun.which("tmux") ?? "/usr/bin/tmux");
 // des Kindprozesses dort, wo der Server ihn sucht (~/.config/claude-fleet/listenschnitt.json)
 const LISTENSCHNITT = [
   { name: "audit", from: "user-command" }, { name: "handoff", from: "user-command", keep: ["main", "orchestrator"] },
-  { name: "steward", from: "fleet-command", keep: ["main", "orchestrator"] }, { name: "anthropic-skills:docx", from: "synced-skill" },
+  { name: "fleet-befehl", from: "fleet-command", keep: ["main", "orchestrator"] }, { name: "anthropic-skills:docx", from: "synced-skill" },
   { name: "init", from: "bundled" }, { name: "e2e-runner", from: "user-agent" },
 ];
 const runServer = async (script: string, dir: string, env: Record<string, string> = {}): Promise<{ code: number; stdout: string; stderr: string }> => {
@@ -215,7 +216,11 @@ describe("Fleets eigene Zeilen in der Fassung", () => {
       expect(abschnitt(eigen, "darf", "modus")?.text).toBe(got.claudeWaehlt);
       expect(abschnitt(eigen, "darf", "modus")?.quelle).toBe("server/fassung-umfeld.ts#eigenerStartModus");
       expect(abschnitt(eigen, "darf", "werkzeuge")?.text).toBe("--tools alle eingebauten\n--disallowedTools keine");
-      expect(abschnitt(eigen, "darf", "einstellungen")?.text).toBe("{}");
+      // ...außer den Leseregeln des Owner-Schlüssels (Strang DD): nur sie, als Deny im --settings
+      const eigenEinst = JSON.parse(abschnitt(eigen, "darf", "einstellungen")?.text ?? "{}") as { permissions?: { allow: string[]; deny: string[] } };
+      expect(Object.keys(eigenEinst)).toEqual(["permissions"]);
+      expect(eigenEinst.permissions?.allow).toEqual([]);
+      expect(eigenEinst.permissions?.deny.every((r) => /^Read\(\/\/.+\/(fleet\.json\*|\.env\*)\)$/.test(r))).toBe(true);
       // ...und auch die Zeile der Server-Rechte nicht: das einfache Claude Code im eigenen Ordner bekommt nichts von Fleet, bis es angeschaltet wird (Owner 1.11.)
       expect(abschnitt(eigen, "liest", "systemzusatz")?.text ?? "").toBe("");
       expect(abschnitt(eigen, "wer", "modell")?.text).toContain("deins aus den Claude-Code-Einstellungen");
@@ -406,13 +411,22 @@ describe("ein Sitz im eigenen Setup", () => {
       const r = await runServer(script, dir);
       expect({ code: r.code, stderr: r.code === 0 ? "" : r.stderr.slice(-1500) }).toEqual({ code: 0, stderr: "" });
       const z = JSON.parse(readFileSync(out, "utf8")) as Record<"path" | "nackt" | "baut" | "gewaehlt" | "rechte" | "fleet" | "modus" | "fleetModus", string>;
-      expect(z.nackt).toBe(`export PATH='${z.path}'; claude --session-id aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa; exec /bin/sh`);
+      // Fleets Minimum trägt die Leseregeln des Owner-Schlüssels (Strang DD, server/eigenes-setup.ts#EIGENES_SETUP_MINIMUM); ihren Satz nur neben
+      // anderem Text von Fleet, ein Start ohne Wahl bleibt ohne Text (server/rechte.ts#schluesselSatzDabei)
+      const q = (t: string): string => `'${t.replaceAll("'", "'\\''")}'`;
+      const state = join(dir, "state");
+      const root = join(import.meta.dir, ".."), both = (p: string): string[] => [...new Set([p, realpathSync(dirname(p)) + "/" + basename(p)])];
+      const key = [...both(state).flatMap((d) => [`Read(/${d}/fleet.json*)`, `Read(/${d}/.env*)`]), ...both(root).map((c) => `Read(/${c}/.env*)`),
+        ...both(`${root}.worktrees`).map((w) => `Read(/${w}/*/.env*)`)];
+      const minimum = (anhang: string | null): string => `${anhang === null ? "" : ` --append-system-prompt ${q(anhang)}`} --settings ${q(JSON.stringify({ permissions: { allow: [], deny: key } }))}`;
+      const kopf = `export PATH='${z.path}'; claude --session-id aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+      expect(z.nackt).toBe(`${kopf}${minimum(null)}; exec /bin/sh`);
       expect(z.baut).toBe(z.nackt);
-      expect(z.gewaehlt).toBe(z.nackt.replace("; exec", " --model 'claude-haiku-5-5' --effort 'low'; exec"));
+      expect(z.gewaehlt).toBe(`${kopf} --model 'claude-haiku-5-5' --effort 'low'${minimum(null)}; exec /bin/sh`);
       expect(z.fleet).toContain("--prompt-suggestions false");
       // ein gewählter Modus kommt dazu, auto mit seinem einen Satz, dem Zeiger auf die Fälle des Klassifizierers (Prüfer Schritt 4 Runde 2 D3),
       // und nichts sonst; in Fleets Repo ersetzt er den der Rolle
-      expect(z.modus).toBe(z.nackt.replace("; exec", ` --permission-mode 'auto' --append-system-prompt '${KLASSIFIZIERER_ZEIGER}'; exec`));
+      expect(z.modus).toBe(`${kopf} --permission-mode 'auto'${minimum(`${KLASSIFIZIERER_ZEIGER}\n\n${SCHLUESSEL_SATZ}`)}; exec /bin/sh`);
       expect(z.fleetModus).toContain("--permission-mode 'plan'");
       expect(z.fleetModus).not.toContain("--permission-mode 'auto'");
       // die AUTO-MODE-Zeile folgt dem Modus auf der Zeile, nicht der Rolle (Mangel 144)
@@ -868,6 +882,31 @@ describe("eine gebundene MAIN außerhalb Fleets Baum", () => {
   }, 150_000);
 });
 
+// A TREE OF FLEET'S REPO WITHOUT THE PRIVATE SCAFFOLD: a harness off Claude Code does not open in a linked worktree that carries a private file
+// which is not Fleet's copy (server.ts#geruestBeimStart), and the worktree a seat runs this file in carries .env and OWNER.md. The tests below
+// measure an orchestrator's start text and start number, not the scaffold, so their orchestrators open in a linked, detached worktree of this
+// checkout in a temp folder (as server/lagebild-audit.test.ts#sitzBasis): the same object store, so Fleet's repo for the server, with HEAD's
+// files and no private one. Without a repository there is no worktree to make and nothing the start would refuse: the checkout itself.
+const gitRoot = (...args: string[]) => Bun.spawnSync(["git", "-C", ROOT, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+let fleetOhneGeruest: { tmp: string | null; baum: string } | null = null;
+const fleetBaumOhneGeruest = (): string => {
+  if (fleetOhneGeruest) return fleetOhneGeruest.baum;
+  if (gitRoot("rev-parse", "--git-common-dir").exitCode !== 0) return (fleetOhneGeruest = { tmp: null, baum: ROOT }).baum;
+  const tmp = mkdtempSync(join(tmpdir(), "start-fassung-fleet-")), baum = join(tmp, "fleet");
+  const r = gitRoot("worktree", "add", "-q", "--detach", baum, "HEAD");
+  if (r.exitCode !== 0) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw new Error(`no linked worktree for the orchestrators: ${r.stderr.toString().slice(0, 300)}`);
+  }
+  return (fleetOhneGeruest = { tmp, baum: realpathSync(baum) }).baum; // the server compares canonical paths
+};
+afterAll(() => {
+  if (!fleetOhneGeruest?.tmp) return;
+  gitRoot("worktree", "remove", "--force", fleetOhneGeruest.baum);
+  gitRoot("worktree", "prune");
+  rmSync(fleetOhneGeruest.tmp, { recursive: true, force: true });
+});
+
 // THE ORCHESTRATOR'S FASSUNG NAMES WHAT HER START CARRIES (checker of step 3, defect 2 of the fix for A): the start of another provider than Anthropic
 // reads neither the person's own text nor the private pack, but her running Fassung and the window's preview read both, so their hash named texts
 // the seat never got. Claude is the control: there all three carry both.
@@ -895,7 +934,7 @@ describe("die Fassung einer Orchestratorin und die Texte der Person", () => {
           return { status: res.status, body: await res.json().catch(() => null) };
         };
         const marken = (x) => { const t = JSON.stringify(x ?? {}); return { platz: t.includes("MARKERPLATZ"), privat: t.includes("MARKERPRIVAT") }; };
-        const fleet = ${JSON.stringify(ROOT)};
+        const fleet = ${JSON.stringify(fleetBaumOhneGeruest())};
         const res = {};
         let slot = 0;
         for (const harness of ["claude", "pi"]) {
@@ -948,7 +987,7 @@ describe("die Startzahl einer Orchestratorin zählt die Karte, die ihre Öffnung
             ...(body ? { body: JSON.stringify(body) } : {}) }), server);
           return { status: res.status, body: await res.json().catch(() => null) };
         };
-        const fleet = ${JSON.stringify(ROOT)};
+        const fleet = ${JSON.stringify(fleetBaumOhneGeruest())};
         const res = {};
         let slot = 0;
         for (const harness of ["claude", "pi"]) {
@@ -1033,7 +1072,7 @@ describe("die Startzahl einer Orchestratorin, deren Nachfolge-Brief erst über d
           return { status: res.status, body: await res.json().catch(() => null) };
         };
         const karteVon = async () => (await call("GET", "/api/slots/1/fassung?anlass=laufend")).body?.geliefert?.bytes?.karte ?? null;
-        const o = await call("POST", "/api/slots/1/open", { cwd: ${JSON.stringify(ROOT)}, harness: "pi", label: "Orchestrator pi" });
+        const o = await call("POST", "/api/slots/1/open", { cwd: ${JSON.stringify(fleetBaumOhneGeruest())}, harness: "pi", label: "Orchestrator pi" });
         const offen = await karteVon();
         const n = await call("POST", "/api/slots/1/succeed", {});
         const schuld = await karteVon();

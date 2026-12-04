@@ -283,7 +283,7 @@ export interface FleetTeil {
   readonly schnitt: readonly { readonly name: string; readonly von: "user-command" | "fleet-command" | "synced-skill" | "bundled" | "user-agent"; readonly aus: boolean; readonly zurueck: string }[];
   readonly ohneMemory: boolean;
   readonly ohneMcp: boolean;
-  /** ein schlanker Start (server/schlank-am-board.ts): seine Werkzeugliste steht in `werkzeuge`; Fleets Bibliothek der Quelle zählt dann bei Fleets Teil */
+  /** ein schlanker Start (server/schlank-am-board.ts): seine Werkzeugliste steht in `werkzeuge`; Fleets Bibliothek der Quelle zählt bei jedem Start bei Fleets Teil */
   readonly startSchnitt?: StartSchnitt;
 }
 /** `tools` die Werkzeugliste des Starts (null = alle eingebauten) */
@@ -319,8 +319,11 @@ export function anatomieFuerRolle(quelle: { kandidat: Kandidat; a: Anatomie } | 
     satz: "der erste Satz jeder Anfrage, vor dem Systemprompt", text: a.identitaet.text } : null;
   const system: AnatomieTeil[] = [
     ...(identitaet ? [identitaet] : []),
-    ...abschnitte.map((x): AnatomieTeil => fleet.startSchnitt && x.text.startsWith("FLEET LIBRARY")
-      ? { name: titelVon(x.text), bytes: x.bytes, stand: "aus", weg: "Fleets Bibliothek", satz: "Ein schlanker Start bekommt Fleets Bibliothek nicht als Ganzes; was er von ihr bekommt, zählt bei Fleets Teil.", text: x.text }
+    // Fleets Bibliothek der Quelle ist nie Claude Codes Teil: die eines Starts trägt seine Startdatei, gezählt bei Fleets Teil (Mangel 404)
+    ...abschnitte.map((x): AnatomieTeil => x.text.startsWith("FLEET LIBRARY")
+      ? { name: titelVon(x.text), bytes: x.bytes, stand: "aus", weg: "Fleets Bibliothek", text: x.text, satz: fleet.startSchnitt
+        ? "Ein schlanker Start bekommt Fleets Bibliothek nicht als Ganzes; was er von ihr bekommt, zählt bei Fleets Teil."
+        : "Die Bibliothek der Quell-Session; die dieses Starts steht in seiner Startdatei und zählt bei Fleets Teil." }
       : x.text.startsWith("# Memory") && fleet.ohneMemory
       ? { name: titelVon(x.text), bytes: x.bytes, stand: "aus", weg: "--settings autoMemoryEnabled", satz: "Eine Lane startet ohne Auto-Memory; ihren Stand liest sie über den Zeiger in der Session-Datei.", text: x.text }
       : { name: titelVon(x.text), bytes: x.bytes, stand: "an", weg: "mitgeliefert", satz: "schreibt Claude Code selbst in den Systemprompt", text: x.text }),

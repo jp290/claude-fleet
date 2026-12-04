@@ -1,5 +1,5 @@
 import { piSeatProvider } from "../model-register";
-import { $, el, ta, send, panes, focused, fleet, isMobile, baseName, laneBandNames, laneLabel, stacksOf, parkedSendLine, heldDeliveriesLine, harnessEntry, canChatOn, defaultModel, modelNotice, setSlotSetting, switchText, switchesInPane, paneCommand, deliver, serverClockSkew, RECENT_MS, dropFile, dropBtn, chipsEl, togglePrefix, updateChips, boxOrphan, adoptBox, type HarnessInfo } from "./client";
+import { $, el, ta, send, panes, focused, fleet, isMobile, baseName, laneBandNames, stacksOf, parkedSendLine, heldDeliveriesLine, harnessEntry, canChatOn, defaultModel, modelNotice, setSlotSetting, switchText, switchesInPane, paneCommand, deliver, serverClockSkew, RECENT_MS, dropFile, dropBtn, chipsEl, togglePrefix, updateChips, boxOrphan, adoptBox, type HarnessInfo } from "./client";
 import type { ModelSwitch } from "../server/model-switch";
 import { icon, harnessMark, MASCOT_MOTIONS, type IconName } from "./icons";
 import { renderWorkplaceField, sessionActive } from "./board";

@@ -94,7 +94,7 @@ describe("eine Codex-Öffnerin mit Sandbox", () => {
     expect(kindNieWeiter(ws, { branch: "b", harness: "claude" }).ok).toBe(false);
     expect(kindNieWeiter(CODEX("danger-full-access", "on-request"), { branch: "b", harness: "codex", permissions: OHNE_SANDBOX }).ok).toBe(false);
   });
-  test("ohne Angabe erbt das Kind ihren Harness und ihre Schranken statt Codex' Standard danger-full-access/never", () => {
+  test("ohne Angabe erbt das Kind ihren Harness und ihre Schranken statt Codex' Standard", () => {
     expect(kindNieWeiter(CODEX("read-only", "on-request"), { branch: "b" }))
       .toEqual({ ok: true, body: { branch: "b", harness: "codex", permissions: { sandbox: "read-only", approval: "on-request" } } });
   });

@@ -9,6 +9,7 @@ export interface ScanEnvironment {
   CODEX_HOME?: string;
   CLAUDE_CONFIG_DIR?: string;
   FLEET_PI_ZAI_AGENT_DIR?: string;
+  FLEET_PI_ZAI_UNFENCED_AGENT_DIR?: string;
 }
 export interface HarnessScan {
   harness: ModelHarness;
@@ -113,9 +114,15 @@ export async function scanModels(options: {
       const cacheTime = Number.isFinite(fetchedAt) ? new Date(fetchedAt).toISOString() : null;
       harnesses.push(compare(harness, [label], available,
         source.reason ?? (available === null ? `${label}: unknown schema (expected models[].slug)` : null), cacheTime, register));
-    } else if (harness === "pi-zai") {
-      const label = "FLEET_PI_ZAI_AGENT_DIR/models-store.json#zai";
-      const source = await readSource(join(env.FLEET_PI_ZAI_AGENT_DIR || join(home, ".config/claude-fleet/pi-zai-agent"), "models-store.json"), label);
+    } else if (harness === "pi-zai" || harness === "pi-zai-unfenced") {
+      // Each GLM seat reads the zai catalogue pi wrote into its OWN agent home (server.ts#PI_ZAI_AGENT_DIR and
+      // #PI_ZAI_UNFENCED_AGENT_DIR, the latter a sibling `<pi-zai home>-unfenced` since Mangel 175). The unfenced seat is the
+      // one pi seat that still writes its home, so its catalogue stays fresh while the fenced one freezes.
+      const zaiDir = (env.FLEET_PI_ZAI_AGENT_DIR || join(home, ".config/claude-fleet/pi-zai-agent")).replace(/\/+$/, ""); // as server.ts#safeSpawnPath
+      const [dir, label] = harness === "pi-zai"
+        ? [zaiDir, "FLEET_PI_ZAI_AGENT_DIR/models-store.json#zai"]
+        : [env.FLEET_PI_ZAI_UNFENCED_AGENT_DIR || `${zaiDir}-unfenced`, "FLEET_PI_ZAI_UNFENCED_AGENT_DIR/models-store.json#zai"];
+      const source = await readSource(join(dir, "models-store.json"), label);
       const provider = object(source.value) && object(source.value.zai) ? source.value.zai : null;
       const available = provider ? ids(provider.models, "id") : null;
       const cacheTime = provider && typeof provider.checkedAt === "number" && Number.isFinite(provider.checkedAt)
@@ -132,15 +139,17 @@ export async function scanModels(options: {
       // agy keeps no catalogue on disk: `agy models` asks Google over the network with the person's login, which a scan
       // tick must not do. Unknown, never the Claude catalogue's false "registeredButUnavailable" for every Gemini id.
       harnesses.push(compare(harness, ["no catalogue source"], null, "no model catalogue source for this seat (agy models asks the network)", null, register));
-    } else if (harness === "pi" || harness === "pi-unfenced") {
-      // The plain Pi seats start a fixed list of provider models (server.ts#PI_SEAT_MODELS) and keep no catalogue of their own
-      // to compare against; the Claude catalogue below says nothing about them and would call all four "registeredButUnavailable".
-      harnesses.push(compare(harness, ["no catalogue source"], null, "no model catalogue source for this seat", null, register));
-    } else {
+    } else if (harness === "claude") {
       const label = "CLAUDE_CONFIG_DIR/cache/model-catalog/";
       const catalogue = await readClaudeCatalogue(join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
         "cache/model-catalog"), label, now);
       harnesses.push(compare(harness, [label], catalogue.available, catalogue.reason, catalogue.cacheTime, register));
+    } else {
+      // pi, pi-unfenced and pi-deepseek (and any harness added later) keep no catalogue of their own on disk: the plain Pi seats
+      // start a fixed list of provider models (server.ts#PI_SEAT_MODELS), and pi-deepseek runs only fenced, where pi cannot write its
+      // home (Mangel 175). The Claude catalogue says nothing about them and would call every one of their ids
+      // "registeredButUnavailable" (Mangel 174), so they are unknown.
+      harnesses.push(compare(harness, ["no catalogue source"], null, "no model catalogue source for this seat", null, register));
     }
   }
   return { harnesses };
@@ -158,7 +167,9 @@ export function modelScanStateFrom(value: unknown): ModelScanState {
   if (!object(value)) return state;
   if (typeof value.lastScanAt === "number" && Number.isFinite(value.lastScanAt) && value.lastScanAt >= 0)
     state.lastScanAt = value.lastScanAt;
-  if (object(value.reported)) for (const harness of ["claude", "codex", "pi-zai"] as const) {
+  // Every harness the register names can report differences once it has a catalogue; restoring only some of them made the
+  // others' alarm come back after every restart (Mangel 174).
+  if (object(value.reported)) for (const harness of new Set(MODEL_REGISTER.map((entry) => entry.harness))) {
     const row = value.reported[harness];
     if (object(row) && Array.isArray(row.newlyAvailable) && row.newlyAvailable.every(modelId)
       && Array.isArray(row.registeredButUnavailable) && row.registeredButUnavailable.every(modelId))

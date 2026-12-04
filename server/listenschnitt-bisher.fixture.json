@@ -64,46 +64,6 @@
   ]
  },
  {
-  "name": "foreman",
-  "from": "fleet-command",
-  "keep": [
-   "main",
-   "orchestrator"
-  ]
- },
- {
-  "name": "inspektion",
-  "from": "fleet-command",
-  "keep": [
-   "main",
-   "orchestrator"
-  ]
- },
- {
-  "name": "projekt-blick",
-  "from": "fleet-command",
-  "keep": [
-   "main",
-   "orchestrator"
-  ]
- },
- {
-  "name": "rundgang",
-  "from": "fleet-command",
-  "keep": [
-   "main",
-   "orchestrator"
-  ]
- },
- {
-  "name": "steward",
-  "from": "fleet-command",
-  "keep": [
-   "main",
-   "orchestrator"
-  ]
- },
- {
   "name": "anthropic-skills:docx",
   "from": "synced-skill"
  },

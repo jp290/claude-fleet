@@ -32,7 +32,7 @@ describe("das Menü, der Standard agent und der Super FleetBot", () => {
     const zeilen = (ok(liste).vorlagen as { name: string; satz: string; marke: string; erbittet?: string[] }[]).map((v) => [v.name, v.satz, v.marke, v.erbittet ?? []]);
     expect(zeilen).toEqual([
       ["Standard agent", "Knows Fleet. Ask it anything.", "ready-made", []],
-      ["Super FleetBot", "Talks with you and watches over Fleet", "Start here", ["setup.save", "overview.fleet"]],
+      ["Super FleetBot", "Talks with you and watches over Fleet", "", ["setup.save", "overview.fleet"]],
       ["Lead with builders", "Lead, builder, checker", "Team", ["seat.open", "land.branch", "role.form", "setup.save", "setup.export", "setup.import", "branch.passt"]],
     ]);
   }, LIFE_DEADLINE_MS * 2);

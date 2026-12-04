@@ -330,6 +330,26 @@ describe("eine Pane an der Rechte-Frage bekommt nichts getippt", () => {
     expect(existsSync(`${F.frame}.getippt`)).toBe(false);
   }, LIFE_DEADLINE_MS * 3);
 
+  // Ablösung der Orchestratorin, Schritt (a): wer die Adresse hält (mail.relay), liest und beantwortet die Frage eines Sitzes ohne Öffner wie bisher sie;
+  // fleet.doors öffnet diese Tür nicht
+  test("ein Sitz mit mail.relay liest und beantwortet die Frage eines Sitzes ohne Öffner, einer mit fleet.doors nicht", async () => {
+    const f = fixture();
+    const [, halter, , tueren, , frei] = await life(f, [post("/api/branches", { repo: f.repo, name: "Halter" }),
+      post("/api/branches/open", { repo: f.repo, branch: "branch/halter" }),
+      post("/api/branches", { repo: f.repo, name: "Tueren" }), post("/api/branches/open", { repo: f.repo, branch: "branch/tueren" }),
+      post("/api/branches", { repo: f.repo, name: "Frei" }), post("/api/branches/open", { repo: f.repo, branch: "branch/frei" })]);
+    const H = opened(halter), T = opened(tueren), F = opened(frei);
+    const lies = (von: number) => ({ method: "GET", path: `/api/self/rueckfrage?slot=${F.slot}`, token: null, self: tokenOf(f, von) });
+    const tuer = (von: number, kennung: string) => ({ ...post("/api/self/rueckfrage", { slot: F.slot, kennung, wahl: "freigeben" }), token: null, self: tokenOf(f, von) });
+    const r = await life(f, [post(`/api/slots/${H.slot}/rechte`, { grant: ["mail.relay"] }), post(`/api/slots/${T.slot}/rechte`, { grant: ["fleet.doors"] }),
+      zeige(F.frame, BASH_FRAGE), lies(T.slot), tuer(T.slot, "0123456789abcdef"),                           // 2–4
+      lies(H.slot), tuer(H.slot, "$5.kennung"), pause(800)]);                                                // 5–6
+    expect([r[0]?.status, r[1]?.status]).toEqual([200, 200]);
+    expect([r[3]?.status, r[4]?.status, r[5]?.status, r[6]?.status]).toEqual([409, 409, 200, 200]);
+    expect(String(r[3]?.body.error)).toContain("only the seat's opener, or the holder of the Orchestrator address");
+    expect(readFileSync(`${F.frame}.getippt`, "utf8")).toBe("1");
+  }, LIFE_DEADLINE_MS * 3);
+
   // Folgestück 30.10. (R5): steht die Orchestratorin selbst an einer Frage, antwortet ihr die Tür nicht zu sich selbst — der Owner antwortet
   test("die Orchestratorin fragt die Tür nach sich selbst: 409, nichts getippt", async () => {
     const f = fixture();

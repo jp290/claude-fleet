@@ -50,3 +50,14 @@ export function rechteSatz(r: Rechte): string {
   return `FLEET RIGHTS (level “${stufe}”, held by Claude Code's permission rules, not by Fleet's doors): allowed ${erlaubt.length ? erlaubt.join(", ") : "none of these"}; `
     + `blocked ${gesperrt.length ? gesperrt.join(", ") : "none of these"}. If you need something that is blocked, ask the owner.`;
 }
+
+// THE SENTENCE BESIDE THE RULES OF THE OWNER'S KEY (session-start.ts#keyReadDeny): what they hold and what not, since only the harness
+// holds them (system concept „[Zitat entfernt]“). A Claude line that carries the rules carries it too,
+// except a slim start: a seat in its own setup to which Fleet appends no other text keeps its rules in the settings and gets no text
+// (README „Slim start … without Fleet's additions“), see schluesselSatzDabei.
+export const SCHLUESSEL_SATZ = "OWNER'S KEY: Claude Code's rules deny you reading Fleet's fleet.json and .env; that stops a plain read, not a script, and the key is the person's alone.";
+
+/** Trägt dieser Claude-Start den Satz zum Owner-Schlüssel? `regeln`: die Zeile trägt die Leseregeln (Claude mit Rolle); `eigen`: ein Sitz im
+ *  eigenen Setup (eigenes-setup.ts#eigenesSetup); `daneben`: Fleets übriger Text auf dieser Zeile. Ein einfacher Start bleibt ohne Text. Rein. */
+export const schluesselSatzDabei = (f: { regeln: boolean; eigen: boolean; daneben: readonly (string | null)[] }): boolean =>
+  f.regeln && (!f.eigen || f.daneben.some(Boolean));

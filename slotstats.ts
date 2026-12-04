@@ -1,12 +1,10 @@
 // The slot fact — whether a slot is the thing it claims to be.
 //
 // A slot's whole promise is "a durable conversation with a place to live": a pinned sessionId, and
-// a self-heal that RESUMES that conversation rather than starting a blank one (docs/steward.md,
-// "What it is"). Nothing ever checked that promise. The events needed to check it have been written
+// a self-heal that RESUMES that conversation rather than starting a blank one. Nothing ever checked that promise. The events needed to check it have been written
 // all along — slot_open, slot_kill, self_heal_recreate — and are only ever read as a raw trail.
 //
-// It is a READER. Nothing here collects, schedules, gates or alarms. Same stance as continuity.ts,
-// and the same shape: every input is an argument, so a synthetic sequence yields a predictable
+// It is a READER. Nothing here collects, schedules, gates or alarms. Its shape: every input is an argument, so a synthetic sequence yields a predictable
 // summary.
 //
 // FOUR QUESTIONS, and no field that does not answer one of them:
@@ -15,7 +13,7 @@
 //   3. How long does a session live, and how does it end? → lifetimes + endings
 //   4. Is this slot in use at all?                        → lastEventAt
 //
-// DIRECTION DISCIPLINE (the rule this file exists to hold, inherited from continuity.ts): an
+// DIRECTION DISCIPLINE (the rule this file exists to hold): an
 // unknowable value is EXCLUDED and counted, never folded in as zero or as a category.
 //   - A session still running at the window's end has no lifetime. It is "at least this old", and
 //     counting it as a completed span would drag the median toward zero exactly where the fleet is

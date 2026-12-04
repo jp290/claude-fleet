@@ -11,7 +11,7 @@ export FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FLEET_HOST_LOAD
 export FLEET_LIST_CUT_FILE="$(cd "$(dirname "$0")" && pwd)/e2e/listenschnitt.fixture.json"
 # Hermetic isolation: this suite is often launched from INSIDE a Fleet worktree lane (the
 # land-verify gate runs there), whose pane env carries the scoped FLEET_SELF_TOKEN /
-# FLEET_SELF_SLOT (and, for a steward pane, FLEET_STEWARD_TOKEN). The throwaway tmux server
+# FLEET_SELF_SLOT. The throwaway tmux server
 # below inherits this env and tmux bakes it into EVERY pane it spawns. That contaminates what
 # e2e/self-token.ts probes: a pane would report the OUTER lane's credential as if the test server
 # had put it there. Strip the ambient creds so the test server's OWN selfExport logic (server.ts)
@@ -29,7 +29,7 @@ export FLEET_LIST_CUT_FILE="$(cd "$(dirname "$0")" && pwd)/e2e/listenschnitt.fix
 _st_actor_slot="${FLEET_SELF_SLOT:-}"
 _st_actor_token="${FLEET_SELF_TOKEN:-}"
 _st_actor_url="${FLEET_SELF_URL:-}"
-unset FLEET_SELF_TOKEN FLEET_SELF_SLOT FLEET_SELF_URL FLEET_SELF_LANE FLEET_STEWARD_TOKEN
+unset FLEET_SELF_TOKEN FLEET_SELF_SLOT FLEET_SELF_URL FLEET_SELF_LANE
 SRC="$(cd "$(dirname "$0")" && pwd)"
 # SOCK/PORT/DIR are derived from $$ so concurrent runs (e.g. two worktree lanes)
 # never share a socket/port — one run's kill-server can't hit another's server.
@@ -785,8 +785,7 @@ cat > "$DIR/fakecommit" <<'EOF'
 cat >/dev/null
 # $DIR/commitfail (default 0) makes the message worker DIE instead of answering, so the SAVE's
 # two halves are separable: the commit must still succeed (a save may never fail on the model)
-# while the answer says the agent message was not the one the button promised. Same knob shape
-# as fakedigest's digestfail.
+# while the answer says the agent message was not the one the button promised.
 [ "$(cat "$(dirname "$0")/commitfail" 2>/dev/null || echo 0)" != 0 ] && exit 7
 printf '{"result": "{\\"message\\": \\"feat: stand-in commit message\\"}"}'
 EOF
@@ -804,25 +803,6 @@ cat >/dev/null
 printf '{"result": "{\\"message\\": \\"feat: per-repo stand-in commit message\\"}"}'
 EOF
 chmod +x "$DIR/fakecommit2"
-
-# stand-in 🧭 steward-digest worker: same envelope, answers a fixed digest so the
-# compose→spawn→parse→clamp pipeline round-trips without a model. Sleeps for the seconds
-# in $DIR/digestdelay (default 0) so the P3 bounded-wait race is deterministically testable
-# ($0's dir is $DIR — same file the test writes via parent-of-REPO).
-cat > "$DIR/fakedigest" <<'EOF'
-#!/bin/sh
-# keep the prompt: the done-looking rule the worker is handed is GENERATED from the same clause
-# list the deterministic predicate iterates, and the test asserts that here (anti-drift, §3)
-cat > "$(dirname "$0")/digestprompt"
-# $DIR/digestfail (default 0) makes the worker DIE instead of answering, so the route's
-# failed-vs-null distinction is testable: runWorker turns a non-zero exit into the `error`
-# the digest reports, and a channel that goes quiet without one is the thing under test.
-[ "$(cat "$(dirname "$0")/digestfail" 2>/dev/null || echo 0)" != 0 ] && exit 7
-delay="$(cat "$(dirname "$0")/digestdelay" 2>/dev/null || echo 0)"
-[ "$delay" != 0 ] && sleep "$delay"
-printf '{"result": "{\\"digest\\": {\\"conditions\\": {\\"1\\": \\"healthy-running\\"}, \\"changed\\": [\\"slot 1 committed\\"], \\"attention\\": []}}"}'
-EOF
-chmod +x "$DIR/fakedigest"
 
 # ORPHAN REAP — the complement to the trap below, for the one abort path the trap cannot cover.
 # Measured 2026-07-26, so the negative half is on the record too: the EXIT trap DOES run on TERM,
@@ -914,14 +894,6 @@ trap 'exit 130' INT
 trap 'exit 129' HUP
 
 tmux -L "$SOCK" kill-server 2>/dev/null
-# FLEET_STEWARD_JOURNAL_PER_HOUR RAISES the hourly journal cap (prod default 6) above what this
-# suite legitimately writes: the steward sections anchor ~9-11 rundgang records over their run, and
-# the cap is a one-way door inside its hour. Set high enough that only the dedicated cap check at
-# the END of e2e/steward-outcomes.ts closes it, with headroom for a future anchor or two. Raised
-# 15→30 when the cap's filter-then-count fix (slice-displacement leak) made the door honest: at 15
-# the earlier sections' legitimate writes starved the rotation/digest-anchor fixtures (5 real 429s
-# the leaky cap used to let through).
-#
 # ONE list, used TWICE: for the srv spawn below and for the harness process further down. The
 # suite restarts srv mid-run and rebuilds the server env from a whitelist of process.env keys, so
 # a knob set on only one of the two lines silently REVERTS at that restart (the post-restart server
@@ -1075,7 +1047,7 @@ export FLEET_PI_ZAI_DENY_ROOTS
 # 60 s, 2026-09-06). This is the SAME hand-down e2e-stage.sh already honours for its own steps, in
 # the same direction: the variable grants nothing on its own — server.ts checks that the lock file
 # on disk names this pid and that the process is alive, exactly as the shell does.
-SRV_ENV="FLEET_SUITE_LOCK_HELD_BY=$_st_lock_pid FLEET_HELPER_CMD_FLOOR_SHA=$FLOOR_SHA FLEET_PORT=$PORT FLEET_SOCK=$SOCK FLEET_MODEL= FLEET_CMD=true FLEET_INSTANCE=e2e-isolated FLEET_HARNESS_AUTOMATION=0 FLEET_HARNESS_RESUME=codex FLEET_LANE_AUTOCLOSE=0 FLEET_E2E_COMPOSER_MODE='$COMPOSER_MODE' FLEET_E2E_COMPOSER_STATE='$COMPOSER_STATE' FLEET_TEST_WATCH_TICK_LATCH='$DIR/watch-tick.latch' FLEET_CODEX_SESSIONS_DIR='$CODEX_SESSIONS' FLEET_PI_ZAI_AGENT_DIR='$PI_ZAI_AGENT_DIR' FLEET_PI_ZAI_KEY_FILE='$PI_ZAI_KEY_FILE' FLEET_READY_WAIT_MS=3000 FLEET_ACCEPT_WAIT_MS=800 FLEET_AUTOS_TICK_MS=250 FLEET_DISPATCH_TICK_MS=250 FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FLEET_MIGRATE_PCT=44 FLEET_LANE_MIGRATE_PCT=44 FLEET_MIGRATE_IDLE_MS=0 FLEET_MIGRATE_COOLDOWN_MS=900000 FLEET_MIGRATE_TICK_MS=250 FLEET_MIGRATE_GRACE_MS=500 FLEET_ALLOWED_HOSTS='$SHAREHOST' FLEET_SHARE_HOSTS='$SHAREHOST' FLEET_DISPATCH_REPO='$REPO' FLEET_STEWARD_JOURNAL_PER_HOUR=30 FLEET_STEWARD_MIN_IDLE_MS=800 FLEET_DELIVERY_BUNDLE_SEC=0 FLEET_CARD_MS=0 FLEET_LANE_STAND_COMMITS=0 FLEET_LANE_STAND_IDLE_MS=0 FLEET_AUTO_REVIEW_MS=1000 FLEET_AUTO_REVIEW_IDLE_MS=1500 FLEET_STALLED_IDLE_MS=3000 FLEET_DEVICE_ONLINE_MS=20000 FLEET_VERIFY_TIMEOUT_MS=8000 FLEET_VERIFY_WAIT_MS=5000 FLEET_MERGE_IDLE_MS=500 FLEET_GIT_TICK_MS=2000 FLEET_FOUNDING_BOOT_GRACE_MS=2000 FLEET_SEND_BOOT_WAIT_MS=500 FLEET_SUMMARY_CMD='$DIR/fakesum' FLEET_ENHANCE_CMD='$DIR/fakeenh' FLEET_MERGE_CMD='$DIR/fakemerge' FLEET_VERIFY_CMD='$DIR/fakeverify' FLEET_VERIFY_CMD_REPOS='{\"$REPO2_P\":\"$DIR/fakeverify2\"}' FLEET_COMMIT_CMD='$DIR/fakecommit' FLEET_REVIEW_CMD='$DIR/fakereview' FLEET_DIGEST_CMD='$DIR/fakedigest'"
+SRV_ENV="FLEET_SUITE_LOCK_HELD_BY=$_st_lock_pid FLEET_HELPER_CMD_FLOOR_SHA=$FLOOR_SHA FLEET_PORT=$PORT FLEET_SOCK=$SOCK FLEET_MODEL= FLEET_CMD=true FLEET_INSTANCE=e2e-isolated FLEET_HARNESS_AUTOMATION=0 FLEET_HARNESS_RESUME=codex FLEET_LANE_AUTOCLOSE=0 FLEET_E2E_COMPOSER_MODE='$COMPOSER_MODE' FLEET_E2E_COMPOSER_STATE='$COMPOSER_STATE' FLEET_TEST_WATCH_TICK_LATCH='$DIR/watch-tick.latch' FLEET_CODEX_SESSIONS_DIR='$CODEX_SESSIONS' FLEET_PI_ZAI_AGENT_DIR='$PI_ZAI_AGENT_DIR' FLEET_PI_ZAI_KEY_FILE='$PI_ZAI_KEY_FILE' FLEET_READY_WAIT_MS=3000 FLEET_ACCEPT_WAIT_MS=800 FLEET_AUTOS_TICK_MS=250 FLEET_DISPATCH_TICK_MS=250 FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FLEET_MIGRATE_PCT=44 FLEET_LANE_MIGRATE_PCT=44 FLEET_MIGRATE_IDLE_MS=0 FLEET_MIGRATE_COOLDOWN_MS=900000 FLEET_MIGRATE_TICK_MS=250 FLEET_MIGRATE_GRACE_MS=500 FLEET_ALLOWED_HOSTS='$SHAREHOST' FLEET_SHARE_HOSTS='$SHAREHOST' FLEET_DISPATCH_REPO='$REPO' FLEET_DELIVERY_BUNDLE_SEC=0 FLEET_CARD_MS=0 FLEET_LANE_STAND_COMMITS=0 FLEET_LANE_STAND_IDLE_MS=0 FLEET_AUTO_REVIEW_MS=1000 FLEET_AUTO_REVIEW_IDLE_MS=1500 FLEET_STALLED_IDLE_MS=3000 FLEET_DEVICE_ONLINE_MS=20000 FLEET_VERIFY_TIMEOUT_MS=8000 FLEET_VERIFY_WAIT_MS=5000 FLEET_MERGE_IDLE_MS=500 FLEET_GIT_TICK_MS=2000 FLEET_FOUNDING_BOOT_GRACE_MS=2000 FLEET_SEND_BOOT_WAIT_MS=500 FLEET_SUMMARY_CMD='$DIR/fakesum' FLEET_ENHANCE_CMD='$DIR/fakeenh' FLEET_MERGE_CMD='$DIR/fakemerge' FLEET_VERIFY_CMD='$DIR/fakeverify' FLEET_VERIFY_CMD_REPOS='{\"$REPO2_P\":\"$DIR/fakeverify2\"}' FLEET_COMMIT_CMD='$DIR/fakecommit' FLEET_REVIEW_CMD='$DIR/fakereview'"
 tmux -L "$SOCK" new-session -d -s srv \
   "cd '$DIR' && FLEET_STATE_DIR='$DIR' PATH='$DIR:$PATH' FLEET_HOST=127.0.0.1 $SRV_ENV exec bun server.ts >> server.log 2>&1"
 # wait for the server to actually bind (loaded dev box can take >2s) instead of a fixed sleep.
@@ -1101,7 +1073,7 @@ cd "$DIR" || exit 1
 # The runner writes scratch of its own beside $DIR, named by ITS pid, not by this wrapper's $$:
 # fleet-e2e-standin-<pid> (e2e/harness.ts#standInBin), fleet-e2e-stagelock-<pid> plus its .q/.owner/
 # .say files and fleet-e2e-fifo-<pid> plus fleet-e2e-fifo-order-<pid> (e2e/verify-queue.ts §2b, §2c),
-# fleet-e2e-gaprepo-<pid> (e2e/restart.ts) and fleet-e2e-ratelimit-<pid> (e2e/steward-core.ts). Nobody removed them: 683 standin dirs on
+# fleet-e2e-gaprepo-<pid> (e2e/restart.ts) and fleet-e2e-ratelimit-<pid> (e2e/session-facts.ts). Nobody removed them: 683 standin dirs on
 # 2026-10-11, and a full TMPDIR killed a gate on 2026-10-07 (fcd441a9). The pid comes from the
 # runner's own shell: `exec` keeps both its pid and its ppid.
 RUNNER_PID_FILE="${TMPDIR:-/tmp}/fleet-e2e-runnerpid-$$"

@@ -16,13 +16,12 @@ export const OFF_WHY: Record<NonNullable<BriefSuccession["thresholdOff"]>, strin
   fleet: "not switched on in this Fleet",
   rail: "set to 0 for this kind of session",
   harness: "this agent is not on Fleet's handover band",
-  steward: "the planning session is never asked",
   waiting: "it is waiting for you",
   unpinned: "no conversation to measure yet",
   session: "turned off for this session",
   setup: "your own setup: off until you choose a threshold",
 };
-// a gate the owner cannot open from here: the fleet's master switch, another agent, the steward — and the two that pass
+// a gate the owner cannot open from here: the fleet's master switch, another agent — and the two that pass
 // on their own (it waits for the owner, no conversation pinned yet)
 export const lockedGate = (sc: BriefSuccession): boolean =>
   !!sc.thresholdOff && sc.thresholdOff !== "rail" && sc.thresholdOff !== "session" && sc.thresholdOff !== "setup";

@@ -666,7 +666,6 @@ export const WORKER_CONTRACTS = {
   merge: { mark: "You are preparing a fleet worktree lane for landing", key: "status" },
   repair: { mark: "You are REPAIRING a fleet worktree lane", key: "status" },
   cleanReview: { mark: "You are REVIEWING a fleet lane", key: "verdict" },
-  digest: { mark: "read-only SENSING worker for a fleet steward", key: "digest" },
   // The SHAPE EXTRACTOR (card-extract.ts). TEXT_ONLY: unlike every worker above it, it is given no
   // repository and no tools — it reads one queued request's own words and returns a fixed object,
   // and what it returns is then checked against this tree rather than believed. The mark and the
@@ -811,7 +810,7 @@ export interface PromotionPolicyFacts {
 // the built-in ones. One shape for both sides: the server keeps only what this normalizer accepts,
 // and the window applies exactly that. `base` decides an unnamed pack — a repo's own packs come
 // along under "all" without anyone naming them — plus/minus are the named exceptions.
-export const FOUNDING_ROLES = ["leer", "lane", "orch", "steward"] as const;
+export const FOUNDING_ROLES = ["leer", "lane", "orch"] as const;
 export type FoundingRole = (typeof FOUNDING_ROLES)[number];
 export interface RolePreset { base: "all" | "none"; plus: string[]; minus: string[] }
 export type RolePresets = Partial<Record<FoundingRole, RolePreset>>;
@@ -825,6 +824,8 @@ export function normalizeRolePresets(x: unknown): RolePresets | null {
     Array.isArray(a) && a.length <= ROLE_PRESET_IDS_MAX && a.every((i) => typeof i === "string" && ROLE_PRESET_ID_RE.test(i))
       ? [...new Set(a as string[])] : null;
   for (const [role, v] of Object.entries(x)) {
+    // the preset of the steward role, which left Fleet: a fleet.json from before keeps its other presets
+    if (role === "steward") continue;
     if (!(FOUNDING_ROLES as readonly string[]).includes(role) || !v || typeof v !== "object" || Array.isArray(v)) return null;
     const { base, plus, minus } = v as Record<string, unknown>;
     const p = ids(plus), m = ids(minus);

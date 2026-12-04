@@ -241,7 +241,7 @@ cd "$DIR" || exit 1
 # FLEET_E2E_SUITE names this suite in every trail row the run writes (e2e/trail-emit.ts); without
 # it the rows would claim to come from the isolated suite, which is the emitter's default.
 echo "--- phase: claude (FLEET_CMD=claude) ---"
-FLEET_E2E_SUITE=claude-gate FLEET_PORT=$PORT FLEET_SOCK=$SOCK FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FAKE_CLAUDE_DIR="$FAKEBIN" FLEET_STEWARD_MIN_IDLE_MS=800 FLEET_AUTOS_TICK_MS=$AUTOS_TICK FLEET_DISPATCH_TICK_MS=$DISP_TICK bun fleet-e2e-claude-gate.ts
+FLEET_E2E_SUITE=claude-gate FLEET_PORT=$PORT FLEET_SOCK=$SOCK FLEET_DISK_MIN_FREE_GIB=0.001 FLEET_DISK_WRITER_GIB=0.001 FAKE_CLAUDE_DIR="$FAKEBIN" FLEET_AUTOS_TICK_MS=$AUTOS_TICK FLEET_DISPATCH_TICK_MS=$DISP_TICK bun fleet-e2e-claude-gate.ts
 code=$?
 
 # Phase 2: the same machinery under a harness that is NOT claude. kill-server, not kill-session:

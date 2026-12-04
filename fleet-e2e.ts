@@ -28,7 +28,7 @@
 import { REPO, ROOT, SOCK, check, failures, post, quarantineLine, evidenceLines, results } from "./e2e/harness";
 import { UNIT_SUITE_ENV } from "./server/audit-unit-suite";
 import { baseFixtureRepo } from "./e2e/base-fixture";
-import { DOM_MUTANT_SLICES, newCtx, parseShard, selectSkipUnits, shardPlan, SHARD_UNITS, unitsOfRun, type LaneCtx, type StewardCtx } from "./e2e/ctx";
+import { DOM_MUTANT_SLICES, newCtx, parseShard, selectSkipUnits, shardPlan, SHARD_UNITS, unitsOfRun, type LaneCtx } from "./e2e/ctx";
 import { FIXTURES, MODULE_FIXTURES, selectModules } from "./suite-modules";
 import * as contextPacks from "./e2e/context-packs";
 import * as contextPlan from "./e2e/context-plan";
@@ -71,8 +71,7 @@ import * as tasks from "./e2e/tasks";
 import * as intake from "./e2e/intake";
 import * as sweep from "./e2e/sweep";
 import * as restart from "./e2e/restart";
-import * as stewardCore from "./e2e/steward-core";
-import * as stewardOutcomes from "./e2e/steward-outcomes";
+import * as sessionFacts from "./e2e/session-facts";
 import * as security from "./e2e/security";
 import * as verifyQueue from "./e2e/verify-queue";
 import * as deployFacts from "./e2e/deploy-facts";
@@ -163,7 +162,6 @@ if (willRun && !willRun.has("dom")) {
 const ctx = newCtx();
 // the two fixtures the single-file suite passed between sections as local variables
 const lc: LaneCtx = { lnSlot: 0, lnPath: "" };
-let sc: StewardCtx | null = null;
 
 // ONE STEP PER MODULE, in the suite's original order; `lane` marks the steps of the worktree-lane
 // block (skipped without FLEET_E2E_REPO, exactly as the `if (REPO)` bracket did). The comments are
@@ -173,13 +171,6 @@ let sc: StewardCtx | null = null;
 // step's family name as suite-modules.ts#MODULE_FIXTURES knows it — the two lists are a must-agree
 // pair (membership, order and the `lane` flag), and e2e/pins.ts holds them to it.
 interface Step { unit: string; alsoIn?: readonly string[]; lane?: true; module: string; run: () => Promise<void> }
-// What a module that needs the StewardCtx does when steward-core did not run. The module plan makes
-// that impossible (security and steward-outcomes read `sc.*`, which only steward-core writes), so
-// this is the plan failing as ITSELF rather than as a check dereferencing null.
-const need = <T>(v: T | null, who: string): T => {
-  if (v === null) throw new Error(`${who} needs the StewardCtx that steward-core hands on, and steward-core did not run: the module plan is wrong, not the check`);
-  return v;
-};
 const steps: Step[] = [
   // --- the context-pack planning rules (pure) plus their seams (server-backed since B2a): the
   // founding-plan route and the three doors' `packs` field need the instance, so the module owns
@@ -418,18 +409,15 @@ const steps: Step[] = [
     await stuckDelivery.run();
   } },
 
-  // --- steward principal: scoped token, typed+capped sends, read-only fleet-wide access ---
-  { unit: "core", module: "steward-core", run: async () => {
-    sc = await stewardCore.run(ctx);
-  } },
-  { unit: "core", module: "steward-outcomes", run: async () => {
-    await stewardOutcomes.run(need(sc, "steward-outcomes"));
+  // --- what Fleet reads off a session's transcript and pane, on the owner's poll (restart.ts's fixture) ---
+  { unit: "core", module: "session-facts", run: async () => {
+    await sessionFacts.run(ctx);
   } },
   // --- the security perimeter: the pre-auth route pin, the principal × dangerous-route denial
   // matrix, credential revocation, and secret hygiene. Runs LAST — it needs every principal the
-  // suite has minted (guest cookie, lane selfToken, steward token) alive at once.
+  // suite has minted (guest cookie, lane selfToken) alive at once.
   { unit: "core", module: "security", run: async () => {
-    await security.run(ctx, need(sc, "security"));
+    await security.run(ctx);
   } },
   // --- the unit tests of a merge check's `local` job, only in a full audit (FLEET_E2E_UNIT_SUITE=1). Their counts are
   // printed after the verdict below, where the audit row reads them (server/audit-unit-suite.ts). It touches no

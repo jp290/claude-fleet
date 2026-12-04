@@ -38,7 +38,6 @@ const REFUSAL_WORDS: Record<string, string> = {
   "not-active": "no session runs here",
   asleep: "the session is asleep, wake it first",
   "slot-changing": "the slot is starting or ending right now",
-  steward: "the planning session does not hand over",
   lane: "a lane hands over from its own session, with a handover report",
   "game-maker": "a game-maker MAIN hands over only through its game state, from its own session",
   "in-flight": "a succession is already running",
@@ -513,11 +512,10 @@ export function onHandoverBand(harnessId: string): boolean {
   return harnessId === "claude" || harnessId.startsWith("pi") || harnessId === "agy";
 }
 // WARUM AN DIESER SESSION KEINE SCHWELLE FEUERT (server.ts#successionThresholdOff), in der Reihenfolge, in
-// der der Takt die Gründe prüft. Reine Logik: der Aufrufer liest Steward, Warten, Pin und Harness am Slot.
-export type ThresholdOff = "steward" | "waiting" | "unpinned" | "harness" | "fleet" | "rail" | "session" | "setup";
-export function thresholdOffOf(f: { steward: boolean; awaitingOwner: boolean; pinned: boolean; harness: string;
+// der der Takt die Gründe prüft. Reine Logik: der Aufrufer liest Warten, Pin und Harness am Slot.
+export type ThresholdOff = "waiting" | "unpinned" | "harness" | "fleet" | "rail" | "session" | "setup";
+export function thresholdOffOf(f: { awaitingOwner: boolean; pinned: boolean; harness: string;
   fleetPct: number; threshold: Threshold }): ThresholdOff | null {
-  if (f.steward) return "steward";
   if (f.awaitingOwner) return "waiting";
   if (!f.pinned) return "unpinned";
   if (!onHandoverBand(f.harness)) return "harness";
@@ -766,13 +764,14 @@ const NATURAL_BREAK = "at your next natural break (when your current order is re
 
 // ZWISCHEN ZWEI AUFTRÄGEN (Owner 22.10.: „[Zitat entfernt]“, 01.11. wie oben, 03.11.: „[Zitat entfernt]“, „[Zitat entfernt]“): kommt eine Postfach-Nachricht VON EINEM ANDEREN SITZ zu einem Sitz, dessen
 // Kontext an oder über dieser Marke steht, nennt der Kopf der Zustellung eine Zeile dazu: Übergabe schreiben und weitergeben, bevor er die
-// Nachricht anfängt, damit eine frische Nachfolgerin sie nimmt. Sie erreicht den Bauer, den freien Sitz, die Orchestratorin und einen Sitz im
-// eigenen Setup (dort feuert sonst nichts, das Board zeigt weiter nur seine Kosten). Nicht für einen MAIN (er ruht in der heutigen Richtung
+// Nachricht anfängt, damit eine frische Nachfolgerin sie nimmt. Sie erreicht den Bauer, den freien Sitz und einen Sitz im
+// eigenen Setup (dort feuert sonst nichts, das Board zeigt weiter nur seine Kosten). Nicht für die Orchestratorin (zwischenAuftraegenSitz
+// nimmt sie aus), nicht für einen MAIN (er ruht in der heutigen Richtung
 // und liest über seine Program-Adresse, nicht über das Postfach; Entscheid der Orchestratorin 03.11.), nicht für ein Wort des Owners
 // (der Kopf prüft den Absender, server.ts#deliveryHeader), nicht für eine Notiz, die Fleet selbst schrieb und die keine Arbeit trägt
 // (server/postfach-zustellen.ts#postfachFleetNotiz), nicht für eine Lane (sie gibt mit ihrem handoff-Report weiter), nicht für einen Sitz
 // mit eigener Schwelle des Owners oder mit der Wahl Compact, nicht für einen Sitz, an dem ein anderer Grund die Übergabe ausschaltet
-// (Steward, Warten auf den Owner, Harness außerhalb des Bands, Schiene aus, Env 0), nicht, wenn der Owner den Hinweis für diese Session
+// (Warten auf den Owner, Harness außerhalb des Bands, Schiene aus, Env 0), nicht, wenn der Owner den Hinweis für diese Session
 // ausschaltete, nicht ohne messbaren Füllstand und nicht unter ZWISCHEN_AUFTRAEGEN_MIN_TOKENS: die Marke bleibt Prozent, aber ein kleines
 // Fenster schickt seinen Sitz nicht gleich beim Start zur Übergabe. Höchstens EINMAL je Besatzer (server.ts#zwischenZeileGegeben, wie der
 // Schwellen-Hinweis; Owner 16.10.: „[Zitat entfernt]“).
@@ -835,7 +834,7 @@ export function betweenOrdersText(fillPct: number, coldTokens?: number): string 
 // Prompt in Claude Codes Warteschlange steht).
 // DIE MARKE je Art: die Marke zwischen zwei Aufträgen, ausser wo ein Wort eine andere setzt — die Orchestratorin bei ihrer Basis (der Owner
 // setzt sie bei 40 bis 45 %), eine Session mit eigener Schwelle des Owners bei dieser. Keine Lane (sie gibt mit ihrem handoff-Report weiter), nicht
-// Compact, kein Sitz, an dem ein Grund ausser dem eigenen Setup die Übergabe ausschaltet (Steward, Warten, Harness, Hauptschalter, Schiene
+// Compact, kein Sitz, an dem ein Grund ausser dem eigenen Setup die Übergabe ausschaltet (Warten, Harness, Hauptschalter, Schiene
 // aus, „Aus“ des Owners); nicht unter ZWISCHEN_AUFTRAEGEN_MIN_TOKENS.
 // `fleetMark`: the mark where no word sets one (the between-orders mark; Fleet's own succession at rest reads its setting, ruheNachfolge below)
 export function pauseMarkPct(t: Threshold, choice: ThresholdChoice, off: ThresholdOff | null, fleetMark = ZWISCHEN_AUFTRAEGEN_PCT): number | null {
@@ -856,14 +855,83 @@ export const RUHE_NACHFOLGE_SEC_DEFAULT = 15 * 60;
 // Orchestratorin fbc9d04a: aus abgeleiteten Zeichen, kein neues Feld). Wartet ein ruhender Sitz absehbar lange, senkt das die Marke
 // von seiner Basis auf „deutlich über einem frischen Start“, für das Angebot an der Pause wie für Fleets Nachfolge in der Ruhe; sonst bleibt
 // alles, wie es ist. Die zwei Zeichen liest server.ts#langesWarten: die Maschine, auf die sein Auftrag oder Audit wartet, ist aus (eine scharfe
-// job- oder audit-Wache ohne Claim, und kein Helfer nimmt gerade an); die Nachtruhe beginnt, bevor sein Cache kalt würde, oder läuft schon
+// job- oder audit-Wache ohne Claim, gestellt nach seinem neuesten echten Prompt, und kein Helfer nimmt gerade an: maschineAus); die Nachtruhe beginnt, bevor sein Cache kalt würde, oder läuft schon
 // (nachtruheNaht; Orchestratorin 6ab23c74: das Angebot kommt an der letzten Pause vor ihrem Beginn, denn in ihr tippt Fleet keinen Hinweis,
 // und die Nachfolge nach der Ruhezeit darf in sie fallen). Ein schon kalter Cache ist kein Zeichen (dieselbe Nachricht: an einem kalten Sitz
 // war gerade keine Pause; er bekommt die Postfach-Zeile, wenn ihm das nächste Mal geschrieben wird). Die Marke ist eine Einstellung
 // (server.ts#RUHE_LANG_TOKENS); ihr Vorgabewert steht gemessen 08.11. über 187 Claude-Starts in Fleets Repo, 7 Tage: erster Zug Median 33k,
 // p90 51k, Maximum 63k Tokens; 80k ist rund 1,5 × p90.
+// DIE MARKE LIEGT ÜBER DEM START DIESES SITZES (Strang AG: ein Sitz übergibt nicht immer wieder): der Fleet-Lead
+// in Slot 2 übergab am 02.12. rund 16 Mal, je bei 8 bis 14 %, denn sein frischer Start kostet selbst um 100k (server/start-zug.ts misst ihn), und
+// 80k lag darunter. Die gesenkte Marke ist darum höchstens so tief wie LANG_START_FAKTOR × der gemessene Start des Sitzes oder seiner
+// Vorgängerin (langMarke); die Einstellung bleibt ihr Boden.
 export type LangesWarten = "maschine-aus" | "nachtruhe";
 export const RUHE_LANG_TOKENS_DEFAULT = 80_000;
+/** DIE MASCHINE IST AUS (Mängel 460): eine scharfe job- oder audit-Wache dieser Besetzung, der keine Maschine zugesagt hat (`wachen`: ihr
+ *  `created`), und kein Helfer nimmt gerade an. Sie zählt nur, wenn die Besetzung sie nach dem neuesten echten Prompt ihres Gesprächs gestellt
+ *  hat: dann war sie der letzte Akt ihres Zugs, und der Sitz wartet nur noch auf sie. Eine ältere Wache (eine geerbte, die Fleet bei der
+ *  Nachfolge neu setzt) senkt die Marke nicht mehr, sobald jemand dem Sitz geschrieben hat; sonst ging ein Sitz mitten im Gespräch zur
+ *  Nachfolge, weil irgendwo eine Wache auf eine ausgeschaltete Maschine stand (Fleet-Lead 2.12.). `promptAt` null (keiner gelesen): nie. Rein. */
+export function maschineAus(f: { wachen: readonly number[]; helferNimmtAn: boolean; promptAt: number | null }): boolean {
+  const p = f.promptAt;
+  return !f.helferNimmtAn && p !== null && f.wachen.some((created) => created > p);
+}
+/** Der Prompt, gegen den maschineAus eine Wache misst. Fleets eigene Übergabe-Zeilen (`angebot`, istUebergabeAngebot: das Angebot an der
+ *  Pause, der Hinweis an der Schwelle, die ruhende Zeile) schreiben dem Sitz nichts: sie verdecken nur den Prompt davor, und den hält
+ *  `vorAngebot` (null/undefined: nicht bekannt, etwa nach einem Neustart: die Wache zählt nicht). Sonst nähme das Angebot an der Pause, das ein
+ *  wartender Sitz eben bekam, Fleets Nachfolge in der Ruhe ihren Grund. Ausnahme `zwischenZeile`: hat das Gespräch die Zeile zwischen zwei
+ *  Aufträgen bekommen, kam ein Angebot hinter einer Nachricht, und die Nachricht zählt. `merken`: der Prompt ist echt, der Aufrufer darf ihn für
+ *  ein späteres Angebot halten, aber nur aus einem frisch gelesenen Gespräch (server.ts#merkeEchtenPrompt). Rein. */
+export function wachePrompt(prompt: { at?: number | null; angebot?: boolean } | null | undefined, vorAngebot: number | null | undefined,
+  zwischenZeile: boolean): { promptAt: number | null; merken: boolean } {
+  if (!prompt) return { promptAt: null, merken: false };
+  if (prompt.angebot && !zwischenZeile) return { promptAt: vorAngebot ?? null, merken: false };
+  return { promptAt: prompt.at ?? null, merken: true };
+}
+/** WAS DAS WARTEN LANG MACHT, aus einem Stand des Gesprächs (`prompt`: sein neuester Prompt, wie server/live-state.ts ihn las). server.ts
+ *  fragt es zweimal: im ersten Gang von tickMigrate aus dem zuletzt gelesenen Stand, und vor dem Tippen des Angebots an der Pause noch einmal aus
+ *  dem frischen, in dem die Person ihren neuen Prompt schon geschrieben haben kann; dann zählt eine ältere Wache nicht mehr (Mängel 460).
+ *  `nachtruhe` wird nur gefragt, wenn die Maschine nicht aus ist. `ungelesen`: nur im ersten Gang, wenn Fleet das Gespräch noch nie gelesen hat
+ *  (nach einem Neustart, ein Sitz, den kein Board offen hat): dann plant eine Wache ohne Maschine das gesenkte Angebot trotzdem, denn erst der
+ *  zweite Gang liest das Gespräch, und der entscheidet aus dem frischen Stand. Rein. */
+export function langesWartenVon(f: { wachen: readonly number[]; helferNimmtAn: boolean; prompt: { at?: number | null; angebot?: boolean } | null | undefined;
+  vorAngebot: number | null | undefined; zwischenZeile: boolean; nachtruhe: () => boolean; ungelesen?: boolean }): LangesWarten | null {
+  const { promptAt } = wachePrompt(f.prompt, f.vorAngebot, f.zwischenZeile);
+  if (f.wachen.length && (f.ungelesen ? !f.helferNimmtAn : maschineAus({ wachen: f.wachen, helferNimmtAn: f.helferNimmtAn, promptAt }))) return "maschine-aus";
+  return f.nachtruhe() ? "nachtruhe" : null;
+}
+/** Das Angebot an der Pause, das getippt wird: das im ersten Gang geplante (`geplant`) nur, wenn der frisch gelesene Stand des Gesprächs
+ *  dieselbe Zeile ergibt (`frisch`, pauseOfferLine mit langesWartenVon aus dem frischen Stand). Sonst in diesem Takt keins: ein Angebot,
+ *  das nur ein überholter Prompt trug, kommt nicht (Mängel 460), und eins mit anderem Grund plant der nächste Takt neu. Rein. */
+export const frischesPauseAngebot = (geplant: string, frisch: string | null): string | null => frisch === geplant ? frisch : null;
+// eine Nachfolge lohnt beim langen Warten erst, wenn sie ein Drittel des Kontexts spart; 1,5 wie der Vorgabewert über dem p90 der Starts
+export const LANG_START_FAKTOR = 1.5;
+/** Die gesenkte Marke in Tokens: die Einstellung (0 = nie gesenkt), aber nie unter LANG_START_FAKTOR × dem gemessenen Start (null: nicht
+ *  gemessen, dann gilt die Einstellung allein). Rein. */
+export function langMarke(langTokens: number, startTokens: number | null | undefined): number {
+  if (langTokens <= 0) return 0;
+  return startTokens && startTokens > 0 ? Math.max(langTokens, Math.ceil(LANG_START_FAKTOR * startTokens)) : langTokens;
+}
+// EINMAL JE LINIE UND GRUND (Strang AG): „Fleet offers this once“ galt je Gespräch, und der Nachfolger erbt die Wache, die das Warten lang
+// macht; jeder neue Sitz bekam dasselbe Angebot wieder. Fleet merkt sich je Slot, wem es das Angebot des langen Wartens gab und warum
+// (server.ts#langBuch); eine Nachfolge auf derselben Linie bekommt es für diesen Grund nicht noch einmal, solange er anhält. Die normale Marke
+// gilt für sie weiter. Endet der Grund (das Warten ist kein langes mehr oder ein anderes), verfällt der Eintrag.
+// `zuletzt`: die jüngste Besetzung, die den Grund erbte (eine Linie ohne Linien-Id, etwa ein Program-MAIN, erkennt ihre nächste daran)
+export interface LangAngebot { warum: LangesWarten; openedAt: number; lineageId: string | null; zuletzt?: number }
+/** Was der Eintrag für die Besetzung `jetzt` heisst, während `lang` das Warten lang macht: `geerbt` ist der Grund, für den ihre Linie schon
+ *  übergab (oder null), `eintrag` was im Buch bleibt (null: es verfällt). `vonOpenedAt`: die Vorgängerin, die ihr den Linien-Record schrieb. Rein. */
+export function langBuchStand(e: LangAngebot | null, jetzt: { openedAt: number; lineageId: string | null; vonOpenedAt: number | null },
+  lang: LangesWarten | null): { geerbt: LangesWarten | null; eintrag: LangAngebot | null } {
+  if (!e || lang !== e.warum) return { geerbt: null, eintrag: null };
+  if (jetzt.openedAt === e.openedAt) return { geerbt: null, eintrag: e };
+  const nachfolgerin = jetzt.openedAt > e.openedAt
+    && ((e.lineageId !== null && jetzt.lineageId === e.lineageId) || jetzt.vonOpenedAt === e.openedAt
+      || (e.zuletzt !== undefined && (jetzt.openedAt === e.zuletzt || jetzt.vonOpenedAt === e.zuletzt)));
+  if (!nachfolgerin) return { geerbt: null, eintrag: null };
+  const lineageId = jetzt.lineageId ?? e.lineageId;
+  const zuletzt = Math.max(e.zuletzt ?? 0, jetzt.openedAt);
+  return { geerbt: e.warum, eintrag: lineageId === e.lineageId && zuletzt === e.zuletzt ? e : { ...e, lineageId, zuletzt } };
+}
 /** Die Nachtruhe (Owners lokale Stunden, server.ts#quietHours) läuft um `now`, oder sie beginnt innerhalb von `cacheMs` danach: ein Cache, der
  *  jetzt geschrieben wurde, würde erst in ihr kalt. Ohne Nachtruhe nie. Rein (lokale Zeit wie server.ts#inQuietHours). */
 export function nachtruheNaht(now: number, quiet: { start: number; end: number } | null, cacheMs: number): boolean {
@@ -902,8 +970,9 @@ export interface RuheFacts { threshold: Threshold; choice: ThresholdChoice; ownC
   offeredAt: number | null; betweenGiven: boolean;
   // the newest real prompt of the conversation, whoever wrote it (server/live-state.ts, prompt.at); null: none read
   promptAt: number | null; resting: boolean; cache: CacheView; restSec: number; now: number;
-  // what makes the wait long now (server.ts#langesWarten), or null; `langTokens`: the lowered mark, in tokens
-  lang?: LangesWarten | null; langTokens?: number;
+  // what makes the wait long now (server.ts#langesWarten), or null; `langTokens`: the lowered mark's setting, in tokens;
+  // `startTokens`: what a fresh start of this seat costs (server/start-zug.ts); `langGeerbt`: the reason its line already handed over for (langBuchStand)
+  lang?: LangesWarten | null; langTokens?: number; startTokens?: number | null; langGeerbt?: LangesWarten | null;
   // the seat declined the offer with the line it names: its no (server/live-state.ts#TailState.angebotAbgelehnt)
   abgelehnt?: boolean }
 export type RuheReason = "off" | "lane" | "keep-cache" | "own-choice" | "below-mark" | "no-offer" | "declined" | "working" | "warm" | "recent" | "due";
@@ -914,7 +983,7 @@ export function ruheNachfolge(f: RuheFacts): { act: boolean; reason: RuheReason 
   if (f.keepCache) return no("keep-cache");
   if (f.ownChoice !== null) return no("own-choice");
   const mark = pauseMarkPct(f.threshold, f.choice, f.off, f.fleetMarkPct);
-  if (mark === null || !(ueberMarke(mark, f.fillPct, f.usedTokens) || langUeber(f.lang ?? null, f.langTokens, f.usedTokens))) return no("below-mark");
+  if (mark === null || !(ueberMarke(mark, f.fillPct, f.usedTokens) || langUeber(f) !== null)) return no("below-mark");
   if (f.offeredAt === null && !f.betweenGiven) return no("no-offer");
   if (f.abgelehnt) return no("declined");
   if (!f.resting) return no("working");
@@ -924,16 +993,25 @@ export function ruheNachfolge(f: RuheFacts): { act: boolean; reason: RuheReason 
   return { act: true, reason: "due" };
 }
 const ueberMarke = (mark: number, fillPct: number, usedTokens: number): boolean => fillPct >= mark && usedTokens >= ZWISCHEN_AUFTRAEGEN_MIN_TOKENS;
-const langUeber = (lang: LangesWarten | null, langTokens: number | undefined, usedTokens: number): boolean =>
-  lang !== null && langTokens !== undefined && langTokens > 0 && usedTokens >= langTokens;
-export function pauseOfferLine(f: { fillPct: number | null; usedTokens: number | null; threshold: Threshold; choice: ThresholdChoice;
-  off: ThresholdOff | null; lang?: LangesWarten | null; langTokens?: number }): string | null {
+type LangFakten = { usedTokens: number; lang?: LangesWarten | null; langTokens?: number; startTokens?: number | null; langGeerbt?: LangesWarten | null };
+// the long wait lowers the mark here: its reason and the mark in tokens, or null (no long wait, its line already handed over for it, under the mark)
+function langUeber(f: LangFakten): { warum: LangesWarten; mark: number } | null {
+  if (!f.lang || f.langTokens === undefined || f.langGeerbt === f.lang) return null;
+  const mark = langMarke(f.langTokens, f.startTokens);
+  return mark > 0 && f.usedTokens >= mark ? { warum: f.lang, mark } : null;
+}
+export type PauseOfferFacts = { fillPct: number | null; usedTokens: number | null; threshold: Threshold; choice: ThresholdChoice;
+  off: ThresholdOff | null; lang?: LangesWarten | null; langTokens?: number; startTokens?: number | null; langGeerbt?: LangesWarten | null };
+/** Das Angebot an der Pause und, wenn das lange Warten es brachte, sein Grund (server.ts bucht ihn in langBuch). Rein. */
+export function pauseOffer(f: PauseOfferFacts): { text: string; lang: LangesWarten | null } | null {
   const mark = pauseMarkPct(f.threshold, f.choice, f.off);
   if (mark === null || f.fillPct === null || f.usedTokens === null) return null;
-  if (ueberMarke(mark, f.fillPct, f.usedTokens)) return pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main");
-  return langUeber(f.lang ?? null, f.langTokens, f.usedTokens)
-    ? pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main", { warum: f.lang!, usedTokens: f.usedTokens, langTokens: f.langTokens! }) : null;
+  if (ueberMarke(mark, f.fillPct, f.usedTokens)) return { text: pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main"), lang: null };
+  const lang = langUeber({ ...f, usedTokens: f.usedTokens });
+  return lang ? { text: pauseOfferText(f.fillPct, mark, f.threshold.kind === "program-main", { warum: lang.warum, usedTokens: f.usedTokens, langTokens: lang.mark }),
+    lang: lang.warum } : null;
 }
+export const pauseOfferLine = (f: PauseOfferFacts): string | null => pauseOffer(f)?.text ?? null;
 const LANG_GRUND: Record<LangesWarten, string> = {
   "maschine-aus": "the machine your job or audit waits on is off",
   nachtruhe: "night rest begins before your cache would go cold",

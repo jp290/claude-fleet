@@ -14,8 +14,8 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   '= /api/machine-settings',
   // The self family's principal is per-SLOT, not per-lane. It was per-lane until 2026-08-07: the
   // credential was minted for every slot all along, but exported into a lane's pane only, and the
-  // widening (server.ts, grep `selfExport`) hands it to every session with a cwd — the ⚙ steward
-  // and a plain session in a foreign repo included. Recorded here because this list is where a
+  // widening (server.ts, grep `selfExport`) hands it to every session with a cwd — a plain
+  // session in a foreign repo included. Recorded here because this list is where a
   // pre-auth decision is recorded, and this one moved the PRINCIPAL rather than the route set.
   // What it grants is bounded by the routes below: schedule/subscribe/read on your OWN pane, plus
   // the explicit main-session handoff that opens one successor and retires only the caller. The
@@ -78,8 +78,8 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // the security boundary; POST collection is lane-only, reply is non-lane-only, GET is dual-scoped.
   '= /api/self/clarifications',
   String.raw`~ /^\/api\/self\/clarifications\/([0-9a-f]{24})\/reply$/`,
-  // The result sibling has the same collection split: POST is lane-only (a recognized non-lane,
-  // including the steward, gets 409, never 401), while GET is dual-scoped to the caller's exact
+  // The result sibling has the same collection split: POST is lane-only (a recognized non-lane
+  // gets 409, never 401), while GET is dual-scoped to the caller's exact
   // worker or receiver occupant. Its receiver is derived only through clarificationReceiverFor
   // and no body field can nominate one; the body is the closed three-value status plus length-capped
   // text. The row is report-only: no land, dispatch, auto, Watch or tick gates on its status.
@@ -90,7 +90,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // by the body. It mints a notification row and grants nothing: no land, dispatch, auto or Watch.
   '= /api/self/harness-block',
   // The deliberate answer to Claude Code's permission question (2026-10-22, server.ts#beantworteRueckfrage). Session
-  // principal only (no steward, no helper; unknown credential 401 after 400 ms), and only the seat's opener or the
+  // principal only (no helper; unknown credential 401 after 400 ms), and only the seat's opener or the
   // Orchestratorin (any seat, Owner 30.10.) — every other session 409. GET reads the dialog whole; POST takes a
   // closed three-field body and types exactly one key ("1" or Escape), only while the dialog with that GET's kennung
   // is on screen and the pane is not in copy mode. It grants nothing else: no land, dispatch, auto or Watch.
@@ -147,7 +147,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // occupation (slot + openedAt). A bound MAIN and every other session 409; nothing reaches POSTLAND_AUDIT_FILE.
   '= /api/self/post-land-audits/adjudicate',
   // The board's branches without the owner token (Schnitt 6): the owner doors' cores (createBoardBranch, openBoardBranch)
-  // for a non-lane session but the steward, in its own repo only, never under a role label; the caller becomes the
+  // for a non-lane session, in its own repo only, never under a role label; the caller becomes the
   // branch's opener (K13 postfach pair). It creates a worktree and opens one roleless session; it lands and deploys nothing.
   '= /api/self/branches',
   '= /api/self/branches/open',
@@ -167,7 +167,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // through the ack route's single writer, and an already-terminal event is left exactly as it is.
   String.raw`~ /^\/api\/self\/fleet-report\/([0-9a-f]{24})\/(accept|reject)$/`,
   // The batch sibling is the same MAIN verdict repeated under one request. resolvePrincipal
-  // requires the self token (otherwise 401); a lane other than the steward is 409, and the handler
+  // requires the self token (otherwise 401); a lane is 409, and the handler
   // requires a live bound MAIN of the report's own Program. It prechecks every landed, ended
   // needs-main/complete row before calling decideFleetReport for each ordinary verdict; no body
   // field grants a foreign Program, Owner, land, deploy or Task.status authority.
@@ -228,7 +228,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // the caller's MAIN binding and the target repo from the caller's own checkout; the body may
   // carry `text` and `kind` and NOTHING else (a closed set — `programId`, `repo`, `status`,
   // `queue`, `releasedBy` are refused 400, never dropped), `kind` runs through the same four-value
-  // validator as the owner and steward create routes and defaults to the advisory `notiz`.
+  // validator as the owner create route and defaults to the advisory `notiz`.
   // PROGRAM_MAX_PENDING caps pending `auftrag` rows; PROGRAM_MAX_PENDING_ADVISORY separately caps
   // pending notiz/richtung/betrieb rows awaiting owner disposition, so neither kind can close the
   // other's filing door. It writes into no pane, starts nothing and reaches no foreign slot.
@@ -250,7 +250,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // start (a flag on a pending/queued row of its own program); it starts nothing, writes into no pane
   // and reaches no foreign slot.
   String.raw`~ /^\/api\/self\/tasks\/([a-z0-9]+)\/hold$/`,
-  // S5, 2026-09-13 · THE CARD-SURFACE CONFIRMATION — a bound Program-MAIN (or the bound ⚙ steward)
+  // S5, 2026-09-13 · THE CARD-SURFACE CONFIRMATION — a bound Program-MAIN
   // turns the file surface its OWN rows' VALID cards already name into `filesOrigin:"confirmed"`,
   // in one call. REVIEWED, and what bounds it: non-lane only (409); the program comes from the exact
   // MAIN binding and the target repo from the caller's own checkout, and a single id of another
@@ -313,7 +313,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // the only pre-auth route that can move an INTEGRATION BRANCH. It is here for the same structural
   // reason as its neighbours — the exact self principal IS the boundary — but what bounds it is a
   // longer list than theirs, and every item is a refusal BEFORE anything starts:
-  //   · non-lane only AND steward-excluded (both 409, never 401);
+  //   · non-lane only (409, never 401);
   //   · the caller must be the current bound MAIN of an ACTIVE program, matched on the full
   //     identity triple slot+openedAt+sessionId — the one route that GATES sessionId rather than
   //     merely reporting it, because landing is the act where an unconfirmed occupant is not a
@@ -342,12 +342,11 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // succeedLane): a fresh session in the SAME slot on the SAME worktree and branch, which is why it
   // is no longer a 409 here — what bounds it is that it moves NOTHING: no land, no merge (a running
   // one refuses it), no second worktree, no queue-row status change, no repo it is not already in,
-  // and a tree with one uncommitted or untracked line refuses it outright. The steward stays 409 on
-  // both doors and a lane stays 409 on /retire.
+  // and a tree with one uncommitted or untracked line refuses it outright. A lane stays 409 on /retire.
   '= /api/self/handover', // added 2026-10-07: the caller's OWN standing handover (intent OR pointer,
   // the succeed body's checks) on its own slot row, bound to its occupation. Writes no pane, ends
   // nothing, names no target; the owner's door POST /api/slots/:id/succeed is the only reader that
-  // acts on it, and that door sits behind the owner gate. Game-maker/steward 409. A LANE writes its
+  // acts on it, and that door sits behind the owner gate. Game-maker 409. A LANE writes its
   // stand here since 2026-10-08 (intent only, row 14dd9154): read by its own MAIN in
   // program-execution, no door acts on it — the owner door still refuses a lane.
   '= /api/self/weglassen', // added 2026-10-24 (branch/eigenes-setup): what the caller's OWN next start leaves out of the
@@ -515,8 +514,7 @@ export const PRE_AUTH_ROUTES: readonly string[] = [
   // claimed to withdrawn/abandoned; a claimed job needs an explicit `{"abandon":true}`. It starts
   // nothing, writes into no pane and reaches no foreign slot.
   String.raw`~ /^\/api\/self\/jobs\/([0-9a-f]{12})\/withdraw$/`,
-  // The handler sits before the steward interceptor only so a steward credential meets the same
-  // tokenGate 401 as any other non-owner credential. Every matching route calls tokenGate inline
+  // Every non-owner credential meets the tokenGate 401 here. Every matching route calls tokenGate inline
   // before the owner handler; the regex is pinned here as an explicitly reviewed pre-auth shape.
   // `promotion` joined the verb set 2026-08-23. It is the OWNER's grant of the self-land permission
   // a bound Program-MAIN consumes, and it is on the owner side of this line precisely so that a

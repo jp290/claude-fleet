@@ -1870,7 +1870,7 @@ async function ownerSuccessionPermissionsChecks(check: ContextPlanCheck): Promis
     const deps = { codexPermissionsFrom, freshSuccessionAppendix, FRESH_TAIL_MAX, nachfolgeGespraechDaheim, CLAUDE_HARNESS: claude,
       HARNESSES: [claude, { id: "codex", supports: { transcript: false },
         permissions: { default: { sandbox: "danger-full-access", approval: "never" } } }],
-      programs: [], STEWARD_LABEL: "steward", MERGE_IDLE_MS: 1000,
+      programs: [], MERGE_IDLE_MS: 1000,
       slotWakeInflight: new Set(), slotTeardownInflight: new Set(), restarting: new Set(), slotSpawnInflight: new Set(),
       laneSpawn: new Set(), mergeInflight: new Set(), successionStarted: new Map(), successionInflight: new Set(),
       json: (body: unknown, status = 200) => Response.json(body, { status }),

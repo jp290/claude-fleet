@@ -18,7 +18,7 @@ import { aspekt } from "../src/k15-entwurf-modell";
 import { laufBerichteAus, MAX_LAEUFE, type LaufBericht } from "../src/lauf-bericht";
 import type { ModellAbschnitt } from "../src/modell-verlauf";
 import {
-  istPersoenlich, notizbuchUrteil, notizbuchZumTeilen, persoenlichIn, sitzAus, sitzRechte, sitzZumTeilen, type PersoenlichPlatz, type Sitz, type SitzKonzept, type SitzNotizbuch, type SitzPack, type SitzRichtung,
+  istPersoenlich, notizbuchUrteil, notizbuchZumTeilen, persoenlichFund, sitzAus, sitzRechte, sitzZumTeilen, type PersoenlichPlatz, type Sitz, type SitzKonzept, type SitzNotizbuch, type SitzPack, type SitzRichtung,
 } from "../src/sitz";
 import { rechteAus, istRechtId, type RechtId, type Rechte } from "../session-rechte";
 import { harnessFamilie } from "../session-blocks";
@@ -28,8 +28,9 @@ import { fassungsHash } from "./konst-fassungen";
 import { kindNieWeiter, type Oeffnerin } from "./kind-weite";
 import type { RolleBundel } from "./tuer-rechte";
 import type { Lauf } from "./laeufe";
+import { exportTor, type ExportTorQuelle } from "./export-tor";
 import { eigenerText, seatPacks, type SeatKnowledge, type SeatPack } from "./sitz-wissen";
-import { liesShelf, RICHTUNG_PLATZ } from "./setup-datei";
+import { liesShelf, persoenlichAbgewiesen, RICHTUNG_PLATZ } from "./setup-datei";
 
 const rec = (v: unknown): Record<string, unknown> | null => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : null;
 
@@ -367,9 +368,14 @@ export interface DateiQuellen {
   // IM EIGENEN SETUP (server/eigenes-setup.ts#eigenesSetup: ein Claude-Sitz ohne Rolle außerhalb von Fleets Repo) gibt Fleet keine Packs
   // mit, und `modus` ist der, mit dem Claude Code dort startet; die Datei sagt, was der Sitz wirklich hatte (Brief fremdes-repo-rund, 5)
   eigenesSetup?: boolean;
+  /** DAS TOR VOR JEDEM EXPORT (server/export-tor.ts): Namensliste und Geheimnisse; ohne es sperrt nur ein Token */
+  tor?: ExportTorQuelle;
 }
 export interface Datei { datei: Record<string, unknown>; hinweise: string[] }
 
+// DIE PROBE AUF PERSÖNLICHEN TEXT sucht jeden ganzen Text, ab einem Zeichen, wie die Setup-Datei (Mängel 382); das Urteil über das Notizbuch
+// sucht genauso, sonst reiste eine Notiz, an der die Probe danach die ganze Datei anhält
+const GANZ_AB = 1;
 // DIE DATEI einer gespeicherten Konstellation; ein Satz, wenn es keine gibt
 export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen): Promise<Datei | string> {
   const { id: _id, ...ohneId } = form;
@@ -425,13 +431,13 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
     let persoenlicheNotizen: string[] | undefined = da?.persoenlicheNotizen;
     const nb = typeof profil.id === "string" ? await q.notizbuch(profil.id).catch(() => null) : null;
     if (nb && (nb.index.trim() || nb.dateien.length)) {
-      const u = notizbuchUrteil(nb.index, nb.dateien, privatBibliothek);
-      notizbuch = notizbuchZumTeilen(nb.index, nb.dateien, privatBibliothek);
+      const u = notizbuchUrteil(nb.index, nb.dateien, privatBibliothek, GANZ_AB);
+      notizbuch = notizbuchZumTeilen(nb.index, nb.dateien, privatBibliothek, GANZ_AB);
       persoenlicheNotizen = u.daheim.length ? u.daheim : undefined;
       privatNotizen.push(...nb.dateien.filter((x) => u.daheim.includes(x.datei)).map((x) => x.text));
     } else if (da?.notizbuch) {
-      const u = notizbuchUrteil(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek);
-      notizbuch = { ...notizbuchZumTeilen(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek), daheim: da.notizbuch.daheim + u.daheim.length };
+      const u = notizbuchUrteil(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek, GANZ_AB);
+      notizbuch = { ...notizbuchZumTeilen(da.notizbuch.index, da.notizbuch.notizen, privatBibliothek, GANZ_AB), daheim: da.notizbuch.daheim + u.daheim.length };
       if (u.daheim.length) persoenlicheNotizen = [...new Set([...(persoenlicheNotizen ?? []), ...u.daheim])];
       privatNotizen.push(...da.notizbuch.notizen.filter((x) => u.daheim.includes(x.datei)).map((x) => x.text));
     }
@@ -462,12 +468,14 @@ export async function dateiFuer(form: Record<string, unknown>, q: DateiQuellen):
     ...(typeof k === "string" ? [] : k.packs.filter((pk) => istPersoenlich(pk.id, pk.personal === true) && pk.text !== null).map((pk) => pk.text as string)),
     ...positionen.flatMap((p) => { const s = p?.sitz === undefined ? null : sitzAus(p.sitz); return s && typeof s !== "string" ? s.persoenlich.flatMap((x) => x.text ? [x.text] : []) : []; }),
   ];
-  const fund = persoenlichIn(datei, persoenlicheTexte);
-  if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
-  // was sonst nicht in eine geteilte Datei gehört, sagt die Antwort, entscheiden tut der Owner (das Repo ist öffentlich)
+  const fund = persoenlichFund(datei, persoenlicheTexte, GANZ_AB);
+  if (fund) return persoenlichAbgewiesen(fund.pfad, q.tor);
+  // DAS TOR (server/export-tor.ts): ein Wort der Namensliste oder ein Token oder Schlüssel sperrt die Datei; die Abweisung nennt Feld, Ort und Art
+  const tor = exportTor(datei, q.tor, "a constellation file");
+  if (tor) return tor.error;
+  // was sonst nicht in eine geteilte Datei gehört, sagt die Antwort, entscheiden tut der Owner (das Repo ist öffentlich); ein Token sperrte schon oben
   const name = hostname().split(".")[0]?.toLowerCase();
-  const muster: [string, RegExp][] = [["ein Pfad auf einem Rechner", /\/Users\/|\/home\/|\/private\//], ["eine IP-Adresse", /\b(?:\d{1,3}\.){3}\d{1,3}\b/],
-    ["ein Token", /Bearer\s+\S|x-fleet-self-token:\s*[0-9a-f]|FLEET_[A-Z_]*TOKEN=/i], ...(name && name.length >= 4 ? [["der Name dieses Rechners", new RegExp(`\\b${name.replace(/[^a-z0-9-]/g, "")}\\b`, "i")] as [string, RegExp]] : [])];
+  const muster: [string, RegExp][] = [["ein Pfad auf einem Rechner", /\/Users\/|\/home\/|\/private\//], ["eine IP-Adresse", /\b(?:\d{1,3}\.){3}\d{1,3}\b/], ...(name && name.length >= 4 ? [["der Name dieses Rechners", new RegExp(`\\b${name.replace(/[^a-z0-9-]/g, "")}\\b`, "i")] as [string, RegExp]] : [])];
   for (const [was, re] of muster) { const m = re.exec(text); if (m) hinweise.push(`Vor dem Teilen ansehen: ${was} steht darin („${m[0].slice(0, 40)}“)`); }
   return { datei, hinweise };
 }

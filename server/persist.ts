@@ -184,8 +184,7 @@ export function coalescedSaver(snapshot: () => string, write: (body: string) => 
 // `total: lines.length` — counting rows it had just discarded — so a torn mid-append row reached
 // the client as a benign "latest 51 of 52, capped" instead of "one row is a hole". `total` is now
 // what was actually PARSED across BOTH generations and `malformed` is the hole, reported
-// separately; that is the same discipline continuityView already applies to this same prompt
-// journal (continuity.ts, the `outOfScope.malformed` counter) — copied, not re-invented.
+// separately.
 // A line that PARSES but is not a record (`null`, `42`, `"x"`, `[…]`) is a hole too: appendEvent
 // only ever writes objects, and every caller reads fields off a row, so delivering one throws a
 // TypeError in the consumer while `malformed` still says 0. Only the record SHAPE is checked here —

@@ -79,7 +79,7 @@ const hash = (a: number, b: number): number => {
 };
 
 // --- the facts ----------------------------------------------------------------------------------
-export type MarkRole = "main" | "orch" | "astra" | "steward" | "lane";
+export type MarkRole = "main" | "orch" | "astra" | "lane";
 export type MarkState = "work" | "need" | "rest" | "done" | "sleep" | "bad";
 export type MarkHarness = "claude" | "codex" | "pi";
 export interface MarkFacts {
@@ -96,14 +96,12 @@ export interface MarkSlot {
   keepWarm?: true; noSuccession?: true;
 }
 
-// the same role words the server keys off (server.ts#isOrchestratorLabel, STEWARD_LABEL)
+// the same role word the server keys off (server.ts#isOrchestratorLabel)
 const ORCHESTRATOR_LABEL_RE = /(^|[^\p{L}])orchestrator/iu;
-const STEWARD_LABEL = "⚙ steward";
 
 export function roleOf(s: MarkSlot): MarkRole {
   if (s.worktree) return "lane";
   if (s.label && (s.label.includes("🎛") || ORCHESTRATOR_LABEL_RE.test(s.label))) return "orch";
-  if (s.label === STEWARD_LABEL) return "steward";
   if (s.model && /astra/i.test(s.model)) return "astra";
   return "main";
 }
@@ -160,7 +158,6 @@ const LAYOUT: Record<MarkRole, Layout[]> = {
   main:    [{ bx: 0.5, h: 0.84, k: 1 }],
   orch:    [{ bx: 0.5, h: 0.88, k: 0.86 }, { bx: 0.2, h: 0.52, k: 0.66 }, { bx: 0.8, h: 0.58, k: 0.66 }],
   astra:   [{ bx: 0.32, h: 0.76, k: 0.8 }, { bx: 0.68, h: 0.76, k: 0.8 }],
-  steward: [{ bx: 0.5, h: 0.52, k: 1.08 }],
   lane:    [{ bx: 0.5, h: 0.58, k: 0.74 }],
 };
 interface Exemplar { bx: number; h: number; k: number; lean: number; curl: number; seite: number; ph: number; n: number }

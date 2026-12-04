@@ -20,11 +20,12 @@ import { CONTEXT_PACKS } from "../context-packs";
 import { PROFILE0, exportObjekt, type Konst, type Profil, type Quelle } from "../src/k15-entwurf-modell";
 import { importKonst } from "../src/k15-import";
 import { SPEICHER_DATEI } from "../src/k15-speicher";
-import { frontMatterFlag, istPersoenlich, notizbuchUrteil, persoenlichIn, rechteGedeckelt } from "../src/sitz";
+import { frontMatterFlag, istPersoenlich, notizbuchUrteil, persoenlichFund, rechteGedeckelt, type ProbePfad } from "../src/sitz";
+import { exportTor, feldAus, type ExportTorQuelle } from "./export-tor";
 import { istRechtId, istStufe, RECHTE_STANDARD, rechteAus, type Rechte, type RechteStufe, type RechtId } from "../session-rechte";
 import { PERMISSION_MODES, type PermissionModeWahl } from "./eigenes-setup";
 import { KLASSIFIZIERER_MAX, klassifiziererDerTuer } from "./klassifizierer";
-import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, herkunftLinie, ketteFuerExport,
+import { AGENT_FORMAT, agentAusDatei, eigenerAgent, eigeneAnsicht, herkunftAusDatei, ketteFuerExport,
   agentText, liesAgenten, packHashesVon, relativerHinweis, schreibAgenten, type Agent, type AgentAnsicht, type Herkunft, type Wahlen } from "./agenten";
 import { merkeAenderung } from "./aenderungen";
 import { agentMdText } from "./agentmd";
@@ -518,8 +519,8 @@ function packBlockAusFleet(root: string, path: string, teil?: string, register?:
 // Ihre Packs lesen sie aus Fleets eigenem Regal (docs/packs, dieselbe Quelle wie der Stein der
 // Orchestratorin). Dieselben Steine sind Fleets Subagenten (server/unteragenten.ts): der Researcher trägt, wie man
 // für einen Sitz recherchiert, der Checker nur allgemeines Prüfwissen (clean-and-effective-code); Fleets eigene
-// Tür-Prüfung (security-review-of-doors) bleibt im Register (seat-start im Fleet-Repo, sonst wähl- oder ausleihbar)
-// und reist nicht in fremde Repos mit. Der Builder trägt keinen Pack: sein Rahmen kommt als Fleets Notiz der ersten
+// Tür-Prüfung (security-review-of-doors) bleibt im Register (nur seat-choice: seit 21.11. kommt er auch im
+// Fleet-Repo nur auf Wahl, server/sitz-wissen.ts#FRUEHER_VON_SELBST; sonst ausleihbar) und reist nicht in fremde Repos mit. Der Builder trägt keinen Pack: sein Rahmen kommt als Fleets Notiz der ersten
 // Nachricht (opened-by-seat, das Moment von working-for-a-seat), und die Bauregel steht in seinem eigenen Text —
 // der ganze Pack trägt auch die Prüfabschnitte, die ein Builder nicht braucht (Fixrunde 1, F). Fixrunde 2 legt die
 // sechs Bauregeln wörtlich hier hinein: außerhalb des Ziels stoppen und fragen, die Postfach-Tür, nichts Ungetracktes,
@@ -546,7 +547,9 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
 
 What a builder can build, a builder builds; keep your own context for cutting, judging and deciding, and name in every brief only paths you have read. A seat's setup decides the work it does, so open workers with shelf roles (\`builder\`, \`checker\`, \`researcher\`), only the domain packs their task needs and a tight five-part brief; never pass leadership packs down. Open a sub-lead (\`role: "lead"\`) only for a part that needs at least two seats and its own checker — it reports to you, with only the scope and rights its strand needs.
 
-On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.` },
+On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.
+
+From a checkout without a branch of your own, \`POST /api/self/branches/check\` and \`land\` refuse you: the worker starts the check of its branch and lands it from its own worktree, and you read where its check stands in \`GET /api/self/overview\`. Your handover (\`POST /api/self/handover\`) carries exactly one of \`intent\` or \`pointer\`.` },
 ];
 function builtinRolle(id: string, root: string): RoleStein | null {
   const rolle = id === "orchestratorin" || id === "orchestrator" ? "orchestratorin" : id;
@@ -682,6 +685,8 @@ export interface SetupQuellen {
   jetzt?: () => number;
   /** die Einträge für den Klassifizierer aus den eigenen Einstellungen der Person (server/klassifizierer.ts#nutzerKlassifizierer); nur die Tür des Owners reicht sie */
   nutzerKlassifizierer?: () => readonly string[];
+  /** DAS TOR VOR JEDEM EXPORT (server/export-tor.ts): die Namensliste dieser Maschine und die Geheimnisse, die nie hinausgehen */
+  tor?: ExportTorQuelle;
 }
 /** `weggelassen`: die Packs, für die die Quelle keinen Text hat und die darum nicht mitreisen (Kennungen, die die Bibliothek, die den Agenten las, nicht kennt) */
 export interface SetupExport { datei: SetupDatei; hinweise: string[]; weggelassen?: string[];
@@ -736,9 +741,14 @@ export function privateTexteAusWissen(k: SeatKnowledge): string[] {
 }
 /** Die Probe nach der Konstruktion: kein persönlicher Text steht irgendwo in der Datei — auch ein kurzer nicht (ein eigener Satz für den Klassifizierer,
  *  ein Kommando): die Texte hier sind ganze persönliche Texte der Person, nicht die Absätze eines Notizbuchs, also wird jeder ganz gesucht. */
-export function persoenlicherTextInDatei(datei: SetupDatei, texte: readonly string[]): string | null {
-  return persoenlichIn(datei, texte, 1);
+/** Zurück kommt der Pfad des ersten Funds, nie der Text: die Abweisung zitiert ihn nicht (persoenlichAbgewiesen). */
+export function persoenlicherTextInDatei(datei: SetupDatei, texte: readonly string[]): ProbePfad | null {
+  return persoenlichFund(datei, texte, 1)?.pfad ?? null;
 }
+/** Die Abweisung einer Datei mit persönlichem Text: das Feld, nie der Text (auch nicht gekürzt — er ginge sonst in einer Antwort hinaus), und
+ *  im Feld kein Schlüssel, der ein Token oder ein Wort der Liste trägt (server/export-tor.ts#feldAus). */
+export const persoenlichAbgewiesen = (pfad: ProbePfad, tor?: ExportTorQuelle): string =>
+  `die Datei enthielte persönlichen Text (im Feld ${feldAus(pfad, { liste: tor?.namen() ?? null, genau: tor?.geheimnisse?.() ?? [] })}) und geht so nicht hinaus; der Text wird hier nie zitiert`;
 
 function wissenAusEigenen(packs: readonly EigenerPack[]): SeatKnowledge {
   return { tree: "fleet", repoRoot: "", head: "", packs: packs.map((p) => ({ id: p.id, useWhen: p.useWhen,
@@ -830,7 +840,7 @@ export async function setupAusAgent(a: Agent, q: SetupQuellen = {}, mitEigenen: 
   const notizTexte = nb && notebook ? nb.dateien.filter((d) => notebook!.notes.some((n) => n.id === d.datei && n.personal)).map((d) => d.text) : [];
   const texte = [...privateTexteAusWissen(k), ...notizTexte, ...privateKonzepte, ...(q.privateTexte ?? [])];
   const fund = persoenlicherTextInDatei(datei, texte);
-  if (fund) return `die Datei enthielte persönlichen Text („${fund}…“) und geht so nicht hinaus`;
+  if (fund) return persoenlichAbgewiesen(fund, q.tor);
   // die Vorschau: je Pack der Datei, wohin er geht und ob die Person das ändern kann
   const eigen = new Map((await (q.eigenePacks?.() ?? [])).map((p) => [p.id, p]));
   const zeilen: PackVorschau[] = datei.packs.map((p) => {
@@ -854,6 +864,18 @@ export function setupAusRolle(stein: RoleStein): SetupDatei {
     may: { rechte: null, permissionMode: null }, worksWith: {}, notebook: null };
   return mitSetupHash({ format: SETUP_FORMAT, name: stein.role.name, setupHash: "", derivedFrom: null, derivedFromLine: [],
     seats: [seat], edges: [], packs: stein.packs, concepts: [], roles: [stein.role] });
+}
+/** DIE ROLLE ALS DATEI AN DER TÜR (GET /api/self/roles/<id>): dieselbe Probe wie jede Setup-Datei — ihr Starttext und ihre Packs dürfen keinen
+ *  persönlichen Text der Bibliothek oder des Aufrufers tragen (ganz gesucht, ab einem Zeichen) — und dasselbe Tor (Namen, Tokens). */
+export async function rolleAlsDatei(stein: RoleStein, q: SetupQuellen = {}): Promise<{ status: number; body: unknown }> {
+  const datei = setupAusRolle(stein);
+  let texte: string[] = [...(q.privateTexte ?? [])];
+  try { if (q.bibliothek) texte = [...privateTexteAusWissen(await q.bibliothek()), ...texte]; }
+  catch (e) { return { status: 409, body: { error: `Fleets Bibliothek ist hier nicht lesbar (${e instanceof Error ? e.message : String(e)}); ohne sie prüft niemand die Rolle auf persönlichen Text` } }; }
+  const fund = persoenlicherTextInDatei(datei, texte);
+  if (fund) return { status: 409, body: { error: persoenlichAbgewiesen(fund, q.tor), refusal: "personal-text" } };
+  const tor = exportTor(datei, q.tor, "a role file");
+  return tor ? { status: 409, body: { error: tor.error, refusal: tor.refusal } } : { status: 200, body: datei };
 }
 
 /** EINE GESPEICHERTE KONSTELLATION (die alte dateiFuer-Form) ALS SETUP. */
@@ -1461,6 +1483,11 @@ export interface SetupServer extends SetupQuellen {
   agenten: () => Promise<readonly AgentAnsicht[]>;
 }
 const antwort = (body: unknown, status = 200): Response => Response.json(body, { status });
+// DAS TOR (server/export-tor.ts): eine Setup-Datei mit einem Wort der Namensliste oder einem Token geht nicht hinaus, an der Tür des Owners wie an der Self-Tür
+const torOder = (d: SetupExport, q: SetupQuellen): Response => {
+  const tor = exportTor(d.datei, q.tor, "a setup file");
+  return tor ? antwort({ error: tor.error, refusal: tor.refusal }, 409) : antwort(d);
+};
 const VORLAGEN_PFAD = "vorlagen";
 async function vorlageAusBibliothek(id: unknown, q: SetupServer): Promise<SetupDatei | string> {
   if (typeof id !== "string") return "vorlage is the id of one of Fleet's templates (GET /api/setups/vorlagen)";
@@ -1477,14 +1504,14 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     if (agent) {
       // ANGEKREUZT, NUR AN DER TÜR DES OWNERS: die Einträge aus den Einstellungen der Person kommen nur mit ihrem Klick in die Datei; eine Session sieht und nimmt keinen
       const d = await setupAusAgent(agent, ownerTuer ? q : { ...q, nutzerKlassifizierer: undefined }, ownerTuer ? url.searchParams.getAll("klassifizierer") : []);
-      return typeof d === "string" ? antwort({ error: d }, 409) : antwort(d);
+      return typeof d === "string" ? antwort({ error: d }, 409) : torOder(d, q);
     }
     const form = await q.konstellation(id);
     if (!form) return antwort({ error: `no own agent and no saved constellation „${id}“` }, 404);
     const alte = await q.konstellationDatei(id, url.searchParams.get("repo"));
     if (typeof alte === "string") return antwort({ error: alte }, 409);
     const d = setupAusKonstellation(alte.datei, form, alte.hinweise, q);
-    return typeof d === "string" ? antwort({ error: d }, 409) : antwort(d);
+    return typeof d === "string" ? antwort({ error: d }, 409) : torOder(d, q);
   }
   // DIE MARKE EINES EIGENEN PACKS UMSCHALTEN, aus der Vorschau beim Teilen (Stück 5, Punkt 4): nur an der Tür des Owners, nur ein Pack dieses Agenten, nur ein eigener
   if (rest.length === 3 && rest[1] === "packs" && req.method === "PUT") {
@@ -1506,7 +1533,9 @@ export async function setupRoute(req: Request, url: URL, q: SetupServer, ownerTu
     return antwort({ vorlagen: VORLAGEN.map((v) => ({ ...v, erbittet: [...templateErbittet(v.id)], datei: `${SETUP_ROUTE}/${VORLAGEN_PFAD}/${v.id}/datei`, import: { vorlage: v.id } })) });
   if (rest[0] === VORLAGEN_PFAD && req.method === "GET" && rest.length === 3 && rest[2] === "datei") {
     const d = await vorlageAusBibliothek(rest[1]!, q);
-    return typeof d === "string" ? antwort({ error: d }, 404) : antwort(d);
+    if (typeof d === "string") return antwort({ error: d }, 404);
+    const tor = exportTor(d, q.tor, "a template file");
+    return tor ? antwort({ error: tor.error, refusal: tor.refusal }, 409) : antwort(d);
   }
   if (rest.length === 1 && rest[0] === "import" && req.method === "POST") {
     const body = rec(await req.json().catch(() => null));

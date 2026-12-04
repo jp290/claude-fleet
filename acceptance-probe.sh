@@ -17,7 +17,7 @@ set -u
 _st_actor_slot="${FLEET_SELF_SLOT:-}"
 _st_actor_token="${FLEET_SELF_TOKEN:-}"
 _st_actor_url="${FLEET_SELF_URL:-}"
-unset FLEET_SELF_TOKEN FLEET_SELF_SLOT FLEET_STEWARD_TOKEN
+unset FLEET_SELF_TOKEN FLEET_SELF_SLOT
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DIR="${TMPDIR:-/tmp}/fleet-acceptance-probe-$$"
 SOCK="fleetacptest$$"

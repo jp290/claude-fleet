@@ -27,7 +27,7 @@ export const LAGEBILD_SCHEMA = "fleet.overview/v1";
 
 // ---- DIE EIGENEN SITZE DES OWNERS: die eine Stelle, an der seine Entscheidung steht ----------------------------------------------------
 /** Ein Sitz des Owners: geöffnet ohne Session als Öffnerin (vom Board) und in keiner Rolle von Fleet — keine Lane, keine Program-MAIN, nicht
- *  der Steward, nicht die Orchestratorin (Entscheid der Orchestratorin, Runde 2, C1-4: die sieht sie ganz). */
+ *  nicht die Orchestratorin (Entscheid der Orchestratorin, Runde 2, C1-4: die sieht sie ganz). */
 export const istOwnerSitz = (f: { openedBy: Opener | null; lane: boolean; fleetRolle: FleetRolle | null }): boolean =>
   f.openedBy === null && !f.lane && f.fleetRolle === null;
 /** WAS DIE ÜBERSICHT VON EINEM SITZ DES OWNERS AUSSERHALB DER LINIE DES AUFRUFERS ZEIGT. Die Positionen seiner eigenen gespeicherten
@@ -38,8 +38,8 @@ export const istOwnerSitz = (f: { openedBy: Opener | null; lane: boolean; fleetR
 export const OWNER_SITZ_FELDER: readonly ("slot" | "relation" | "state" | "name" | "purpose")[] = ["slot", "relation", "state"];
 
 // ---- WAS FLEET VON EINEM LEBENDEN SITZ HÄLT (server.ts#lageFaktenVon) -----------------------------------------------------------------
-/** Die Rolle von Fleet, in der ein Sitz steht (server.ts#positionRole, der Steward an seinem Label); null = keine. */
-export type FleetRolle = "program-main" | "lane" | "orchestrator" | "steward";
+/** Die Rolle von Fleet, in der ein Sitz steht (server.ts#positionRole); null = keine. */
+export type FleetRolle = "program-main" | "lane" | "orchestrator";
 export interface LageFakten {
   slot: number; openedAt: number; cwd: string; linie: string | null; openedBy: Opener | null; lane: boolean; fleetRolle: FleetRolle | null;
   name: string; role: { id: string; name: string } | null; purpose: string | null;

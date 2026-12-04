@@ -268,7 +268,6 @@ export async function run(): Promise<void> {
     FLEET_SUMMARY_CMD: "",
     FLEET_COMMIT_CMD: "",
     FLEET_ENHANCE_CMD: "",
-    FLEET_DIGEST_CMD: "",
     FLEET_REVIEW_CMD: "",
     FLEET_WORKER_ROUTE_SUMMARY: "codex-exec",
     FLEET_WORKER_ROUTE_COMMITMSG: "codex-exec",

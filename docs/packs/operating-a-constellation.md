@@ -22,19 +22,28 @@ the order leaves you unsure what you would choose, ask them one sentence, with y
    a guess.
 3. **Can you answer it in a few calls from where you stand?** What runs, a short lookup, why something is red. Do it:
    a handoff costs more than the answer. A change that must land is not this step, even when you found the cause.
-4. **Does it fit the work of a running seat?** Measure before you send: `ctxPct` and `cacheWarm` of that seat in
-   `GET /api/self/overview`, which shows your own line (the seat that opened you, the seats you opened, their
+4. **Does it fit the work of a running seat?** Measure before you send: `ctxPct`, `cacheWarm` and `model` of that
+   seat in `GET /api/self/overview`, which shows your own line (the seat that opened you, the seats you opened, their
    siblings; the orchestrator sees every seat). The send door answers with `receiverFill` too, but only after the
-   sending, so it tells you what happened, not what to do. A seat that holds the context saves the whole start a
-   fresh seat pays before it reads your first line. From 25 %, or with `cacheWarm` false, the seat may hand over
-   before it reads you (below), so write the order so it can be taken from the text alone. A Claude seat close to
-   its handover is a poor target, because its successor starts the task fresh; a Codex seat compacts on its own, so
-   its percentage says nothing about room.
+   sending, so it tells you what happened, not what to do. A seat that holds the context saves the whole start a fresh
+   seat pays before it reads your first line. Its tokens are `ctxPct` of its model's window
+   (`model-register.ts#displayWindow`): the 135,000 of `server/succession.ts#ZWISCHEN_AUFTRAEGEN_KALT_MIN_TOKENS` are
+   13.5 % of a 1M window, 67.5 % of a 200k one. A cold seat you opened that holds that many gets no new work: end it
+   without a last turn (`POST /api/self/seats/<slot>/end`; in Claude's auto mode `classifier-in-fleet`, Ending or
+   closing a seat) and open a fresh seat from its brief, its files and the path of its transcript
+   (`reading-transcripts`: not to a seat of another provider), because even a handover turn would write the whole
+   cold context again. Not so the orchestrator, a lane or a Program's MAIN, a seat in
+   a role formed with `POST /api/self/roles` (not `builder`, `checker` or `researcher`), which keeps its address
+   through succession (Traps), or one whose children still report to it: it takes the work as it is. About a
+   cold seat you did not open, ask the seat that opened it. From 25 %, or with `cacheWarm` false, a seat may hand over
+   before it reads you (below), so write the order so it can be taken from the text alone. A Claude seat close to its
+   handover is a poor target, because its successor starts the task fresh; a Codex seat compacts on its own, so its
+   percentage says nothing about room.
 5. **Is it breadth you won't need again?** Many reads, one answer, nothing that must outlive you: a subagent through
    your harness's own agent tool, which hands you only the answer.
-6. **Otherwise open a seat,** when the work needs another provider, other rights, another machine, more time than
-   your context holds, a change that must land (a builder on the branch the work belongs to), or a result that
-   outlives you. If it needs none of these, do it yourself.
+6. **Otherwise open a seat,** when the work brings a reason in setting-up-agents (One agent or two); if none does, do
+   it yourself. For a lead a change that must land brings one: your context holds the team's overview, so its files
+   and checks are more breadth than it can hold, and it goes to a builder on the branch the work belongs to.
 
 - **Open only what your own door can open.** A child is never wider than you. Under a fence, a Claude seat opens
   Claude seats and the fenced pi seats (`pi-zai`, and `pi-deepseek` on Linux); any other seat opens only its own
@@ -56,16 +65,17 @@ the order leaves you unsure what you would choose, ask them one sentence, with y
   measured and does not count) holding 135,000 tokens or more, it comes with one line from Fleet: hand over first,
   then start on the message. A cold reread of a large context costs more than a fresh start. The order then lands on
   the successor, who reads the seat's handover and not your message, so say what is to be done, not only a message
-  id. Fleet decides by the tokens it measures, which your overview doesn't show; so write the order this way
-  whenever `ctxPct` is 25 % or more or `cacheWarm` is false.
+  id. Fleet decides by the tokens it measures, which your overview gives only as `ctxPct` of the
+  window (step 4); so write the order this way whenever you send to a seat at 25 % or more or to a cold one.
 - **Know when the line does not come.** Only while the owner has handover switched on for this instance
   (`FLEET_MIGRATE_PCT` above 0). At most once per occupant, and not to a seat that already got the threshold hint; a
   seat that got the line is not asked again by Fleet's threshold hint at its base (the hint at the cap stays). Never to a lane, a
-  Program's MAIN (it reads through its Program address), the orchestrator, the steward, a seat waiting for the
+  Program's MAIN (it reads through its Program address), the orchestrator, a seat waiting for the
   owner's answer, a seat with its own threshold from the owner or the choice Compact, a seat with the hint switched
   off, or a Codex, agy or container seat, which Fleet does not hand over (`server/succession.ts#onHandoverBand`). It does not come for the owner's own words, nor
   for Fleet's own notes (an edge sentence, the notice that a seat stands at a question). You can't see most of
-  these from outside, and you need not: where the seat is full or cold, ask it yourself to hand over first.
+  these from outside, and you need not: where the seat is full and its cache warm, ask it yourself to hand over
+  first; a cold one at the size in step 4 is decided there.
 
 ## Which seat for which request
 
@@ -80,7 +90,7 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 | "is this right?" about a change, a text or a plan | an independent checker, changing no file: a fresh subagent, a seat only for a reason in setting-up-agents (One agent or two) | per point against the outcome and its key aspects: holds or fails with the input that shows each defect, in a file; after a fix a short look at what changed, after two fix rounds the lead decides and names what stays open |
 | facts across many files, logs or transcripts | a researcher | findings with `file:line` and a closing line of what it did not verify |
 | a choice between options | a judge, with the facts in its brief | a verdict with its reasons |
-| a change to the system you all run on, or to its plan | the orchestrator, through the mailbox | it takes it into its plan, or says why not |
+| a change to the system you all run on, or to its plan | whoever opened you (`your-seat-in-fleet`: a seat through the mailbox, the person in your pane) | it takes it into its plan, or says why not |
 
 - **Choose harness and model by the work and the owner's words.** Which model takes which kind of work stands in the
   owner's corrections, because it shifts and they change it there; what this machine runs now:
@@ -92,8 +102,8 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
   tree. A child without `sitz` inherits your rights, the confirmed ones included; to open it without them, pass
   `"rechte": {"stufe": "bauen", "an": [], "aus": []}`. One builder per strand of work: two builders in one
   worktree overwrite each other (a branch per writer: `setting-up-agents`, *The doors of leading*).
-- **Tell the owner in one line when you open a seat:** what it does and on which model, so they can change it before
-  it costs much.
+- **Name a seat you open in your answer, not in a message of its own.** When the seat does what the owner asked
+  for, your answer says in one line what you opened and on which model, so they can change it before it costs much.
 
 ## How you hand it over
 
@@ -148,7 +158,7 @@ seat with a purpose and a brief does the same work. These kinds have carried wor
 ## What comes back
 
 - **Show something visible early.** Don't hold the work back until the last round before you or the owner can see it.
-  Visible work is accepted only after someone clicked it through in a test instance (`testinstanz-abnahme`).
+  Visible work is accepted only after you or the owner clicked through what its builder shows (`made-with-love`).
 - **A report is a claim until you have seen the line.** Before it reaches the owner, read the line or run the command
   behind each claim the result rests on, in one tool call.
 - **On a difficult or important task, follow the checker loop in `setting-up-agents` (Leading the work):** an
@@ -183,10 +193,10 @@ code). They reported to it, and it went to them when a thought needed depth.
 - **Ask for a rough first report soon, then for depth.** The conversation stood only when both first reports were in,
   so ask for the first one as soon as the reader would stand behind each sentence of a rough picture, not when its
   reading ends. Then it stays and answers your questions through the mailbox, with the line that carries each answer.
-- **Have each reader write its picture into a file, with its commit and the date on top.** Its successor starts from
-  the brief and that file, and should be where it was after one read. Say in the brief that a reader that has rested
-  for hours with a large context hands over before it takes the next question. The commit on top shows a later reader
-  how old the picture is, because the work moves while it is read.
+- **Have each reader write its picture into a file, with its commit and the date on top.** Its successor, or a
+  fresh reader in place of one that rested until cold and large (step 4), starts from the brief and that file, and
+  should be where it was after one read. The commit on top shows a later reader how old the picture is, because the
+  work moves while it is read.
 - **Lay the first reports side by side, and let each reader check the sentences about its ground.** Before the
   comparison went to the owner, the lead sent each reader the sentences of its side-by-side that touch its ground, and
   each answered with the lines behind its verdict; the code reader objected to one sentence and narrowed two. A

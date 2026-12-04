@@ -1,22 +1,21 @@
 // bau/ohne-owner-token: Orchestratorin und Program-MAIN erreichen ihre Alltagstüren mit dem eigenen Self-Token, nicht mit
 // dem Owner-Token aus fleet.json (docs/ohne-owner-token/inventar.md). Je Tür: die Rolle kommt durch, jede andere Session
-// (Lane, fremde MAIN, freie Session, Steward) nicht.
+// (Lane, fremde MAIN, freie Session) nicht.
 //
 // Jedes `life` ist ein Leben des Servers in einem eigenen Prozess (server/branches.drive.ts, server/branches-testkit.ts).
 // Die Besetzung baut `cast`: Slot 1 trägt das Orchestrator-Label, Slot 2 ist die gebundene MAIN eines aktiven Programs,
-// Slot 3 eine freie Session, Slot 4 der Steward, Slot 5 die gebundene MAIN eines zweiten Programs in einem zweiten Repo
+// Slot 3 eine freie Session, Slot 5 die gebundene MAIN eines zweiten Programs in einem zweiten Repo
 // (die fremde MAIN), dazu eine Lane. Die Bindung schreibt der Test in fleet.json zwischen zwei Leben — der Gründungsweg einer MAIN braucht einen
 // Agenten, und gebunden ist eine MAIN genau dann, wenn ein aktives Program ihr Belegen nennt (server.ts#boundProgramsForMain).
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { seatMark } from "./selbst-zeile";
 import { branchTestkit, type Answer, type Fixture, get, LIFE_DEADLINE_MS, persisted, post, sh } from "./branches-testkit";
 
-const { fixture, life, cleanup, STEWARD_MARKS } = branchTestkit();
+const { fixture, life, cleanup } = branchTestkit();
 afterAll(cleanup);
 
-export const ORCH = 1, MAIN = 2, FREE = 3, STEWARD = 4, OTHER_MAIN = 5;
+export const ORCH = 1, MAIN = 2, FREE = 3, OTHER_MAIN = 5;
 type Seat = { openedAt: number; selfToken: string; label: string | null; worktree: unknown };
 const seats = (f: Fixture): Record<string, Seat> => persisted(f).slots as Record<string, Seat>;
 const seat = (f: Fixture, slot: number): Seat => {
@@ -24,11 +23,6 @@ const seat = (f: Fixture, slot: number): Seat => {
   if (!s?.openedAt || !s.selfToken) throw new Error(`Slot ${slot} ist in fleet.json nicht besetzt`);
   return s;
 };
-// wie viele Sitze des Fixtures eine Pane hatten, die den Steward-Token in ihrer Shell trug (gezählt, nie gedruckt): seit Schritt 13 steht
-// er in keinem Startbefehl mehr, er kommt über eine Datei (server/selbst-zeile.ts); der claude-Ersatz legt das Zeichen seines Sitzes ab
-// (server/branches-testkit.ts, FLEET_SELF_MARK)
-const stewardPanes = (f: Fixture): number =>
-  Object.values(seats(f)).filter((s) => s.selfToken && existsSync(join(STEWARD_MARKS, seatMark(s.selfToken)))).length;
 const as = (self: string, step: { method: string; path: string; body?: unknown }) => ({ ...step, token: null, self });
 const PROGRAM = { title: "Probe", intent: "Probe", successCriterion: "Probe", nonGoals: [], decisions: [], evidence: [],
   openQuestions: [] };
@@ -44,7 +38,6 @@ async function cast(): Promise<Cast> {
     post(`/api/slots/${ORCH}/open`, { cwd: f.repo, label: "🎛 Orchestratorin" }),
     post(`/api/slots/${MAIN}/open`, { cwd: f.repo, label: "MAIN" }),
     post(`/api/slots/${FREE}/open`, { cwd: f.repo, label: "frei" }),
-    post(`/api/slots/${STEWARD}/open`, { cwd: f.repo, label: "⚙ steward" }),
     post(`/api/slots/${OTHER_MAIN}/open`, { cwd: other, label: "fremde MAIN" }),
     post("/api/lanes", { repo: f.repo }),
     post("/api/programs", PROGRAM),
@@ -53,8 +46,8 @@ async function cast(): Promise<Cast> {
   ]);
   const bad = answers.find((a) => a.status !== 200 && a.status !== 201);
   if (bad) throw new Error(`Besetzung: ${bad.status} ${JSON.stringify(bad.body).slice(0, 300)}`);
-  const lane = Number(answers[5]!.body.slot), otherLane = Number(answers[8]!.body.slot);
-  const ids = [answers[6]!, answers[7]!].map((a) => String((a.body.program as { id: string }).id)) as [string, string];
+  const lane = Number(answers[4]!.body.slot), otherLane = Number(answers[7]!.body.slot);
+  const ids = [answers[5]!, answers[6]!].map((a) => String((a.body.program as { id: string }).id)) as [string, string];
   // die zwei Programs aktiv und je an ihre MAIN gebunden
   const state = persisted(f);
   const now = Date.now();
@@ -90,23 +83,6 @@ describe("Schnitt 0 · ein Orchestrator-Label geht per Self-Nachfolge nur von de
     const labels = Object.entries(seats(c.f)).filter(([, s]) => s.openedAt && !s.worktree && /🎛|orchestrator/i.test(s.label ?? ""))
       .map(([slot]) => Number(slot));
     expect(labels).toEqual([ORCH]);
-  }, LIFE_DEADLINE_MS * 3);
-
-  // Gegenspieler-Fund A1/A3 (19.10.): das Steward-Label ist allein die Rolle — ensureSlot exportiert FLEET_STEWARD_TOKEN darauf
-  test("das Steward-Label gibt keine Self-Nachfolge weiter: freie Session, MAIN, Orchestratorin und Lane → 409", async () => {
-    const c = await cast();
-    const [primed] = await life(c.f, [get("/api/sessions")]);
-    expect(primed?.status).toBe(200);
-    const exportsBefore = stewardPanes(c.f);
-    expect(exportsBefore).toBe(1); // die Steward-Pane selbst, sonst zählte die Prüfung unten nichts
-    const claim = (slot: number) => as(c.token(slot), post("/api/self/succeed", { label: "⚙ steward" }));
-    const answers = await life(c.f, [claim(FREE), claim(MAIN), claim(ORCH), claim(c.lane)],
-      { FLEET_FOUNDING_BOOT_GRACE_MS: "250", FLEET_READY_WAIT_MS: "500" });
-    expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 409]);
-    expect(stewardPanes(c.f)).toBe(exportsBefore);
-    for (const a of answers) expect(String(a.body.error)).toContain("steward label is a role");
-    const stewards = Object.entries(seats(c.f)).filter(([, s]) => s.openedAt && s.label === "⚙ steward").map(([slot]) => Number(slot));
-    expect(stewards).toEqual([STEWARD]);
   }, LIFE_DEADLINE_MS * 3);
 
   // Gegenspieler-Fund L0b: eine Branch-Session hat kein worktree-Feld und zählt für die Rolle wie eine freie Session
@@ -161,13 +137,13 @@ describe("Schnitt 1 · POST /api/self/repos/audit-tip", () => {
       ["session", MAIN, `program-main slot=${MAIN} openedAt=${seat(c.f, MAIN).openedAt}`]]);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("Lane, freie Session und Steward bekommen 409, ohne Token 401 — und nichts wird eingereiht", async () => {
+  test("Lane und freie Session bekommen 409, ohne Token 401 — und nichts wird eingereiht", async () => {
     const c = await cast();
     const tip = (slot: number) => as(c.token(slot), post("/api/self/repos/audit-tip", {}));
-    const answers = await life(c.f, [tip(c.lane), tip(FREE), tip(STEWARD), { ...post("/api/self/repos/audit-tip", {}), token: null }],
+    const answers = await life(c.f, [tip(c.lane), tip(FREE), { ...post("/api/self/repos/audit-tip", {}), token: null }],
       tipEnv(c.f));
-    expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 401]);
-    for (const a of answers.slice(0, 3)) expect(String(a.body.error)).toContain("answers the Orchestratorin and a bound Program-MAIN only");
+    expect(answers.map((a) => a.status)).toEqual([409, 409, 401]);
+    for (const a of answers.slice(0, 2)) expect(String(a.body.error)).toContain("answers the Orchestratorin, a seat the owner gave fleet.doors and a bound Program-MAIN only");
     expect(auditLines(c.f, "audit_tip")).toEqual([]);
   }, LIFE_DEADLINE_MS * 3);
 
@@ -197,12 +173,12 @@ describe("Schnitt 2 · GET /api/self/merges", () => {
     expect([row.running, row.last, row.lane?.repo]).toEqual([false, null, c.f.repo]);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("Lane, freie Session und Steward bekommen 409, ohne Token 401", async () => {
+  test("Lane und freie Session bekommen 409, ohne Token 401", async () => {
     const c = await cast();
     const read = (slot: number) => as(c.token(slot), get("/api/self/merges"));
-    const answers = await life(c.f, [read(c.lane), read(FREE), read(STEWARD), { ...get("/api/self/merges"), token: null }]);
-    expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 401]);
-    for (const a of answers.slice(0, 3)) expect(a.body.rows).toBeUndefined();
+    const answers = await life(c.f, [read(c.lane), read(FREE), { ...get("/api/self/merges"), token: null }]);
+    expect(answers.map((a) => a.status)).toEqual([409, 409, 401]);
+    for (const a of answers.slice(0, 2)) expect(a.body.rows).toBeUndefined();
   }, LIFE_DEADLINE_MS * 3);
 });
 
@@ -228,12 +204,12 @@ describe("Schnitt 3 · POST /api/self/post-land-audits/adjudicate", () => {
     expect(auditLines(c.f, "postland_audit").map((l) => l.actor?.slot)).toEqual([ORCH]);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("MAIN, Lane, freie Session und Steward bekommen 409 und schreiben nichts", async () => {
+  test("MAIN, Lane und freie Session bekommen 409 und schreiben nichts", async () => {
     const c = await cast();
     const at = redAudit(c.f);
     const judge = (slot: number) => as(c.token(slot), post("/api/self/post-land-audits/adjudicate", { at, verdict: "real" }));
-    const answers = await life(c.f, [judge(MAIN), judge(c.lane), judge(FREE), judge(STEWARD)]);
-    expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 409]);
+    const answers = await life(c.f, [judge(MAIN), judge(c.lane), judge(FREE)]);
+    expect(answers.map((a) => a.status)).toEqual([409, 409, 409]);
     expect(String(answers[0]?.body.error)).toContain("a Program-MAIN raises attention");
     expect(existsSync(join(c.f.state, "audit-adjudications.jsonl"))).toBe(false);
   }, LIFE_DEADLINE_MS * 3);
@@ -254,12 +230,12 @@ describe("Schnitt 4 · Post der Orchestratorin an ein Program (ctl.sh send --mai
     expect(entries.map((e) => [e.id, e.from])).toEqual([[(sent?.body as SelfMessage).message?.id, { kind: "role", role: "orchestrator" }]]);
   }, LIFE_DEADLINE_MS * 3);
 
-  test("freie Session, Lane und Steward bekommen 409 und schreiben nichts", async () => {
+  test("freie Session und Lane bekommen 409 und schreiben nichts", async () => {
     const c = await cast();
     const answers = await life(c.f, [send(c.token(FREE), c.programs[0], "a"), send(c.token(c.lane), c.programs[0], "b"),
-      send(c.token(STEWARD), c.programs[0], "c"), as(c.token(MAIN), get("/api/self/messages?unread=1"))]);
-    expect(answers.slice(0, 3).map((a) => a.status)).toEqual([409, 409, 409]);
-    expect(answers[3]?.body.entries).toEqual([]);
+      as(c.token(MAIN), get("/api/self/messages?unread=1"))]);
+    expect(answers.slice(0, 2).map((a) => a.status)).toEqual([409, 409]);
+    expect(answers[2]?.body.entries).toEqual([]);
   }, LIFE_DEADLINE_MS * 3);
 });
 
@@ -358,7 +334,7 @@ describe("Schnitt 6 · POST /api/self/branches und /api/self/branches/open", () 
     expect([owner?.status, (owner?.body.task as { spawn?: { harness: string } }).spawn?.harness]).toEqual([200, "codex"]);
   }, LIFE_DEADLINE_MS * 3);
 
-  // ohne Angabe erbt die Zeile einer Codex-MAIN ihre Schranken, nicht Codex' Standard danger-full-access/never
+  // ohne Angabe erbt die Zeile einer Codex-MAIN ihre Schranken, nicht Codex' Standard
   test("die Zeile einer Codex-MAIN in read-only erbt ohne Angabe Codex und read-only/on-request", async () => {
     const c = await cast();
     const CODEX_MAIN = 12, eng = { sandbox: "read-only", approval: "on-request" };
@@ -377,13 +353,13 @@ describe("Schnitt 6 · POST /api/self/branches und /api/self/branches/open", () 
     expect((filed?.body.task as { spawn?: unknown }).spawn).toEqual({ harness: "codex", model: null, effort: null, permissions: eng });
   }, LIFE_DEADLINE_MS * 3);
 
-  test("Lane und Steward bekommen 409, ein fremdes Repo und ein Rollen-Name auch", async () => {
+  test("eine Lane bekommt 409, ein fremdes Repo und ein Rollen-Name auch", async () => {
     const c = await cast();
     const make = (slot: number, body: Record<string, unknown>) => as(c.token(slot), post("/api/self/branches", body));
-    const answers = await life(c.f, [make(c.lane, { name: "x" }), make(STEWARD, { name: "x" }),
-      make(OTHER_MAIN, { repo: c.f.repo, name: "x" }), make(FREE, { name: "🎛 Orchestratorin" }), make(FREE, { name: "⚙ steward" })]);
-    expect(answers.map((a) => a.status)).toEqual([409, 409, 409, 409, 409]);
-    expect(String(answers[2]?.body.error)).toContain("its own repo only");
+    const answers = await life(c.f, [make(c.lane, { name: "x" }),
+      make(OTHER_MAIN, { repo: c.f.repo, name: "x" }), make(FREE, { name: "🎛 Orchestratorin" })]);
+    expect(answers.map((a) => a.status)).toEqual([409, 409, 409]);
+    expect(String(answers[1]?.body.error)).toContain("its own repo only");
   }, LIFE_DEADLINE_MS * 3);
 });
 

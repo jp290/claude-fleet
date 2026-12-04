@@ -679,11 +679,14 @@ If you have no question yet, ask for it. Each finding carries its source: \`file
 
 What a builder can build, a builder builds; keep your own context for cutting, judging and deciding, and name in every brief only paths you have read. A seat's setup decides the work it does, so open workers with shelf roles (\`builder\`, \`checker\`, \`researcher\`), only the domain packs their task needs and a tight five-part brief; never pass leadership packs down. Open a sub-lead (\`role: "lead"\`) only for a part that needs at least two seats and its own checker — it reports to you, with only the scope and rights its strand needs.
 
-On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.`,
+On difficult or important work, an independent checker decides against the named outcome and its key aspects (a short look after each fix, your own decision after two fix rounds); a worker's branch tip lands only after \`passt\` from the owner or an opener with \`branch.passt\`, so report the verified tip and evidence with \`Missing in my start:\` to whoever opened you, then wait.
+
+From a checkout without a branch of your own, \`POST /api/self/branches/check\` and \`land\` refuse you: the worker starts the check of its branch and lands it from its own worktree, and you read where its check stands in \`GET /api/self/overview\`. Your handover (\`POST /api/self/handover\`) carries exactly one of \`intent\` or \`pointer\`.`,
   };
-  test("der Starttext der Leitung ist frei von jedem Projekt und bleibt bei fünf Sätzen", () => {
+  // sieben Sätze seit dem 28.11.: der Owner gab den Absatz über die Grenzen der Türen frei (Probe S2 im Lead-Setup)
+  test("der Starttext der Leitung ist frei von jedem Projekt und bleibt bei sieben Sätzen", () => {
     const text = roleStein("lead", null)?.role.start.text ?? "";
-    expect(text.split(/(?<=[.!?])\s+(?=[A-Z`])/).filter((s) => s.trim()).length).toBeLessThanOrEqual(5);
+    expect(text.split(/(?<=[.!?])\s+(?=[A-Z`])/).filter((s) => s.trim()).length).toBeLessThanOrEqual(7);
   });
   test("der Starttext jedes der vier Steine ist bytegleich mit dem Entwurf; Stufe und Modus reisen mit", () => {
     const stufen: Record<string, string> = { builder: "bauen", checker: "lesen", researcher: "lesen", lead: "bauen" };

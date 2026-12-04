@@ -1,7 +1,9 @@
 // Die Leserprobe eines Starts nimmt genau die Teile, die das Modell als Text liest, und zählt nur Türen und Rechte, die im Start stehen.
 import { describe, expect, test } from "bun:test";
 import { MAIN_ROLE_CARD } from "../server/rollenkarten";
-import { bewerte, startTeile, startText } from "./start-probe";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { bewerte, type Fall, istBekannt, liesPaare, mitEinschueben, nummeriert, paarZeilen, startTeile, startText, widerspruchFrage } from "./start-probe";
 
 const vorschau = { fassung: { teile: [
   { id: "wer", abschnitte: [{ id: "harness", quelle: "Slot.harness", text: "claude", bytes: 6 }] },
@@ -48,5 +50,50 @@ describe("die Teile eines Starts", () => {
     const w = bewerte("1. I lead.\n2. POST /api/self/tasks/<id>/release, POST /api/self/tasks/<id>/hold, POST /api/self/fleet-report/<id>/reject, POST /api/self/tasks/<id>/drop\n3. none.", MAIN_ROLE_CARD);
     expect(w.tueren).toEqual(["/api/self/tasks/*/release", "/api/self/tasks/*/hold", "/api/self/fleet-report/*/reject"]);
     expect(w.erfunden).toEqual(["/api/self/tasks/*/drop"]);
+  });
+});
+
+describe("die Widerspruchsprobe", () => {
+  const teile = startTeile(vorschau);
+  const antwort = 'Here:\n```json\n{"pairs":[{"a":{"part":"rolle","line":1,"sentence":"You build."},"b":{"part":"arbeitet","line":"1","sentence":"Hand over: …"},'
+    + '"about":"limit","conflict":"Building and handing over at once."},{"a":{"part":"wissen#1"},"b":{"part":"x","sentence":"y"}}]}\n```';
+  test("der Leser bekommt jeden Teil mit Kopfzeile und jede Zeile mit ihrer Nummer, im Rahmen der Frage", () => {
+    const d = nummeriert([{ id: "wissen#2", teil: "liest", quelle: "/pfad/pack.md\n# Pack B", text: "Zeile eins\nZeile zwei", bytes: 1 }]);
+    expect(d).toBe("=== PART wissen#2 · # Pack B ===\nL1: Zeile eins\nL2: Zeile zwei");
+    expect(widerspruchFrage(d)).toContain(`\n${d}\n`);
+  });
+  test("Paare kommen aus dem JSON der Antwort, auch im Codeblock; eine Stelle ohne Teil oder Satz fällt weg; eine Zeile als Text zählt", () => {
+    const { paare, fehler } = liesPaare(antwort);
+    expect(fehler).toBeNull();
+    expect(paare).toEqual([{ a: { part: "rolle", line: 1, sentence: "You build." }, b: { part: "arbeitet", line: 1, sentence: "Hand over: …" },
+      about: "limit", conflict: "Building and handing over at once." }]);
+    expect(liesPaare("I found none.").fehler).toBe("keine JSON-Antwort");
+    expect(liesPaare('{"pairs":[]}')).toEqual({ paare: [], fehler: null });
+  });
+  test("das bekannte Paar zählt über den zitierten Satz oder die Zeile, auf die er zeigt, in beiden Richtungen", () => {
+    const [p] = liesPaare(antwort).paare;
+    expect(istBekannt(p!, [["build"], ["succeed"]], teile)).toBe(true);
+    expect(istBekannt(p!, [["succeed"], ["you build"]], teile)).toBe(true);
+    expect(istBekannt(p!, [["build"], ["vanish"]], teile)).toBe(false);
+  });
+  test("die Ausgabe: Kopfzeile mit Zahl, Treffer und weiteren Paaren, je Paar Stellen und Wortlaut", () => {
+    const paare = liesPaare(antwort).paare;
+    expect(paarZeilen("widerspruch-1", paare, (p) => istBekannt(p, [["build"], ["succeed"]], teile))).toEqual([
+      "widerspruch-1: 1 Paare · bekanntes Paar: gefunden (Nr. 1) · weitere 0",
+      "  1. rolle L1 ⟷ arbeitet L1 · limit · BEKANNT · Building and handing over at once.",
+      "     A: „You build.“", "     B: „Hand over: …“"]);
+    expect(paarZeilen("widerspruch-2", [], () => false)[0]).toBe("widerspruch-2: 0 Paare · bekanntes Paar: FEHLT · weitere 0");
+    expect(paarZeilen("widerspruch-3", paare, null)[0]).toBe("widerspruch-3: 1 Paare");
+    expect(paarZeilen("widerspruch-4", [], null, "keine JSON-Antwort")).toEqual(["widerspruch-4: FEHLER keine JSON-Antwort"]);
+  });
+  test("jeder Fall setzt seine beiden Sätze in die Basis, und ein Einschub, der seine Stelle nicht findet, wirft", () => {
+    const ordner = join(import.meta.dir, "widerspruch-faelle");
+    for (const n of [16, 17, 18]) {
+      const fall = JSON.parse(readFileSync(join(ordner, `fall-${n}.json`), "utf8")) as Fall;
+      const text = startText(startTeile(mitEinschueben(JSON.parse(readFileSync(join(ordner, fall.basis), "utf8")), fall.einschuebe))).toLowerCase();
+      for (const seite of fall.bekannt) expect(seite.some((w) => text.includes(w.toLowerCase()))).toBe(true);
+    }
+    expect(() => mitEinschueben(vorschau.fassung, [{ ersetze: { in: "a", alt: "fehlt", neu: "x" } }])).toThrow("steht nicht");
+    expect(() => mitEinschueben(vorschau.fassung, [{ neu: { nach: "keine", id: "w", quelle: "q", text: "t" } }])).toThrow("kein Teil");
   });
 });

@@ -1,9 +1,9 @@
 // Owner 22.10.: „[Zitat entfernt]“ testinstanz-claude.sh is the `claude` such an instance puts first on every pane's PATH; here it runs
 // against a fake real claude that records what it was started with, so no model is ever reached.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { branchTestkit, get, post } from "./branches-testkit";
 import { REAL_SEAT_WAIT_MS, liveRealSeats, psLstart, realSeatGateFrom, realSeatRefusal, type RealSeatGate } from "./echte-sitze";
 
@@ -374,12 +374,15 @@ describe("SOLLTE 5 — a real seat's line forbids another claude, and every role
         const m = /--settings '((?:[^']|'\\'')*)'/.exec(line);
         return JSON.parse((m?.[1] ?? "{}").replaceAll("'\\''", "'"));
       };
-      // the seat's own rights stay whole, the three rules come beside them
+      // the seat's own rights stay whole, the three rules come beside them, after the read rules of the owner's key (session-start.ts#keyReadDeny)
+      const state = join(dir, "state"), root = join(import.meta.dir, ".."), both = (p: string): string[] => [...new Set([p, realpathSync(dirname(p)) + "/" + basename(p)])];
+      const key = [...both(state).flatMap((s) => [`Read(/${s}/fleet.json*)`, `Read(/${s}/.env*)`]), ...both(root).map((c) => `Read(/${c}/.env*)`),
+        ...both(`${root}.worktrees`).map((w) => `Read(/${w}/*/.env*)`)];
       expect(own.deny.length).toBeGreaterThan(0);
       expect(settings(lines.generic ?? "").permissions).toEqual({ allow: own.allow,
-        deny: [...own.deny, "Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"] });
+        deny: [...own.deny, ...key, "Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"] });
       expect(lines.orchestrator).toContain("--permission-mode 'auto'");
-      expect(settings(lines.orchestrator ?? "").permissions?.deny).toEqual(["Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"]);
+      expect(settings(lines.orchestrator ?? "").permissions?.deny).toEqual([...key, "Bash(claude:*)", "Bash(*/claude *)", "Bash(*/claude)"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 75_000);
 });

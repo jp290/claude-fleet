@@ -53,33 +53,30 @@ function plantGreen(f: Fixture, branch: string): { tip: string; tree: string } {
 describe("die Rollen als benannte Bundel", () => {
   test("jede Zelle der Entwurfstabelle, keine Rolle verliert ein Recht, Zusagen addieren nur", () => {
     const erwartet: Record<RechtRolle, RechtId[]> = {
-      orchestrator: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation", "edge.grant", "overview.fleet"],
+      // fleet.doors (Ablösung der Orchestratorin, Schritt a): ihre Türen über Fleet hinweg, solange ihr Sitz lebt; der Owner gibt es einem anderen Sitz
+      orchestrator: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation", "edge.grant", "overview.fleet", "fleet.doors"],
       "program-main": ["seat.open", "land.branch", "land.program", "text.handover", "text.pack", "text.concept.version",
         "text.concept.annotation", "text.program"],
       lane: ["land.branch", "text.handover", "text.pack", "text.concept.version", "text.concept.annotation"],
-      steward: ["land.branch", "fleet.deploy", "text.pack", "text.concept.annotation"],
       generic: ["seat.open", "land.branch", "text.handover", "text.pack", "text.concept.annotation"],
     };
     for (const [rolle, ids] of Object.entries(erwartet) as [RechtRolle, RechtId[]][]) {
       expect(ROLLEN_BUENDEL[rolle]).toEqual(ids);
       expect([...wirksameRechte(null, [rolle])].sort()).toEqual([...ids].sort());
     }
-    // eine Lane, die zugleich Steward ist, trägt die Vereinigung; eine Zusage auf einem buendel none addiert nur
-    // der Steward ist eine stehende Rolle, die nicht wandert: auch mit `none` und in einer Rolle trägt er das Übergaberecht nicht (Orchestratorin 8.11.)
-    expect(buendelFuer(["steward"], { stufe: "bauen", an: [], aus: [], buendel: "none" })).toEqual([]);
-    expect(bundelMitRolle({ stufe: "bauen", an: [], aus: [], buendel: "none" }, ["steward"], { id: "builder", rechte: ["land.branch"] })).toEqual([]);
-    expect(bundelMitRolle(null, ["steward"], { id: "builder", rechte: ["land.branch"] })).not.toContain("text.handover");
-    // ...also nicht als Lane, deren Bundel es trägt, und nicht als Zusage (Prüfer Runde 5, D6): die Tür weist ihn ab, also führt es nichts als wirksam
-    expect([...wirksameRechte(null, ["lane", "steward"])].sort())
-      .toEqual([...new Set([...erwartet.lane, ...erwartet.steward])].filter((x) => x !== "text.handover").sort());
-    expect([...wirksameRechte({ stufe: "bauen", an: [], aus: [], recht: ["text.handover"] }, ["steward"])]).not.toContain("text.handover");
-    expect([...wirksameMitRolle({ stufe: "bauen", an: [], aus: [], recht: ["text.handover"] }, ["lane", "steward"], { id: "builder", rechte: ["text.handover"] })]).not.toContain("text.handover");
+    // eine Lane, die zugleich gebundene MAIN ist, trägt die Vereinigung; `none` und eine Rolle lassen jedem Sitz das Übergaberecht
+    expect([...wirksameRechte(null, ["lane", "program-main"])].sort()).toEqual([...new Set([...erwartet.lane, ...erwartet["program-main"]])].sort());
+    expect(buendelFuer(["lane"], { stufe: "bauen", an: [], aus: [], buendel: "none" })).toEqual(["text.handover"]);
+    expect(bundelMitRolle({ stufe: "bauen", an: [], aus: [], buendel: "none" }, ["lane"], { id: "builder", rechte: ["land.branch"] })).toEqual(["text.handover"]);
+    expect(bundelMitRolle(null, ["generic"], { id: "builder", rechte: ["land.branch"] })).toContain("text.handover");
     expect([...wirksameRechte({ stufe: "bauen", an: [], aus: [], recht: ["text.handover"] }, ["lane"])]).toContain("text.handover");
     // `none` nimmt alles bis auf das Übergaberecht, das kein Bundel verliert (Richtung Schritt 4, kein-brief-verbietet-uebergabe)
     expect([...wirksameRechte({ stufe: "bauen", an: [], aus: [], buendel: "none" }, ["orchestrator"])]).toEqual(["text.handover"]);
     expect([...wirksameRechte({ stufe: "bauen", an: [], aus: [], buendel: "none", recht: ["edge.grant"] }, ["lane"])].sort())
       .toEqual(["edge.grant", "text.handover"]);
-    expect(RECHT_IDS.length).toBe(18); // host.relieve (server/ueberlast.ts): only the owner grants it, no bundle below carries it
+    // host.relieve (server/ueberlast.ts) and mail.relay (the Orchestrator address, server.ts#weiterleitungsHalter): only the owner grants them, no bundle carries them
+    expect(RECHT_IDS.length).toBe(20);
+    for (const bundel of Object.values(ROLLEN_BUENDEL)) expect(bundel).not.toContain("mail.relay");
     // DIE DREI SETUP-RECHTE (Richtung Schritt 4) UND role.form (Schritt 5) TRÄGT KEIN ROLLENBUNDEL: sie ändern das Setup als solches,
     // nicht nur einen Start daraus — der Owner vergibt sie je Sitz (server/setup-tueren.ts). Jede Rolle behält genau, was sie hatte.
     for (const [rolle, bundel] of Object.entries(ROLLEN_BUENDEL) as [RechtRolle, RechtId[]][])
@@ -136,6 +133,11 @@ describe("die Rollen als benannte Bundel", () => {
     expect(nein.ok ? "offen" : nein.error).toContain("rechte give fleet.deploy more than yours");
     // was sie trägt, gibt sie weiter; das Kind bleibt generic und bekommt nur diese Zusage
     expect(kindNieWeiter(orch, { branch: "b", rechte: { recht: ["edge.grant"] } }).ok).toBe(true);
+    // ihre Türen (fleet.doors) und ihre Post (mail.relay) gibt nur der Owner: weder sie noch ein Sitz, dem er sie gab, reicht sie einem Kind
+    for (const id of ["fleet.doors", "mail.relay"] as RechtId[]) {
+      expect(kindNieWeiter(orch, { branch: "b", rechte: { recht: [id] } }).ok, id).toBe(false);
+      expect(kindNieWeiter({ ...orch, rollen: ["generic"], rechte: { stufe: "lesen", an: [], aus: [], recht: [id] } }, { branch: "b", rechte: { recht: [id] } }).ok, id).toBe(false);
+    }
   });
 });
 
@@ -316,42 +318,25 @@ describe("Program-Texte und Release: die gebundene MAIN-Probe bekommt ohne Recht
   }, LIFE_DEADLINE_MS * 6);
 });
 
-describe("Deploy: der bestehende Steward-Weg prüft fleet.deploy; der Owner-Schlüssel bleibt daneben", () => {
-  test("ohne Recht 409 missingRight; mit Zusage erreicht der Steward die bestehende Preflight (ein laufender Deploy blockt)", async () => {
+// DER STEWARD IST AUS FLEET (seit 2026-12-03): seine Deploy-Tür war die einzige, die fleet.deploy öffnete. Die Zusage öffnet keine Tür mehr
+// und antwortet 409; der Deploy des Owners erreicht seine Preflight wie zuvor.
+describe("Deploy ohne Steward: fleet.deploy öffnet keine Tür, der Owner-Schlüssel bleibt", () => {
+  test("die Zusage fleet.deploy antwortet 409 und ändert nichts; POST /api/deploy des Owners erreicht die Preflight (ein laufender Deploy blockt)", async () => {
     const f = fixture();
-    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "⚙ steward", rechte: { buendel: "none" } })]);
+    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "Sitz" })]);
     expect(opened?.status).toBe(200);
-    const stewardToken = (persisted(f) as { stewardToken?: string }).stewardToken;
-    expect(typeof stewardToken).toBe("string");
-    const deployHeader = (t: string) => ({ method: "POST", path: "/api/deploy", body: {}, token: t });
-    const [without] = await life(f, [deployHeader(stewardToken!)]);
-    missing(without, "fleet.deploy");
-    const [grant] = await life(f, [post("/api/slots/1/rechte", { grant: ["fleet.deploy"] })]);
-    expect(grant?.status).toBe(200);
-    const marker = { id: "deadbeef", at: Date.now(), by: "steward", target: "0".repeat(40), bootHeadBefore: null,
-      buildMs: 0, buildCmd: "true", restartCmd: "true" };
-    const [, withRight] = await life(f, [{ datei: join(f.state, "deploy-inflight.json"), text: JSON.stringify(marker), ms: 0 }, deployHeader(stewardToken!)]);
-    expect(withRight?.status).toBe(409);
-    expect(withRight?.body.missingRight).toBeUndefined();
-    expect(String(withRight?.body.reason)).toContain("a deploy is already in flight");
-  }, LIFE_DEADLINE_MS * 4);
-});
-
-describe("der Steward übergibt nicht: der Owner kann ihm das Übergaberecht nicht zusagen (Prüfer Runde 5, D6)", () => {
-  test("Zusage text.handover an einen Steward antwortet 409 und ändert nichts; GET /api/self führt es nicht, die Übergabetür weist ihn als stehende Rolle ab", async () => {
-    const f = fixture();
-    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "⚙ steward" })]);
-    expect(opened?.status).toBe(200);
-    const self = tokenOf(f, 1);
-    const [grant, selbst, handover] = await life(f, [post("/api/slots/1/rechte", { grant: ["text.handover"] }), as(self, get("/api/self")),
-      as(self, post("/api/self/handover", { text: "Probe" }))]);
+    const [grant] = await life(f, [post("/api/slots/1/rechte", { grant: ["fleet.deploy"] }), "save"]);
     expect(grant?.status).toBe(409);
-    expect(String(grant?.body.error)).toContain("standing role");
-    expect(JSON.stringify(selbst?.body)).not.toContain("text.handover");
-    expect(handover?.status).toBe(409);
+    expect(String(grant?.body.error)).toContain("fleet.deploy opens no door");
     const slot = (persisted(f).slots as Record<string, { rechte?: { recht?: string[] } | null }>)["1"];
-    expect(slot?.rechte?.recht ?? []).not.toContain("text.handover");
-  }, LIFE_DEADLINE_MS * 3);
+    expect(slot?.rechte?.recht ?? []).not.toContain("fleet.deploy");
+    const marker = { id: "deadbeef", at: Date.now(), by: "owner", target: "0".repeat(40), bootHeadBefore: null,
+      buildMs: 0, buildCmd: "true", restartCmd: "true" };
+    const [, owner] = await life(f, [{ datei: join(f.state, "deploy-inflight.json"), text: JSON.stringify(marker), ms: 0 },
+      { method: "POST", path: "/api/deploy", body: {} }]);
+    expect(owner?.status).toBe(409);
+    expect(String(owner?.body.reason)).toContain("a deploy is already in flight");
+  }, LIFE_DEADLINE_MS * 4);
 });
 
 // DER DECKEL NIMMT NUR WEG (Prüfer Schritt 4, Befund 1): was ein Sitz mit `buendel: "none"` als Agent speichert, startet nie weiter als er
@@ -374,19 +359,17 @@ describe("ein gespeicherter Agent startet nie weiter als der Sitz, der ihn speic
   }, LIFE_DEADLINE_MS * 3);
 });
 
-// DER STEWARD WANDERT NICHT (Orchestratorin 8.11., Prüfer Runde 2 D4): Zeile, GET /api/self und Tür sagen dasselbe, mit und ohne `none`
-describe("ein Steward trägt das Übergaberecht nicht, und die Tür nennt es", () => {
-  test("Steward mit und ohne buendel none: GET /api/self ohne text.handover, die Übergabe 409 mit missingRight text.handover", async () => {
+// DAS LABEL „⚙ steward“ IST KEINE ROLLE MEHR: ein Sitz, der so heißt, ist ein Sitz wie jeder andere und trägt das Übergaberecht
+describe("ein Sitz mit dem alten Steward-Label ist ein gewöhnlicher Sitz", () => {
+  test("GET /api/self führt text.handover, die Übergabe geht durch, die Zusage text.handover antwortet 200", async () => {
     const f = fixture();
-    for (const d of ["a", "b"]) mkdirSync(join(f.repo, d));
-    const opened = await life(f, [post("/api/slots/1/open", { cwd: join(f.repo, "a"), label: "⚙ steward" }),
-      post("/api/slots/2/open", { cwd: join(f.repo, "b"), label: "⚙ steward", rechte: { buendel: "none" } }), "save"]);
-    expect(opened.map((o) => o?.status)).toEqual([200, 200]);
-    for (const slot of [1, 2]) {
-      const self = tokenOf(f, slot);
-      const [ich, uebergabe] = await life(f, [as(self, get("/api/self")), as(self, post("/api/self/handover", { intent: "Probe" }))]);
-      expect((ich?.body.rechte as { effective?: string[] }).effective ?? []).not.toContain("text.handover");
-      missing(uebergabe, "text.handover");
-    }
+    const [opened] = await life(f, [post("/api/slots/1/open", { cwd: f.repo, label: "⚙ steward" }), "save"]);
+    expect(opened?.status).toBe(200);
+    const self = tokenOf(f, 1);
+    const [ich, uebergabe, grant] = await life(f, [as(self, get("/api/self")), as(self, post("/api/self/handover", { intent: "Probe" })),
+      post("/api/slots/1/rechte", { grant: ["text.handover"] })]);
+    expect((ich?.body.rechte as { effective?: string[] }).effective ?? []).toContain("text.handover");
+    expect(uebergabe?.status).toBe(200);
+    expect(grant?.status).toBe(200);
   }, LIFE_DEADLINE_MS * 3);
 });

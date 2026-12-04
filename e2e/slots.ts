@@ -49,7 +49,7 @@ export async function run(): Promise<void> {
   process.once("exit", () => rmSync(slotCwd, { recursive: true, force: true }));
   const slotCwdTilde = `~/${basename(slotCwd)}`;
   // slotCwd is where this module LEAVES slot 1 (the re-open after the held-bundle section), and the
-  // modules after it in the shard — summary, share, steward-outcomes, … — read /api/slots/1 as a
+  // modules after it in the shard — summary, share, … — read /api/slots/1 as a
   // git slot, as they did while it was ~/claude-fleet before 1ae90e50. So it is a real repository
   // with a seed commit from the start, and lives until the suite process exits.
   const slotGit = (...args: string[]) => spawnSync("git", args, { cwd: slotCwd, encoding: "utf8" });
@@ -297,7 +297,7 @@ export async function run(): Promise<void> {
   // ensureSlot builds a pane only when none exists, so openSlot has to tear the running one
   // down first. Without that the API answered with the new cwd while the session kept running
   // in the OLD directory and kept the OLD (by then rotated) FLEET_SELF_TOKEN in its env —
-  // observed live 2026-07-25 on the steward slot. Slot 3 is free here (its open was rejected
+  // observed live 2026-07-25. Slot 3 is free here (its open was rejected
   // above) and is killed again at the end of this block. ---
   const HOME = process.env.HOME ?? "";
   type PersistedSlot3 = { label?: string | null; cwd?: string | null; openedAt?: number; selfToken?: string; permissions?: unknown } | null | undefined;
@@ -344,22 +344,16 @@ export async function run(): Promise<void> {
   check("...and the pane is a NEW process: the recycled session inherits no env from the old one",
     rcMark === "", `[${rcMark}]`);
 
-  // --- a label may be set AT SPAWN: the pane's env is fixed the moment tmux creates it, so a
-  // label-keyed export (FLEET_STEWARD_TOKEN) can only be baked in by naming the slot on open.
-  // Open-then-rename is always too late, which is what made the ⚙ steward slot impossible to
-  // reproduce from the board (steward-core.ts has to kill the pane to observe the same bake). ---
-  const stewTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-  const rcC = await post("/api/slots/3/open", { cwd: "~", label: "⚙ steward" });
+  // --- a label may be set AT SPAWN, and a rejected re-open leaves that session as it was. ---
+  const SPAWN_LABEL = "label-at-spawn";
+  const rcC = await post("/api/slots/3/open", { cwd: "~", label: SPAWN_LABEL });
   const rcCJ = (await rcC.json()) as { label?: string | null };
-  check("open takes a label at spawn and answers with it", rcC.ok && rcCJ.label === "⚙ steward", JSON.stringify(rcCJ));
-  const rcBaked = await paneEnv("s3", "FLEET_STEWARD_TOKEN");
-  check("a slot opened WITH the steward label has FLEET_STEWARD_TOKEN baked into its pane env",
-    rcBaked === stewTok && stewTok.length === 32, `[${rcBaked}]`);
+  check("open takes a label at spawn and answers with it", rcC.ok && rcCJ.label === SPAWN_LABEL, JSON.stringify(rcCJ));
   const rcLong = await post("/api/slots/3/open", { cwd: "~", label: "x".repeat(41) });
   check("open rejects a 41-char label", rcLong.status === 400);
   check("a rejected open leaves the running session untouched (validation precedes the teardown)",
     (await (await get("/api/sessions")).json() as { slots: { id: number; label: string | null; cwd: string | null }[] })
-      .slots.find((x) => x.id === 3)?.label === "⚙ steward");
+      .slots.find((x) => x.id === 3)?.label === SPAWN_LABEL);
   await post("/api/slots/3/kill", {});
   const initialKillPersisted = await waitForPersistedSlot3((row) => row === null);
   check("slot-stream fixture: slot 3 kill is durable before restarting with the latch",
@@ -684,11 +678,11 @@ export async function run(): Promise<void> {
   check("blank label clears to null", rnClear.ok && ((await rnClear.json()) as { label: string | null }).label === null);
 
   // --- mission: the OWNER's standing intention for a session, externalized. A lane already has
-  // one (its founding task, on stewardTaskView); a plain checkout slot's running intent lives only
-  // in pane scrollback and dies at /clear. Three properties are load-bearing and each is checked
-  // against a real write: it is served VERBATIM (a reader judges it against the git/idle facts
-  // beside it), the steward CANNOT write it (a producer must not author the anchor its own drift
-  // is measured against), and it is per SESSION — a re-opened slot inherits nothing. ---
+  // one (its founding task); a plain checkout slot's running intent lives only in pane scrollback
+  // and dies at /clear. Three properties are load-bearing and each is checked against a real write:
+  // it is served VERBATIM (a reader judges it against the git/idle facts beside it), the session
+  // itself CANNOT write it (a producer must not author the anchor its own drift is measured
+  // against), and it is per SESSION — a re-opened slot inherits nothing. ---
   const MISSION = `hold the "<b>x</b>" refactor — no new deps`;
   // a route that does not exist answers with a non-JSON body — parse defensively so a missing
   // route FAILS these checks (which is what proves they bite) instead of throwing and taking the
@@ -697,16 +691,16 @@ export async function run(): Promise<void> {
     const t = await r.text();
     try { return JSON.parse(t) as { mission?: unknown; error?: unknown }; } catch { return { error: t }; }
   };
-  const stewMission = async (id: number): Promise<string | null | undefined> => {
-    const res = await fetch(`${BASE}/api/steward/sessions`, { headers: { authorization: `Bearer ${stewTok}` } });
-    const j = (await res.json()) as { slots: { id: number; mission?: string | null }[] };
-    return j.slots.find((x) => x.id === id)?.mission;
+  // the owner poll carries the mission, omitted when there is none (read as null here)
+  const pollMission = async (id: number): Promise<string | null> => {
+    const j = (await (await get("/api/sessions")).json()) as { slots: { id: number; mission?: string | null }[] };
+    return j.slots.find((x) => x.id === id)?.mission ?? null;
   };
   const msSet = await post("/api/slots/2/mission", { mission: MISSION });
   const msSetJ = await msJson(msSet);
   check("owner sets a mission on an active slot", msSet.ok && msSetJ.mission === MISSION, JSON.stringify(msSetJ));
-  const msView = await stewMission(2);
-  check("stewardSlotsView serves the mission VERBATIM (no trim, no escaping, no summary)",
+  const msView = await pollMission(2);
+  check("the owner poll serves the mission VERBATIM (no trim, no escaping, no summary)",
     msView === MISSION, JSON.stringify(msView));
   // persisted like the label: the session survives a restart, so its standing intention must too
   let msPersisted: string | null | undefined;
@@ -723,20 +717,20 @@ export async function run(): Promise<void> {
   check("reject a non-string, non-null mission", msType.status === 400);
   const msInactive = await post("/api/slots/4/mission", { mission: "nope" });
   check("reject a mission on an inactive slot", msInactive.status === 400);
-  check("...and none of the three rejections touched the stored mission", (await stewMission(2)) === MISSION);
-  const msSteward = await fetch(`${BASE}/api/slots/2/mission`, {
+  check("...and none of the three rejections touched the stored mission", (await pollMission(2)) === MISSION);
+  const msSelfTok = ((await Bun.file(`${ROOT}/fleet.json`).json()) as
+    { slots?: Record<string, { selfToken?: string }> }).slots?.["2"]?.selfToken ?? "";
+  const msSelf = await fetch(`${BASE}/api/slots/2/mission`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${stewTok}` },
-    body: JSON.stringify({ mission: "steward-authored anchor" }),
+    headers: { "content-type": "application/json", authorization: `Bearer ${msSelfTok}` },
+    body: JSON.stringify({ mission: "self-authored anchor" }),
   });
-  const msStewardJ = await msJson(msSteward);
-  check("the steward token is denied the mission write (403, out of scope — it reads the anchor, never writes it)",
-    msSteward.status === 403 && String(msStewardJ.error ?? "").includes("not in scope"),
-    `${msSteward.status} ${JSON.stringify(msStewardJ)}`);
-  check("...and the denied steward write left the owner's mission intact", (await stewMission(2)) === MISSION);
+  check("the session's own token is denied the mission write (401 — it is not an owner credential)",
+    /^[0-9a-f]{32}$/.test(msSelfTok) && msSelf.status === 401, `tok=${msSelfTok.length} ${msSelf.status}`);
+  check("...and the denied write left the owner's mission intact", (await pollMission(2)) === MISSION);
   const msClear = await post("/api/slots/2/mission", { mission: null });
   check("explicit null clears the mission", msClear.ok
-    && (await msJson(msClear)).mission === null && (await stewMission(2)) === null);
+    && (await msJson(msClear)).mission === null && (await pollMission(2)) === null);
 
   // --- POST /api/slots/:id/model: the owner rewrites a LIVE slot's model/effort in the RECORD.
   // No respawn (the pane keeps running), and that is the point: heal, ↻ restart and succession
@@ -748,9 +742,6 @@ export async function run(): Promise<void> {
     agent?: string | null; paneModel?: string; modelPushedAt?: number };
   const modelRowOf = async (id: number): Promise<ModelRow | undefined> =>
     ((await (await get("/api/sessions")).json()) as { slots: ModelRow[] }).slots.find((x) => x.id === id);
-  const stewModelRowOf = async (id: number): Promise<ModelRow | undefined> =>
-    ((await (await fetch(`${BASE}/api/steward/sessions`, { headers: { authorization: `Bearer ${stewTok}` } })).json()) as
-      { slots: ModelRow[] }).slots.find((x) => x.id === id);
   const modelBefore = await modelRowOf(2);
   const mdSet = await post("/api/slots/2/model", { model: "claude-sonnet-5[1m]", effort: "high" });
   const mdSetJ = (await mdSet.json()) as { ok?: boolean; model?: string | null; effort?: string | null; error?: string };
@@ -759,9 +750,6 @@ export async function run(): Promise<void> {
   const mdRow = await modelRowOf(2);
   check("GET /api/sessions serves the rewritten pair on the slot's row",
     mdRow?.model === "claude-sonnet-5[1m]" && mdRow.effort === "high", JSON.stringify(mdRow));
-  const mdStew = await stewModelRowOf(2);
-  check("GET /api/steward/sessions serves model AND effort (the steward view carried no effort before 2026-09-02)",
-    mdStew?.model === "claude-sonnet-5[1m]" && mdStew.effort === "high", JSON.stringify(mdStew));
   let mdPersisted: { model?: string | null; effort?: string | null } | undefined;
   for (let i = 0; i < 40; i++) { // saveState writes on a chain — poll, never a fixed sleep
     mdPersisted = ((await Bun.file(`${ROOT}/fleet.json`).json()) as
@@ -792,11 +780,6 @@ export async function run(): Promise<void> {
   check("a body naming neither field is 400 — nothing to change is not a change", mdEmpty.status === 400);
   const mdInactive = await post("/api/slots/4/model", { model: "claude-opus-5" });
   check("an inactive slot is 400", mdInactive.status === 400);
-  const mdStewWrite = await fetch(`${BASE}/api/slots/2/model`, {
-    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${stewTok}` },
-    body: JSON.stringify({ model: "claude-opus-5" }),
-  });
-  check("the steward token cannot reach the model route (403, out of scope)", mdStewWrite.status === 403, String(mdStewWrite.status));
   const selfTok2 = ((await Bun.file(`${ROOT}/fleet.json`).json()) as
     { slots?: Record<string, { selfToken?: string }> }).slots?.["2"]?.selfToken ?? "";
   const mdSelfWrite = await fetch(`${BASE}/api/slots/2/model`, {
@@ -808,10 +791,9 @@ export async function run(): Promise<void> {
   for (const [path, method] of [["/api/subscription-usage", "GET"], ["/api/subscription-usage/refresh", "POST"]] as const) {
     const unauthenticated = await fetch(BASE + path, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? '{"target":"local"}' : undefined });
     const self = await fetch(BASE + path, { method, headers: { "content-type": "application/json", "x-fleet-self-token": selfTok2 }, body: method === "POST" ? '{"target":"local"}' : undefined });
-    const steward = await fetch(BASE + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${stewTok}` }, body: method === "POST" ? '{"target":"local"}' : undefined });
-    check(`subscription ${method}: owner credential required, self and steward cannot refresh/read`,
-      unauthenticated.status === 401 && self.status === 401 && steward.status === 403,
-      `anonymous=${unauthenticated.status} self=${self.status} steward=${steward.status}`);
+    check(`subscription ${method}: owner credential required, self cannot refresh/read`,
+      unauthenticated.status === 401 && self.status === 401,
+      `anonymous=${unauthenticated.status} self=${self.status}`);
   }
   for (const body of [null, [], {}, { target: "auto" }, { target: "local", path: "/private" }, { target: "provider", url: "https://example.com" }, { target: "local", shell: "echo unsafe" }]) {
     const malformed = await post("/api/subscription-usage/refresh", body);
@@ -1233,11 +1215,11 @@ export async function run(): Promise<void> {
   check("mission fixture: slot 3 opens", msOpen.ok, JSON.stringify(await msJson(msOpen)));
   await post("/api/slots/3/mission", { mission: "the previous occupant's intention" });
   check("mission fixture: slot 3 carries a mission before the recycle",
-    (await stewMission(3)) === "the previous occupant's intention");
+    (await pollMission(3)) === "the previous occupant's intention");
   const msReopen = await post("/api/slots/3/open", { cwd: "~" });
   check("mission fixture: slot 3 re-opens", msReopen.ok);
   check("re-opening a slot clears the mission — a new session inherits no standing intention",
-    (await stewMission(3)) === null, JSON.stringify(await stewMission(3)));
+    (await pollMission(3)) === null, JSON.stringify(await pollMission(3)));
   await post("/api/slots/3/kill", {});
 
   // --- streaming + input ---
@@ -2264,44 +2246,8 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
   // the context fill moves every minute, so it belongs to the head's state line, not to a block
   // of founding choices. Source is the evidence — this suite has no DOM.
   const setupSrc = boardSrc.slice(boardSrc.indexOf("function setupBody("), boardSrc.indexOf("// --- ARBEITSORTE: the Ranke"));
-  check("client: the setup block names the profile and the context packs",
-    // "Program type" since the founding window (F4): "Profile" is the founding choice there, the
-    // machine profile of the program needed the name that cannot be read as it
-    /row\("Program type", setup\?\.profile \?\? "standard"/.test(setupSrc)
-    && !/row\("Profile", setup/.test(setupSrc)
-    && /const packs = setup\?\.packs \?\? \[\];/.test(setupSrc)
-    // a chip is a BUTTON since the packs became openable — the span form was the read-only one
-    && /el\("button", "bspack", p\.id\)/.test(setupSrc), "the setup section in renderBoard");
-  // A pack is a POINTER LIST. The board may open what it points at, and must never present a
-  // span as "the pack's content": an anchor has no end (context-pack-validator.ts), so any span
-  // would be this seam's invention. The window therefore shows pointers and hands over the FILE,
-  // read at the commit the receipt names — and a PRIVATE pack, whose source is outside the repo,
-  // must not be made to look openable.
-  const packsSrc = cliSrc.slice(cliSrc.indexOf("function openPacks("), cliSrc.indexOf("async function renderBoard()"));
-  check("client: a pack chip opens that pack",
-    /chip\.onclick = \(\) => openPacks\(setup, p\.id\)/.test(setupSrc), "the pack chips in renderBoard");
-  check("client: the pack window shows POINTERS and opens the source file at the receipt's commit",
-    /el\("div", "cpkpath", src\.path\)/.test(packsSrc) && /el\("div", "cpkanchor", src\.anchor\)/.test(packsSrc)
-    && /showFileView\(shell, \{/.test(packsSrc)
-    && /setup\.repo && setup\.head \? \{ path: src\.path, repo: setup\.repo, rev: setup\.head \}/.test(packsSrc)
-    && /an anchor is where to start reading, not a span/.test(packsSrc), "openPacks in src/client.ts");
-  check("client: a private pack is shown as unreadable, with no source row to click",
-    /if \(p\.privateSourceId\) \{/.test(packsSrc)
-    && /the server cannot read it/.test(packsSrc), "openPacks in src/client.ts");
-  check("client: the omitted packs are listed with their reason, not silently dropped",
-    /setup\.omitted\.length/.test(packsSrc) && /el\("span", "cpkn", o\.why\)/.test(packsSrc), "openPacks in src/client.ts");
-  // THE WINDOW IS ACTUALLY STYLED. Its rules hung on `#packs` while openShell gives the overlay
-  // `id="shell-packs"` (src/shell.ts), so every rule missed and the buttons rendered as UA chrome
-  // inside a black window; the class names also collided with the file picker's global .pk*
-  // family, which then styled them wrongly. Both are asserted here, because neither is visible
-  // in any DOM-less check other than this one.
-  check("client: the packs window's CSS targets the shell id it actually gets, with its own class family",
-    indexSrc.includes("#shell-packs .cpkrow") && !/#packs \./.test(indexSrc)
-    && !/"pkrow"|"pkid"|"pksub"|"pksrc"/.test(cliSrc),
-    "public/index.html + openPacks");
-  check("client: a pack list says whether it was DELIVERED or merely declared — intent never passes for delivery",
-    /packsFrom === "receipt"/.test(setupSrc) && /delivered with the founding brief/.test(setupSrc)
-    && /declared by this session's program/.test(setupSrc), "the packs note in renderBoard");
+  // (Strang V: the Setup tab left; its packs are the Fassung's, in Reads under the session's name — e2e/setup-blick-dom.ts checks them in
+  // a browser — and the receipt's pack window with its delivered/declared note went with the tab)
   // THE SUCCESSION NUMBERS, one line since card R3 (rechter-tab-notiz.md §4): the fill and a switch
   // with the threshold on its face. The trap of an unmeasurable context drawn as 0 % stays asserted
   // here; a board that prints a threshold nobody armed is measured by its behaviour since K9 S3c (the
@@ -2324,9 +2270,6 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
     && /const kind = brief\?\.worktree \? "Lane" : noGit \? "Folder session" : brief \? "Repo session" : "Session";/.test(boardSrc)
     && /`\$\{word\} · \$\{kind\} in Slot \$\{slot\}`/.test(boardSrc),
     "the Type row vs the head's state line");
-  check("client: a session with no packs draws no `none` row — absence is the ordinary case",
-    !/row\("Packs", "none"/.test(setupSrc) && /if \(packs\.length\) \{/.test(setupSrc),
-    "the packs branch in renderBoard");
   // THE STONES OF THE START (owner 29.10., step 3): what a seat got as a stone — role, packs, concepts, the direction,
   // empty personal places, rights — shows under „[Zitat entfernt]“, every row saying what the stone lets the agent do and
   // opening its whole text. Asserted over the wiring, for the same reason as the rows above: the suite's DOM probe
@@ -2416,7 +2359,7 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
   // ONE PALETTE. The landed chat/queue tokens are the single source (Stilvorgabe 2026-09-19), and
   // the column ran 47 hand-written hex values beside them until 2026-09-20.
   {
-    const boardCss = indexSrc.split("\n").filter((l) => /^  #(board|boardhead|boardbody|boardsuites|shell-packs)\b/.test(l));
+    const boardCss = indexSrc.split("\n").filter((l) => /^  #(board|boardhead|boardbody|boardsuites)\b/.test(l));
     const withHex = boardCss.filter((l) => /#[0-9a-fA-F]{3,6}\b/.test(l.slice(l.indexOf("{"))));
     check("client: the board's CSS carries no palette of its own — every colour is a --chat-* token",
       withHex.length === 0 && boardCss.some((l) => l.includes("--b-ink: var(--chat-ink)")),
@@ -2442,10 +2385,11 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
   // Card R2 (§3 item 8): what is fixed at the founding or reached for rarely sits behind the tabs
   // under "Mehr zu dieser Session", in this order; the base branch's history stays the one fold inside
   // the opened History. Lanes and the advisory agents are NOT among them (the lanes are the Arbeitsorte).
-  // The Postfach tab (K13, 14.10.) stands between Rechte and Files, only for a session with mail.
+  // The Postfach tab (K13, 14.10.) stands between Rechte and Files, only for a session with mail. Setup is no tab:
+  // its parts stand at the foot of All five parts (5947233a7).
   const tabOrder = [...boardSrc.matchAll(/boardTab\("(\w+)"/g)].map((m) => m[1]);
-  check("client: Setup · Rights · Messages · Files · Your prompts are the tabs under \"More\", and 'already in main' the one fold in History",
-    tabOrder.join(",") === "setup,rechte,postfach,files,prompts" && foldOrder.join(",") === "repoCommits"
+  check("client: Rights · Messages · Files · Your prompts are the tabs under \"More\", and 'already in main' the one fold in History",
+    tabOrder.join(",") === "rechte,postfach,files,prompts" && foldOrder.join(",") === "repoCommits"
     && /prefSet\("fleet\.board\.folds", JSON\.stringify\(\[\.\.\.boardFolds\]\)\)/.test(boardSrc),
     JSON.stringify({ tabOrder, foldOrder }));
   check("client: the file tree is the Files tab, with the scroll box that keeps it in place and the explorer one glyph away",
@@ -3964,14 +3908,11 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
     // the git facts a plain folder must NOT be handed, as zeros or otherwise
     const gitFacts = ["branch", "head", "uncommitted", "uncommittedFiles", "commits", "files", "shortstat", "diff", "status"];
     const leaked = (b: Record<string, unknown>) => gitFacts.filter((k) => k in b);
-    const stewTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-    const stewGet = (path: string) => fetch(BASE + path, { headers: { authorization: `Bearer ${stewTok}` } });
     const read = async (r: Response) => ({ status: r.status, body: ((await r.json().catch(() => ({}))) as NoGitBody) });
     const openAt = async (dir: string): Promise<boolean> => (await post("/api/slots/3/open", { cwd: dir })).ok;
     const all = async () => ({
       brief: await read(await get("/api/slots/3/brief")),
       diff: await read(await get("/api/slots/3/diff")),
-      stew: await read(await stewGet("/api/steward/slots/3/brief")),
     });
     rmSync(base, { recursive: true, force: true });
     try {
@@ -3988,15 +3929,14 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
             && typeof r.brief.body.succession === "object" && r.brief.body.succession !== null
             && leaked(r.brief.body as Record<string, unknown>).length === 0,
           JSON.stringify({ status: r.brief.status, git: r.brief.body.git, leaked: leaked(r.brief.body as Record<string, unknown>) }));
-        check("no-git: the owner diff and the steward brief of a plain folder say git:none and invent no git fact",
-          r.diff.status === 400 && r.diff.body.git === "none" && leaked(r.diff.body as Record<string, unknown>).length === 0
-            && r.stew.status === 400 && r.stew.body.git === "none" && leaked(r.stew.body as Record<string, unknown>).length === 0,
-          JSON.stringify({ diff: r.diff, stew: r.stew }));
+        check("no-git: the owner diff of a plain folder says git:none and invents no git fact",
+          r.diff.status === 400 && r.diff.body.git === "none" && leaked(r.diff.body as Record<string, unknown>).length === 0,
+          JSON.stringify({ diff: r.diff }));
         // (4) GONE — the same slot, its folder removed under it: an error, never "no git here"
         rmSync(plain, { recursive: true, force: true });
         const g = await all();
-        check("no-git: a folder removed under a live session is git:gone on brief, diff and steward — never git:none",
-          [g.brief, g.diff, g.stew].every((x) => x.status === 400 && x.body.git === "gone"
+        check("no-git: a folder removed under a live session is git:gone on brief and diff — never git:none",
+          [g.brief, g.diff].every((x) => x.status === 400 && x.body.git === "gone"
             && x.body.error === "the session's folder no longer exists"),
           JSON.stringify(g));
         await post("/api/slots/3/kill", {});
@@ -4009,8 +3949,8 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
         chmodSync(locked, 0o000);
         const u = await all();
         chmodSync(locked, 0o755);
-        check("no-git: an unreadable folder is git:unreadable on brief, diff and steward — never git:none",
-          [u.brief, u.diff, u.stew].every((x) => x.status === 400 && x.body.git === "unreadable"),
+        check("no-git: an unreadable folder is git:unreadable on brief and diff — never git:none",
+          [u.brief, u.diff].every((x) => x.status === 400 && x.body.git === "unreadable"),
           JSON.stringify(u));
         await post("/api/slots/3/kill", {});
       } else check("no-git: fixture slot 3 opens on the locked folder", false, locked);
@@ -4023,7 +3963,7 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
       if (await openAt(broken)) {
         const b = await all();
         check("no-git: a broken `.git` link is git:error with git's own sentence on the owner wire — never git:none",
-          [b.brief, b.diff, b.stew].every((x) => x.status === 400 && x.body.git === "error"
+          [b.brief, b.diff].every((x) => x.status === 400 && x.body.git === "error"
             && (x.body.error ?? "").startsWith("git could not read the session's folder: ")),
           JSON.stringify(b));
         await post("/api/slots/3/kill", {});
@@ -4056,11 +3996,9 @@ export default LiftedPane;`).replace(/export default LiftedPane;?/, "return Lift
 
       // (7) UNREACHABLE SESSION — an inactive slot is "slot not active", never a git state
       const gone = await read(await get("/api/slots/4/brief"));
-      const goneStew = await read(await stewGet("/api/steward/slots/4/brief"));
-      check("no-git: an inactive slot answers `slot not active` with no git kind on owner and steward",
-        gone.status === 400 && gone.body.error === "slot not active" && !("git" in gone.body)
-          && goneStew.status === 400 && goneStew.body.error === "slot not active" && !("git" in goneStew.body),
-        JSON.stringify({ gone, goneStew }));
+      check("no-git: an inactive slot answers `slot not active` with no git kind",
+        gone.status === 400 && gone.body.error === "slot not active" && !("git" in gone.body),
+        JSON.stringify({ gone }));
     } finally {
       try { chmodSync(`${base}/locked`, 0o755); } catch { /* never made */ }
       rmSync(base, { recursive: true, force: true });
@@ -5238,7 +5176,6 @@ async function runThresholdAct(): Promise<void> {
 //      session wrote one; the press opens a successor, the old session gets NO turn, and the successor
 //      carries the line's setting, including an owner PATCH that lands while the press is parked at
 //      its beforeKill (mutation: read the setting on entry to handleOwnerSucceed).
-//   T  the ⚙ steward: the switch is refused by name.
 // Invalid values are refused with the setting left as it was; the retired `warmBound` field sets nothing. ---
 // THE RESOLVED FOUNDING PLAN (GET /api/founding-plan → `plan`, session-blocks.ts#resolveSessionPlan): for
 // each role the route answers one plan whose hash is a function of its inputs, every row carries its
@@ -5758,11 +5695,10 @@ async function runKeepCache(): Promise<void> {
   const S = await openFree(mkRepo("keep-cold-repo"), "keep-cold");
   const C = await openFree(mkRepo("keep-control-repo"), "keep-control");
   const G = await openFree(mkRepo("keep-bound-repo"), "keep-bound");
-  const T = await openFree(mkRepo("keep-steward-repo"), "⚙ steward");
   const X = await openFree(mkRepo("keep-inflight-repo"), "keep-inflight");
-  const all = [W, S, C, G, T, X];
-  check("keepCache setup: six plain sessions open on private checkouts",
-    all.every((x) => x.slot > 0 && x.openedAt > 0) && new Set(all.map((x) => x.slot)).size === 6,
+  const all = [W, S, C, G, X];
+  check("keepCache setup: five plain sessions open on private checkouts",
+    all.every((x) => x.slot > 0 && x.openedAt > 0) && new Set(all.map((x) => x.slot)).size === 5,
     JSON.stringify(all.map((x) => ({ slot: x.slot, openedAt: x.openedAt }))));
   const PROGRAM = "6b".repeat(12);
   const statePath = `${ROOT}/fleet.json`;
@@ -5909,7 +5845,6 @@ async function runKeepCache(): Promise<void> {
     ["a text is no slash command", S.slot, { expectedOpenedAt: S.openedAt, keepCacheText: "/clear" }, 400, "bad-keep-cache-text"],
     ["a text stays under 500 characters", S.slot, { expectedOpenedAt: S.openedAt, keepCacheText: "x".repeat(501) }, 400, "bad-keep-cache-text"],
     ["a text carries no credential of this Fleet", S.slot, { expectedOpenedAt: S.openedAt, keepCacheText: `Nutze ${TOKEN}` }, 400, "keep-cache-secret"],
-    ["the ⚙ steward is exempt", T.slot, { expectedOpenedAt: T.openedAt, keepCache: true }, 409, "steward"],
   ];
   const seen: string[] = [];
   let allRefused = true;
@@ -5918,11 +5853,10 @@ async function runKeepCache(): Promise<void> {
     seen.push(`${what}=${r.status}:${r.body.refusal ?? "-"}`);
     if (r.status !== status || r.body.refusal !== refusal) allRefused = false;
   }
-  const [sAfter, tAfter] = await Promise.all([hv(S.slot), hv(T.slot)]);
-  check("keepCache refusals: a switch other than true/false/null, a duration off 5..55 in 5-steps and a text that is no plain text or carries the owner token are 400, warmBound alone sets nothing, the steward 409 — no setting moved",
-    allRefused && sAfter.setting?.keepCache === null && sAfter.setting.keepCacheIdleMin === 50 && sAfter.setting.keepCacheText === null
-      && tAfter.setting === null,
-    `${seen.join(" ")} · S=${JSON.stringify(sAfter.setting)} T=${JSON.stringify(tAfter.setting)}`);
+  const sAfter = await hv(S.slot);
+  check("keepCache refusals: a switch other than true/false/null, a duration off 5..55 in 5-steps and a text that is no plain text or carries the owner token are 400, warmBound alone sets nothing — no setting moved",
+    allRefused && sAfter.setting?.keepCache === null && sAfter.setting.keepCacheIdleMin === 50 && sAfter.setting.keepCacheText === null,
+    `${seen.join(" ")} · S=${JSON.stringify(sAfter.setting)}`);
 
   // G, THE FLEET'S VALUE FOR A BOUND MAIN (owner 10.10.: „[Zitat entfernt]“
   // ): no switch of its own, its last call 51 min old on a 1 h cache. The tick types the
@@ -10202,9 +10136,9 @@ export async function runRightsDom(o: { base: string; token: string; repo: strin
         const order = await evaluate<{ keys: string[]; afterSetup: boolean }>(`(() => { const r = ${RB};
           const tabs = [...document.querySelectorAll('#boardbody .bmoresec .btab')].map((t) => t.dataset.tab);
           return { keys: [...r.querySelectorAll('.rgkey')].map((k) => k.textContent),
-            afterSetup: tabs.indexOf('setup') >= 0 && tabs.indexOf('setup') < tabs.indexOf('rechte') && !!r.closest('.btab[data-tab="rechte"]') }; })()`);
+            afterSetup: tabs.indexOf('setup') < 0 && tabs[0] === 'rechte' && !!r.closest('.btab[data-tab="rechte"]') }; })()`);
         facts.order = order;
-        claims["board: the block \"Rights\" is the tab after Setup under \"More\" and names Own work · Execution · Your view"] =
+        claims["board: the block \"Rights\" is the first tab under \"More\" (Setup moved into All five parts) and names Own work · Execution · Your view"] =
           order.afterSetup && order.keys.join("|") === "Own work|Execution|Your view";
         await shot(width, "frei");
         // a repaint keeps the reading position: the column scrolled to its end stays there
@@ -12279,11 +12213,11 @@ async function runCodexPermissions(): Promise<void> {
   try {
     const capability = (await (await get("/api/harnesses")).json()) as { harnesses: { id: string;
       permissions?: { status: string; sandbox?: string[]; approval?: string[]; default?: PermissionProfile } }[] };
-    check("Codex permissions capability publishes the closed choices and full-access default",
+    check("Codex permissions capability publishes the closed choices and workspace-write default",
       JSON.stringify(capability.harnesses.find((h) => h.id === "codex")?.permissions) === JSON.stringify({
         status: "supported", sandbox: ["read-only", "workspace-write", "danger-full-access"], approval: ["on-request", "never"],
-        default: { sandbox: "danger-full-access", approval: "never" } }), JSON.stringify(capability));
-    const defaultProfile: PermissionProfile = { sandbox: "danger-full-access", approval: "never" };
+        default: { sandbox: "workspace-write", approval: "never" } }), JSON.stringify(capability));
+    const defaultProfile: PermissionProfile = { sandbox: "workspace-write", approval: "never" };
     let n = args().length;
     // the order the Mac trails hit (10/33 since 07.10.) forced every run: the boot probe's line
     // lands after `n`, so this check reads past it or is red
@@ -12293,7 +12227,7 @@ async function runCodexPermissions(): Promise<void> {
     const defaultStored = (await row())?.permissions;
     const defaultWaitFrom = Date.now();
     const defaultArgv = defaultOpen.ok ? await nextArgs(n) : [];
-    check("Codex absence stores and spawns the explicit legacy full-access profile", defaultOpen.ok
+    check("Codex absence stores and spawns the workspace-write default", defaultOpen.ok
       && profileIs(defaultStored, defaultProfile) && flagsAre(defaultArgv, defaultProfile),
       JSON.stringify({ open: `${defaultOpen.status} ${defaultOpenBody.slice(0, 160)}`, stored: defaultStored ?? null,
         argv: defaultArgv, waitedMs: Date.now() - defaultWaitFrom, linesSinceOpen: args().slice(n) }));
@@ -12350,7 +12284,8 @@ async function runCodexPermissions(): Promise<void> {
       const response = await post("/api/slots/16/open", { cwd, harness: "codex", permissions });
       const current = await row();
       check("malformed/unsupported Codex permissions refuse before recycle or spawn", response.status === 400
-        && current?.openedAt === retained?.openedAt && profileIs(current?.permissions, defaultProfile) && args().length === n,
+        && current?.openedAt === retained?.openedAt && JSON.stringify(current?.permissions) === JSON.stringify(retained?.permissions)
+        && retained?.permissions !== undefined && args().length === n,
         JSON.stringify(permissions));
     }
     for (const harness of capability.harnesses.filter((h) => h.id !== "codex")) {
@@ -14227,11 +14162,13 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
               ? n.foot?.head === "Changed vs overhaul" && n.foot.files === 5 && n.foot.more === "All 12 files"
               : n.foot === null;
             const tabs = n.tabs;
-            claims[`${it}"More about this session": Setup · Rights · Files · Your prompts as tabs with their summary, ${phone ? 40 : 28} px high`] =
-              JSON.stringify(tabs.map((t) => t.key)) === JSON.stringify(["setup", "rechte", "files", "prompts"])
-              && tabs[0]?.sum === "standard · 2 Packs" && tabs[1]?.sum === (isLane ? "its own task" : "Program Oberfläche")
-              && tabs[2]?.sum === "412 files" && tabs[2]?.x === "Open explorer" && tabs[3]?.sum === "6"
-              && tabs.every((t) => t.h === (phone ? 40 : 28)) && tabs.every((t) => t.open === (st === "mehr" && (t.key === "setup" || t.key === "rechte")));
+            // (Strang V: the Setup tab left; what it showed stands in All five parts under the session's name, e2e/setup-blick-dom.ts.
+            // The draft's `mehr` still remembers 'setup' as open, as a browser from before does: it opens nothing.)
+            claims[`${it}"More about this session": Rights · Files · Your prompts as tabs with their summary, ${phone ? 40 : 28} px high`] =
+              JSON.stringify(tabs.map((t) => t.key)) === JSON.stringify(["rechte", "files", "prompts"])
+              && tabs[0]?.sum === (isLane ? "its own task" : "Program Oberfläche")
+              && tabs[1]?.sum === "412 files" && tabs[1]?.x === "Open explorer" && tabs[2]?.sum === "6"
+              && tabs.every((t) => t.h === (phone ? 40 : 28)) && tabs.every((t) => t.open === (st === "mehr" && t.key === "rechte"));
           }
           if (phone && hasSession) {
             const small = n.small.filter((x) => x.h < (x.cls.includes("lk") ? 32 : 40));
@@ -14412,9 +14349,8 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
           }
           if (st === "mehr") {
             const setupTab = n.tabs.find((t) => t.key === "setup"), rightsTab = n.tabs.find((t) => t.key === "rechte");
-            claims[`${it}Setup and Rights open show the former blocks unchanged: Program type and the packs, Own work · Execution · Your view`] =
-              /Program type standard/.test(setupTab?.body ?? "") && /grammatik/.test(setupTab?.body ?? "") && /They grant no right/.test(setupTab?.body ?? "")
-              && /Own work/.test(rightsTab?.body ?? "") && /Your view/.test(rightsTab?.body ?? "");
+            claims[`${it}Rights opens the former block unchanged: Own work · Execution · Your view; Setup is no tab (it stands in All five parts)`] =
+              !setupTab && /Own work/.test(rightsTab?.body ?? "") && /Your view/.test(rightsTab?.body ?? "");
             await evaluate(`document.querySelector('#boardbody .bhist .bmorebtn')?.click()`);
             await wait(`document.querySelector('#boardbody .bhist .bfold')`, 3000);
             await evaluate(`document.querySelector('#boardbody .bchanges > .bfoot .bmorebtn')?.click()`);
@@ -14432,7 +14368,7 @@ export async function runArbeitsorteDom(sourceRoot: string, artifacts?: string,
             if (phone) { await wait("document.querySelector('#mpill')", 8000); await settle(400); await evaluate("document.querySelector('#mpill')?.click()"); await wait("document.body.classList.contains('mopen')", 2000); await settle(200); await evaluate("document.querySelector('#minfo')?.click()"); await wait(`document.querySelector('#boardbody .bmoresec .btab')`, 8000); }
             await settle(500);
             n = await info();
-            claims[`${it}which tabs are open, the open History and the open file list survive a reload (src/prefs.ts)`] = n.tabs.filter((t) => t.open).map((t) => t.key).join() === "setup,rechte"
+            claims[`${it}which tabs are open, the open History and the open file list survive a reload (src/prefs.ts)`] = n.tabs.filter((t) => t.open).map((t) => t.key).join() === "rechte"
               && n.hist?.more === "Show less" && n.foot?.more === "Show less";
           }
           if (st === "lane") {

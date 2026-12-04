@@ -137,3 +137,8 @@ field-perf.jsonl.1
 /abnahme-instanzen.json
 platten-hueter.reap.jsonl
 platten-hueter.reap.jsonl.*
+
+# what tools/start-probe.ts --out writes under a worktree: starts with the owner's packs and corrections, never committed
+/start-probe-out/
+.nachfolge-probe/
+.arbeit-probe/

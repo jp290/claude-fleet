@@ -25,7 +25,7 @@ which seats a self token can belong to, and where a probe may run.
 ## Whose token it is
 
 A self token belongs to one of these, and each has its own limits; test the doors from each, not only from a free
-seat: a lane, a MAIN of another project, a free session, the steward, a successor, and a slot occupied anew (same
+seat: a lane, a MAIN of another project, a free session, a successor, and a slot occupied anew (same
 slot number, a new occupancy). What a successor may read of its predecessor is meant; what a new occupant of the slot
 can do with the old token is a finding. A child is never wider than the seat that opened it (`docs/self-api.md`
 §branches, `server/kind-weite.ts`). An opener under a fence (the classifier, a sandbox, an approval) opens only its own

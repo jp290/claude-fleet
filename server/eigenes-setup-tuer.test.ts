@@ -132,8 +132,14 @@ describe("Teile aus ~/.claude weglassen", () => {
     const zeile = startzeile(f, zwei(f));
     // Claudes Ordner liegt im Kit unter seinem Temp-Ordner (FLEET_CLAUDE_PROJECTS_DIR), darum nur das Pfadende
     for (const da of ["/CLAUDE.md\",", "/rules/**\"]", "--disallowedTools 'Agent(e2e-runner)'", '"skillOverrides":{"audit":"off"}',
-      '"deny":["mcp__playwright"]', '"disableAllHooks":true']) expect(zeile).toContain(da);
-    expect(startzeile(f, f.repo)).not.toContain("--settings");
+      '"mcp__playwright"]', '"disableAllHooks":true']) expect(zeile).toContain(da);
+    // without a choice the line's --settings hold only Fleet's minimum: the read rules of the owner's key (Strang DD, session-start.ts#keyReadDeny)
+    const settingsOf = (line: string): Record<string, unknown> =>
+      JSON.parse((/--settings '((?:[^']|'\\'')*)'/.exec(line)?.[1] ?? "{}").replaceAll("'\\''", "'")) as Record<string, unknown>;
+    const nackt = settingsOf(startzeile(f, f.repo)) as { permissions?: { allow: string[]; deny: string[] } };
+    expect(Object.keys(nackt)).toEqual(["permissions"]);
+    expect(nackt.permissions?.allow).toEqual([]);
+    expect(nackt.permissions?.deny.every((r) => /^Read\(\/\/.+\/(fleet\.json\*|\.env\*)\)$/.test(r))).toBe(true);
     expect(startzeile(f, join(f.repo, "drei"))).toContain('"autoMode":{"environment":[');
   }, LIFE_DEADLINE_MS * 3);
 

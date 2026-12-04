@@ -100,8 +100,6 @@ export function linkErlaubt(href: string): boolean {
     return (u.protocol === "https:" || u.protocol === "http:") && !!u.hostname;
   } catch { return false; }
 }
-/** Whether a link names a file of the line's own rather than an address. Pure. */
-export const istDateiLink = (href: string): boolean => DATEI_LINK.test(href);
 
 const liste = (v: unknown, wo: string): Ok<unknown[] | undefined> => v === undefined ? { ok: true, value: undefined }
   : Array.isArray(v) && v.length <= SEITE_GRENZEN.perSection ? { ok: true, value: v } : { ok: false, error: `${wo} must be a list of at most ${SEITE_GRENZEN.perSection}` };

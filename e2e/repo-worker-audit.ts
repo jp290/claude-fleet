@@ -149,7 +149,7 @@ exit 0
     (await workers()).workers?.[canon]?.audit === RW_CMD, JSON.stringify((await workers()).workers?.[canon]));
 
   // OWNER-ONLY BY POSITION. The value decides what gets EXECUTED over the repo's contents, so a
-  // lane's own credential, the steward's and no credential at all must all bounce off tokenGate.
+  // lane's own credential, the helper portal's and no credential at all must all bounce off tokenGate.
   const rwA = await openLane(RW, "rw-alpha");
   const selfTok = (await paneEnv(`s${rwA.slot}`, "FLEET_SELF_TOKEN")) ?? "";
   check("(RW) precondition: the lane's self token was read from its pane (no token, no measurement)",
@@ -157,11 +157,11 @@ exit 0
   const bySelf = await setWorker(RW, `${DIR}/fakeaudit`, { "content-type": "application/json", "x-fleet-self-token": selfTok });
   check("(RW) a self token cannot set a repo's audit command (owner-only, as commitMsg)",
     bySelf.status === 401 || bySelf.status === 403, String(bySelf.status));
-  const stewardTok = ((await (await get("/api/steward/token")).json()) as { token?: string }).token ?? "";
-  const bySteward = await setWorker(RW, `${DIR}/fakeaudit`,
-    { "content-type": "application/json", authorization: `Bearer ${stewardTok}` });
-  check("(RW) the steward token cannot either", stewardTok.length > 8 && (bySteward.status === 401 || bySteward.status === 403),
-    `steward=${stewardTok.length} status=${bySteward.status}`);
+  const helperTok = ((await (await get("/api/helper/token")).json()) as { token?: string }).token ?? "";
+  const byHelper = await setWorker(RW, `${DIR}/fakeaudit`,
+    { "content-type": "application/json", authorization: `Bearer ${helperTok}` });
+  check("(RW) the helper portal's token cannot either", helperTok.length > 8 && (byHelper.status === 401 || byHelper.status === 403),
+    `helper=${helperTok.length} status=${byHelper.status}`);
   const byNobody = await fetch(`${BASE}/api/repo-worker`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ repo: RW, worker: "audit", cmd: `${DIR}/fakeaudit` }) });
   check("(RW) …nor no credential at all", byNobody.status === 401 || byNobody.status === 403, String(byNobody.status));

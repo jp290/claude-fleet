@@ -34,7 +34,7 @@ export const VORLAGEN: readonly Vorlage[] = [
   { id: STANDARD_AGENT, name: "Standard agent", spitze: "standard", sitze: 1,
     satz: "Knows Fleet. Ask it anything.", marke: "ready-made" },
   { id: SUPER_FLEETBOT, name: "Super FleetBot", spitze: "fleetbot", sitze: 1,
-    satz: "Talks with you and watches over Fleet", marke: "Start here" },
+    satz: "Talks with you and watches over Fleet", marke: "" },
   { id: LEAD_WITH_BUILDERS, name: "Lead with builders", spitze: "lead", sitze: 3,
     satz: "Lead, builder, checker", marke: "Team" },
 ];

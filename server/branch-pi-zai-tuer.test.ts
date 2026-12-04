@@ -3,12 +3,26 @@
 // Datei (ein Aufruf je Block: erst der Selbsttest des Zauns am /usr/bin/true, dann pi). Ein anderer Harness bleibt abgelehnt.
 // Jedes `life` ist ein Leben des Servers in eigenem Prozess (branches.drive.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { branchTestkit, get, persisted, post } from "./branches-testkit";
 import { schreibEigenenPack } from "./eigene-packs";
+import { paneZeile, TMUX_ZEILE_MAX } from "./tmux";
+import { tmuxTestSocket } from "./tmux-testsocket";
 
+// DER PFAD DES AUDITS (Mängel 449, Audit 1ea331ea9): dessen Unit-Suite läuft unter `…/work/run-<id>/tmp/fleet-e2e-unit-suite-<pid>`, und eine
+// gezäunte Zeile nennt jeden Pfad ihres Zauns zweimal. Dort schickte das pi-zai-Kind der Datengrenze tmux 16 577 Byte in einer Nachricht und
+// bekam 503 „tmux new-session unavailable (exited 1)“; unter /tmp, allein oder zu viert, blieb es weit darunter. Darum liegt der Temp-Ordner
+// dieser Datei immer tiefer als der des Audits: die gezäunten Zeilen gehen hier über eine tmux-Nachricht hinaus, wo immer der Test läuft.
+const TIEF = mkdtempSync(join(tmpdir(), "fleet-pi-zai-tief-"));
+const TIEFER = join(TIEF, "x".repeat(Math.max(1, 140 - TIEF.length)));
+mkdirSync(TIEFER);
+const tmpdirVorher = process.env.TMPDIR;
+process.env.TMPDIR = TIEFER;
 const { TMP, BIN, fixture, life, cleanup } = branchTestkit();
+if (tmpdirVorher === undefined) delete process.env.TMPDIR;
+else process.env.TMPDIR = tmpdirVorher;
 const ARGV = join(TMP, "argv");
 mkdirSync(ARGV);
 // das Ersatz-bwrap: je Aufruf eine Zeile `---` und jedes Argument mit NUL dahinter; es führt nichts aus und endet mit 0
@@ -16,7 +30,7 @@ writeFileSync(join(BIN, "bwrap"), `#!/bin/sh\nf="${ARGV}/slot-$FLEET_SELF_SLOT"\
   + `for a in "$@"; do printf '%s\\0' "$a" >> "$f"; done\nexit 0\n`, { mode: 0o755 });
 // das Ersatz-claude (nur für das Claude-Kind der Datengrenze-Probe): jedes Argument mit NUL dahinter in eine eigene Datei je Slot
 writeFileSync(join(BIN, "claude"), `#!/bin/sh\nf="${ARGV}/claude-slot-$FLEET_SELF_SLOT"\nfor a in "$@"; do printf '%s\\0' "$a" >> "$f"; done\nexec sleep 600\n`, { mode: 0o755 });
-afterAll(cleanup);
+afterAll(() => { cleanup(); rmSync(TIEF, { recursive: true, force: true }); });
 
 // der Zaun ist ohne Verbotswurzeln nicht zu bauen (server.ts#PI_ZAI_DENY_ROOTS); alles Private liegt im Temp-Ordner dieses Laufs
 const ZAUN = { FLEET_PI_ZAI_BWRAP: join(BIN, "bwrap"), FLEET_PI_ZAI_DENY_ROOTS: join(TMP, "deny-test"),
@@ -168,4 +182,34 @@ describe("ein Claude-Sitz öffnet über die Self-Tür einen pi-zai-Sitz", () => 
     expect(zusatzOrdner.filter((d) => existsSync(join(d, ".claude", "skills", "fleet-doors", "SKILL.md")))).toHaveLength(1);
     expect(zusatzOrdner.some((d) => existsSync(join(d, ".claude", "skills", PACK)))).toBe(false);
   }, 120_000);
+});
+
+// DIE ZEILE ÜBER EINER TMUX-NACHRICHT (Mängel 449), auf jeder Plattform am echten tmux: länger als die gezäunte Zeile im Audit, mit dem
+// Selbst-Export vorn. Ganz übergeben lehnt tmux sie ab (exit 1, die 503 des Audits). Über paneZeile startet die Pane, die ganze Zeile läuft,
+// ihre Datei ist danach weg, und der Selbst-Export steht weiter auf der Zeile, an der server/tmux-wacht.ts einen Sitz Fleets erkennt.
+describe("eine Startzeile länger als eine tmux-Nachricht", () => {
+  test("tmux lehnt sie ganz ab; über paneZeile startet ihre Pane und läuft bis zum Ende", () => {
+    const T = tmuxTestSocket("pzlang");
+    try {
+      T.hold();
+      const ende = join(TMP, "lange-zeile-ende");
+      const kopf = "export FLEET_SELF_MARK='probe'; export FLEET_SELF_SLOT='7'; ";
+      const rest = `: ${"x".repeat(20_000)}; printf '%s' "$FLEET_SELF_SLOT" > '${ende}'; exec sleep 30`;
+      const vorne = ["-d", "-s", "lang"];
+      expect(T.run("new-session", ...vorne, kopf + rest).code).toBe(1);
+      const z = paneZeile(kopf, rest, vorne, join(TMP, "pane-env"));
+      expect(z.datei).not.toBeNull();
+      expect(z.zeile.startsWith(kopf)).toBe(true);
+      expect(Buffer.byteLength(z.zeile)).toBeLessThan(TMUX_ZEILE_MAX);
+      T.start("lang", [z.zeile]);
+      for (let i = 0; i < 200 && !existsSync(ende); i++) Bun.sleepSync(25);
+      expect(readFileSync(ende, "utf8")).toBe("7");
+      expect(existsSync(z.datei!)).toBe(false);
+      expect(T.run("display-message", "-p", "-t", "lang", "#{pane_start_command}").out).toContain("export FLEET_SELF_MARK='probe'");
+      // eine Zeile, die passt, bleibt ganz und braucht keine Datei
+      expect(paneZeile(kopf, "exec sleep 30", vorne, join(TMP, "pane-env"))).toEqual({ zeile: `${kopf}exec sleep 30`, datei: null });
+    } finally {
+      T.close();
+    }
+  }, 30_000);
 });

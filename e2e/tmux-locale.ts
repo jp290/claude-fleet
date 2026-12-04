@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SOCK as SERVER_SOCK } from "../server/tmux";
+import { PANE_TARGET_FORMAT, SOCK as SERVER_SOCK } from "../server/tmux";
 import { ROOT, SOCK, UntilTimeout, check, post, restartSrv, tmuxOut, until, wsUrl, ownerWs } from "./harness";
 
 interface Probe {
@@ -27,9 +27,10 @@ export async function run(): Promise<void> {
   const parserStart = source.indexOf("const parseTmuxTarget =");
   const parserEnd = source.indexOf("\n};", parserStart);
   if (parserStart < 0 || parserEnd < 0) throw new Error("tmux-locale: missing target parser");
-  const newFormat = source.match(/tmuxNewSession\("-d", "-P", "-F", ("[^"\n]+")/)?.[1];
   const sizeFormat = source.match(/tmux\("display-message", "-p", "-t", windowId, ("[^"\n]+")/)?.[1];
-  if (!newFormat || !sizeFormat) throw new Error("tmux-locale: missing server formats");
+  if (!sizeFormat) throw new Error("tmux-locale: missing server size format");
+  // the format the server creates a pane with and reads its target by (server/tmux.ts#PANE_TARGET_FORMAT)
+  const newFormat = JSON.stringify(PANE_TARGET_FORMAT);
   const functions = new Bun.Transpiler({ loader: "ts" }).transformSync([
     source.slice(parserStart, parserEnd + 3), fn("existingTmuxTarget"), fn("observeTmuxSlots"),
   ].join("\n"));
@@ -38,7 +39,7 @@ export async function run(): Promise<void> {
   writeFileSync(probePath, `
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { tmux, tmuxNewSession } from ${JSON.stringify(join(ROOT, "server/tmux.ts"))};
+import { PANE_TARGET_FORMAT, tmux, tmuxNewSession } from ${JSON.stringify(join(ROOT, "server/tmux.ts"))};
 const sessTarget = name => "=" + name;
 const paneTarget = name => "=" + name + ":";
 const repoCanon = path => realpathSync(path);

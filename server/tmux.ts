@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { configureTmuxWacht, nachNeuerSitzung, vorNeuerSitzung } from "./tmux-wacht";
 // separate tmux socket per instance — lets a test instance (FLEET_SOCK=fleettest)
 // run its own s1..sN sessions without touching the live fleet's
@@ -18,6 +21,30 @@ export async function tmux(...args: string[]): Promise<TmuxResult> {
     new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited,
   ]);
   return { out: out.trim(), err: err.trim(), code };
+}
+
+// A NEW-SESSION TRAVELS IN ONE MESSAGE (Mängel 449, audit 1ea331ea9): the tmux client hands its command to the server in one message
+// of at most 16 KiB (MAX_IMSGSIZE, tmux client.c), and a longer one ends in "command too long" and exit 1 before any pane exists.
+// Measured 4.12. on tmux 3.8: 16 364 bytes of new-session arguments (each with its NUL, "new-session" counted) start a pane, one
+// more does not. A fenced pi seat names every path its fence opens twice, so its line grows with the folders it lives in: under a
+// TMPDIR as long as the audit's unit suite (`run-…/tmp/fleet-e2e-unit-suite-<pid>`) the pi-zai child of
+// server/branch-pi-zai-tuer.test.ts sent 16 577 bytes and answered 503, while pi-deepseek's 15 758 and the Claude child's started.
+// The limit below stays 256 bytes under tmux's, so a line tmux takes still goes whole and only one it would refuse goes into a file.
+export const TMUX_ZEILE_MAX = 16 * 1024 - 256;
+/** What new-session -P prints and display-message shows for a pane: its id and its window's, which server.ts#parseTmuxTarget reads. */
+export const PANE_TARGET_FORMAT = "#{pane_id}\t#{window_id}";
+const sq = (v: string): string => `'${v.replaceAll("'", "'\\''")}'`;
+/** THE PANE'S LINE FOR A NEW-SESSION: `kopf + rest` while all of new-session's arguments (`andere` and the line) fit tmux's one
+ *  message. Otherwise `rest` goes into a 0600 file in `dir` (0700) that the line reads with `.` and that removes itself first, and
+ *  `kopf` stays on the line: it is the self export by which server/tmux-wacht.ts and watchdog.sh know Fleet's own seats in the process
+ *  table. `datei` names the file for its cleanup, or null when the line went whole. */
+export function paneZeile(kopf: string, rest: string, andere: readonly string[], dir: string): { zeile: string; datei: string | null } {
+  const zeile = kopf + rest;
+  if (["new-session", ...andere, zeile].reduce((n, a) => n + Buffer.byteLength(a) + 1, 0) <= TMUX_ZEILE_MAX) return { zeile, datei: null };
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const datei = join(dir, `zeile-${randomBytes(8).toString("hex")}.sh`);
+  writeFileSync(datei, `rm -f ${sq(datei)}\n${rest}\n`, { mode: 0o600 });
+  return { zeile: `${kopf}. ${sq(datei)}`, datei };
 }
 
 export interface TmuxNewSessionResult { out: string; err: string; code: number | null; timedOut: boolean; refused?: true }

@@ -3,7 +3,7 @@
 import { join, resolve } from "node:path";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { installPhaseProbes, timed, TRAIL_DIR, TRAIL_RUN, writeTrailRow } from "./trail-emit";
+import { installPhaseProbes, monoMs, timed, TRAIL_DIR, TRAIL_RUN, writeTrailRow } from "./trail-emit";
 import { lineDetail, spillTo } from "./fail-detail";
 import { withoutEvidence } from "./repair-evidence";
 // IMPORTED, not read by path: e2e-stage.sh copies an instance's files by following relative imports
@@ -130,14 +130,14 @@ export const QUARANTINE_LINE_PREFIX = "quarantined failures (not counted): ";
 export const quarantineLine = (): string =>
   quarFailed.length ? `${QUARANTINE_LINE_PREFIX}${JSON.stringify(quarFailed)}` : "";
 
-// wall clock at the previous check's return — module init is suite start, so the first row
-// measures from there (see trail-emit.ts on why this is msSincePrev and not a duration)
-let prevCheck = Date.now();
+// the previous check's return on the trail's monotonic clock (trail-emit.ts#monoMs: a wall clock set back never shortens it) — module
+// init is suite start, so the first row measures from there (see trail-emit.ts on why this is msSincePrev and not a duration)
+let prevCheck = monoMs();
 // where a red check longer than its line puts its whole detail (e2e/fail-detail.ts)
 const spill = spillTo(TRAIL_DIR ? join(TRAIL_DIR, `${TRAIL_RUN}.detail`) : null);
 
 export function check(name: string, ok: boolean, detail = ""): void {
-  const ts = Date.now();
+  const ts = Date.now(), at = monoMs();
   // a PASSING quarantined check prints PASS: quarantine changes what a failure counts, never a pass
   const quar = !ok && quarantined.has(name);
   // withoutEvidence: a detail with a newline never starts a line that reads as the run's own evidence
@@ -148,8 +148,8 @@ export function check(name: string, ok: boolean, detail = ""): void {
   else if (!ok) failed++;
   // the choke point is also the trail's only emit site: every check, exactly one durable row,
   // no call site able to opt out (docs/e2e-trail.md). It never throws — see writeTrailRow.
-  writeTrailRow(name, ok, shown, ts - prevCheck, ts, quar);
-  prevCheck = ts;
+  writeTrailRow(name, ok, shown, at - prevCheck, ts, at, quar);
+  prevCheck = at;
 }
 
 export function tmuxOut(...args: string[]): Promise<{ out: string; code: number }> {

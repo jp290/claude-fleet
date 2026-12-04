@@ -250,7 +250,7 @@ import { CostStateLeser, KOSTEN_UNBEKANNT, kostenOrdner, kostenStatuszeile, lies
 import { TRANSKRIPT_JOURNAL, openTranscriptJournal } from "./server/transkript-gesehen";
 import { repoGraph, roleOf } from "./server/deploy-classify";
 import { configureTmuxWacht, pruefeTmux, tmuxVerloren, tmuxWachtTakt } from "./server/tmux-wacht";
-import { SOCK, tmux, tmuxNewSession, TMUX_NEW_SESSION_TIMEOUT_MS, TmuxNewSessionUnavailable, type TmuxResult, type TmuxSlotObservation, type TmuxSlotObservations } from "./server/tmux";
+import { PANE_TARGET_FORMAT, paneZeile, SOCK, tmux, tmuxNewSession, TMUX_NEW_SESSION_TIMEOUT_MS, TmuxNewSessionUnavailable, type TmuxResult, type TmuxSlotObservation, type TmuxSlotObservations } from "./server/tmux";
 import type { PiZaiFenceInput } from "./server/pi-zai-fence";
 import { EGRESS_INNER_PORT, EGRESS_LOG, EGRESS_PORT_FILE, EGRESS_REMEMBER, EGRESS_SOCK, EGRESS_STOP, egressEnv, egressInnerArgv } from "./server/pi-egress";
 import { CI_BUSY_MOUNT, PRIVATE_SCAFFOLD, parsePiZaiDenyRoots, piHomeLockCleanup, piSessionSlug, piZaiBwrapArgs, piZaiFenceProfile, piZaiGitOf, piZaiTmpFor } from "./server/pi-zai-fence";
@@ -12835,7 +12835,7 @@ const parseTmuxTarget = (out: string): TmuxTarget | null => {
   return match ? { paneId: match[1], windowId: match[2] } : null;
 };
 async function existingTmuxTarget(name: string): Promise<TmuxTarget | null> {
-  const shown = await tmux("display-message", "-p", "-t", paneTarget(name), "#{pane_id}\t#{window_id}");
+  const shown = await tmux("display-message", "-p", "-t", paneTarget(name), PANE_TARGET_FORMAT);
   return shown.code === 0 ? parseTmuxTarget(shown.out) : null;
 }
 
@@ -13244,13 +13244,18 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       setTimeout(() => removeEnvFile(selfLine.file), 60_000).unref?.();
       if (h.id === "claude") claudeDropsMade(z.args.cwd);
       const startBesetzer = occupant; // narrowed here; the closure below would lose it
-      const starte = ((occupant: typeof startBesetzer) => () => tmuxNewSession("-d", "-P", "-F", "#{pane_id}\t#{window_id}",
-        "-s", name, "-x", "200", "-y", "50", "-c", occupant.cwd,
-      // `cwd: occupant.cwd` is the SAME value tmux is given with `-c` two arguments up, and passing the
-      // one variable to both is the point: Pi's write fence is anchored at it, so a fence built
-      // from anything else would grant a directory the pane is not in.
-        `${selfLine.line}${withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, ...z.args,
-          snapshotOff: h.id === "claude" && resume && !!occupant.selbst?.frisch }))}`))(startBesetzer);
+      // a line longer than tmux takes in one message goes into a file the pane reads (server/tmux.ts#paneZeile); the self export stays on it
+      const zeilenDatei: { pfad: string | null } = { pfad: null };
+      const starte = ((occupant: typeof startBesetzer) => () => {
+        const vorne = ["-d", "-P", "-F", PANE_TARGET_FORMAT, "-s", name, "-x", "200", "-y", "50", "-c", occupant.cwd];
+        // `cwd: occupant.cwd` is the SAME value tmux is given with `-c` above, and passing the
+        // one variable to both is the point: Pi's write fence is anchored at it, so a fence built
+        // from anything else would grant a directory the pane is not in.
+        const zeile = paneZeile(selfLine.line, withPaneEnv(paneEnv, h.spawnCmd({ sessionId: candidate, resume, ...z.args,
+          snapshotOff: h.id === "claude" && resume && !!occupant.selbst?.frisch })), vorne, `${STATE_DIR}/pane-env`);
+        zeilenDatei.pfad = zeile.datei;
+        return tmuxNewSession(...vorne, zeile.zeile);
+      })(startBesetzer);
       // A SESSION THAT EXITS writes ~/.claude.json without the lock and can drop the entry just set (server/claude-vertrauen.ts): Fleet looks
       // again right before the pane starts and once shortly after, and sets it again when it is gone
       const created = claudeTrust && claudeTrustSchluessel
@@ -13262,6 +13267,10 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       // a timeout keeps the token file: a slow tmux may still start the pane, and it reads it then (the timer takes it otherwise)
       if (created.code !== 0 && !created.timedOut) removeEnvFile(selfLine.file);
       if (paneEnv && (created.code !== 0 || created.timedOut)) removeEnvFile(paneEnv.file);
+      // the line's file the same way: the pane removes it as it reads it, a failed start at once, a pane that never read it the timer
+      const datei = zeilenDatei.pfad;
+      if (datei && created.code !== 0 && !created.timedOut) removeEnvFile(datei);
+      else if (datei) setTimeout(() => removeEnvFile(datei), 60_000).unref?.();
       // openSlot and killSlot wait on this barrier before changing occupant identity. The equality
       // remains defence in depth for other same-process mutations; a mismatch authorizes neither a
       // state commit nor blind cleanup, because the named tmux session may already be the successor's.

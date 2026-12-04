@@ -71,7 +71,7 @@ export async function run(opts: { emptyShard?: string } = {}): Promise<void> {
     `trail=${trailFile} instance=${ROOT}`);
 
   // WHERE msSincePrev WENT, on every row this run wrote: four exclusive phases plus `rest`, summing
-  // to msSincePrev EXACTLY (rest is the remainder, both sides are the same integer Date.now ticks —
+  // to msSincePrev EXACTLY (rest is the remainder, both sides are the same whole-ms monoMs ticks —
   // no tolerance), none negative. A negative `rest` is a double-booked second — the exact defect
   // exclusive attribution exists to prevent. Under FLEET_E2E_PHASES=0 the opposite must hold.
   const badPhases = rows.filter((r) => {
@@ -317,4 +317,28 @@ export async function run(opts: { emptyShard?: string } = {}): Promise<void> {
   check("trail: a passing check's row carries no detail",
     trailRow("x", true, "some detail", 5, 1).detail === undefined,
     JSON.stringify(trailRow("x", true, "some detail", 5, 1)));
+
+  // EVERY ROW SUMS, ALSO WHEN THE WALL CLOCK IS SET BACK inside a row. Audit 1ea331ea9 was red on "every row carries phases … that sum
+  // to its msSincePrev" for one row of 6576, "one commit per land: four lands …", a check that waits minutes, whose phases summed to
+  // more than its msSincePrev. Replayed: a sleep books time to the row, then Date.now steps back 10 s, as a stepping time sync does,
+  // before the check that closes the row. That row must still be a duration (msSincePrev ≥ the sleep, phases whole and summing to it),
+  // while its `ts` is the wall time. LAST in run(): its sleep books a phase the vacuity probe above must not count as this run's own.
+  const STEP = "trail: clock-step probe — Date.now stands 10 s back while this row closes";
+  const wall = Date.now;
+  let back = 0;
+  try {
+    await Bun.sleep(20);
+    back = wall() - 10_000;
+    Date.now = () => back;
+    check(STEP, true);
+  } finally {
+    Date.now = wall;
+  }
+  const stepRow = readRows().find((r) => r.check === STEP && r.run === TRAIL_RUN);
+  const sp = stepRow?.phases;
+  if (!empty) check("trail: a wall clock set back inside a row leaves msSincePrev a duration and its phases summing to it",
+    !!stepRow && stepRow.ts === back && stepRow.msSincePrev >= 15 && (!PHASES_ON || (!!sp
+      && [sp.boot, sp.tmux, sp.http, sp.sleep, sp.rest].every((n) => typeof n === "number" && n >= 0)
+      && sp.boot + sp.tmux + sp.http + sp.sleep + sp.rest === stepRow.msSincePrev)),
+    JSON.stringify({ back, row: stepRow ?? null }).slice(0, 600));
 }

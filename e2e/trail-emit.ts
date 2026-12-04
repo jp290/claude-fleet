@@ -419,7 +419,13 @@ export const createPhaseClock = (now: () => number, root: string, self: string, 
 // FLEET_E2E_PHASES=0 switches the whole probe off (no wrapping, no fields) — it exists for the
 // with/without overhead measurement and for nothing else.
 export const PHASES_ON = process.env.FLEET_E2E_PHASES !== "0";
-export const phaseClock = createPhaseClock(Date.now, ROOT, "e2e/trail-emit.ts", "e2e/harness.ts");
+// DURATIONS FROM A CLOCK THAT ONLY GOES FORWARD (audit 1ea331ea9): msSincePrev and the phases are durations, and a duration read off
+// Date.now goes negative when the wall clock is set back while it runs (a time sync that steps). The full audit's one bad row of 6576
+// was "one commit per land: four lands …", a check that waits minutes: its phases summed to more than its msSincePrev, so `rest` was
+// negative, and with Date.now monotonic the code cannot produce that row. Both now read this clock — whole ms, so the exact sum stays
+// exact; a row's `ts` stays wall time, the moment a person can look up.
+export const monoMs = (): number => Math.floor(performance.now());
+export const phaseClock = createPhaseClock(monoMs, ROOT, "e2e/trail-emit.ts", "e2e/harness.ts");
 export const timed = <T>(phase: Phase, fn: () => Promise<T>): Promise<T> =>
   PHASES_ON ? phaseClock.timed(phase, fn, new Error()) : fn();
 
@@ -462,9 +468,9 @@ export interface TrailRow {
   // `ok:false` — so a flake query over the trail still sees every red (e2e/harness.ts#check)
   quarantined?: true;
   // NOT the check's own runtime: check() is handed an already-computed boolean, so the only
-  // truthful measurement available at the choke point is the wall clock since the previous check
-  // returned — the cost of getting from there to here. Named for what it is; a field called "ms"
-  // would be read as a per-check duration and would be a wrong number.
+  // truthful measurement available at the choke point is the time since the previous check
+  // returned (on monoMs, never the wall clock) — the cost of getting from there to here. Named for
+  // what it is; a field called "ms" would be read as a per-check duration and would be a wrong number.
   msSincePrev: number;
   ts: number;
   detail?: string;
@@ -524,10 +530,11 @@ let pruned = false;
 // The trail is an observation sink hanging off the suite's choke point: it must never change a
 // run's outcome. A write that fails stops the trail for the rest of the run instead of throwing
 // — the loss is visible as the missing/short file, which e2e/trail.ts asserts on.
-export function writeTrailRow(check: string, ok: boolean, detail: string, msSincePrev: number, ts: number,
+// `ts` is the check's wall time, `at` its monoMs reading: msSincePrev and the cut are measured on monoMs, never on `ts`.
+export function writeTrailRow(check: string, ok: boolean, detail: string, msSincePrev: number, ts: number, at: number,
   quarantined = false): void {
   // cut BEFORE the early return: a disabled trail must not carry one run's phases into nothing
-  const cut = PHASES_ON ? phaseClock.cut(ts) : null;
+  const cut = PHASES_ON ? phaseClock.cut(at) : null;
   if (stopped || !trailFile) return;
   try {
     if (fd === null) {

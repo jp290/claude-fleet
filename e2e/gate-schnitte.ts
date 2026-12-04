@@ -888,6 +888,9 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
         return {code:0,out:args[0] === "display-message" ? args.at(-1) === "#{pane_pipe}" ? "1" : "200 50" : ""};
       };
       const tmuxNewSession = async (...args) => {commands.push(args.at(-1)); return {code:0,out:"%1\\t@1",timedOut:false};};
+      // a codex fixture's line fits tmux's one message: it goes whole, no file (server/tmux.ts#paneZeile)
+      const paneZeile = (kopf, rest) => ({zeile:kopf + rest,datei:null});
+      const PANE_TARGET_FORMAT = "#{pane_id}\\t#{window_id}"; // server/tmux.ts#PANE_TARGET_FORMAT
       // the login environment of a claude seat in its own setup (server/login-umgebung.ts): never read for this codex seat, so the line stays as is
       const withPaneEnv=(env,cmd)=>env ? env.line + cmd : cmd;
       // the self credentials travel in a file the line reads and deletes (server/selbst-zeile.ts#selfExport): here only its non-secret part

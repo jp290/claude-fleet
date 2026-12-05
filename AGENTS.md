@@ -48,7 +48,7 @@ owner's word.
   command lines unfiltered (`ps`, `pgrep -af`): every pane's shell line exports its self credentials. Count or cut
   first.
 - **The live server.** Read it through `./ctl.sh get`. Write only when your work needs it and the owner knows.
-  Never close another session, and never end a process by name pattern. Never start `bun server.ts` with the
+  Never close a session you did not open, and never end a process by name pattern; a seat you opened yourself you end once its work is done (`POST /api/self/seats/<slot>/end`). Never start `bun server.ts` with the
   default environment: that is the live server's port, tmux socket and `fleet.json`. Test with
   `./e2e-isolated.sh` or a test instance.
 - **The full e2e suite** never runs beside the live sessions. It runs on a helper.

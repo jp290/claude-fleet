@@ -120,6 +120,9 @@ type AuditEvent =
   | "task_wave_split"
   | "owner_auth_fail"
   | "self_heal_recreate"
+  // before a claude pane starts with `--resume`, Fleet hung entries whose predecessor never reached the transcript on the entry before
+  // them (server/transkript-kette.ts) — detail `session=<id> repaired=<n>`; the old file stays as `<id>.jsonl.vor-kettenheilung`
+  | "transcript_chain_healed"
   | "codex_bind" | "codex_bind_ambiguous" | "codex_owner_bind" | "codex_resume_lost"
   // agy's discovery seam bound the seat's own conversation id (server.ts#tickAgyBind,
   // server/agy-gespraech.ts §A) — detail `conversation=<id>`; ambiguity binds nothing and writes no row. A rebind: the

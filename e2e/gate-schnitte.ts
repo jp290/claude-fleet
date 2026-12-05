@@ -903,7 +903,7 @@ export async function codexPermissionSpawnClaims(source: string): Promise<Record
       const piVertrauensHome=()=>null,CLAUDE_HOME=null,HOME="/fixture-home",claudeJsonDatei=()=>"/fixture-home/.claude.json",logError=()=>{};
       const vertraueOrdner=async(cwd)=>({art:"schon",schluessel:cwd}),vertraueOrdnerPi=async(cwd)=>({art:"schon",schluessel:cwd});
       const vertrauenUmDenStart=async(cwd,datei,home,schluessel,starte)=>({ergebnis:await starte(),nachschau:Promise.resolve(null)});
-      const parseTmuxTarget = () => ({paneId:"%1",windowId:"@1"}),codexRolloutForId=async()=>"/rollout";
+      const parseTmuxTarget = () => ({paneId:"%1",windowId:"@1"}),codexRolloutForId=async()=>"/rollout",heileTranskriptKette=async()=>({art:"heil"});
       const CODEX_UUID_RE=/^[0-9a-f-]{36}$/, RULEBOOK_AB_RENDERS=null;
       const saveState=()=>publications.push(JSON.stringify(s.permissions)),audit=()=>{},noteSessionIdLearned=()=>{},backfillProgramMainSessionId=()=>{};
       const HOST="fixture",PORT=1,BASE_CMD="claude";

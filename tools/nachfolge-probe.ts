@@ -32,6 +32,7 @@ import { basename, join, resolve } from "node:path";
 import { contextWindowFor } from "../src/protocol";
 import { fleetChoiceOf, hintText, successionBriefText, thresholdOf, type SessionKind } from "../server/succession";
 import { selfStandingNote } from "../server/brief-platz";
+import { ketteHeilen } from "../server/transkript-kette";
 import { ereignisMoment } from "../server/pack-moment";
 import { kindUmgebung, liesStream } from "./pack-probe";
 import { tuerUngueltig } from "./pack-probe-tor";
@@ -158,25 +159,11 @@ export function nachlaufAb(eintraege: readonly Eintrag[], schnittZeile: number, 
 
 /** Die Kopie bis zum Schnitt: die Zeilen 0…zeile der Datei, mit EINER Änderung. In manchen Transkripten zeigt ein Eintrag auf einen
  *  Vorgänger (`parentUuid`), der in der Datei nicht steht; `--resume` baut das Gespräch dann nur ab dieser Lücke auf (gemessen: eine
- *  Orchestratorin bei 451k Tokens lud 28k). Die Kopie hängt einen solchen Eintrag an den letzten Eintrag mit `uuid` davor, in der
- *  Reihenfolge der Datei. Jede andere Zeile bleibt Byte für Byte. Rein. */
+ *  Orchestratorin bei 451k Tokens lud 28k). Die Kopie hängt einen solchen Eintrag an den letzten Eintrag mit `uuid` davor
+ *  (server/transkript-kette.ts#ketteHeilen, dieselbe Heilung, die Fleet vor jedem `--resume` macht). Rein. */
 export function kopieBis(jsonl: string, zeile: number): { text: string; repariert: number } {
-  const gesehen = new Set<string>();
-  let letzte: string | null = null, repariert = 0;
-  const zeilen = jsonl.split("\n").slice(0, zeile + 1).map((roh) => {
-    let e: Record<string, unknown>;
-    try { e = JSON.parse(roh) as Record<string, unknown>; } catch { return roh; }
-    if (typeof e.uuid !== "string" || e.isSidechain === true) return roh;
-    let aus = roh;
-    if (typeof e.parentUuid === "string" && !gesehen.has(e.parentUuid) && letzte !== null) {
-      aus = JSON.stringify({ ...e, parentUuid: letzte });
-      repariert++;
-    }
-    gesehen.add(e.uuid);
-    letzte = e.uuid;
-    return aus;
-  });
-  return { text: zeilen.join("\n") + "\n", repariert };
+  const h = ketteHeilen(jsonl.split("\n").slice(0, zeile + 1).join("\n"));
+  return { text: h.text + "\n", repariert: h.repariert };
 }
 
 // ── Fragen, Schlüssel, Bewertung ────────────────────────────────────────────────────────────────────────────────

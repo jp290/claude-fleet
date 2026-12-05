@@ -11,6 +11,7 @@ import { historySource } from "./src/drafts";
 import { createSubscriptionReader } from "./codex-quota";
 import { createClaudeQuotaReader } from "./server/usage";
 import { realSeatGateFrom, realSeatRefusal } from "./server/echte-sitze";
+import { heileTranskriptKette } from "./server/transkript-kette";
 import { klassifiziererDerTuer, klassifiziererWeiterAlsOeffnerin, mitKlassifizierer, NUTZER_KLASSIFIZIERER_QUELLE, nutzerKlassifizierer, nutzerKlassifiziererText } from "./server/klassifizierer";
 import { autoModeZeile, eigenAutoZeile, hubHostOf, MCP_CONFIG_KEINE, PERMISSION_MODE, slotSpawnFrom, spawnListRole, startAspects, withoutSkipPermissions, keyReadDeny, type KeyPlaces, type SlotSpawn, type SpawnBibliothek, type StartAspects, type StartModus } from "./server/session-start";
 import { bunInstall, installStand, starteInstall } from "./server/branch-install";
@@ -13173,6 +13174,15 @@ async function ensureSlot(s: Slot, cause: "open" | "heal" | "restart" | "wake" =
       s.codexRecoveryState = "lost";
       saveState();
       audit("codex_resume_lost", s.id, `session=${priorSessionId}`);
+    }
+    // A CHAIN WITH A LOST LINK (server/transkript-kette.ts): Claude Code 2.1.292–2.1.325 wrote entries whose predecessor never reached
+    // the file, and today's `--resume` loads such a conversation only from that gap on. The pane is absent here, so no process writes
+    // the file: the links are healed before the start, the old file stays beside it. Measured: docs/messungen/2026-12-03-resume-luecke.md
+    if (resume && !codex && h.supports.transcript) {
+      const kette = await heileTranskriptKette(`${projDir(occupant.cwd)}/${priorSessionId}.jsonl`);
+      if (kette.art === "geheilt") audit("transcript_chain_healed", s.id, `session=${priorSessionId} repaired=${kette.repariert}`);
+      else if (kette.art === "uebersprungen") logError("ensureSlot:transcript-chain", new Error(kette.grund));
+      if (!sameSlotSpawnOccupant(s, occupant) || slotTeardownInflight.has(s.id)) return;
     }
     // no-session vs no-transcript are different bugs (slotstats.ts). Classified HERE, before the
     // spawn block REASSIGNS s.sessionId to the always-truthy candidate — reading it there collapsed

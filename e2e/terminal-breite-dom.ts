@@ -342,8 +342,12 @@ export async function runTerminalBreiteDom(sourceRoot: string, artifacts?: strin
     facts.ownAnswerLastBoxAsked = askedLastBox;
     claims.a_eigene_antwort = !!firstAsk && askedLastBox && ownAns.window === ownAns.last && ownAns.termCols === win.cols;
     frameDelay = 0;
+    const resetAt = Date.now();
     await c.box("");
-    await settle(1500);
+    // the box back at its fit asks once; the low box waits for that ask, or a loaded host lands it after lowAt and it reads as the
+    // low box's ask (nightly 5.12. on the helper: lowAsk 109x54, the 109x10 ask came after it)
+    await askAfter(resetAt);
+    await settle(800);
     // ---- one viewer, rows below the server's floor ----
     const lowAt = Date.now();
     await c.box("height: 90px; bottom: auto;");
@@ -353,7 +357,8 @@ export async function runTerminalBreiteDom(sourceRoot: string, artifacts?: strin
     await c.box("");
     const backAsk = await askAfter(backAt, 3000);
     await settle(800);
-    facts.clamped = { lowAsk: lowAsk && `${lowAsk.cols}x${lowAsk.rows}`, backAsk: backAsk && `${backAsk.cols}x${backAsk.rows}`, window: `${win.cols}x${win.rows}` };
+    facts.clamped = { lowAsk: lowAsk && `${lowAsk.cols}x${lowAsk.rows}`, backAsk: backAsk && `${backAsk.cols}x${backAsk.rows}`, window: `${win.cols}x${win.rows}`,
+      asks: asks.filter((x) => x.page === solo && x.at > resetAt).map((x) => `+${x.at - resetAt}ms ${x.how} ${x.cols}x${x.rows}`), lowAt: lowAt - resetAt, backAt: backAt - resetAt };
     claims.a_geklemmt = !!lowAsk && lowAsk.rows === 10 && !!backAsk && backAsk.rows > 10 && win.rows === backAsk.rows;
 
     claims.b_ansicht = seen.length === 4 && seen[0]!.startsWith("chat") && seen[3]!.startsWith("term")

@@ -268,9 +268,12 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
         return Math.max(r.getBoundingClientRect().right - c.left, c.right - box.right, box.right - v.getBoundingClientRect().right); })();
       const info = document.querySelector('#board')?.getBoundingClientRect(), br = b?.getBoundingClientRect();
       const pcts = b?.querySelector('.seg.pcts');
-      // a word cut off anywhere in the Context line (an ellipsis or a box narrower than its text)
-      const trunc = !!v && [v, ...v.querySelectorAll('*')].some((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1);
-      return { line: txt(v), sw: sw?.title ?? null, cut, trunc, block: b ? {
+      // a word cut off anywhere in the Context line (an ellipsis or a box narrower than its text), but the fill: on a phone it gives way
+      // with an ellipsis so the line stays one row (UEB_CLAIM.zeile); the helper's font cut it in the open state at 390 (nightly 5.12.)
+      const cutAt = v ? [v, ...v.querySelectorAll('*')].filter((x) => !x.classList.contains('fill') && x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1)
+        .map((x) => x.tagName + '.' + (x.getAttribute('class') ?? '')) : [];
+      const trunc = cutAt.length > 0;
+      return { line: txt(v), sw: sw?.title ?? null, cut, trunc, cutAt, block: b ? {
         open: b.classList.contains('open'), head: txt(b.querySelector(':scope > .buebh > .t')),
         lines: [...b.querySelectorAll('.st')].map((r) => { const pv = r.querySelector(':scope > .pv'), x = r.querySelector(':scope > .x');
           return { id: r.dataset.st ?? null, k: txt(r.querySelector(':scope > .k')), v: pv ? [...pv.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() : null,
@@ -292,7 +295,7 @@ export async function runUebergabeDom(sourceRoot: string, artifacts?: string,
       } : null }; })()`;
     type Btn = { t: string; on: boolean; dflt: boolean; d: boolean };
     type Line = { id: string | null; k: string | null; v: string | null; stat: string | null; why: string | null; grey: boolean; x: boolean };
-    type Read = { line: string | null; sw: string | null; cut: number | null; trunc: boolean; block: null | { open: boolean; head: string | null; lines: Line[]; pcts: Btn[]; plans: Btn[]; warm: Btn[];
+    type Read = { line: string | null; sw: string | null; cut: number | null; trunc: boolean; cutAt: string[]; block: null | { open: boolean; head: string | null; lines: Line[]; pcts: Btn[]; plans: Btn[]; warm: Btn[];
       mins: Btn[]; now: { uk: string; t: string; d: boolean }[]; picks: { uk: string; v: string; opts: string[] }[]; note: string | null;
       tops: number | null; fits: boolean } };
     const read = () => evaluate<Read>(READ);

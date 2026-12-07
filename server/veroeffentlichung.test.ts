@@ -406,9 +406,9 @@ describe.skipIf(!hatFilterRepo)("der Lauf auf einem kleinen Repo", () => {
     const u1 = "3f2a9c1e-7b4d-4e0a-9d21-5c8e6a1b0f77", u2 = "11111111-2222-4333-8444-555555555555";
     writeFileSync(join(q, "e2e", "a.ts"), `export const t = "${satz}";\nexport const u = "${zitat}";\n`);
     writeFileSync(join(q, "server", "fix.json"), sitzung(u1)); writeFileSync(join(q, "e2e", "k.ts"), `export const k = "${key}";\n`);
-    g("add", "-A"); g("commit", "-q", "-m", `feat: eins\n\nIm Text steht: ${satz}\n\n
+    g("add", "-A"); g("commit", "-q", "-m", `feat: eins\n\nIm Text steht: ${satz}\n\nClaude-Session: https://claude.ai/code/session_abc123`);
     writeFileSync(join(q, "server", "fix.json"), sitzung(u2)); writeFileSync(join(q, "e2e", "k.ts"), `export const k = "${key}"; // neu\n`);
-    g("add", "-A"); g("commit", "-q", "-m", "fix: zwei\n\n
+    g("add", "-A"); g("commit", "-q", "-m", "fix: zwei\n\nClaude-Session: https://claude.ai/code/session_def456\n");
     writeFileSync(join(bi, "namen.json"), JSON.stringify({ ersetzen: [{ name: "robo", ersatz: "someone" }], geprueft: [{ hash: "sha256:a6ea0451929a", warum: "erfundener Schlüssel dieses Tests" }, { hash: "sha256:178190130814", warum: "der gleich lange Platzhalter, den der Umbau einsetzt" }], veroeffentlichungEntscheide: { umsetzen: {
       woertlich: [satz, { text: zitat, ersatz: "[Zitat entfernt]" }], regex: [{ muster: "\\n*Claude-Session: https://claude\\.ai/code/session_[^\\n]*", ersatz: "" }],
       dateien: [{ pfad: "server/fix.json", art: "transkript" }, { pfad: "e2e/k.ts", art: "schluessel" }], refs: ["refs/heads/main"], mailmap: [{ neu: "Agent <agent@example.invalid>", alt: [] }] } } }));
@@ -436,7 +436,7 @@ describe.skipIf(!hatFilterRepo)("der Lauf auf einem kleinen Repo", () => {
     const g = (...a: string[]): void => { const r = Bun.spawnSync(["git", "-C", q, "-c", "user.name=Agent", "-c", "user.email=agent@example.invalid", ...a], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }); expect(r.exitCode).toBe(0); };
     g("init", "-q", "-b", "main");
     writeFileSync(join(q, "server", "a.ts"), "export const a = 1;\n// der Gast sagte: \"ein erfundener Wortlaut, der\n// über zwei Zeilen geht\" — und weiter\nexport const b = \"Owners Gerät\";\n");
-    g("add", "-A"); g("commit", "-q", "-m", "feat: erster Betreff\n\nRumpf mit \"einem Zitat des Owners, das weg muss\".\n\n
+    g("add", "-A"); g("commit", "-q", "-m", "feat: erster Betreff\n\nRumpf mit \"einem Zitat des Owners, das weg muss\".\n\nClaude-Session: https://claude.ai/code/session_x");
     writeFileSync(join(q, "server", "a.ts"), "export const a = 2;\n"); g("add", "-A");
     g("commit", "-q", "-m", "docs: Owner\u00201.1.: „ein Zitat im Betreff“ bleibt nicht\n\nzweiter Rumpf");
     writeFileSync(join(bi, "namen.json"), JSON.stringify({ ersetzen: [{ name: "robo", ersatz: "someone" }], veroeffentlichungEntscheide: { umsetzen: { zitate: true, nachrichtErsteZeile: true,

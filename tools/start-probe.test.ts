@@ -1,7 +1,7 @@
 // Die Leserprobe eines Starts nimmt genau die Teile, die das Modell als Text liest, und zählt nur Türen und Rechte, die im Start stehen.
 import { describe, expect, test } from "bun:test";
 import { MAIN_ROLE_CARD } from "../server/rollenkarten";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bewerte, type Fall, istBekannt, liesPaare, mitEinschueben, nummeriert, paarZeilen, startTeile, startText, widerspruchFrage } from "./start-probe";
 
@@ -86,7 +86,8 @@ describe("die Widerspruchsprobe", () => {
     expect(paarZeilen("widerspruch-3", paare, null)[0]).toBe("widerspruch-3: 1 Paare");
     expect(paarZeilen("widerspruch-4", [], null, "keine JSON-Antwort")).toEqual(["widerspruch-4: FEHLER keine JSON-Antwort"]);
   });
-  test("jeder Fall setzt seine beiden Sätze in die Basis, und ein Einschub, der seine Stelle nicht findet, wirft", () => {
+  // the cases lie only in the owner's own checkout (tools/widerspruch-faelle/README.md)
+  test.skipIf(!existsSync(join(import.meta.dir, "widerspruch-faelle", "fall-16.json")))("jeder Fall setzt seine beiden Sätze in die Basis, und ein Einschub, der seine Stelle nicht findet, wirft", () => {
     const ordner = join(import.meta.dir, "widerspruch-faelle");
     for (const n of [16, 17, 18]) {
       const fall = JSON.parse(readFileSync(join(ordner, `fall-${n}.json`), "utf8")) as Fall;

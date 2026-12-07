@@ -1,7 +1,6 @@
 // FREMDE HARNESSES BEKOMMEN KEINE GEHEIMNISSE IN DEN WORKTREE (Regel des Owners: seine Daten bleiben bei Anthropic und Google, nie beim
-// Modell eines anderen Anbieters; Mein Agent 1.12.: „[Zitat entfernt]“
-// 
-// ). Gemessen am Baum, den die Tür auscheckt, und an der Zeile, mit der tmux die Pane wirklich startete: das
+// Modell eines anderen Anbieters; Mein Agent 1.12.: „[Zitat entfernt]“).
+// Gemessen am Baum, den die Tür auscheckt, und an der Zeile, mit der tmux die Pane wirklich startete: das
 // Ersatz-codex schreibt seine Argumente. Jedes `life` ist ein Leben des Servers in eigenem Prozess (branches.drive.ts).
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
